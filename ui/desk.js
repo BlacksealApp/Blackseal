@@ -222,7 +222,10 @@ function usageBar() {
     ) + " tokens";
 }
 function render() {
-  $("#folder span").textContent = state.cwd.split("/").pop() || "/";
+  $("#folder span").textContent =
+    state.cwd === state.organization
+      ? "Organization"
+      : state.cwd.split("/").pop() || "/";
   $("#folder").title = state.cwd + " · Choose folder";
   $("#count").textContent = state.running.length + " / 4 active";
   $("#mail b").textContent = state.mail.filter((m) => !m.read).length || "";
@@ -249,6 +252,7 @@ function render() {
       live = state.running.includes(i),
       name = label[p.provider],
       expanded = focus === i;
+    s.el.title = state.agentProjects?.[i] || state.cwd;
     s.el.classList.toggle("live", live);
     s.el.classList.toggle("asking", live && !!s.ask);
     s.head.innerHTML =
@@ -261,7 +265,11 @@ function render() {
       '">' +
       esc(name) +
       icon("chevron-down") +
-      '</button><div class="space"></div><span class="status"><span class="dot"></span>' +
+      '</button><span class="micro" title="' +
+      esc(state.agentProjects?.[i] || state.cwd) +
+      '">' +
+      esc((state.agentProjects?.[i] || state.cwd).split("/").pop()) +
+      '</span><div class="space"></div><span class="status"><span class="dot"></span>' +
       (live ? (s.ask ? "QUESTION" : "Live") : "Idle") +
       "</span>" +
       (live ? btn("stop:" + i, "End session", "square", "danger") : "") +
@@ -358,7 +366,13 @@ function openPage(key) {
     sheet(
       "Terminal 0" + (i + 1),
       "sliders-horizontal",
-      '<p>The pane name is your own label. Provider and model choose what runs here.</p><label>Name</label><input id="alias" maxlength="24" value="' +
+      '<p>Each agent can use its own project and message the other agents.</p><div class="card"><strong>Working folder</strong><p>' +
+        esc(state.agentProjects?.[i] || state.cwd) +
+        '</p><button data-act="agentProject:' +
+        i +
+        '">Choose project for this agent</button><button data-act="agentShared:' +
+        i +
+        '">Use organization focus</button></div><label>Name</label><input id="alias" maxlength="24" value="' +
         esc(p.name) +
         '"><label>Provider</label><select id="provider">' +
         choose(p.provider, Object.entries(label)) +
@@ -760,6 +774,15 @@ async function dispatch(key) {
     case "zoom":
       close();
       return zoom(i);
+    case "agentProject":
+      await act("agentProject", { i });
+      return openPage("edit:" + i);
+    case "agentShared":
+      await act("agentProject", { i, shared: true });
+      return openPage("edit:" + i);
+    case "organization":
+      await act("organization");
+      return close();
     case "folder":
       await act("folder");
       close();

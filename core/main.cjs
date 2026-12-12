@@ -61,8 +61,14 @@ if (fs.existsSync(conf)) state = JSON.parse(fs.readFileSync(conf, "utf8"));
 const brain = require("./brain.cjs");
 state.projects ??= [];
 state.vaults ??= {};
+const organization = path.join(data, "Organization");
+fs.mkdirSync(organization, { recursive: true });
+if (!state.cwd || state.cwd === home) state.cwd = organization;
+state.organization = organization;
+for (const p of state.panes) p.cwd ??= "";
+
 function remember() {
-  if (state.cwd !== home)
+  if (state.cwd !== home && state.cwd !== organization)
     state.projects = [
       state.cwd,
       ...state.projects.filter((d) => d !== state.cwd),
@@ -134,6 +140,9 @@ function snapshot() {
       shell: true,
     },
     running: [...jobs.keys()],
+    agentProjects: state.panes.map(
+      (p, i) => jobs.get(i)?.cwd || p.cwd || state.cwd,
+    ),
     access,
     stats,
     trusted: systemPreferences.isTrustedAccessibilityClient(false),
@@ -224,6 +233,8 @@ async function request({ token, name, args }) {
   const entry = [...jobs].find(([, v]) => v.key === token);
   if (!entry) throw Error("Inactive session");
   const [i, j] = entry;
+  if (name === "team")
+    return require("./team.cjs").team(state, jobs, i, args, sync);
   if (name === "desktop") {
     const result = await control(i, args);
     if (["apps", "inspect"].includes(args.action)) {
@@ -302,17 +313,7 @@ function listen() {
 function start(i, cols, rows) {
   const p = state.panes[i];
   if (!p || jobs.has(i)) throw Error("Terminal already running.");
-  if (state.cwd === home && p.provider !== "shell") {
-    const pick = dialog.showOpenDialogSync(win, {
-      title: "Choose a project for your terminals",
-      properties: ["openDirectory", "createDirectory"],
-    });
-    if (!pick) throw Error("Choose a project before starting an agent.");
-    state.cwd = pick[0];
-    remember();
-    save();
-  }
-  const cwd = fs.realpathSync(state.cwd);
+  const cwd = fs.realpathSync(p.cwd || state.cwd);
   const exe =
     p.provider === "shell"
       ? process.env.SHELL || "/bin/zsh"
@@ -489,12 +490,10 @@ async function handle(e, op, x = {}) {
           "GitHub clone failed. Check authentication and folder permissions.",
         );
       }
-      if (!jobs.size) state.cwd = dest;
+      state.cwd = dest;
       break;
     }
     case "project":
-      if (jobs.size)
-        throw Error("End running sessions before switching projects.");
       if (
         !state.projects.includes(x.path) ||
         !fs.statSync(x.path).isDirectory()
@@ -502,9 +501,30 @@ async function handle(e, op, x = {}) {
         throw Error("Choose an existing project.");
       state.cwd = x.path;
       break;
+    case "organization":
+      state.cwd = organization;
+      break;
+    case "agentProject": {
+      if (!p || j) throw Error("Stop this agent before changing its project.");
+      if (x.shared) {
+        p.cwd = "";
+        break;
+      }
+      const r = await dialog.showOpenDialog(win, {
+        title: "Choose this agent's project",
+        defaultPath: p.cwd || state.cwd,
+        properties: ["openDirectory", "createDirectory"],
+      });
+      if (!r.canceled) {
+        p.cwd = fs.realpathSync(r.filePaths[0]);
+        state.projects = [
+          p.cwd,
+          ...state.projects.filter((d) => d !== p.cwd),
+        ].slice(0, 24);
+      }
+      break;
+    }
     case "folder": {
-      if (jobs.size)
-        throw Error("End running sessions before switching projects.");
       const r = await dialog.showOpenDialog(win, {
         defaultPath: roots()[x.location]?.[1],
         properties: ["openDirectory", "createDirectory"],

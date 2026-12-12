@@ -2,7 +2,7 @@ function projectPanel() {
   sheet(
     "Projects & connections",
     "folders",
-    '<p>Each project remembers its own Markdown vault. Switching folders requires idle terminals.</p><button class="primary full" id="openDir">Open or create project folder</button><div class="section"><h3>Recent projects</h3></div>' +
+    '<p>One organization, with a shared focus and optional projects for individual agents. Changing focus affects new sessions. Running agents keep their current folders.</p><button class="outline full" data-act="organization">Organization workspace</button><button class="primary full" id="openDir">Change shared project focus</button><div class="section"><h3>Recent projects</h3></div>' +
       state.projects
         .map(
           (d, i) =>

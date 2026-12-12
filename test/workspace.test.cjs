@@ -78,19 +78,53 @@ test("per-pane selections produce a strict private Claude config and Codex overr
   assert.throws(() => valid({ url: "http://example.com" }));
   fs.rmSync(dir, { recursive: true });
 });
-test("stdio companion exposes only delivery and direct accessibility", () => {
+test("stdio companion exposes team messaging, delivery and direct accessibility", () => {
   const raw = cp.execFileSync(process.execPath, ["core/bridge.cjs"], {
     input: '{"id":1,"jsonrpc":"2.0","method":"tools/list"}\n',
   });
   const tools = JSON.parse(raw).result.tools;
   assert.deepEqual(
     tools.map((t) => t.name),
-    ["deliver", "desktop"],
+    ["team", "deliver", "desktop"],
   );
-  assert.deepEqual(tools[1].inputSchema.properties.action.enum, [
+  assert.deepEqual(tools[2].inputSchema.properties.action.enum, [
     "apps",
     "inspect",
     "press",
     "set",
   ]);
+});
+
+test("agents exchange messages across projects without starting recipients", () => {
+  const { team } = require("../core/team.cjs");
+  const state = {
+    cwd: "/org",
+    panes: [
+      { name: "Builder", cwd: "/project-a" },
+      { name: "Designer", cwd: "/project-b" },
+    ],
+    mail: [],
+  };
+  const jobs = new Map([[0, { cwd: "/project-a" }]]);
+  const notify = () => {};
+  assert.equal(team(state, jobs, 0, { action: "list" }, notify).you, 1);
+  assert.equal(
+    team(
+      state,
+      jobs,
+      0,
+      { action: "send", to: 2, message: "Review the button specification." },
+      notify,
+    ).queued,
+    true,
+  );
+  assert.equal(jobs.has(1), false);
+  assert.equal(team(state, jobs, 0, { action: "inbox" }, notify).length, 0);
+  const inbox = team(state, jobs, 1, { action: "inbox" }, notify);
+  assert.equal(inbox[0].from, "Builder");
+  assert.equal(inbox[0].project, "/project-a");
+  assert.equal(inbox[0].body, "Review the button specification.");
+  assert.throws(() =>
+    team(state, jobs, 0, { action: "send", to: 9, message: "bad" }, notify),
+  );
 });

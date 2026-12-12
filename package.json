@@ -12,7 +12,7 @@
   },
   "name": "blackseal",
   "productName": "Blackseal",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "main": "core/main.cjs",
   "description": "Four terminals and a delivery inbox for macOS",

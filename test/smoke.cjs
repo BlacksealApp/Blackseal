@@ -4,8 +4,10 @@ const { app, BrowserWindow } = require("electron"),
   os = require("node:os"),
   path = require("node:path"),
   assert = require("node:assert/strict");
-const folder = fs.mkdtempSync(path.join(os.tmpdir(), "bs-smoke-"));
+const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bs-smoke-")));
 app.setPath("userData", folder);
+fs.mkdirSync(path.join(folder, "ProjectA"));
+fs.mkdirSync(path.join(folder, "ProjectB"));
 fs.writeFileSync(
   path.join(folder, "workspace.json"),
   JSON.stringify({
@@ -15,6 +17,7 @@ fs.writeFileSync(
     mail: [],
     panes: Array.from({ length: 4 }, (_, i) => ({
       name: "Test " + i,
+      cwd: i < 2 ? path.join(folder, i ? "ProjectB" : "ProjectA") : "",
       provider: "shell",
       enabled: [],
       model: "",
@@ -38,6 +41,17 @@ app
     await js("Promise.all([0,1,2,3].map(launch))");
     await delay(550);
     assert.equal(await js("state.running.length"), 4);
+    const before = await js("api.action('read')");
+    assert.equal(before.agentProjects[0], path.join(folder, "ProjectA"));
+    assert.equal(before.agentProjects[1], path.join(folder, "ProjectB"));
+    await js("api.action('organization')");
+    const after = await js("api.action('read')");
+    assert.equal(after.cwd, after.organization);
+    assert.deepEqual(after.agentProjects, before.agentProjects);
+    await js("api.action('project',{path:" + JSON.stringify(folder) + "})");
+    console.log(
+      "PASS: separate agent folders and shared focus changes during active sessions",
+    );
     await js("slots.forEach((_,i)=>api.write(i,'echo $((278*3))\\r'))");
     await delay(700);
     assert.equal(
@@ -93,7 +107,9 @@ app
       await js("(async()=> (await api.action('read')).panes[1].model)()"),
       "claude-fable-5-2[1m]",
     );
-    await js("(async()=>{Object.assign(state,await api.action('read'));openPage('edit:1')})()");
+    await js(
+      "(async()=>{Object.assign(state,await api.action('read'));openPage('edit:1')})()",
+    );
     assert.equal(await js("$('#model').value"), "claude-fable-5-2[1m]");
     assert.equal(await js("$('#effort').dataset.level"), "medium");
     await js("close();openPage('brain')");
