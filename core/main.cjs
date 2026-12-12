@@ -25,6 +25,7 @@ const data = app.getPath("userData"),
   conf = path.join(data, "workspace.json");
 fs.mkdirSync(data, { recursive: true, mode: 0o700 });
 const search = [
+  path.join(data, "runtime/node_modules/.bin"),
   home + "/.local/bin",
   home + "/.npm-global/bin",
   "/opt/homebrew/bin",
@@ -523,6 +524,8 @@ async function handle(e, op, x = {}) {
     case "configure":
       if (j || !p || !["codex", "claude", "shell"].includes(x.provider))
         throw Error("Stop the pane first.");
+      if (x.model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/.test(x.model))
+        throw Error("Enter a valid model ID without spaces.");
       Object.assign(p, {
         name: x.name.trim().slice(0, 24) || p.name,
         provider: x.provider,

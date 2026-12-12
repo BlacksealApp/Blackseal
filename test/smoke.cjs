@@ -64,6 +64,22 @@ app
       "openPage('projects'); openPage('edit:1'); $('#provider').value='claude'; $('#provider').onchange(); $('#model').value='opus'; $('#model').onchange()",
     );
     assert.equal(await js("document.querySelector('#effort').max"), "5");
+    await js("$('#provider').value='codex'; $('#provider').onchange()");
+    assert.equal(
+      await js("[...$('#model').options].some(o=>o.value==='gpt-6.3-astra')"),
+      true,
+    );
+    await js("$('#model').value='__custom__';$('#model').onchange()");
+    assert.equal(await js("$('#customModel').hidden"), false);
+    await js("api.action('stop',{i:1})");
+    await delay(200);
+    await js(
+      "$('#customModel').value='gpt-6.3-astra';api.action('configure',{i:1,name:'Astra test',provider:'codex',model:$('#customModel').value,effort:''})",
+    );
+    assert.equal(
+      await js("(async()=> (await api.action('read')).panes[1].model)()"),
+      "gpt-6.3-astra",
+    );
     await js("close();openPage('brain')");
     await delay(300);
     assert.equal(await js("!!document.querySelector('#network')"), true);

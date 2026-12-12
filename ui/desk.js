@@ -362,7 +362,7 @@ function openPage(key) {
         esc(p.name) +
         '"><label>Provider</label><select id="provider">' +
         choose(p.provider, Object.entries(label)) +
-        '</select><div id="inference"><label for="model">Model</label><select id="model"></select><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p><button class="primary full" data-act="save:' +
+        '</select><div id="inference"><label for="model">Model</label><select id="model"></select><input id="customModel" aria-label="Custom model ID" placeholder="Model ID" hidden><button id="refreshModels" class="outline full">Refresh model list</button><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p><button class="primary full" data-act="save:' +
         i +
         '" ' +
         (state.running.includes(i) ? "disabled" : "") +
@@ -375,6 +375,7 @@ function openPage(key) {
       const choice = state.models[provider.value].find(
         (m) => m.id === model.value,
       );
+      $("#customModel").hidden = model.value !== "__custom__";
       const levels = ["", ...(choice?.levels || [])];
       effort.max = levels.length - 1;
       effort.disabled = levels.length === 1;
@@ -393,7 +394,11 @@ function openPage(key) {
       const options = state.models[key].map((m) => [m.id, m.label]);
       if (saved && !options.some((o) => o[0] === saved))
         options.push([saved, saved + " (saved)"]);
-      model.innerHTML = choose(saved, [["", "Provider default"], ...options]);
+      model.innerHTML = choose(saved, [
+        ["", "Provider default"],
+        ...options,
+        ["__custom__", "Other model…"],
+      ]);
       $("#inference").hidden = key === "shell";
       $("#hint").textContent = state.running.includes(i)
         ? "End this session to change settings."
@@ -402,10 +407,20 @@ function openPage(key) {
           : key === "claude"
             ? "Claude aliases and local options. Availability and effort depend on your plan and model."
             : key === "codex"
-              ? "From your local Codex catalog. Choose a model to adjust effort."
+              ? "Local Codex catalog plus GPT-6.3 Astra. Other model accepts a model ID. Your CLI checks account access when launched."
               : "";
       updateLevels();
     }
+    $("#refreshModels").onclick = async () => {
+      const selected = model.value;
+      const fresh = await act("read");
+      state.models = fresh.models;
+      populate();
+      if ([...model.options].some((o) => o.value === selected))
+        model.value = selected;
+      updateLevels();
+      toast("Model list reloaded from local provider settings.");
+    };
     provider.onchange = populate;
     model.onchange = updateLevels;
     populate();
@@ -750,10 +765,20 @@ async function dispatch(key) {
       close();
       return;
     case "save":
+      if (
+        $("#model").value === "__custom__" &&
+        !$("#customModel").value.trim()
+      ) {
+        toast("Enter a model ID before saving.");
+        return;
+      }
       await act("configure", {
         i,
         name: $("#alias").value,
-        model: $("#model").value,
+        model:
+          $("#model").value === "__custom__"
+            ? $("#customModel").value.trim()
+            : $("#model").value,
         effort: $("#effort").dataset.level,
         provider: $("#provider").value,
       });
