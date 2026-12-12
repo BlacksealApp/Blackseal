@@ -1,0 +1,187 @@
+const { test } = require("node:test"),
+  assert = require("node:assert/strict");
+const fs = require("node:fs"),
+  os = require("node:os"),
+  path = require("node:path");
+const history = require("../core/history.cjs");
+
+function fixture() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bs-hist-")),
+    cwd = "/work/Org",
+    d = {
+      claude: path.join(home, ".claude"),
+      codex: path.join(home, ".codex"),
+    };
+  const cdir = path.join(d.claude, "projects", history.slug(cwd));
+  fs.mkdirSync(cdir, { recursive: true });
+  const at = "2026-12-12T08:00:00.000Z";
+  fs.writeFileSync(
+    path.join(cdir, "aaaaaaaa-1111-2222-3333-444444444444.jsonl"),
+    [
+      { type: "user", timestamp: at, message: { content: "Share the roster" } },
+      {
+        type: "user",
+        isMeta: true,
+        timestamp: at,
+        message: { content: "meta" },
+      },
+      {
+        type: "user",
+        timestamp: at,
+        message: { content: "<local-command-stdout>x</local-command-stdout>" },
+      },
+      {
+        type: "assistant",
+        timestamp: at,
+        message: {
+          id: "m1",
+          content: [{ type: "thinking", thinking: "hidden" }],
+        },
+      },
+      {
+        type: "assistant",
+        timestamp: at,
+        message: { id: "m1", content: [{ type: "text", text: "| Atlas |" }] },
+      },
+      {
+        type: "assistant",
+        timestamp: at,
+        message: { id: "m1", content: [{ type: "tool_use", name: "x" }] },
+      },
+      {
+        type: "user",
+        timestamp: at,
+        message: { content: [{ type: "tool_result", content: "secret" }] },
+      },
+      { type: "ai-title", aiTitle: "Roster" },
+    ]
+      .map((x) => JSON.stringify(x))
+      .join("\n"),
+  );
+  const t = new Date(),
+    xdir = path.join(
+      d.codex,
+      "sessions",
+      String(t.getFullYear()),
+      String(t.getMonth() + 1).padStart(2, "0"),
+      String(t.getDate()).padStart(2, "0"),
+    );
+  fs.mkdirSync(xdir, { recursive: true });
+  const msg = (role, text, phase) => ({
+    type: "response_item",
+    timestamp: at,
+    payload: {
+      type: "message",
+      role,
+      phase,
+      content: [{ type: role === "user" ? "input_text" : "output_text", text }],
+    },
+  });
+  fs.writeFileSync(
+    path.join(
+      xdir,
+      "rollout-2026-12-12T02-35-06-01a26964-3b8b-72e3-930b-47fb02a8bade.jsonl",
+    ),
+    [
+      {
+        type: "session_meta",
+        payload: { id: "01a26964-3b8b-72e3-930b-47fb02a8bade", cwd },
+      },
+      msg("user", "<environment_context>x</environment_context>"),
+      msg("developer", "rules"),
+      ...Array.from({ length: 50 }, (_, i) =>
+        msg(i % 2 ? "assistant" : "user", "line " + (i + 1)),
+      ),
+    ]
+      .map((x) => JSON.stringify(x))
+      .join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(
+      xdir,
+      "rollout-2026-12-12T02-36-06-01a26964-3b8b-72e3-930b-47fb02a8bad0.jsonl",
+    ),
+    JSON.stringify({
+      type: "session_meta",
+      payload: { id: "other", cwd: "/elsewhere" },
+    }),
+  );
+  const state = {
+    cwd,
+    organization: cwd,
+    projects: [],
+    panes: [
+      { name: "Vesper", cwd: "" },
+      { name: "Orion", cwd: "" },
+    ],
+  };
+  return { d, state };
+}
+
+test("lists only sessions in Blackseal folders", () => {
+  const { d, state } = fixture();
+  const out = history.list(state, new Map(), 0, d);
+  assert.equal(out.length, 2);
+  const claude = out.find((c) => c.provider === "claude");
+  assert.equal(claude.title, "Roster");
+  assert.equal(claude.messages, 2);
+});
+
+test("reads user and assistant text only, with ranges and speaker names", () => {
+  const { d, state } = fixture();
+  state.sessions = {
+    "aaaaaaaa-1111-2222-3333-444444444444": { agent: "Vesper", number: 2 },
+  };
+  const r = history.read(
+    state,
+    new Map(),
+    1,
+    { id: "aaaaaaaa-1111-2222-3333-444444444444" },
+    d,
+  );
+  assert.deepEqual(
+    r.messages.map((m) => [m.speaker, m.text]),
+    [
+      ["user", "Share the roster"],
+      ["Vesper", "| Atlas |"],
+    ],
+  );
+  assert.ok(
+    !JSON.stringify(r).includes("secret") &&
+      !JSON.stringify(r).includes("hidden"),
+  );
+  const x = history.read(
+    state,
+    new Map(),
+    1,
+    { id: "01a26964-3b8b-72e3-930b-47fb02a8bade" },
+    d,
+  );
+  assert.equal(x.total, 50);
+  assert.equal(x.from, 11);
+  assert.equal(x.messages.length, 40);
+  const y = history.read(
+    state,
+    new Map(),
+    1,
+    { id: "01a26964-3b8b-72e3-930b-47fb02a8bade", from: 2, to: 3 },
+    d,
+  );
+  assert.deepEqual(
+    y.messages.map((m) => [m.n, m.speaker, m.text]),
+    [
+      [2, "unknown", "line 2"],
+      [3, "user", "line 3"],
+    ],
+  );
+  assert.throws(() =>
+    history.read(
+      state,
+      new Map(),
+      1,
+      { id: "01a26964-3b8b-72e3-930b-47fb02a8bad0" },
+      d,
+    ),
+  );
+  assert.throws(() => history.read(state, new Map(), 1, { id: "../etc" }, d));
+});
