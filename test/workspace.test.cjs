@@ -85,9 +85,9 @@ test("stdio companion exposes team messaging, delivery and direct accessibility"
   const tools = JSON.parse(raw).result.tools;
   assert.deepEqual(
     tools.map((t) => t.name),
-    ["team", "conversations", "deliver", "desktop"],
+    ["team", "conversations", "brain", "deliver", "desktop"],
   );
-  assert.deepEqual(tools[3].inputSchema.properties.action.enum, [
+  assert.deepEqual(tools[4].inputSchema.properties.action.enum, [
     "apps",
     "inspect",
     "press",

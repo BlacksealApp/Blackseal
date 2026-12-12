@@ -12,10 +12,10 @@
   },
   "name": "blackseal",
   "productName": "Blackseal",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "main": "core/main.cjs",
-  "description": "Four terminals and a delivery inbox for macOS",
+  "description": "A shared Mac workspace for focused model conversations",
   "author": "Blackseal",
   "devDependencies": {
     "@electron/packager": "20.3.1",

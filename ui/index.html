@@ -17,18 +17,25 @@
     ></script>
     <script defer src="../design/art.js"></script>
     <script defer src="brain.js"></script>
+    <link rel="stylesheet" href="../design/chat.css" />
+    <script defer src="chat.js"></script>
+    <link rel="stylesheet" href="../design/dither.css" />
+    <script defer src="dither.js"></script>
+    <script defer src="usage-dither.js"></script>
     <script defer src="desk.js"></script>
   </head>
   <body>
     <header>
-      <div class="wordmark">
+      <button class="wordmark" data-act="home" title="All agents · Esc">
         <img src="../design/seal.svg" alt="" />Blackseal
-      </div>
+      </button>
       <button id="folder" title="Choose working folder">
         <i data-lucide="folder-closed"></i><span></span
         ><i data-lucide="chevron-down"></i>
       </button>
+      <div id="agents"></div>
       <div class="space"></div>
+      <div id="actions"></div>
       <button id="activeControl" hidden></button>
       <button id="attention" hidden></button
       ><button id="usage" title="Usage since launch">
@@ -39,11 +46,6 @@
       </button>
     </header>
     <div id="shell">
-      <nav>
-        <div id="topnav"></div>
-        <div class="space"></div>
-        <div id="bottomnav"></div>
-      </nav>
       <main>
         <div class="bar">
           <h1>Workspace</h1>

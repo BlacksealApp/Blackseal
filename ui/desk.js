@@ -58,25 +58,24 @@ function fit(i) {
   api.resize(i, s.term.cols, s.term.rows);
 }
 function build() {
-  $("#topnav").innerHTML = [
-    ["home", "Workspace", "panels-top-left"],
-    ["projects", "Projects & connections", "folders"],
-    ["brain", "Brain", "brain-circuit"],
-    ["mail", "Mailroom", "inbox"],
-    ["usage", "Usage", "chart-no-axes-combined"],
-    ["servers", "MCP servers", "blocks"],
-    ["control", "Mac control", "mouse-pointer-2"],
-  ]
-    .map((a) => btn(...a))
+  $("#agents").innerHTML = state.panes
+    .map(
+      (p, i) =>
+        `<button data-act="zoom:${i}" title="Focus ${esc(p.name)} · ⌘${i + 1}"><svg viewBox="-16 -16 32 32" aria-hidden="true">${Array.from({ length: [6, 9, 5, 4][i] }, (_, n) => `<ellipse rx="${[4, 2.5, 5, 6][i]}" ry="9" cy="-5" transform="rotate(${(360 * n) / [6, 9, 5, 4][i]})"/>`).join("")}<circle r="2.4"/></svg><span></span></button>`,
+    )
     .join("");
-  $("#bottomnav").innerHTML =
+  $("#actions").innerHTML =
+    btn("brain", "Brain", "book-open") +
     btn("commands", "Commands · ⌘K", "command") +
-    btn("settings", "Workspace settings", "settings-2");
+    btn("settings", "Settings", "settings-2");
   for (let i = 0; i < 4; i++) {
     const el = document.createElement("section");
     el.innerHTML =
       '<div class="paneHead"></div><div class="empty"></div><div class="term" hidden></div>';
     grid.append(el);
+    el.addEventListener("focusin", () => {
+      selected = i;
+    });
     const host = el.querySelector(".term");
     const slot = {
       el,
@@ -85,6 +84,25 @@ function build() {
       head: el.querySelector(".paneHead"),
     };
     slots.push(slot);
+    slot.chat = chatPane.mount(el, i, {
+      send: (x) => api.action("chat", x),
+      stop: (i) => act("stop", { i }),
+      files: (i) => act("chatFiles", { i }),
+      brief: (i) => act("brief", { i }),
+      drop: (i, x) => act("chatDrop", { i, ...x }),
+      pathFor: (f) => api.pathFor?.(f) || "",
+      note: toast,
+      expand: zoom,
+      terminal: launch,
+      settings: (i) => openPage("edit:" + i),
+      effort: (i, effort) => act("configure", { ...state.panes[i], i, effort }),
+      unread: (i, n) => {
+        slot.unread = n;
+        const count = slots.reduce((a, s) => a + (s.unread || 0), 0);
+        document.title = count ? "(" + count + ") Blackseal" : "Blackseal";
+        if (n) toast(state.panes[i].name + " replied · ⌘" + (i + 1));
+      },
+    });
     new ResizeObserver(() => fit(i)).observe(host);
     el.addEventListener("pointerdown", () => (selected = i));
     slot.head.addEventListener("dblclick", (e) => {
@@ -195,11 +213,13 @@ async function launch(i) {
   selected = i;
   slots[i].ended = false;
   close();
+  slots[i].chat.root.hidden = true;
   const t = terminal(i);
   try {
     await act("start", { i, cols: t.cols, rows: t.rows });
   } catch {
     suspend(i);
+    render();
   }
 }
 function suspend(i) {
@@ -212,7 +232,11 @@ function zoom(i) {
   grid.classList.toggle("focus", focus !== -1);
   slots.forEach((s, n) => (s.el.hidden = focus !== -1 && n !== i));
   render();
-  if (i >= 0) slots[i].term?.focus();
+  if (i >= 0) selected = i;
+  if (i >= 0) {
+    if (slots[i].chat.root.hidden) slots[i].term?.focus();
+    else slots[i].chat.focus();
+  }
 }
 function usageBar() {
   const t = state.stats;
@@ -223,10 +247,11 @@ function usageBar() {
 }
 function render() {
   $("#folder span").textContent =
-    state.cwd === state.organization
+    !state.focusProject || state.cwd === state.organization
       ? "Organization"
       : state.cwd.split("/").pop() || "/";
-  $("#folder").title = state.cwd + " · Choose folder";
+  $("#folder").title =
+    (state.focusProject ? state.cwd : state.brainRoot) + " · Choose folder";
   $("#count").textContent = state.running.length + " / 4 active";
   $("#mail b").textContent = state.mail.filter((m) => !m.read).length || "";
   $("#footerState").textContent = state.running.length
@@ -235,7 +260,10 @@ function render() {
   $("#activeControl").hidden = !state.access;
   if (state.access)
     $("#activeControl").textContent =
-      "Stop control · " + state.panes[state.access.index].name;
+      "Stop control · " +
+      (state.access.scope === "organization"
+        ? "All agents"
+        : state.panes[state.access.index].name);
   const waiting = slots.filter((q, i) => q.ask && state.running.includes(i));
   $("#attention").hidden = !waiting.length;
   $("#attention").textContent = waiting.length + " awaiting input";
@@ -252,7 +280,24 @@ function render() {
       live = state.running.includes(i),
       name = label[p.provider],
       expanded = focus === i;
-    s.el.title = state.agentProjects?.[i] || state.cwd;
+    const project = state.agentProjects?.[i] || state.cwd;
+    s.chat.root.hidden =
+      p.provider === "shell" || (live && !state.chatting?.includes(i));
+    if (!s.chat.root.hidden) {
+      s.chat.update(p, project, state.models[p.provider] || [], expanded);
+      if (!s.el.hidden) s.chat.seen();
+    }
+    const chip = $("#agents").children[i];
+    chip.querySelector("span").textContent = p.name;
+    chip.title =
+      p.name +
+      " · ⌘" +
+      (i + 1) +
+      (state.advising?.includes(i) ? " · Advising Atlas" : "");
+    chip.setAttribute("aria-pressed", String(expanded));
+    chip.classList.toggle("working", live || !!state.advising?.includes(i));
+    chip.classList.toggle("unread", !!s.unread);
+    s.el.title = s.chat.root.hidden ? project : "";
     s.el.classList.toggle("live", live);
     s.el.classList.toggle("asking", live && !!s.ask);
     s.head.innerHTML =
@@ -301,7 +346,7 @@ function render() {
         (s.ended
           ? btn("history:" + i, "Show last output", "history", "alt")
           : "") +
-        btn("edit:" + i, "Configure terminal", "sliders-horizontal", "alt") +
+        btn("edit:" + i, "Configure agent", "sliders-horizontal", "alt") +
         "</div>";
   });
   for (const b of document.querySelectorAll("nav button"))
@@ -369,7 +414,7 @@ function openPage(key) {
     p = state.panes[i];
   if (name === "edit") {
     sheet(
-      "Terminal 0" + (i + 1),
+      p.name + " · Settings",
       "sliders-horizontal",
       '<p>Each agent can use its own project and message the other agents.</p><div class="card"><strong>Working folder</strong><p>' +
         esc(state.agentProjects?.[i] || state.cwd) +
@@ -385,7 +430,7 @@ function openPage(key) {
         i +
         '" ' +
         (state.running.includes(i) ? "disabled" : "") +
-        '>Save terminal</button><button class="outline full" data-act="servers">Manage MCP servers</button>',
+        '>Save agent</button><button class="outline full" data-act="servers">Manage MCP servers</button>',
     );
     const provider = $("#provider"),
       model = $("#model"),
@@ -602,12 +647,18 @@ function openPage(key) {
     if (!m.read) act("seen", { id });
   } else if (name === "usage") {
     const t = state.stats;
+    if (!t)
+      return sheet(
+        "Usage",
+        "chart-no-axes-combined",
+        "<p>Preparing local usage history…</p>",
+      );
     sheet(
       "Usage",
       "chart-no-axes-combined",
-      "<p>Local CLI activity on this Mac since " +
+      '<div id="trends"></div><p>Local activity since ' +
         new Date(t.since).toLocaleTimeString() +
-        ". Includes sessions outside Blackseal. Cached reads count toward input.</p>" +
+        ". Includes sessions outside Blackseal. Cached reads count toward input; they are reused context, not newly generated text. This meter makes no model calls.</p>" +
         ["codex", "claude"]
           .map((k) => {
             const v = t[k],
@@ -627,7 +678,7 @@ function openPage(key) {
               [
                 ["Input", v.input],
                 ["Cached reads", v.cached],
-                ["Other input", v.input - v.cached],
+                ["Uncached input (including cache writes)", v.input - v.cached],
                 ["Output", v.output],
               ]
                 .map(
@@ -639,68 +690,58 @@ function openPage(key) {
                     "</span></div>",
                 )
                 .join("") +
-              "</div>" +
-              [v.limits?.primary, v.limits?.secondary]
-                .filter(Boolean)
-                .map(
-                  (l) =>
-                    '<div class="card"><h3>' +
-                    (l.window_minutes >= 1440
-                      ? esc(Math.round(l.window_minutes / 1440)) + "-day"
-                      : esc(l.window_minutes / 60) + "h") +
-                    " limit · " +
-                    esc(l.used_percent) +
-                    '% used</h3><div class="track"><div style="width:' +
-                    Math.min(100, Math.max(0, Number(l.used_percent) || 0)) +
-                    '%"></div></div><p>' +
-                    (l.resets_at
-                      ? "Resets " +
-                        new Date(l.resets_at * 1000).toLocaleString()
-                      : "Reset time not reported") +
-                    "</p></div>",
-                )
-                .join("")
+              "</div>"
             );
           })
           .join("") +
-        "<p>Provider reports can lag. These are token counts, not charges. Codex limits come from its local logs. Claude limits come from the status line of Claude sessions started in Blackseal and update after each reply.</p>",
+        "<p>Limits reflect the last report from each provider and may lag.</p>",
     );
+    const target = $("#trends");
+    api
+      .action("trends")
+      .then((data) => {
+        if (target.isConnected && data) usageDither.render(target, data);
+      })
+      .catch(() => {
+        target.textContent = "Trend history unavailable.";
+      });
   } else if (name === "control") {
     sheet(
       "Mac control",
       "mouse-pointer-2",
-      '<p>One terminal at a time can read accessible app windows, press controls and edit fields. No screenshots. Apps with custom interfaces may expose limited controls.</p><div class="card"><h3>macOS Accessibility</h3><p>' +
+      '<p>Grant one agent or the whole organization access to app controls. No screenshots. Apps with custom interfaces may expose limited controls.</p><div class="card"><h3>macOS Accessibility</h3><p>' +
         (state.trusted
           ? "Permission granted on this Mac."
           : "Allow Blackseal in Privacy & Security, then return here.") +
         '</p><button data-act="permissions">Open System Settings</button></div><h3>Grant for 10 minutes</h3><p>Your CLI can send app text to its cloud provider. Blackseal asks before returning inspected content. Approved actions can change other apps. Grant only to a trusted session. Press ⌘⇧Esc to revoke.</p>' +
+        '<button class="outline full" data-act="grantAll" ' +
+        (!state.trusted ? "disabled" : "") +
+        ">Allow all agents for 10 minutes</button><p>Applies across replies and fresh chats until it expires. Inspected content still requires Share once.</p>" +
         state.panes
           .map(
             (q, k) =>
               '<div class="card row"><strong>' +
               esc(q.name) +
               '</strong><div class="space"></div>' +
-              (state.access?.index === k
+              (state.access?.scope === "organization" ||
+              state.access?.index === k
                 ? '<button class="danger" data-act="revoke">Revoke now</button>'
                 : '<button data-act="grant:' +
                   k +
                   '" ' +
-                  (!state.trusted ||
-                  !state.running.includes(k) ||
-                  q.provider === "shell"
-                    ? "disabled"
-                    : "") +
+                  (!state.trusted || q.provider === "shell" ? "disabled" : "") +
                   ">Allow control</button>") +
               "</div>",
           )
           .join("") +
-        "<p>Start Claude or Codex to enable a grant. Ask it to use Blackseal desktop to inspect a running app.</p>",
+        "<p>Choose an agent or allow all agents; Chat grants also work before sending a message. Ask it to use Blackseal desktop to inspect a running app.</p>",
     );
   } else if (name === "settings") {
     sheet(
       "Workspace settings",
       "settings-2",
-      '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
+      `<div class="card"><h3>Atlas consultations</h3><p>Atlas can ask Vesper and Orion for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
+        '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
         '</p><button class="outline full" data-act="folder">Change folder</button><div class="section"><h3>Local providers</h3></div>' +
         ["codex", "claude"]
@@ -713,7 +754,7 @@ function openPage(key) {
               "</span></div>",
           )
           .join("") +
-        '<p>Sign in with your provider inside the terminal. Closing the window keeps sessions running. Quitting ends all sessions.</p><div class="section"><h3>Terminals</h3></div>' +
+        '<p>Sign in with your provider inside the terminal. Closing the window keeps sessions running. Quitting ends all sessions.</p><div class="section"><h3>Agents</h3></div>' +
         state.panes
           .map(
             (q, k) =>
@@ -757,10 +798,14 @@ function openPage(key) {
   }
 }
 async function dispatch(key) {
+  if (key === "grantAll") return act("grant", { all: true });
   const [o, id, k] = key.split(":"),
     i = Number(id),
     s = state.servers[i];
   switch (o) {
+    case "consults":
+      await act("consults", { enabled: state.consults === false });
+      return openPage("settings");
     case "close":
       return close();
     case "home":
@@ -888,10 +933,30 @@ for (const [selector, action] of Object.entries({
   "#view": "home",
 }))
   $(selector).onclick = () => dispatch(action).catch(() => {});
+for (const k of ["dragover", "drop"])
+  document.addEventListener(k, (e) => e.preventDefault());
 document.addEventListener(
   "keydown",
   (e) => {
-    if (e.key === "Escape" && page) close();
+    if (e.key === "Escape" && !e.isComposing) {
+      if (page) close();
+      else if (slots.some((s) => s.chat.dismiss())) {
+      } else if (focus !== -1) zoom(-1);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (
+      e.metaKey &&
+      e.key === "n" &&
+      !page &&
+      !slots[focus < 0 ? selected : focus]?.chat.root.hidden
+    ) {
+      e.preventDefault();
+      slots[focus < 0 ? selected : focus]?.chat.newChat();
+      return;
+    }
     if (!e.metaKey || dirtyNote) return;
     const cmd = {
       k: "commands",
@@ -909,6 +974,7 @@ document.addEventListener(
   true,
 );
 api.listen((kind, v) => {
+  if (kind === "chat") slots[v.i]?.chat.event(v);
   if (kind === "output") slots[v.i]?.term?.write(v.chunk);
   if (kind === "exit") {
     slots[v.i].ended = true;
@@ -916,9 +982,12 @@ api.listen((kind, v) => {
     toast("Terminal " + (v.i + 1) + " ended · exit " + v.exitCode);
   }
   if (kind === "usage" && state) {
+    if (page === "usage" && !state.stats) {
+      state.stats = v;
+      openPage(page);
+    }
     state.stats = v;
     usageBar();
-    if (page === "usage") openPage(page);
   }
   if (kind === "state" && slots.length) {
     state = v;

@@ -2,7 +2,10 @@ const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto");
 const digest = (text) => crypto.createHash("sha256").update(text).digest("hex");
+const cache = new Map();
 function load(root) {
+  const previous = cache.get(root) || new Map(),
+    current = new Map();
   const notes = [];
   if (!root || !fs.existsSync(root)) return notes;
   function visit(dir, depth) {
@@ -21,7 +24,12 @@ function load(root) {
         entry.name.endsWith(".md") &&
         fs.statSync(file).size < 262144
       ) {
-        const text = fs.readFileSync(file, "utf8");
+        const st = fs.statSync(file);
+        const key = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+        const prior = previous.get(file);
+        const text =
+          prior?.key === key ? prior.text : fs.readFileSync(file, "utf8");
+        current.set(file, { key, text });
         notes.push({
           name: path.relative(root, file).slice(0, -3),
           text,
@@ -32,6 +40,7 @@ function load(root) {
     }
   }
   visit(root, 0);
+  cache.set(root, current);
   return notes;
 }
 function write(root, { name, text, rev }) {
@@ -67,4 +76,64 @@ function write(root, { name, text, rev }) {
   fs.writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
   fs.renameSync(tmp, file);
 }
-module.exports = { load, write };
+function tool(root, args = {}) {
+  const notes = load(root);
+  if (args.action === "list") {
+    const query = String(args.query || "").toLowerCase();
+    const matches = notes.filter(
+      (n) =>
+        !query ||
+        n.name.toLowerCase().includes(query) ||
+        n.text.toLowerCase().includes(query),
+    );
+    const index = matches
+      .slice(0, 40)
+      .map(({ name, rev }) => ({
+        name,
+        kind: name.startsWith("Briefs/")
+          ? "fresh-chat brief"
+          : ["AGENTS", "CLAUDE"].includes(name)
+            ? "instructions"
+            : "reusable note",
+        rev,
+      }));
+    return {
+      root,
+      revision: digest(JSON.stringify(index)),
+      total: matches.length,
+      notes: index,
+      truncated: matches.length > 40,
+    };
+  }
+  if (args.action === "write") {
+    if (typeof args.text !== "string" || args.text.length > 12000)
+      throw Error(
+        "Keep shared agent notes under 12,000 characters. Use a concise handoff.",
+      );
+    write(root, args);
+    const note = load(root).find((n) => n.name === args.name);
+    return { name: note.name, rev: note.rev, saved: true };
+  }
+  if (!["read", "brief"].includes(args.action))
+    throw Error("Use list, read, brief or write.");
+  const note = notes.find((n) => n.name === (args.name || "Handoff"));
+  if (!note) throw Error("Note not found. Use list to choose a name.");
+  if (args.action === "read")
+    return {
+      ...note,
+      text: note.text.slice(0, 12000),
+      truncated: note.text.length > 12000,
+    };
+  const linked = notes
+    .filter((n) => n !== note && note.text.includes("[[" + n.name + "]]"))
+    .slice(0, 4);
+  const text = [
+    "# " + note.name,
+    note.text.slice(0, 1800),
+    ...linked.map((n) => "## " + n.name + "\n" + n.text.slice(0, 360)),
+  ]
+    .join("\n")
+    .slice(0, 3400);
+  return { text, rev: note.rev, characters: text.length };
+}
+module.exports = { load, write, tool };

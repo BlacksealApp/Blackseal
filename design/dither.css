@@ -1,0 +1,166 @@
+:root {
+  --dither-ink: #93c5fd;
+  --dither-warn: #fb518f;
+  --dither-violet: #b071ff;
+  --dither-mint: #38dfb2;
+}
+.dz {
+  display: grid;
+  gap: 14px;
+  color: #fafafa;
+  font: 12px/1.45 var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.dz-limit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 174px), 1fr));
+  gap: 12px;
+}
+.dz-card {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 17px;
+  border: 1px solid #28282e;
+  box-shadow: inset 0 0 0 2px #ffffff03;
+  background: #09090c;
+  padding: 17px;
+}
+.dz-limit {
+  padding: 15px 15px 0;
+}
+.dz h3 {
+  font: inherit;
+  color: #afafb9;
+  margin: 0;
+  letter-spacing: -0.025em;
+}
+.dz-stat,
+.dz-axis,
+.dz-foot,
+.dz-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dz-stat {
+  margin: 4px 0;
+  flex-wrap: wrap;
+}
+.dz-stat strong {
+  font:
+    550 30px/1.15 -apple-system,
+    BlinkMacSystemFont,
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  letter-spacing: -0.04em;
+}
+.dz-badge {
+  font:
+    500 11px/20px -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  border-radius: 20px;
+  color: var(--dither-mint);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  padding: 0 7px;
+}
+.dz-badge.low {
+  color: #ff87ae;
+}
+.dz-small,
+.dz-axis,
+.dz-days,
+.dz-foot {
+  color: #9999a5;
+  font-size: 11px;
+}
+.dz-axis,
+.dz-foot {
+  justify-content: space-between;
+  margin-top: 7px;
+}
+.dz-foot {
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.dz canvas {
+  display: block;
+  max-width: 100%;
+}
+.dz-plot {
+  position: relative;
+  margin-top: 12px;
+}
+.dz-limit .dz-plot {
+  margin: 6px -9px 0;
+}
+.dz-meter {
+  padding: 18px 0;
+}
+.dz-heat {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  margin-top: 16px;
+}
+.dz-days {
+  display: grid;
+  align-content: start;
+  font-size: 10px;
+}
+.dz-key {
+  margin-left: auto;
+  gap: 5px;
+}
+.dz-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed #ffffff70;
+  pointer-events: none;
+}
+.dz-cursor span {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  background: #16161e;
+  color: white;
+  border: 1px solid #343441;
+  border-radius: 6px;
+  padding: 3px 6px;
+  white-space: nowrap;
+  font-size: 10px;
+}
+.dz-cursor.flip span {
+  left: auto;
+  right: 4px;
+}
+.dz-plot canvas:focus-visible,
+.dz-map:focus-visible {
+  outline: 1px solid var(--dither-ink);
+}
+@container (width < 350px) {
+  .dz-card {
+    padding: 12px;
+  }
+  .dz-limit {
+    padding-bottom: 0;
+  }
+  .dz-days {
+    font-size: 9px;
+  }
+  .dz-axis,
+  .dz-foot {
+    font-size: 10px;
+  }
+}
+.dz-hours {
+  position: relative;
+  height: 14px;
+}
+.dz-limit .dz-cursor span {
+  font-size: 9px;
+  padding: 2px 3px;
+}

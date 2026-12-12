@@ -9,3 +9,8 @@ A personal workspace for each team member. Four real, independently started term
 5. Put colors, typography, illustration and layout in a separate design directory. Package for Mac, check terminal I/O, tool negotiation and delivery, and document what still requires real OS grants or signing.
 
 Release criteria for wider distribution: test on another Mac, verify both providers on real accounts, approve and revoke macOS permissions, sign with Developer ID and notarize. No shared credentials, remote server or Windows dependency in this build.
+
+## Provider docket
+
+- Gemini Neon — verify the model identifier and account access, then add its model adapter, streaming responses, cancellation and quota display.
+- OpenRouter — add a model picker with explicit routing and cost information. Evaluate direct local inference separately so a user can keep prompts on-device.

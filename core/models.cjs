@@ -24,7 +24,11 @@ function models() {
       levels: (m.supported_reasoning_levels || []).map((l) => l.effort),
     }));
   if (!codex.some((m) => m.id === "gpt-6.3-astra"))
-    codex.unshift({ id: "gpt-6.3-astra", label: "GPT-6.3 Astra", levels: [] });
+    codex.unshift({
+      id: "gpt-6.3-astra",
+      label: "GPT-6.3 Astra",
+      levels: ["low", "medium", "high"],
+    });
   const options =
     load(path.join(home, ".claude.json")).additionalModelOptionsCache || [];
   const defaults = [

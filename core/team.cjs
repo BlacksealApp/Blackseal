@@ -7,7 +7,12 @@ function team(state, jobs, sender, args, notify) {
         name: p.name,
         provider: p.provider,
         model: p.model || "default",
-        project: jobs.get(i)?.cwd || p.cwd || state.cwd,
+        project:
+          (!jobs.get(i)?.advisor && jobs.get(i)?.cwd) ||
+          p.cwd ||
+          (state.focusProject && state.cwd) ||
+          state.brainRoot ||
+          state.cwd,
         running: jobs.has(i),
       })),
     };
@@ -46,7 +51,11 @@ function team(state, jobs, sender, args, notify) {
     to,
     title: "Message for " + state.panes[to].name,
     body: args.message,
-    cwd: jobs.get(sender)?.cwd || state.panes[sender].cwd || state.cwd,
+    cwd:
+      jobs.get(sender)?.cwd ||
+      state.panes[sender].cwd ||
+      state.brainRoot ||
+      state.cwd,
     at: Date.now(),
     read: false,
     agentRead: false,

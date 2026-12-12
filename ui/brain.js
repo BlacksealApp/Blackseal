@@ -2,7 +2,7 @@ function projectPanel() {
   sheet(
     "Projects & connections",
     "folders",
-    '<p>One organization, with a shared focus and optional projects for individual agents. Changing focus affects new sessions. Running agents keep their current folders.</p><button class="outline full" data-act="organization">Organization workspace</button><button class="primary full" id="openDir">Change shared project focus</button><div class="section"><h3>Recent projects</h3></div>' +
+    '<p>Organization uses the shared Brain. Choosing a project changes the shared working folder. Assign an individual project folder when needed. Running agents keep their current folders.</p><button class="outline full" data-act="organization">Organization workspace</button><button class="primary full" id="openDir">Change shared project focus</button><div class="section"><h3>Recent projects</h3></div>' +
       state.projects
         .map(
           (d, i) =>
@@ -225,17 +225,14 @@ async function brainPanel() {
       "Brain",
       "brain-circuit",
       '<div class="brainGrid"><div><canvas id="network"></canvas><div class="row"><button id="pickVault" class="outline">' +
-        (state.vault ? "Change vault" : "Choose Markdown folder") +
+        (state.vault ? "Change shared folder" : "Choose Markdown folder") +
         "</button>" +
         (state.vault
           ? '<button id="vaultShow">Finder</button><button id="reloadBrain">Refresh</button>'
           : "") +
         "</div><p>" +
-        esc(
-          state.vault ||
-            "Choose a dedicated folder. For sync, select the same Syncthing share on each Mac.",
-        ) +
-        '</p><p>Waves are decorative. Lines follow [[note links]]. Select a node to read it. Only notes you save are written to disk.</p></div><div id="editor"></div></div>',
+        esc(state.vault || "The shared Brain is ready for all agents.") +
+        '</p><p>Waves are decorative. Lines follow [[note links]]. Select a node to read it. Notes/ contains reusable notes. Briefs/ contains labeled fresh-chat briefs for individual agents. AGENTS.md explains the convention.</p></div><div id="editor"></div></div>',
     );
     $("#pickVault").onclick = async () => {
       if (dirtyNote && !confirm("Discard unsaved edits?")) return;
@@ -246,7 +243,7 @@ async function brainPanel() {
     drawBrain(notes, note?.name, show);
     if (!state.vault) {
       $("#editor").innerHTML =
-        "<h2>One folder per project</h2><p>Keep decisions, open questions and handoffs in ordinary Markdown files. Add [[links]] to connect ideas. Notes stay out of agent prompts unless you share them.</p>";
+        "<h2>One shared Brain for all models</h2><p>Keep decisions, open questions and handoffs in ordinary Markdown files. Add [[links]] to connect ideas. Agents can find and read relevant notes on demand through the Brain tool.</p>";
       return;
     }
     $("#vaultShow").onclick = () => act("vaultShow");

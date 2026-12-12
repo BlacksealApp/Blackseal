@@ -250,6 +250,7 @@ function catalog(state, jobs, sender, d = dirs()) {
       [
         state.cwd,
         state.organization,
+    state.brainRoot,
         ...state.panes.map((p, i) => jobs.get(i)?.cwd || p.cwd),
         ...(state.projects || []),
       ].filter(Boolean),

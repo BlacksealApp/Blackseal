@@ -59,6 +59,7 @@ let state = {
 };
 if (fs.existsSync(conf)) state = JSON.parse(fs.readFileSync(conf, "utf8"));
 const brain = require("./brain.cjs");
+const workspace = require("./workspace.cjs");
 state.projects ??= [];
 state.vaults ??= {};
 const organization = path.join(data, "Organization");
@@ -66,6 +67,7 @@ fs.mkdirSync(organization, { recursive: true });
 if (!state.cwd || state.cwd === home) state.cwd = organization;
 state.organization = organization;
 for (const p of state.panes) p.cwd ??= "";
+workspace.initialize(state, organization);
 
 function remember() {
   if (state.cwd !== home && state.cwd !== organization)
@@ -121,7 +123,7 @@ function snapshot() {
     ...state,
     locations: roots(),
     github: !!binary("gh"),
-    vault: state.vaults[state.cwd],
+    vault: state.brainRoot,
     models: require("./models.cjs").models(),
     servers: state.servers.map(({ name, source, kind, original }) => ({
       original,
@@ -139,9 +141,13 @@ function snapshot() {
       claude: !!binary("claude"),
       shell: true,
     },
-    running: [...jobs.keys()],
-    agentProjects: state.panes.map(
-      (p, i) => jobs.get(i)?.cwd || p.cwd || state.cwd,
+    running: [...jobs].filter(([, j]) => !j.advisor).map(([i]) => i),
+    advising: [...jobs].filter(([, j]) => j.advisor).map(([i]) => i),
+    chatting: [...jobs].filter(([, j]) => j.chat).map(([i]) => i),
+    agentProjects: state.panes.map((p, i) =>
+      jobs.get(i)?.advisor
+        ? workspace.workingDirectory(state, p)
+        : jobs.get(i)?.cwd || workspace.workingDirectory(state, p),
     ),
     access,
     stats,
@@ -159,7 +165,7 @@ function revoke() {
   sync();
 }
 function control(index, args) {
-  if (!access || access.index !== index || Date.now() >= access.until)
+  if (!workspace.permits(access, index))
     throw Error("Enable Mac control for this terminal in Blackseal.");
   if (busy) throw Error("Wait for the previous accessibility operation.");
   if (!systemPreferences.isTrustedAccessibilityClient(false))
@@ -231,8 +237,32 @@ function mail(from, title, body, files = [], cwd = state.cwd) {
 }
 async function request({ token, name, args }) {
   const entry = [...jobs].find(([, v]) => v.key === token);
-  if (!entry) throw Error("Inactive session");
+  if (!token || !entry) throw Error("Inactive session");
   const [i, j] = entry;
+  if (name === "brain")
+    return brain.tool(state.brainRoot, {
+      ...args,
+      name:
+        args?.name ||
+        (args?.action === "brief" ? "Briefs/Agent " + (i + 1) : undefined),
+    });
+  if (name === "team" && args?.action === "consult") {
+    return require("./consult.cjs").consult({
+      state,
+      jobs,
+      sender: i,
+      to: args.to,
+      message: args.message,
+      binary,
+      env: j.env,
+      cwd: advisorDir,
+      servers: discover(),
+      status(value) {
+        emit("chat", { i, kind: "activity", value });
+        sync();
+      },
+    });
+  }
   if (name === "team")
     return require("./team.cjs").team(state, jobs, i, args, sync);
   if (name === "conversations") {
@@ -293,8 +323,7 @@ async function request({ token, name, args }) {
       if (
         answer.response !== 1 ||
         jobs.get(i) !== j ||
-        access?.index !== i ||
-        access.until <= Date.now()
+        !workspace.permits(access, i)
       )
         throw Error("Result withheld by Blackseal.");
     }
@@ -319,7 +348,7 @@ function listen() {
   broker = net.createServer((s) => {
     s.setEncoding("utf8");
     s.on("error", () => {});
-    s.setTimeout(30000, () => s.destroy());
+    s.setTimeout(90000, () => s.destroy());
     let buf = "",
       done = false;
     s.on("data", async (chunk) => {
@@ -397,10 +426,21 @@ function readClaudeLimits() {
     return null;
   }
 }
-function start(i, cols, rows) {
+const advisorDir = fs.mkdtempSync(path.join(temp, "advisor-"));
+const trends = require("./trends.cjs");
+const limitsLog = trends.limitLog(path.join(data, "limit-history.json"));
+let scan,
+  scanned = 0;
+const chats = new Map();
+function stopAdvisors() {
+  for (const j of jobs.values()) if (j.advisor) j.term.kill();
+}
+function start(i, cols, rows, chat) {
   const p = state.panes[i];
-  if (!p || jobs.has(i)) throw Error("Terminal already running.");
-  const cwd = fs.realpathSync(p.cwd || state.cwd);
+  if (jobs.get(i)?.advisor)
+    throw Error("This agent is advising Atlas. Your draft is preserved.");
+  if (!p || jobs.has(i)) throw Error("Agent already running.");
+  const cwd = workspace.workingDirectory(state, p);
   const exe =
     p.provider === "shell"
       ? process.env.SHELL || "/bin/zsh"
@@ -435,8 +475,10 @@ function start(i, cols, rows) {
     p.model,
     cfg,
     p.effort,
-    p.provider === "claude" ? claudeStatusLine() : undefined,
+    !chat && p.provider === "claude" ? claudeStatusLine() : undefined,
   );
+  if (p.provider !== "shell" && cwd !== state.brainRoot)
+    args.push("--add-dir", state.brainRoot);
   const childEnv = {
     ...process.env,
     ...env,
@@ -455,6 +497,57 @@ function start(i, cols, rows) {
     "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
   ])
     delete childEnv[k];
+  if (chat) {
+    if (chat.fast === true) {
+      if (p.provider === "claude")
+        args.push("--settings", JSON.stringify({ fastMode: true }));
+      else args.push("-c", 'service_tier="fast"');
+    }
+    const job = {
+      key,
+      cfg,
+      cwd,
+      provider: p.provider,
+      chat: true,
+      env: childEnv,
+    };
+    const identity = JSON.stringify([i, cwd, p.provider, p.model, chat.thread]);
+    const cleanup = () => {
+      if (i === 0) stopAdvisors();
+      for (const file of [ticket, cfg]) fs.rmSync(file, { force: true });
+      jobs.delete(i);
+    };
+    try {
+      job.term = require("./chat.cjs").run({
+        exe,
+        provider: p.provider,
+        args,
+        cwd,
+        env: childEnv,
+        session: chat.fresh ? undefined : chats.get(identity),
+        images: chat.images,
+        text: chat.text,
+        notify(kind, value) {
+          if (kind === "session") chats.set(identity, value);
+          else emit("chat", { i, kind, value });
+        },
+        finish(stopped) {
+          cleanup();
+          emit("chat", { i, kind: "done", stopped });
+          // A chat process ends after each reply; the time-limited grant belongs to the pane.
+          // Keep it until expiry or explicit revocation, including across fresh chats.
+          sync();
+        },
+      });
+      if (chat.fresh) chats.delete(identity);
+      jobs.set(i, job);
+      sync();
+    } catch (e) {
+      cleanup();
+      throw e;
+    }
+    return;
+  }
   const term = pty.spawn(exe, args, {
     name: "xterm-256color",
     cols,
@@ -470,7 +563,7 @@ function start(i, cols, rows) {
     fs.rmSync(cfg, { force: true });
     if (jobs.get(i) !== job) return;
     jobs.delete(i);
-    if (access?.index === i) revoke();
+    if (access?.scope !== "organization" && access?.index === i) revoke();
     emit("exit", { i, exitCode });
     sync();
   });
@@ -504,31 +597,78 @@ function configureServer(x) {
   }
   state.servers.push(entry);
 }
+// Files inside the project are referenced in place; anything else is copied into a private uploads folder.
+function adopt(sources, blobs, root) {
+  const cwd = fs.realpathSync(root);
+  const files = [];
+  let destination;
+  const into = (name) => {
+    destination ??= fs.mkdtempSync(path.join(cwd, "uploads-"));
+    const safe =
+      path
+        .basename(name)
+        .replace(/[^\w.\- ]+/g, "_")
+        .slice(-80) || "file";
+    return path.join(destination, files.length + "-" + safe);
+  };
+  for (const file of sources) {
+    const source = fs.realpathSync(file);
+    if (!fs.statSync(source).isFile())
+      throw Error("Folders can't be attached. Choose files.");
+    if (source.startsWith(cwd + path.sep)) {
+      files.push(source);
+      continue;
+    }
+    const copy = into(source);
+    fs.copyFileSync(source, copy, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(copy, 0o600);
+    files.push(copy);
+  }
+  for (const b of blobs) {
+    const copy = into(b.name);
+    fs.writeFileSync(copy, b.data, { flag: "wx", mode: 0o600 });
+    files.push(copy);
+  }
+  return files;
+}
 async function handle(e, op, x = {}) {
   if (e.sender !== win.webContents) throw Error("Unknown window");
   const i = x.i,
     p = state.panes[i],
     j = jobs.get(i);
   switch (op) {
+    case "trends":
+      if (!scan || Date.now() - scanned > 300000) {
+        scanned = Date.now();
+        scan = trends.scan({ days: 28 }).catch((error) => {
+          scan = null;
+          throw error;
+        });
+      }
+      return trends.summarize(await scan, limitsLog.rows(), stats);
     case "read":
       return snapshot();
+    case "brief":
+      if (!p) throw Error("Choose an agent.");
+      return brain.tool(state.brainRoot, {
+        action: "brief",
+        name: "Briefs/Agent " + (i + 1),
+      });
     case "notes":
-      return brain.load(state.vaults[state.cwd]);
+      return brain.load(state.brainRoot);
     case "note":
-      brain.write(state.vaults[state.cwd], x);
-      return brain.load(state.vaults[state.cwd]);
+      brain.write(state.brainRoot, x);
+      return brain.load(state.brainRoot);
     case "vault": {
       const r = await dialog.showOpenDialog(win, {
-        title: "Choose a dedicated Markdown folder for this project",
+        title: "Choose the shared Brain folder for all agents",
         properties: ["openDirectory", "createDirectory"],
       });
-      if (!r.canceled)
-        state.vaults[state.cwd] = fs.realpathSync(r.filePaths[0]);
+      if (!r.canceled) state.brainRoot = fs.realpathSync(r.filePaths[0]);
       break;
     }
     case "vaultShow":
-      if (state.vaults[state.cwd])
-        await shell.openPath(state.vaults[state.cwd]);
+      if (state.brainRoot) await shell.openPath(state.brainRoot);
       return;
     case "repos": {
       if (!binary("gh")) throw Error("GitHub CLI missing");
@@ -578,6 +718,7 @@ async function handle(e, op, x = {}) {
           "GitHub clone failed. Check authentication and folder permissions.",
         );
       }
+      state.focusProject = true;
       state.cwd = dest;
       break;
     }
@@ -587,9 +728,11 @@ async function handle(e, op, x = {}) {
         !fs.statSync(x.path).isDirectory()
       )
         throw Error("Choose an existing project.");
+      state.focusProject = true;
       state.cwd = x.path;
       break;
     case "organization":
+      state.focusProject = false;
       state.cwd = organization;
       break;
     case "agentProject": {
@@ -600,7 +743,7 @@ async function handle(e, op, x = {}) {
       }
       const r = await dialog.showOpenDialog(win, {
         title: "Choose this agent's project",
-        defaultPath: p.cwd || state.cwd,
+        defaultPath: workspace.workingDirectory(state, p),
         properties: ["openDirectory", "createDirectory"],
       });
       if (!r.canceled) {
@@ -617,15 +760,81 @@ async function handle(e, op, x = {}) {
         defaultPath: roots()[x.location]?.[1],
         properties: ["openDirectory", "createDirectory"],
       });
-      if (!r.canceled) state.cwd = r.filePaths[0];
+      if (!r.canceled) {
+        state.focusProject = true;
+        state.cwd = r.filePaths[0];
+      }
       break;
+    }
+    case "chatFiles": {
+      const picked = await dialog.showOpenDialog(win, {
+        title: "Attach files",
+        message:
+          "Files outside this project will be copied into its uploads folder.",
+        properties: ["openFile", "multiSelections"],
+      });
+      if (picked.canceled || !p) return [];
+      return adopt(picked.filePaths, [], workspace.workingDirectory(state, p));
+    }
+    case "chatDrop": {
+      // Dragged or pasted files: paths when Finder backs them, bytes otherwise (clipboard screenshots).
+      if (!p) return [];
+      const paths = Array.isArray(x.paths) ? x.paths : [],
+        blobs = Array.isArray(x.blobs) ? x.blobs : [];
+      if (paths.length + blobs.length > 20)
+        throw Error("Attach up to 20 files at once.");
+      if (!paths.every((f) => typeof f === "string" && path.isAbsolute(f)))
+        throw Error("Choose a regular file.");
+      for (const b of blobs)
+        if (
+          !(b?.data instanceof Uint8Array) ||
+          b.data.length > 50e6 ||
+          typeof b.name !== "string"
+        )
+          throw Error("Files must be under 50 MB.");
+      return adopt(paths, blobs, workspace.workingDirectory(state, p));
+    }
+    case "consults":
+      state.consults = x.enabled === true;
+      if (!state.consults) stopAdvisors();
+      break;
+    case "chat": {
+      if (
+        !Number.isInteger(i) ||
+        !Number.isSafeInteger(x.thread) ||
+        !p ||
+        p.provider === "shell" ||
+        typeof x.text !== "string" ||
+        !x.text.trim() ||
+        x.text.length > 100000
+      )
+        throw Error("Enter a message up to 100,000 characters.");
+      if (
+        x.cwd !== workspace.workingDirectory(state, p) ||
+        x.provider !== p.provider ||
+        x.model !== p.model
+      )
+        throw Error(
+          "Project or model changed. Review the message before sending.",
+        );
+      x.images = (Array.isArray(x.images) ? x.images : [])
+        .slice(0, 10)
+        .filter(
+          (f) =>
+            typeof f === "string" &&
+            /\.(png|jpe?g|gif|webp)$/i.test(f) &&
+            fs.existsSync(f),
+        );
+      start(i, 0, 0, x);
+      return;
     }
     case "start":
       start(i, x.cols, x.rows);
       return;
     case "stop":
+      if (i === 0) stopAdvisors();
       if (j) {
-        if (access?.index === i) revoke();
+        if (access?.scope !== "organization" && access?.index === i) revoke();
         j.term.kill();
       }
       return;
@@ -667,14 +876,18 @@ async function handle(e, op, x = {}) {
       );
       return;
     case "grant":
-      if (!j || j.provider === "shell")
+      if (!x.all && (!p || p.provider === "shell"))
         throw Error("Start a Claude or Codex terminal first.");
       if (!systemPreferences.isTrustedAccessibilityClient(false))
         throw Error("Enable Accessibility for Blackseal first.");
       if (!globalShortcut.isRegistered("CommandOrControl+Shift+Escape"))
         throw Error("Emergency shortcut unavailable. Check system shortcuts.");
       revoke();
-      access = { index: i, until: Date.now() + 600000 };
+      access = {
+        index: x.all ? null : i,
+        scope: x.all ? "organization" : "pane",
+        until: Date.now() + 600000,
+      };
       expiry = setTimeout(revoke, 600000);
       sync();
       return;
@@ -708,8 +921,8 @@ function create() {
   win = new BrowserWindow({
     width: 1480,
     height: 960,
-    minWidth: 960,
-    minHeight: 680,
+    minWidth: 860,
+    minHeight: 580,
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 20, y: 22 },
     backgroundColor: "#111113",
@@ -744,11 +957,11 @@ else
     globalShortcut.register("CommandOrControl+Shift+Escape", revoke);
     ipcMain.handle("action", handle);
     ipcMain.on("write", (e, i, s) => {
-      if (e.sender === win.webContents) jobs.get(i)?.term.write(s);
+      if (e.sender === win.webContents) jobs.get(i)?.term.write?.(s);
     });
     ipcMain.on("resize", (e, i, c, r) => {
       if (e.sender === win.webContents && c > 1 && r > 1)
-        jobs.get(i)?.term.resize(c, r);
+        jobs.get(i)?.term.resize?.(c, r);
     });
     const ledger = meter(
       () => {},
@@ -756,6 +969,10 @@ else
         const limits = readClaudeLimits();
         if (limits) v.claude.limits = limits;
         stats = v;
+        try {
+          limitsLog.record(v);
+          limitsLog.save();
+        } catch {}
         emit("usage", stats);
       },
     );
