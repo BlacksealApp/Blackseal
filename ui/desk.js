@@ -60,6 +60,8 @@ function fit(i) {
 function build() {
   $("#topnav").innerHTML = [
     ["home", "Workspace", "panels-top-left"],
+    ["projects", "Projects & connections", "folders"],
+    ["brain", "Brain", "brain-circuit"],
     ["mail", "Mailroom", "inbox"],
     ["usage", "Usage", "chart-no-axes-combined"],
     ["servers", "MCP servers", "blocks"],
@@ -140,6 +142,46 @@ function terminal(i) {
   s.fit = new FitAddon.FitAddon();
   t.loadAddon(s.fit);
   t.open(s.host);
+  s.ask = false;
+  s.lastQuestion = "";
+  t.onWriteParsed(() => {
+    clearTimeout(s.promptTimer);
+    s.promptTimer = setTimeout(() => {
+      if (s.term !== t || !state.running.includes(i)) return;
+      const b = t.buffer.active;
+      const tail = Array.from(
+        { length: Math.min(t.rows, 14) },
+        (_, n) =>
+          b
+            .getLine(Math.max(0, b.baseY + b.cursorY - n))
+            ?.translateToString(true)
+            .trim() || "",
+      );
+      const line = tail.find(
+        (l) =>
+          l.length > 4 &&
+          /([?？]$|\[y\/n\]|would you like to|do you want to|allow once|enter to confirm|choose an option|approve this)/i.test(
+            l,
+          ) &&
+          !/^[$>›❯]/.test(l),
+      );
+      if (!line) s.lastQuestion = "";
+      const ask = !!line && line !== s.lastQuestion;
+      if (ask !== s.ask) {
+        s.ask = ask;
+        s.question = line;
+        render();
+      }
+    }, 350);
+  });
+  t.onData((d) => {
+    if (s.ask && /[\r\x1b]/.test(d)) {
+      s.lastQuestion = s.question;
+      s.ask = false;
+      render();
+    }
+  });
+
   s.fit.fit();
   t.onData((data) => api.write(i, data));
   t.attachCustomKeyEventHandler(
@@ -191,6 +233,16 @@ function render() {
   if (state.access)
     $("#activeControl").textContent =
       "Stop control · " + state.panes[state.access.index].name;
+  const waiting = slots.filter((q, i) => q.ask && state.running.includes(i));
+  $("#attention").hidden = !waiting.length;
+  $("#attention").textContent = waiting.length + " awaiting input";
+  $("#attention").onclick = () => {
+    const n = slots.indexOf(waiting[0]);
+    if (n >= 0) {
+      if (focus !== n) zoom(n);
+      slots[n].term.focus();
+    }
+  };
   usageBar();
   state.panes.forEach((p, i) => {
     const s = slots[i],
@@ -198,6 +250,7 @@ function render() {
       name = label[p.provider],
       expanded = focus === i;
     s.el.classList.toggle("live", live);
+    s.el.classList.toggle("asking", live && !!s.ask);
     s.head.innerHTML =
       '<span class="number">0' +
       (i + 1) +
@@ -209,7 +262,7 @@ function render() {
       esc(name) +
       icon("chevron-down") +
       '</button><div class="space"></div><span class="status"><span class="dot"></span>' +
-      (live ? "Live" : "Idle") +
+      (live ? (s.ask ? "QUESTION" : "Live") : "Idle") +
       "</span>" +
       (live ? btn("stop:" + i, "End session", "square", "danger") : "") +
       btn(
@@ -224,7 +277,9 @@ function render() {
         esc(name) +
         "</h2><small>" +
         esc(
-          p.model || (p.provider === "shell" ? "Login shell" : "Default model"),
+          (p.model ||
+            (p.provider === "shell" ? "Login shell" : "Default model")) +
+            (p.effort ? " · " + p.effort : ""),
         ) +
         " · " +
         (p.provider === "shell" ? "Local" : 1 + p.enabled.length + " MCP") +
@@ -249,6 +304,8 @@ function render() {
   paint();
 }
 function close() {
+  if (dirtyNote && !confirm("Discard unsaved note edits?")) return;
+  dirtyNote = false;
   page = "";
   drawer.hidden = true;
   $("#backdrop").hidden = true;
@@ -285,6 +342,14 @@ function choose(o, values) {
     .join("");
 }
 function openPage(key) {
+  if (key === "projects") {
+    page = key;
+    return projectPanel();
+  }
+  if (key === "brain") {
+    page = key;
+    return brainPanel();
+  }
   page = key;
   const [name, id] = key.split(":"),
     i = Number(id),
@@ -293,33 +358,63 @@ function openPage(key) {
     sheet(
       "Terminal 0" + (i + 1),
       "sliders-horizontal",
-      '<p>Each pane runs its own interactive session in the workspace folder.</p><label>Name</label><input id="alias" maxlength="24" value="' +
+      '<p>The pane name is your own label. Provider and model choose what runs here.</p><label>Name</label><input id="alias" maxlength="24" value="' +
         esc(p.name) +
         '"><label>Provider</label><select id="provider">' +
         choose(p.provider, Object.entries(label)) +
-        '</select><label>Model</label><input id="model" placeholder="Provider default" value="' +
-        esc(p.model) +
-        '"><p id="hint"></p><button class="primary full" data-act="save:' +
+        '</select><div id="inference"><label for="model">Model</label><select id="model"></select><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p><button class="primary full" data-act="save:' +
         i +
         '" ' +
         (state.running.includes(i) ? "disabled" : "") +
         '>Save terminal</button><button class="outline full" data-act="servers">Manage MCP servers</button>',
     );
-    const hint = () => {
+    const provider = $("#provider"),
+      model = $("#model"),
+      effort = $("#effort");
+    function updateLevels() {
+      const choice = state.models[provider.value].find(
+        (m) => m.id === model.value,
+      );
+      const levels = ["", ...(choice?.levels || [])];
+      effort.max = levels.length - 1;
+      effort.disabled = levels.length === 1;
+      effort.value =
+        model.value === p.model ? Math.max(0, levels.indexOf(p.effort)) : 0;
+      effort.oninput = () => {
+        effort.dataset.level = levels[Number(effort.value)] || "";
+        $("#level").textContent = effort.dataset.level || "Default";
+        effort.setAttribute("aria-valuetext", $("#level").textContent);
+      };
+      effort.oninput();
+    }
+    function populate() {
+      const key = provider.value,
+        saved = key === p.provider ? p.model : "";
+      const options = state.models[key].map((m) => [m.id, m.label]);
+      if (saved && !options.some((o) => o[0] === saved))
+        options.push([saved, saved + " (saved)"]);
+      model.innerHTML = choose(saved, [["", "Provider default"], ...options]);
+      $("#inference").hidden = key === "shell";
       $("#hint").textContent = state.running.includes(i)
-        ? "End this session to change its settings."
-        : !state.installed[$("#provider").value]
-          ? "CLI missing. Install and sign in on this Mac."
-          : "Leave blank for your CLI default, or enter a model ID.";
-    };
-    $("#provider").onchange = () => {
-      $("#model").value = "";
-      hint();
-    };
-    hint();
+        ? "End this session to change settings."
+        : !state.installed[key]
+          ? "CLI missing. Install and sign in first."
+          : key === "claude"
+            ? "Claude aliases and local options. Availability and effort depend on your plan and model."
+            : key === "codex"
+              ? "From your local Codex catalog. Choose a model to adjust effort."
+              : "";
+      updateLevels();
+    }
+    provider.onchange = populate;
+    model.onchange = updateLevels;
+    populate();
   } else if (name === "servers") {
     const add = state.available.filter(
-      (d) => !state.servers.some((s) => s.name === d.name),
+      (d) =>
+        !state.servers.some(
+          (s) => (s.original || s.name) === d.name && s.source === d.source,
+        ),
     );
     sheet(
       "MCP servers",
@@ -398,7 +493,7 @@ function openPage(key) {
     sheet(
       "Mailroom",
       "inbox",
-      '<p>Local project replies and delivered files. Replies are matched by provider and folder, including other sessions in that folder.</p><input id="query" style="margin-top:16px" placeholder="Search deliveries"><div id="letters"></div>',
+      '<p>New deliveries stay in memory until quit. Files link to the originals. Ask your agent to use Blackseal deliver.</p><input id="query" style="margin-top:16px" placeholder="Search deliveries"><div id="letters"></div>',
     );
     const letters = () => {
       $("#letters").innerHTML =
@@ -537,7 +632,7 @@ function openPage(key) {
         (state.trusted
           ? "Permission granted on this Mac."
           : "Allow Blackseal in Privacy & Security, then return here.") +
-        '</p><button data-act="permissions">Open System Settings</button></div><h3>Grant for 10 minutes</h3><p>This allows the selected agent to read and change other apps, including private content. Grant only to a trusted session. Press ⌘⇧Esc to revoke.</p>' +
+        '</p><button data-act="permissions">Open System Settings</button></div><h3>Grant for 10 minutes</h3><p>Your CLI can send app text to its cloud provider. Blackseal asks before returning inspected content. Approved actions can change other apps. Grant only to a trusted session. Press ⌘⇧Esc to revoke.</p>' +
         state.panes
           .map(
             (q, k) =>
@@ -564,7 +659,7 @@ function openPage(key) {
     sheet(
       "Workspace settings",
       "settings-2",
-      "<h3>Project folder</h3><p>" +
+      '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
         '</p><button class="outline full" data-act="folder">Change folder</button><div class="section"><h3>Local providers</h3></div>' +
         ["codex", "claude"]
@@ -598,6 +693,8 @@ function openPage(key) {
       "command",
       [
         ["home", "Show workspace"],
+        ["projects", "Projects & connections"],
+        ["brain", "Brain"],
         ["folder", "Choose project"],
         ["servers", "Manage MCP servers"],
         ["control", "Mac control"],
@@ -657,6 +754,7 @@ async function dispatch(key) {
         i,
         name: $("#alias").value,
         model: $("#model").value,
+        effort: $("#effort").dataset.level,
         provider: $("#provider").value,
       });
       return close();
@@ -720,7 +818,7 @@ document.addEventListener("click", (e) => {
   if (b) dispatch(b.dataset.act).catch(() => {});
 });
 for (const [selector, action] of Object.entries({
-  "#folder": "folder",
+  "#folder": "projects",
   "#tools": "servers",
   "#mail": "mail",
   "#usage": "usage",
@@ -733,7 +831,7 @@ document.addEventListener(
   "keydown",
   (e) => {
     if (e.key === "Escape" && page) close();
-    if (!e.metaKey) return;
+    if (!e.metaKey || dirtyNote) return;
     const cmd = {
       k: "commands",
       i: "mail",

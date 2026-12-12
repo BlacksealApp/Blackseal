@@ -651,3 +651,74 @@ select {
     font-size: 19px;
   }
 }
+#effort {
+  accent-color: var(--gold);
+  padding: 0;
+  margin: 0 0 16px;
+  cursor: pointer;
+}
+#hint {
+  margin-top: 12px;
+}
+aside:has(.brainGrid) {
+  width: min(1120px, 96vw);
+}
+.brainGrid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 22px;
+}
+.brainGrid > div {
+  min-width: 0;
+}
+.brainGrid p {
+  margin: 12px 0;
+  font-size: 12px;
+}
+#network {
+  width: 100%;
+  height: clamp(310px, 55vh, 600px);
+  border: 1px solid #44374e;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 40% 50%, #251a3a, #101016 74%);
+  margin-bottom: 12px;
+}
+#editor textarea {
+  height: 35vh;
+  margin: 10px 0;
+  line-height: 1.65;
+}
+#noteList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 135px;
+  overflow: auto;
+  margin: 10px 0;
+}
+#noteList button {
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+section.asking {
+  border-color: #edba6f;
+  box-shadow: 0 0 18px #e9ad5424;
+}
+.asking .paneHead {
+  background: linear-gradient(100deg, #392819, #211e1c);
+}
+.asking .status,
+#attention {
+  color: #ffcd78;
+  background: #f2bc5818;
+  padding: 4px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.06em;
+  font-weight: 800;
+}
+.asking .dot {
+  background: #ffcd78;
+  box-shadow: 0 0 10px #ffbd62;
+}

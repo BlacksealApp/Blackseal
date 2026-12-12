@@ -85,7 +85,7 @@ function inline(x) {
     );
   return JSON.stringify(x);
 }
-function launch(provider, servers, enabled, bridge, model, configFile) {
+function launch(provider, servers, enabled, bridge, model, configFile, effort) {
   const args = [],
     env = {};
   if (provider === "shell") return { args: ["-l"], env };
@@ -94,12 +94,17 @@ function launch(provider, servers, enabled, bridge, model, configFile) {
   for (const s of servers)
     if (enabled.includes(s.name)) {
       const config = s.source
-        ? native.find((d) => d.name === s.name && d.provider === s.source)
-            ?.config
+        ? native.find(
+            (d) => d.name === (s.original || s.name) && d.provider === s.source,
+          )?.config
         : s.config;
       if (!config) throw Error("Missing MCP configuration for " + s.name);
       selected[s.name] = valid(config);
     }
+  if (effort) {
+    if (provider === "claude") args.push("--effort", effort);
+    else args.push("-c", "model_reasoning_effort=" + JSON.stringify(effort));
+  }
   if (model) args.push("--model", model);
   if (provider === "claude") {
     const mcpServers = {};

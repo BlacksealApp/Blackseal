@@ -10,6 +10,7 @@ fs.writeFileSync(
   path.join(folder, "workspace.json"),
   JSON.stringify({
     cwd: folder,
+    vaults: { [folder]: folder },
     servers: [],
     mail: [],
     panes: Array.from({ length: 4 }, (_, i) => ({
@@ -45,9 +46,36 @@ app
       ),
       true,
     );
+    await js("api.write(0, \"echo 'Continue with this change?'\\r\")");
+    await delay(700);
+    assert.equal(
+      await js("document.querySelector('.asking .status')?.textContent"),
+      "QUESTION",
+    );
+    assert.equal(await js("$('#attention').hidden"), false);
+    await js("slots[0].term.input('\\r')");
+    await delay(500);
+    assert.equal(await js("$('#attention').hidden"), true);
+    console.log("PASS: question highlight and keyboard dismissal");
     await js(
       "openPage('servers');openPage('mail');openPage('usage');openPage('control');close()",
     );
+    await js(
+      "openPage('projects'); openPage('edit:1'); $('#provider').value='claude'; $('#provider').onchange(); $('#model').value='opus'; $('#model').onchange()",
+    );
+    assert.equal(await js("document.querySelector('#effort').max"), "5");
+    await js("close();openPage('brain')");
+    await delay(300);
+    assert.equal(await js("!!document.querySelector('#network')"), true);
+    await js(
+      "document.querySelector('#noteName').value='Brief';document.querySelector('#noteText').value='[[Notes]]';document.querySelector('#saveNote').click()",
+    );
+    await delay(250);
+    assert.equal(
+      fs.readFileSync(path.join(folder, "Brief.md"), "utf8"),
+      "[[Notes]]",
+    );
+    console.log("PASS: model picker, effort slider, Brain and saved Markdown");
     console.log(
       "PASS: four interactive shells, terminal output and all drawers",
     );

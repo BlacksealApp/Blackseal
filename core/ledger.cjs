@@ -37,8 +37,6 @@ function meter(deliver, notify) {
     if (provider === "codex") {
       const p = d.payload || {};
       if (d.type !== "event_msg") return;
-      if (p.type === "task_complete" && p.last_agent_message && c.cwd)
-        deliver("Codex", p.last_agent_message, c.cwd);
       if (p.type !== "token_count") return;
       if (p.rate_limits?.primary)
         bucket.limits = {
@@ -64,14 +62,6 @@ function meter(deliver, notify) {
         (u.cache_creation_input_tokens || 0);
       bucket.cached += u.cache_read_input_tokens || 0;
       bucket.output += u.output_tokens || 0;
-      const body = Array.isArray(m.content)
-        ? m.content
-            .filter((x) => x.type === "text")
-            .map((x) => x.text)
-            .join("\n")
-        : "";
-      if (body && m.stop_reason === "end_turn" && d.cwd && !d.isSidechain)
-        deliver("Claude", body, d.cwd);
     }
     bucket.calls++;
   }

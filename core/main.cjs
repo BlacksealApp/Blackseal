@@ -57,8 +57,42 @@ let state = {
   mail: [],
 };
 if (fs.existsSync(conf)) state = JSON.parse(fs.readFileSync(conf, "utf8"));
+const brain = require("./brain.cjs");
+state.projects ??= [];
+state.vaults ??= {};
+function remember() {
+  if (state.cwd !== home)
+    state.projects = [
+      state.cwd,
+      ...state.projects.filter((d) => d !== state.cwd),
+    ].slice(0, 24);
+}
+remember();
+function roots() {
+  const locations = [
+    [
+      "iCloud Drive",
+      path.join(home, "Library/Mobile Documents/com~apple~CloudDocs"),
+    ],
+  ];
+  const clouds = path.join(home, "Library/CloudStorage");
+  try {
+    for (const n of fs.readdirSync(clouds))
+      if (!n.startsWith(".")) locations.push([n, path.join(clouds, n)]);
+  } catch {}
+  return locations.filter(([, d]) => fs.existsSync(d));
+}
+const legacyMail = state.mail || [];
+state.mail = [...legacyMail];
 function save() {
-  fs.writeFileSync(conf + ".tmp", JSON.stringify(state), { mode: 0o600 });
+  fs.writeFileSync(
+    conf + ".tmp",
+    JSON.stringify({
+      ...state,
+      mail: legacyMail.filter((old) => state.mail.some((m) => m.id === old.id)),
+    }),
+    { mode: 0o600 },
+  );
   fs.renameSync(conf + ".tmp", conf);
 }
 const jobs = new Map(),
@@ -78,7 +112,12 @@ function snapshot() {
   const native = discover();
   return {
     ...state,
-    servers: state.servers.map(({ name, source, kind }) => ({
+    locations: roots(),
+    github: !!binary("gh"),
+    vault: state.vaults[state.cwd],
+    models: require("./models.cjs").models(),
+    servers: state.servers.map(({ name, source, kind, original }) => ({
+      original,
       name,
       source,
       kind,
@@ -176,6 +215,7 @@ function mail(from, title, body, files = [], cwd = state.cwd) {
     read: false,
   };
   state.mail.unshift(msg);
+  remember();
   save();
   sync();
 }
@@ -183,7 +223,34 @@ async function request({ token, name, args }) {
   const entry = [...jobs].find(([, v]) => v.key === token);
   if (!entry) throw Error("Inactive session");
   const [i, j] = entry;
-  if (name === "desktop") return control(i, args);
+  if (name === "desktop") {
+    const result = await control(i, args);
+    if (["apps", "inspect"].includes(args.action)) {
+      const preview = JSON.stringify(result);
+      if (preview.length > 12000)
+        throw Error(
+          "Narrow the filter to return fewer than 12,000 characters for local review.",
+        );
+      const answer = await dialog.showMessageBox(win, {
+        type: "question",
+        buttons: ["Keep private", "Share once"],
+        defaultId: 0,
+        cancelId: 0,
+        message: "Share this Mac data with " + j.provider + "?",
+        detail:
+          "The selected CLI can send this result to its model provider and retain it in session history.\n\n" +
+          preview,
+      });
+      if (
+        answer.response !== 1 ||
+        jobs.get(i) !== j ||
+        access?.index !== i ||
+        access.until <= Date.now()
+      )
+        throw Error("Result withheld by Blackseal.");
+    }
+    return result;
+  }
   if (
     name !== "deliver" ||
     typeof args?.title !== "string" ||
@@ -196,20 +263,7 @@ async function request({ token, name, args }) {
       throw Error("Choose a regular file inside the project.");
     return full;
   });
-  const copies = [];
-  if (files.length) {
-    const dir = path.join(data, "Deliveries", crypto.randomUUID());
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    let total = 0;
-    for (const [n, f] of files.entries()) {
-      total += fs.statSync(f).size;
-      if (total > 512 * 1024 * 1024) throw Error("Delivery exceeds 512 MB.");
-      const target = path.join(dir, n + "-" + path.basename(f));
-      await fs.promises.copyFile(f, target);
-      copies.push(target);
-    }
-  }
-  mail(state.panes[i].name, args.title, args.summary, copies, j.cwd);
+  mail(state.panes[i].name, args.title, args.summary, files, j.cwd);
   return "Delivered to Blackseal.";
 }
 function listen() {
@@ -254,6 +308,7 @@ function start(i, cols, rows) {
     });
     if (!pick) throw Error("Choose a project before starting an agent.");
     state.cwd = pick[0];
+    remember();
     save();
   }
   const cwd = fs.realpathSync(state.cwd);
@@ -290,6 +345,7 @@ function start(i, cols, rows) {
     bridge,
     p.model,
     cfg,
+    p.effort,
   );
   const childEnv = {
     ...process.env,
@@ -333,15 +389,19 @@ function start(i, cols, rows) {
 function configureServer(x) {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(x.name) || x.name === "blackseal")
     throw Error("Use a unique server name with letters, numbers, _ or -.");
+  const original = x.name;
+  if (x.source && state.servers.some((s) => s.name === x.name))
+    x.name += "-" + x.source;
   if (state.servers.some((s) => s.name === x.name))
     throw Error("A server with this name already exists.");
   const entry = { name: x.name };
   if (x.source) {
     const src = discover().find(
-      (d) => d.name === x.name && d.provider === x.source,
+      (d) => d.name === original && d.provider === x.source,
     );
     if (!src) throw Error("Source is no longer available.");
     entry.source = x.source;
+    entry.original = original;
     entry.kind = src.config.url ? "HTTP" : "stdio";
   } else {
     const c = valid(x.config);
@@ -362,10 +422,90 @@ async function handle(e, op, x = {}) {
   switch (op) {
     case "read":
       return snapshot();
+    case "notes":
+      return brain.load(state.vaults[state.cwd]);
+    case "note":
+      brain.write(state.vaults[state.cwd], x);
+      return brain.load(state.vaults[state.cwd]);
+    case "vault": {
+      const r = await dialog.showOpenDialog(win, {
+        title: "Choose a dedicated Markdown folder for this project",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      if (!r.canceled)
+        state.vaults[state.cwd] = fs.realpathSync(r.filePaths[0]);
+      break;
+    }
+    case "vaultShow":
+      if (state.vaults[state.cwd])
+        await shell.openPath(state.vaults[state.cwd]);
+      return;
+    case "repos": {
+      if (!binary("gh")) throw Error("GitHub CLI missing");
+      const exec = require("node:util").promisify(cp.execFile);
+      try {
+        return JSON.parse(
+          (
+            await exec(
+              binary("gh"),
+              [
+                "api",
+                "user/repos?sort=pushed&per_page=60",
+                "--jq",
+                "map(.full_name)",
+              ],
+              { timeout: 15000 },
+            )
+          ).stdout,
+        );
+      } catch {
+        throw Error("Check GitHub CLI sign-in and connectivity.");
+      }
+    }
+    case "clone": {
+      if (
+        jobs.size ||
+        !/^[-.\w]+\/[-.\w]+$/.test(x.repo) ||
+        x.repo.includes("..")
+      )
+        throw Error("Stop terminals and select a repository first.");
+      const r = await dialog.showOpenDialog(win, {
+        title: "Choose parent directory for " + x.repo,
+        properties: ["openDirectory", "createDirectory"],
+      });
+      if (r.canceled) return;
+      const dest = path.join(r.filePaths[0], x.repo.split("/")[1]);
+      if (fs.existsSync(dest))
+        throw Error("Folder already exists. Open it instead.");
+      try {
+        await require("node:util").promisify(cp.execFile)(
+          binary("gh"),
+          ["repo", "clone", x.repo, dest],
+          { env: { ...process.env, PATH: search.join(":") }, timeout: 180000 },
+        );
+      } catch {
+        throw Error(
+          "GitHub clone failed. Check authentication and folder permissions.",
+        );
+      }
+      if (!jobs.size) state.cwd = dest;
+      break;
+    }
+    case "project":
+      if (jobs.size)
+        throw Error("End running sessions before switching projects.");
+      if (
+        !state.projects.includes(x.path) ||
+        !fs.statSync(x.path).isDirectory()
+      )
+        throw Error("Choose an existing project.");
+      state.cwd = x.path;
+      break;
     case "folder": {
       if (jobs.size)
         throw Error("End running sessions before switching projects.");
       const r = await dialog.showOpenDialog(win, {
+        defaultPath: roots()[x.location]?.[1],
         properties: ["openDirectory", "createDirectory"],
       });
       if (!r.canceled) state.cwd = r.filePaths[0];
@@ -387,6 +527,7 @@ async function handle(e, op, x = {}) {
         name: x.name.trim().slice(0, 24) || p.name,
         provider: x.provider,
         model: x.model.trim().slice(0, 100),
+        effort: x.effort || "",
       });
       break;
     case "server":
@@ -444,6 +585,7 @@ async function handle(e, op, x = {}) {
     default:
       throw Error("Unknown operation");
   }
+  remember();
   save();
   sync();
 }
@@ -494,28 +636,7 @@ else
         jobs.get(i)?.term.resize(c, r);
     });
     const ledger = meter(
-      (from, body, cwd) => {
-        if (
-          !jobs.size ||
-          cwd !== state.cwd ||
-          !body.trim() ||
-          !Array.from(jobs.values()).some(
-            (j) => j.provider === from.toLowerCase(),
-          )
-        )
-          return;
-        if (!state.mail.slice(0, 5).some((m) => m.body === body))
-          mail(
-            from,
-            body
-              .trim()
-              .split("\n")[0]
-              .replace(/^[#* ]+/, ""),
-            body,
-            [],
-            cwd,
-          );
-      },
+      () => {},
       (v) => {
         stats = v;
         emit("usage", stats);
