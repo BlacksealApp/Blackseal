@@ -1,0 +1,552 @@
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  shell,
+  globalShortcut,
+  systemPreferences,
+  safeStorage,
+  Menu,
+} = require("electron");
+const fs = require("node:fs"),
+  path = require("node:path"),
+  os = require("node:os"),
+  crypto = require("node:crypto"),
+  net = require("node:net"),
+  cp = require("node:child_process");
+const pty = require("node-pty"),
+  { discover, launch, valid } = require("./providers.cjs"),
+  { meter } = require("./ledger.cjs");
+const base = path.join(__dirname, ".."),
+  home = os.homedir();
+app.setName("Blackseal");
+const data = app.getPath("userData"),
+  conf = path.join(data, "workspace.json");
+fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+const search = [
+  home + "/.local/bin",
+  home + "/.npm-global/bin",
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  ...process.env.PATH.split(":"),
+  "/usr/bin",
+  "/bin",
+];
+function binary(name) {
+  return search
+    .map((d) => path.join(d, name))
+    .find((p) => {
+      try {
+        fs.accessSync(p, fs.constants.X_OK);
+        return fs.statSync(p).isFile();
+      } catch {
+        return false;
+      }
+    });
+}
+let state = {
+  cwd: home,
+  panes: ["codex", "claude", "codex", "claude"].map((provider, i) => ({
+    provider,
+    name: ["Atlas", "Vesper", "Orion", "Lyra"][i],
+    enabled: [],
+    model: "",
+  })),
+  servers: [],
+  mail: [],
+};
+if (fs.existsSync(conf)) state = JSON.parse(fs.readFileSync(conf, "utf8"));
+function save() {
+  fs.writeFileSync(conf + ".tmp", JSON.stringify(state), { mode: 0o600 });
+  fs.renameSync(conf + ".tmp", conf);
+}
+const jobs = new Map(),
+  temp = fs.mkdtempSync("/tmp/bs-"),
+  socket = path.join(temp, "desk.sock");
+let win,
+  broker,
+  stats,
+  access = null,
+  expiry,
+  helper,
+  busy = false;
+const emit = (kind, value) => {
+  if (win && !win.isDestroyed()) win.webContents.send("event", kind, value);
+};
+function snapshot() {
+  const native = discover();
+  return {
+    ...state,
+    servers: state.servers.map(({ name, source, kind }) => ({
+      name,
+      source,
+      kind,
+    })),
+    available: native.map(({ name, provider, config }) => ({
+      name,
+      source: provider,
+      kind: config.url ? "HTTP" : "stdio",
+    })),
+    installed: {
+      codex: !!binary("codex"),
+      claude: !!binary("claude"),
+      shell: true,
+    },
+    running: [...jobs.keys()],
+    access,
+    stats,
+    trusted: systemPreferences.isTrustedAccessibilityClient(false),
+  };
+}
+const sync = () => emit("state", snapshot());
+function revoke() {
+  clearTimeout(expiry);
+  access = null;
+  if (helper) {
+    helper.kill();
+    helper = null;
+  }
+  sync();
+}
+function control(index, args) {
+  if (!access || access.index !== index || Date.now() >= access.until)
+    throw Error("Enable Mac control for this terminal in Blackseal.");
+  if (busy) throw Error("Wait for the previous accessibility operation.");
+  if (!systemPreferences.isTrustedAccessibilityClient(false))
+    throw Error("Accessibility permission required.");
+  if (!helper) {
+    helper = cp.spawn(path.join(base, "build/control"), [], {
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const h = helper;
+    h.on("exit", () => {
+      if (helper === h) helper = null;
+    });
+    h.on("error", () => {
+      if (helper === h) helper = null;
+    });
+    h.stdin.on("error", () => {});
+  }
+  busy = true;
+  return new Promise((resolve, reject) => {
+    const h = helper;
+    let buffer = "";
+    function finish(err, value) {
+      clearTimeout(timer);
+      busy = false;
+      h.stdout.off("data", read);
+      h.off("exit", exit);
+      h.off("error", exit);
+      if (err) reject(Error(err));
+      else resolve(value);
+    }
+    const exit = () => finish("Mac control stopped.");
+    function read(chunk) {
+      buffer += chunk;
+      if (buffer.includes("\n")) {
+        try {
+          const r = JSON.parse(buffer);
+          finish(r.error, r);
+        } catch {
+          finish("Invalid reply from macOS.");
+        }
+      }
+    }
+    const timer = setTimeout(() => {
+      finish("App did not respond.");
+      h.kill();
+    }, 10000);
+    h.stdout.setEncoding("utf8");
+    h.stdout.on("data", read);
+    h.once("exit", exit);
+    h.once("error", exit);
+    h.stdin.write(JSON.stringify(args) + "\n");
+  });
+}
+function mail(from, title, body, files = [], cwd = state.cwd) {
+  const msg = {
+    id: crypto.randomUUID(),
+    from,
+    title: String(title).slice(0, 150),
+    body: String(body).slice(0, 60000),
+    files,
+    cwd,
+    at: Date.now(),
+    read: false,
+  };
+  state.mail.unshift(msg);
+  save();
+  sync();
+}
+async function request({ token, name, args }) {
+  const entry = [...jobs].find(([, v]) => v.key === token);
+  if (!entry) throw Error("Inactive session");
+  const [i, j] = entry;
+  if (name === "desktop") return control(i, args);
+  if (
+    name !== "deliver" ||
+    typeof args?.title !== "string" ||
+    typeof args.summary !== "string"
+  )
+    throw Error("Invalid delivery");
+  const files = (args.files || []).slice(0, 12).map((f) => {
+    const full = fs.realpathSync(path.resolve(j.cwd, f));
+    if (!full.startsWith(j.cwd + path.sep) || !fs.statSync(full).isFile())
+      throw Error("Choose a regular file inside the project.");
+    return full;
+  });
+  const copies = [];
+  if (files.length) {
+    const dir = path.join(data, "Deliveries", crypto.randomUUID());
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    let total = 0;
+    for (const [n, f] of files.entries()) {
+      total += fs.statSync(f).size;
+      if (total > 512 * 1024 * 1024) throw Error("Delivery exceeds 512 MB.");
+      const target = path.join(dir, n + "-" + path.basename(f));
+      await fs.promises.copyFile(f, target);
+      copies.push(target);
+    }
+  }
+  mail(state.panes[i].name, args.title, args.summary, copies, j.cwd);
+  return "Delivered to Blackseal.";
+}
+function listen() {
+  broker = net.createServer((s) => {
+    s.setEncoding("utf8");
+    s.on("error", () => {});
+    s.setTimeout(30000, () => s.destroy());
+    let buf = "",
+      done = false;
+    s.on("data", async (chunk) => {
+      if (done) return;
+      buf += chunk;
+      if (buf.length > 150000) return s.destroy();
+      if (!buf.includes("\n")) return;
+      done = true;
+      try {
+        const result = await request(JSON.parse(buf));
+        s.end(
+          JSON.stringify({
+            content: [{ type: "text", text: JSON.stringify(result) }],
+          }),
+        );
+      } catch (e) {
+        s.end(
+          JSON.stringify({
+            isError: true,
+            content: [{ type: "text", text: e.message }],
+          }),
+        );
+      }
+    });
+  });
+  broker.listen(socket);
+}
+function start(i, cols, rows) {
+  const p = state.panes[i];
+  if (!p || jobs.has(i)) throw Error("Terminal already running.");
+  if (state.cwd === home && p.provider !== "shell") {
+    const pick = dialog.showOpenDialogSync(win, {
+      title: "Choose a project for your terminals",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (!pick) throw Error("Choose a project before starting an agent.");
+    state.cwd = pick[0];
+    save();
+  }
+  const cwd = fs.realpathSync(state.cwd);
+  const exe =
+    p.provider === "shell"
+      ? process.env.SHELL || "/bin/zsh"
+      : binary(p.provider);
+  if (!exe) throw Error("Install " + p.provider + " and sign in first.");
+  const key = crypto.randomBytes(32).toString("hex"),
+    cfg = path.join(temp, key.slice(0, 12) + ".json");
+  const ticket = cfg + ".ticket";
+  fs.writeFileSync(ticket, JSON.stringify({ key, socket }), { mode: 0o600 });
+  const bridge = {
+    command: process.execPath,
+    args: [path.join(__dirname, "bridge.cjs"), ticket],
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  };
+  const servers = state.servers
+    .filter((s) => p.enabled.includes(s.name))
+    .map((s) =>
+      s.source
+        ? s
+        : {
+            ...s,
+            config: JSON.parse(
+              safeStorage.decryptString(Buffer.from(s.sealed, "base64")),
+            ),
+          },
+    );
+  const { args, env } = launch(
+    p.provider,
+    servers,
+    p.enabled,
+    bridge,
+    p.model,
+    cfg,
+  );
+  const childEnv = {
+    ...process.env,
+    ...env,
+    PATH: search.join(":"),
+    TERM: "xterm-256color",
+    COLORTERM: "truecolor",
+    TERM_PROGRAM: "Blackseal",
+  };
+  for (const k of [
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDECODE",
+    "ELECTRON_RUN_AS_NODE",
+    "CODEX_THREAD_ID",
+    "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+  ])
+    delete childEnv[k];
+  const term = pty.spawn(exe, args, {
+    name: "xterm-256color",
+    cols,
+    rows,
+    cwd,
+    env: childEnv,
+  });
+  const job = { term, key, cfg, cwd, provider: p.provider };
+  jobs.set(i, job);
+  term.onData((chunk) => emit("output", { i, chunk }));
+  term.onExit(({ exitCode }) => {
+    fs.rmSync(ticket, { force: true });
+    fs.rmSync(cfg, { force: true });
+    if (jobs.get(i) !== job) return;
+    jobs.delete(i);
+    if (access?.index === i) revoke();
+    emit("exit", { i, exitCode });
+    sync();
+  });
+  sync();
+}
+function configureServer(x) {
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(x.name) || x.name === "blackseal")
+    throw Error("Use a unique server name with letters, numbers, _ or -.");
+  if (state.servers.some((s) => s.name === x.name))
+    throw Error("A server with this name already exists.");
+  const entry = { name: x.name };
+  if (x.source) {
+    const src = discover().find(
+      (d) => d.name === x.name && d.provider === x.source,
+    );
+    if (!src) throw Error("Source is no longer available.");
+    entry.source = x.source;
+    entry.kind = src.config.url ? "HTTP" : "stdio";
+  } else {
+    const c = valid(x.config);
+    if (!safeStorage.isEncryptionAvailable())
+      throw Error("Unlock your Mac Keychain first.");
+    entry.sealed = safeStorage
+      .encryptString(JSON.stringify(c))
+      .toString("base64");
+    entry.kind = c.url ? "HTTP" : "stdio";
+  }
+  state.servers.push(entry);
+}
+async function handle(e, op, x = {}) {
+  if (e.sender !== win.webContents) throw Error("Unknown window");
+  const i = x.i,
+    p = state.panes[i],
+    j = jobs.get(i);
+  switch (op) {
+    case "read":
+      return snapshot();
+    case "folder": {
+      if (jobs.size)
+        throw Error("End running sessions before switching projects.");
+      const r = await dialog.showOpenDialog(win, {
+        properties: ["openDirectory", "createDirectory"],
+      });
+      if (!r.canceled) state.cwd = r.filePaths[0];
+      break;
+    }
+    case "start":
+      start(i, x.cols, x.rows);
+      return;
+    case "stop":
+      if (j) {
+        if (access?.index === i) revoke();
+        j.term.kill();
+      }
+      return;
+    case "configure":
+      if (j || !p || !["codex", "claude", "shell"].includes(x.provider))
+        throw Error("Stop the pane first.");
+      Object.assign(p, {
+        name: x.name.trim().slice(0, 24) || p.name,
+        provider: x.provider,
+        model: x.model.trim().slice(0, 100),
+      });
+      break;
+    case "server":
+      configureServer(x);
+      break;
+    case "removeServer":
+      state.servers = state.servers.filter((s) => s.name !== x.name);
+      for (const q of state.panes)
+        q.enabled = q.enabled.filter((n) => n !== x.name);
+      break;
+    case "toggle":
+      if (!state.servers.some((s) => s.name === x.name) || !p)
+        throw Error("Unknown server");
+      p.enabled = p.enabled.includes(x.name)
+        ? p.enabled.filter((n) => n !== x.name)
+        : [...p.enabled, x.name];
+      break;
+    case "permissions":
+      systemPreferences.isTrustedAccessibilityClient(true);
+      await shell.openExternal(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+      );
+      return;
+    case "grant":
+      if (!j || j.provider === "shell")
+        throw Error("Start a Claude or Codex terminal first.");
+      if (!systemPreferences.isTrustedAccessibilityClient(false))
+        throw Error("Enable Accessibility for Blackseal first.");
+      if (!globalShortcut.isRegistered("CommandOrControl+Shift+Escape"))
+        throw Error("Emergency shortcut unavailable. Check system shortcuts.");
+      revoke();
+      access = { index: i, until: Date.now() + 600000 };
+      expiry = setTimeout(revoke, 600000);
+      sync();
+      return;
+    case "revoke":
+      revoke();
+      return;
+    case "seen": {
+      const m = state.mail.find((m) => m.id === x.id);
+      if (m) m.read = true;
+      break;
+    }
+    case "reveal": {
+      const f = state.mail.find((m) => m.id === x.id)?.files[x.n];
+      if (f) shell.showItemInFolder(f);
+      return;
+    }
+    case "revealFolder":
+      shell.showItemInFolder(state.cwd);
+      return;
+    case "clear":
+      state.mail = state.mail.filter((m) => m.id !== x.id);
+      break;
+    default:
+      throw Error("Unknown operation");
+  }
+  save();
+  sync();
+}
+function create() {
+  win = new BrowserWindow({
+    width: 1480,
+    height: 960,
+    minWidth: 960,
+    minHeight: 680,
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: { x: 20, y: 22 },
+    backgroundColor: "#111113",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e) => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false));
+  win.loadFile(path.join(base, "ui/index.html"));
+  win.on("close", (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+  win.on("focus", sync);
+  win.webContents.on("render-process-gone", revoke);
+}
+let quitting = false;
+if (!app.requestSingleInstanceLock()) app.exit(0);
+else
+  app.whenReady().then(() => {
+    listen();
+    create();
+    app.on("activate", () => win.show());
+    app.on("second-instance", () => win.show());
+    globalShortcut.register("CommandOrControl+Shift+Escape", revoke);
+    ipcMain.handle("action", handle);
+    ipcMain.on("write", (e, i, s) => {
+      if (e.sender === win.webContents) jobs.get(i)?.term.write(s);
+    });
+    ipcMain.on("resize", (e, i, c, r) => {
+      if (e.sender === win.webContents && c > 1 && r > 1)
+        jobs.get(i)?.term.resize(c, r);
+    });
+    const ledger = meter(
+      (from, body, cwd) => {
+        if (
+          !jobs.size ||
+          cwd !== state.cwd ||
+          !body.trim() ||
+          !Array.from(jobs.values()).some(
+            (j) => j.provider === from.toLowerCase(),
+          )
+        )
+          return;
+        if (!state.mail.slice(0, 5).some((m) => m.body === body))
+          mail(
+            from,
+            body
+              .trim()
+              .split("\n")[0]
+              .replace(/^[#* ]+/, ""),
+            body,
+            [],
+            cwd,
+          );
+      },
+      (v) => {
+        stats = v;
+        emit("usage", stats);
+      },
+    );
+    ledger.tick();
+    setInterval(() => ledger.tick(), 4500).unref();
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        {
+          label: "Blackseal",
+          submenu: [{ role: "about" }, { role: "hide" }, { role: "quit" }],
+        },
+        { role: "editMenu" },
+        {
+          label: "View",
+          submenu: [
+            { role: "resetZoom" },
+            { role: "zoomIn" },
+            { role: "zoomOut" },
+            { role: "togglefullscreen" },
+          ],
+        },
+        { role: "windowMenu" },
+      ]),
+    );
+  });
+app.on("before-quit", () => {
+  quitting = true;
+  revoke();
+  for (const j of jobs.values()) j.term.kill();
+  broker?.close();
+  fs.rmSync(temp, { recursive: true, force: true });
+});

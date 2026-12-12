@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'"
+    />
+    <title>Blackseal</title>
+    <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css" />
+    <link rel="stylesheet" href="../design/theme.css" />
+    <script defer src="../node_modules/lucide/dist/umd/lucide.min.js"></script>
+    <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+    <script
+      defer
+      src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"
+    ></script>
+    <script defer src="../design/art.js"></script>
+    <script defer src="desk.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wordmark">
+        <img src="../design/seal.svg" alt="" />Blackseal
+      </div>
+      <button id="folder" title="Choose working folder">
+        <i data-lucide="folder-closed"></i><span></span
+        ><i data-lucide="chevron-down"></i>
+      </button>
+      <div class="space"></div>
+      <button id="activeControl" hidden></button>
+      <button id="usage" title="Usage since launch">
+        <i data-lucide="chart-no-axes-combined"></i><span>Usage</span>
+      </button>
+      <button id="mail" title="Mailroom · ⌘I">
+        <i data-lucide="inbox"></i>Mailroom<b></b>
+      </button>
+    </header>
+    <div id="shell">
+      <nav>
+        <div id="topnav"></div>
+        <div class="space"></div>
+        <div id="bottomnav"></div>
+      </nav>
+      <main>
+        <div class="bar">
+          <h1>Workspace</h1>
+          <span class="divider"></span><span id="count"></span>
+          <div class="space"></div>
+          <button id="view" title="Restore grid">
+            <i data-lucide="grid-2x2"></i></button
+          ><button id="tools"><i data-lucide="blocks"></i>MCP servers</button>
+        </div>
+        <div id="grid">
+          <div id="splitX"></div>
+          <div id="splitY"></div>
+        </div>
+        <footer>
+          <span class="dot"></span><span id="footerState"></span>
+          <div class="space"></div>
+          <span>Focus pane</span><kbd>⌘ 1–4</kbd><span>Commands</span
+          ><kbd>⌘ K</kbd>
+        </footer>
+      </main>
+    </div>
+    <div id="backdrop" hidden></div>
+    <aside hidden></aside>
+    <div id="toast" hidden></div>
+  </body>
+</html>
