@@ -3,7 +3,7 @@
 The launcher is the startup screen. Each name opens or returns to one live terminal. Keep model and folder details in the name’s tooltip and options. Use ⌘0 for the launcher, ⌘G for the grid and ⌘K for the menu.
 
 - `art.js` draws four original geometric marks. Color and silhouette identify a pane. Keep names visible for keyboard and screen-reader navigation.
-- `theme.css` owns layout, the terminal frame, controls and sheets. Only the wordmark uses Jacquard 24. Interface text uses the system sans. Terminal content and code use bundled IBM Plex Mono.
+- `theme.css` owns layout, the terminal frame, controls and sheets. The wordmark and titles use bundled Grenze Gotisch 400 (`--display`). Interface text uses the system sans. Terminal content and code use bundled IBM Plex Mono.
 - `chat.css` styles the optional composer. Keep secondary commands in its overflow menu.
 - `dither.css` handles Usage. Chart data comes from local logs.
 - `ui/desk.js` mounts persistent xterm instances. Preserve their DOM and input handlers when switching views. The terminal owns Escape, control sequences and provider progress.

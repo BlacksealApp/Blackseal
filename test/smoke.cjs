@@ -39,6 +39,13 @@ app
     const js = (source) => wc.executeJavaScript(source);
     await new Promise((r) => wc.once("did-finish-load", r));
     await delay(650);
+    // The bundled display face loads under the page's Content-Security-Policy.
+    assert.equal(
+      await js(
+        "document.fonts.load('400 36px \"Grenze Gotisch\"').then((f) => f.length > 0 && getComputedStyle($('.wordmark')).fontFamily.includes('Grenze Gotisch'))",
+      ),
+      true,
+    );
     assert.equal(await js("document.querySelectorAll('section').length"), 4);
     assert.equal(
       await js(
