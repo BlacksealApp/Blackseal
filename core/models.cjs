@@ -27,16 +27,39 @@ function models() {
     codex.unshift({ id: "gpt-6.3-astra", label: "GPT-6.3 Astra", levels: [] });
   const options =
     load(path.join(home, ".claude.json")).additionalModelOptionsCache || [];
+  const defaults = [
+    ["fable", "Fable 5.2 · latest"],
+    ["opus", "Opus 5.5 · latest"],
+    ["sonnet", "Sonnet 5.5 · latest"],
+    ["haiku", "Haiku 5.5 · latest"],
+  ];
+  const entries = [
+    ...defaults,
+    ...(Array.isArray(options) ? options : [])
+      .filter((o) => o && typeof o.value === "string" && o.value.trim())
+      .map((o) => [
+        o.value,
+        (o.description?.split(" · ")[0] || o.label || o.value) +
+          (o.value.endsWith("[1m]") ? " · 1M context" : ""),
+      ]),
+  ];
   const claude = [
-    ["opus", "Opus"],
-    ["sonnet", "Sonnet"],
-    ["haiku", "Haiku"],
-    ...options.map((o) => [o.value, o.label]),
-  ].map(([id, label]) => ({
-    id,
-    label,
-    levels: id === "haiku" ? [] : ["low", "medium", "high", "xhigh", "max"],
-  }));
+    ...new Map(
+      entries.map(([id, label]) => [
+        id,
+        {
+          id,
+          label,
+          levels:
+            /^(fable|opus|sonnet|haiku)$|^claude-(fable-5|opus-5|sonnet-5|haiku-5-5)/.test(
+              id,
+            )
+              ? ["low", "medium", "high", "xhigh", "max"]
+              : [],
+        },
+      ]),
+    ).values(),
+  ];
   return { codex, claude, shell: [] };
 }
 module.exports = { models };

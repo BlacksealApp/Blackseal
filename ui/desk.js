@@ -405,7 +405,7 @@ function openPage(key) {
         : !state.installed[key]
           ? "CLI missing. Install and sign in first."
           : key === "claude"
-            ? "Claude aliases and local options. Availability and effort depend on your plan and model."
+            ? "Latest Claude aliases and discovered model IDs. Fable may require usage credits. Your Claude account and provider determine access."
             : key === "codex"
               ? "Local Codex catalog plus GPT-6.3 Astra. Other model accepts a model ID. Your CLI checks account access when launched."
               : "";

@@ -524,7 +524,11 @@ async function handle(e, op, x = {}) {
     case "configure":
       if (j || !p || !["codex", "claude", "shell"].includes(x.provider))
         throw Error("Stop the pane first.");
-      if (x.model && !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,99}$/.test(x.model))
+      if (
+        x.model &&
+        (x.model.length > 100 ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[1m\])?$/.test(x.model))
+      )
         throw Error("Enter a valid model ID without spaces.");
       Object.assign(p, {
         name: x.name.trim().slice(0, 24) || p.name,

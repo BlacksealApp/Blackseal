@@ -64,6 +64,12 @@ app
       "openPage('projects'); openPage('edit:1'); $('#provider').value='claude'; $('#provider').onchange(); $('#model').value='opus'; $('#model').onchange()",
     );
     assert.equal(await js("document.querySelector('#effort').max"), "5");
+    assert.equal(
+      await js("[...$('#model').options].some(o=>o.value==='fable')"),
+      true,
+    );
+    await js("$('#model').value='haiku';$('#model').onchange()");
+    assert.equal(await js("$('#effort').disabled"), false);
     await js("$('#provider').value='codex'; $('#provider').onchange()");
     assert.equal(
       await js("[...$('#model').options].some(o=>o.value==='gpt-6.3-astra')"),
@@ -80,6 +86,16 @@ app
       await js("(async()=> (await api.action('read')).panes[1].model)()"),
       "gpt-6.3-astra",
     );
+    await js(
+      "api.action('configure',{i:1,name:'Claude test',provider:'claude',model:'claude-fable-5-2[1m]',effort:'medium'})",
+    );
+    assert.equal(
+      await js("(async()=> (await api.action('read')).panes[1].model)()"),
+      "claude-fable-5-2[1m]",
+    );
+    await js("(async()=>{Object.assign(state,await api.action('read'));openPage('edit:1')})()");
+    assert.equal(await js("$('#model').value"), "claude-fable-5-2[1m]");
+    assert.equal(await js("$('#effort').dataset.level"), "medium");
     await js("close();openPage('brain')");
     await delay(300);
     assert.equal(await js("!!document.querySelector('#network')"), true);
