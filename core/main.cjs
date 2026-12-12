@@ -60,6 +60,9 @@ let state = {
 if (fs.existsSync(conf)) state = JSON.parse(fs.readFileSync(conf, "utf8"));
 const brain = require("./brain.cjs");
 const workspace = require("./workspace.cjs");
+const updater = require("./updater.cjs"),
+  installedBuild = updater.stamp(base);
+let updating = null;
 state.projects ??= [];
 state.vaults ??= {};
 const organization = path.join(data, "Organization");
@@ -155,6 +158,11 @@ function snapshot() {
     ),
     access,
     stats,
+    update: updating,
+    build: installedBuild && {
+      commit: installedBuild.commit,
+      builtAt: installedBuild.builtAt,
+    },
     trusted: systemPreferences.isTrustedAccessibilityClient(false),
   };
 }
@@ -919,6 +927,9 @@ async function handle(e, op, x = {}) {
     case "revealFolder":
       shell.showItemInFolder(state.cwd);
       return;
+    case "update":
+      checkForUpdates().catch(() => progress(null));
+      return;
     case "clear":
       state.mail = state.mail.filter((m) => m.id !== x.id);
       break;
@@ -928,6 +939,143 @@ async function handle(e, op, x = {}) {
   remember();
   save();
   sync();
+}
+// Check for updates: pull the source checkout, build and check in temporary storage,
+// then quit so a detached helper swaps the bundle and reopens it. See core/updater.cjs.
+function progress(step) {
+  updating = step ? { step } : null;
+  emit("update", updating);
+}
+function notice(message, detail = "") {
+  win.show();
+  return dialog.showMessageBox(win, { type: "info", message, detail });
+}
+function updateSource() {
+  return [installedBuild?.source, state.updateSource, base].find(
+    (d) => d && updater.isSource(d),
+  );
+}
+let updateOpen = false;
+async function checkForUpdates() {
+  if (updating || updateOpen) return win.show();
+  updateOpen = true;
+  try {
+    return await runUpdate();
+  } finally {
+    updateOpen = false;
+  }
+}
+async function runUpdate() {
+  const target = app.isPackaged ? updater.bundleOf(process.execPath) : null;
+  if (!target)
+    return notice(
+      "Updates apply to the installed app.",
+      "Open Blackseal from Applications to update it.",
+    );
+  let source = updateSource();
+  if (!source) {
+    win.show();
+    const r = await dialog.showOpenDialog(win, {
+      title: "Choose the Blackseal source checkout",
+      properties: ["openDirectory"],
+    });
+    if (r.canceled) return;
+    source = fs.realpathSync(r.filePaths[0]);
+    if (!updater.isSource(source))
+      return notice(
+        "That folder isn't a Blackseal checkout.",
+        "Choose the folder cloned from GitHub. It contains package.json and .git.",
+      );
+    state.updateSource = source;
+    save();
+  }
+  const short = (c) => (c ? c.slice(0, 7) : "unknown");
+  const tail = (e) =>
+    e.output ? "\n\n" + e.output.trim().split("\n").slice(-15).join("\n") : "";
+  let info;
+  progress("Checking for updates…");
+  try {
+    info = await updater.check({ source, installed: installedBuild });
+  } catch (e) {
+    progress(null);
+    return notice("Couldn't check for updates.", e.message + tail(e));
+  }
+  progress(null);
+  const blocked = updater.blocker(info);
+  if (blocked) return notice("Blackseal can't update yet.", blocked);
+  if (!info.available)
+    return notice(
+      "Blackseal is up to date.",
+      "Build " + short(info.installed) + " from " + info.upstream + ".",
+    );
+  win.show();
+  const live = jobs.size;
+  const answer = await dialog.showMessageBox(win, {
+    type: "question",
+    buttons: ["Update", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+    message: "Update Blackseal?",
+    detail:
+      (info.behind
+        ? info.behind +
+          " new commit" +
+          (info.behind === 1 ? "" : "s") +
+          ":\n" +
+          info.incoming.slice(0, 12).join("\n") +
+          (info.incoming.length > 12 ? "\n…" : "")
+        : "Rebuild from " +
+          info.branch +
+          " " +
+          short(info.target) +
+          " (installed: " +
+          short(info.installed) +
+          ").") +
+      "\n\nBlackseal builds in the background, then restarts. If the build fails, this app stays as it is. Brain, settings and chat history are kept." +
+      (live
+        ? "\n\n" +
+          live +
+          " running agent" +
+          (live === 1 ? "" : "s") +
+          " will stop at restart."
+        : ""),
+  });
+  if (answer.response !== 0) return;
+  let built;
+  try {
+    built = await updater.build(info, { step: progress });
+  } catch (e) {
+    progress(null);
+    return notice(
+      "Update failed. Blackseal wasn't changed.",
+      e.message + tail(e),
+    );
+  }
+  if (jobs.size) {
+    win.show();
+    const n = jobs.size;
+    const go = await dialog.showMessageBox(win, {
+      type: "question",
+      buttons: ["Restart now", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+      message: "Update ready",
+      detail:
+        n +
+        " running agent" +
+        (n === 1 ? "" : "s") +
+        " will stop. Blackseal reopens on " +
+        short(built.commit) +
+        ".",
+    });
+    if (go.response !== 0) {
+      fs.rmSync(built.work, { recursive: true, force: true });
+      return progress(null);
+    }
+  }
+  progress("Restarting…");
+  updater.install({ ...built, target, pid: process.pid });
+  app.quit();
 }
 function create() {
   win = new BrowserWindow({
@@ -967,6 +1115,7 @@ else
   app.whenReady().then(() => {
     listen();
     create();
+    updater.sweep();
     app.on("activate", () => win.show());
     app.on("second-instance", () => win.show());
     globalShortcut.register("CommandOrControl+Shift+Escape", revoke);
@@ -997,7 +1146,16 @@ else
       Menu.buildFromTemplate([
         {
           label: "Blackseal",
-          submenu: [{ role: "about" }, { role: "hide" }, { role: "quit" }],
+          submenu: [
+            { role: "about" },
+            {
+              label: "Check for Updates…",
+              click: () => checkForUpdates().catch(() => progress(null)),
+            },
+            { type: "separator" },
+            { role: "hide" },
+            { role: "quit" },
+          ],
         },
         { role: "editMenu" },
         {

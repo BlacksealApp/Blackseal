@@ -803,7 +803,8 @@ function openPage(key) {
     sheet(
       "Workspace settings",
       "settings-2",
-      `<div class="card"><h3>Atlas consultations</h3><p>Atlas can ask Vesper and Orion for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
+      `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
+        `<div class="card"><h3>Atlas consultations</h3><p>Atlas can ask Vesper and Orion for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
         '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
         '</p><button class="outline full" data-act="folder">Change folder</button><div class="section"><h3>Local providers</h3></div>' +
@@ -895,6 +896,8 @@ async function dispatch(key) {
     case "consults":
       await act("consults", { enabled: state.consults === false });
       return openPage("settings");
+    case "update":
+      return act("update");
     case "close":
       return close();
     case "home":
@@ -1110,6 +1113,11 @@ api.listen((kind, v) => {
     suspend(v.i);
     if (v.exitCode)
       toast(state.panes[v.i].name + " exited (" + v.exitCode + ")");
+  }
+  if (kind === "update" && state) {
+    state.update = v;
+    if (v) toast(v.step);
+    if (page === "settings") openPage(page);
   }
   if (kind === "usage" && state) {
     if (page === "usage" && !state.stats) {

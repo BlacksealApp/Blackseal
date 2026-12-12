@@ -25,6 +25,7 @@
     "prepare": "node scripts/prepare.cjs",
     "start": "electron .",
     "package": "node scripts/package.mjs",
+    "update": "node scripts/update.cjs",
     "test": "node --test test/*.test.cjs"
   }
 }

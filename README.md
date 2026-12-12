@@ -48,7 +48,19 @@ npm test
 npm start
 ```
 
-Run `node_modules/.bin/electron test/smoke.cjs` for an isolated four-shell smoke check. Run `npm run package` for an ad-hoc signed native-architecture app and zip under dist. Each developer builds for their own architecture. The distributed preview was built on arm64. The icon, Accessibility and dictation helpers compile from Swift sources.
+Run `node_modules/.bin/electron test/smoke.cjs` for an isolated four-shell smoke check. Run `npm run package` for an ad-hoc signed native-architecture app in a temporary folder (`--out DIR` to choose one, `--zip` for a ZIP to share). Each developer builds for their own architecture.
+
+### Updating
+
+Keep one installed app (`/Applications/Blackseal.app`), one source checkout and one Brain folder. Use **Settings → Check for updates** (also in the Blackseal menu) or run `npm run update` from the checkout. Both:
+
+1. fetch the upstream branch and fast-forward the checkout,
+2. export the commit into temporary storage, install dependencies, run the tests and package the app there,
+3. verify the bundle's signature, build stamp and runtime,
+4. once Blackseal quits (running agents stop at this point), swap the bundle in place and reopen it,
+5. remove the temporary folder.
+
+Nothing before the swap touches the installed app, so a failed build leaves it as it was. Brain, settings and chat history live outside the bundle and are kept. Updates refuse to run when the checkout has uncommitted changes to tracked files or has diverged from upstream. Untracked files are never built into the app. `npm run update -- --check` reports without building, and `--dry-run` builds and checks without installing. Each build records its source folder and commit in `Contents/Resources/app/update.json`. That is how the app finds the checkout. An app built before this existed asks for the folder once. The distributed preview was built on arm64. The icon, Accessibility and dictation helpers compile from Swift sources.
 
 ## Project map
 

@@ -186,6 +186,20 @@ app
       paused: true,
       sent: ["first", "second", "third"],
     });
+    // Settings offers a single update button; an unpackaged run has no build stamp.
+    await js("openPage('settings')");
+    assert.deepEqual(
+      await js(
+        "({button: $('[data-act=update]')?.textContent, disabled: $('[data-act=update]')?.disabled, update: state.update, build: state.build})",
+      ),
+      {
+        button: "Check for updates",
+        disabled: false,
+        update: null,
+        build: null,
+      },
+    );
+    await js("close()");
     app.quit();
   })
   .catch((e) => {
