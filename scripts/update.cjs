@@ -14,18 +14,29 @@ const target = "/Applications/Blackseal.app",
   source = path.resolve(__dirname, "..");
 const short = (c) => (c ? c.slice(0, 7) : "unknown");
 
-// PID of the running app's main process, from LaunchServices (no permissions needed).
+// PID of the running app's main process. Swapping under a live app must never happen,
+// so this asks LaunchServices first and falls back to the process table.
 function runningPid() {
+  const exe = path.join(target, "Contents/MacOS/Blackseal");
   try {
-    const out = cp.execFileSync(
-      "lsappinfo",
-      ["info", "-only", "pid", "-app", "dev.blackseal.workspace"],
-      { encoding: "utf8" },
-    );
-    return Number(/"pid"\s*=\s*(\d+)/.exec(out)?.[1]) || null;
-  } catch {
-    return null;
-  }
+    const list = cp.execFileSync("lsappinfo", ["list"], { encoding: "utf8" });
+    for (const entry of list.split(/\n(?=\s*\d+\) )/)) {
+      if (!entry.includes('bundleID="dev.blackseal.workspace"')) continue;
+      const pid = Number(/\bpid = (\d+)/.exec(entry)?.[1]);
+      if (pid) return pid;
+    }
+  } catch {}
+  try {
+    // The main process runs the executable with no arguments; helpers and bridges add some.
+    const ps = cp.execFileSync("ps", ["-axo", "pid=,command="], {
+      encoding: "utf8",
+    });
+    for (const line of ps.split("\n")) {
+      const m = /^\s*(\d+) (.*)$/.exec(line);
+      if (m && m[2].trim() === exe) return Number(m[1]);
+    }
+  } catch {}
+  return null;
 }
 
 (async () => {
