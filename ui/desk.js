@@ -319,7 +319,12 @@ function close() {
   $("#backdrop").hidden = true;
   render();
 }
+// Live pages (usage, control, brain) re-render on every update; keep the
+// reader's scroll position unless a different page is being opened.
+let sheetKey = "";
 function sheet(title, symbol, content) {
+  const keep = !drawer.hidden && sheetKey === page ? drawer.scrollTop : 0;
+  sheetKey = page;
   drawer.hidden = false;
   $("#backdrop").hidden = false;
   drawer.innerHTML =
@@ -332,7 +337,7 @@ function sheet(title, symbol, content) {
     '</div><div class="content">' +
     content +
     "</div>";
-  drawer.scrollTop = 0;
+  drawer.scrollTop = keep;
   render();
 }
 function choose(o, values) {
@@ -768,6 +773,7 @@ async function dispatch(key) {
       const lines = Array.from({ length: t.length }, (_, n) =>
         t.getLine(n).translateToString(true),
       ).join("\n");
+      page = "history:" + i;
       return sheet(
         "Last output",
         "history",
