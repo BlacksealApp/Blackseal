@@ -149,6 +149,8 @@ function build() {
     });
     slot.chat = chatPane.mount(el, i, {
       send: (x) => api.action("chat", x),
+      answer: (i, id, allow) => act("chatAnswer", { i, id, allow }),
+      voice: (op) => act(op, { i }),
       stop: (i) => act("stop", { i }),
       files: (i) => act("chatFiles", { i }),
       brief: (i) => act("brief", { i }),
@@ -385,7 +387,13 @@ function render() {
       $("header").insertBefore(s.head, $("header > .space"));
     if (!dock && s.head.parentNode !== s.el) s.el.prepend(s.head);
     if (writing) {
-      s.chat.update(p, project, state.models[p.provider] || [], focus === i);
+      s.chat.update(
+        p,
+        project,
+        state.models[p.provider] || [],
+        focus === i,
+        state.defaults?.[p.provider],
+      );
       if (!grid.hidden && !s.el.hidden) s.chat.seen();
     }
     const row = $("#agents").children[i];
@@ -405,6 +413,7 @@ function render() {
     s.empty.querySelector("span").textContent = p.name;
     s.empty.querySelector("button").title = "Start " + detail;
     s.head.querySelector(".expand").hidden = focus === i;
+    s.head.querySelector(".mic").hidden = writing;
   });
   paint();
 }
@@ -485,7 +494,7 @@ function openPage(key) {
         i +
         '">Choose folder…</button><button data-act="agentShared:' +
         i +
-        '">Use shared folder</button></div><label>Name</label><input id="alias" maxlength="24" value="' +
+        '">Use shared folder</button></div><input id="alias" type="hidden" value="' +
         esc(p.name) +
         '"><label>Provider</label><select id="provider">' +
         choose(p.provider, Object.entries(label)) +
@@ -804,7 +813,7 @@ function openPage(key) {
       "Workspace settings",
       "settings-2",
       `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
-        `<div class="card"><h3>Atlas consultations</h3><p>Atlas can ask Vesper and Orion for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
+        `<div class="card"><h3>Consultations</h3><p>Agent 1 can ask agents 2 and 3 for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
         '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
         '</p><button class="outline full" data-act="folder">Change folder</button><div class="section"><h3>Local providers</h3></div>' +
@@ -917,7 +926,9 @@ async function dispatch(key) {
       slots[i].writing = true;
       return display(i);
     case "mic":
-      return slots[i].voice.toggle();
+      return slots[i].chat.root.hidden
+        ? slots[i].voice.toggle()
+        : slots[i].chat.toggleVoice();
     case "attach": {
       if (!close()) return;
       const term = slots[i].term;
@@ -1058,7 +1069,9 @@ document.addEventListener(
     if (!state || e.isComposing) return;
     if (e.key === "Escape") {
       if (!page && e.target.closest?.(".term")) return;
-      if (page) close();
+      const owner = !page && slots.find((s) => s.chat.root.contains(e.target));
+      if (owner?.chat.escape()) {
+      } else if (page) close();
       else if (slots.some((s) => s.chat.dismiss())) {
       } else if (slots[selected]?.voice.dismiss()) {
       } else if (focus !== -1) zoom(-1);
@@ -1081,7 +1094,10 @@ document.addEventListener(
     if (!e.metaKey || dirtyNote) return;
     if (!page && !grid.hidden && e.shiftKey && e.code === "KeyD") {
       const s = slots[selected];
-      if (!s.head.hidden) {
+      if (!s.chat.root.hidden) {
+        e.preventDefault();
+        s.chat.toggleVoice();
+      } else if (!s.head.hidden) {
         e.preventDefault();
         s.voice.toggle();
       }
@@ -1105,7 +1121,8 @@ document.addEventListener(
   true,
 );
 api.listen((kind, v) => {
-  if (kind === "voice") slots[v.i]?.voice.event(v);
+  if (kind === "voice" && !slots[v.i]?.chat.voice(v))
+    slots[v.i]?.voice.event(v);
   if (kind === "chat") slots[v.i]?.chat.event(v);
   if (kind === "output") slots[v.i]?.term?.write(v.chunk);
   if (kind === "exit") {

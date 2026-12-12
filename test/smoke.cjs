@@ -164,34 +164,61 @@ app
     console.log(
       "PASS: four interactive shells, terminal output and all drawers",
     );
-    // Exercise the optional composer without launching a model or spending quota.
+    // Exercise the chat desk without launching a model or spending quota.
     const result = await js(`(async()=>{
-      const el=document.createElement('div'),sent=[];
+      const el=document.createElement('div'),sent=[],answers=[];
       document.body.append(el);
-      const chat=chatPane.mount(el,0,{send:async x=>sent.push(x.text),unread(){}});
-      chat.update({provider:"codex",name:"Example",model:""},"/test",[],true);
-      const input=el.querySelector("textarea");
-      function send(text){
-        input.value=text;input.oninput();
-        input.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
-      }
-      send("first");send("second");send("third");
-      const before=sent.length;
-      chat.event({kind:"done"});
+      const chat=chatPane.mount(el,0,{send:async x=>{sent.push(x.text);return {steered:sent.length>1}},answer:(i,id,allow)=>answers.push([id,allow]),unread(){},note(){},stop(){}});
+      chat.update({provider:"codex",name:"Sol - M1",model:"",effort:"medium"},"/test",[],true);
+      const input=el.querySelector(".ch-input"),bar=el.querySelector(".ch-model").textContent;
+      function type(t){input.focus();document.execCommand("insertText",false,t);}
+      type("first");
+      chat.submit();
       await Promise.resolve();
-      chat.event({kind:"done",stopped:true});
+      const busy=el.querySelector(".ch").classList.contains("busy");
+      const stopShown=el.querySelector(".ch-send").classList.contains("stop");
+      // Mid-turn: a big paste becomes a chip, and sending steers the running turn.
+      input.focus();
+      const dt=new DataTransfer();dt.setData("text/plain",Array.from({length:12},(_,n)=>"line "+n).join("\\n"));
+      input.dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true,cancelable:true}));
+      const chipLabel=input.querySelector(".chip")?.textContent;
+      type(" and this");
+      chat.submit();
       await Promise.resolve();
-      const paused=!el.querySelector(".ch-queue").hidden;
-      const after=sent.slice();
-      el.querySelector('[data-c="resume"]').click();
+      chat.event({kind:"landed",value:{text:"first"}});
+      chat.event({kind:"think",value:{id:"r",delta:""}});
+      chat.event({kind:"think",value:{id:"r",text:"plan",done:true,ms:2000}});
+      chat.event({kind:"tool",value:{id:"t",name:"Bash",label:"npm test",status:"running"}});
+      chat.event({kind:"tool",value:{id:"t",status:"done",output:"ok",lines:1}});
+      chat.event({kind:"text",value:{id:"a",delta:"**Do"}});
+      chat.event({kind:"text",value:{id:"a",delta:"ne**"}});
+      chat.event({kind:"ask",value:{id:"p1",tool:"Bash",label:"rm -rf build"}});
+      await new Promise(r=>requestAnimationFrame(()=>r()));
+      el.querySelector("[data-allow]").click();
+      const rows=[...el.querySelectorAll(".ch-row:not(.ch-live)")].map(r=>r.className.replace("ch-row ","").split(" ")[0]);
+      const thought=el.querySelector(".ch-thought").textContent.trim();
+      const tool=el.querySelector(".ch-tool").textContent.replace(/\\s+/g," ").trim();
+      const reply=el.querySelector(".ch-md").innerHTML;
+      // The steered message never landed: when the turn ends it goes back into the composer.
+      chat.event({kind:"done",value:{stopped:false,error:null}});
+      const restored=input.textContent;
+      const idle=!el.querySelector(".ch").classList.contains("busy");
       el.remove();
-      return {before,after,paused,sent};
+      return {bar,busy,stopShown,chipLabel,sentSecond:sent[1].includes("line 11")&&sent[1].endsWith("and this"),rows,thought,tool,reply,answers,restored:restored.includes("line 0"),idle};
     })()`);
     assert.deepEqual(result, {
-      before: 1,
-      after: ["first", "second"],
-      paused: true,
-      sent: ["first", "second", "third"],
+      bar: "codex · medium",
+      busy: true,
+      stopShown: true,
+      chipLabel: "Pasted · 12 lines",
+      sentSecond: true,
+      rows: ["user", "user", "think", "tool", "assistant"],
+      thought: "✻ thought for 2s ▸",
+      tool: "● Bash npm test · 1 line",
+      reply: "<p><b>Done</b></p>",
+      answers: [["p1", true]],
+      restored: true,
+      idle: true,
     });
     // Settings offers a single update button; an unpackaged run has no build stamp.
     await js("openPage('settings')");

@@ -1,23 +1,24 @@
+// Chat desk in the Orgtree style, behaving like the CLI underneath: streamed replies,
+// thinking lines, tool rows with output and diffs, Enter mid-turn steers the running
+// turn, Esc or ■ interrupts, permission prompts inline. The composer keeps pasted text,
+// files, quotes and dragged chats as chips you can select and delete as a unit.
 (() => {
   const paths = {
-    new: "M12 4V20 M4 12H20",
-    threads: "M3 6H21 M3 12H17 M3 18H13",
+    up: "M12 20V4M5 11 12 4 19 11",
+    stop: "M7 7H17V17H7Z",
+    more: "M5 12h.1M12 12h.1M19 12h.1",
     attach:
       "M20 11 11 20A5.65 5.65 0 0 1 3 12L13 2A4 4 0 0 1 19 8L9 18A2.1 2.1 0 0 1 6 15L15 6",
-    up: "M12 20V4M5 11 12 4 19 11",
-    stop: "M6 6H18V18H6Z",
-    more: "M5 12h.1M12 12h.1M19 12h.1",
-    expand: "M4 10V4H10M14 4H20V10M20 14V20H14M10 20H4V14",
-    shrink: "M10 4V10H4M20 10H14V4M14 20V14H20M4 14H10V20",
-    down: "M6 9 12 15 18 9",
-    notice: "M5 16V10A7 7 0 0 1 19 10V16L21 18H3ZM10 21H14",
-    bolt: "M14 2 4 14H11L10 22 20 10H13Z",
+    mic: "M12 3A3 3 0 0 0 9 6V12A3 3 0 0 0 15 12V6A3 3 0 0 0 12 3ZM5 11A7 7 0 0 0 19 11M12 18V21",
     copy: "M9 9H20V21H9ZM5 15H3V3H14V5",
+    grip: "M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1",
     close: "M6 6 18 18M18 6 6 18",
+    down: "M6 9 12 15 18 9",
+    check: "M5 12 10 17 19 7",
   };
   const svg = (k) =>
     '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="' +
-    (k === "more" ? 4 : 1.8) +
+    (k === "more" || k === "grip" ? 3.6 : 1.8) +
     '"><path d="' +
     paths[k] +
     '"/></svg>';
@@ -27,27 +28,96 @@
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;");
-  const btn = (k, label) =>
-    `<button type="button" data-c="${k}" aria-label="${label}" title="${label}">${svg(k)}</button>`;
-  const format = (t) =>
-    esc(t).replace(
-      /\x60\x60\x60([^]*?)\x60\x60\x60|\x60([^\n\x60]+)\x60|\*\*([^*\n]+)\*\*/g,
-      (_, block, code, bold) =>
-        block != null
-          ? "<pre>" + block + "</pre>"
-          : code
-            ? "<code>" + code + "</code>"
-            : "<b>" + bold + "</b>",
-    );
+  const btn = (k, label, cls = "") =>
+    `<button type="button" class="${cls}" data-c="${k}" aria-label="${label}" title="${label}">${svg(k)}</button>`;
+  const lines = (t) =>
+    t ? String(t).replace(/\n$/, "").split("\n").length : 0;
+  const secs = (ms) =>
+    ms >= 60000
+      ? Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s"
+      : Math.max(1, Math.round(ms / 1000)) + "s";
+
+  // Small, safe markdown: everything is escaped first, then a few forms are restored.
+  function inline(t) {
+    return t
+      .replace(/\x60([^\x60\n]+)\x60/g, "<code>$1</code>")
+      .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+      .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, "$1<i>$2</i>")
+      .replace(
+        /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
+        '<span class="ch-link" title="$2">$1</span>',
+      );
+  }
+  function markdown(src) {
+    const out = [];
+    const parts = String(src ?? "").split(/^\x60\x60\x60[^\n]*\n?/m);
+    parts.forEach((part, n) => {
+      if (n % 2) {
+        out.push(
+          '<pre class="ch-code">' + esc(part.replace(/\n$/, "")) + "</pre>",
+        );
+        return;
+      }
+      let list = null;
+      const close = () => {
+        if (list) out.push("</" + list + ">");
+        list = null;
+      };
+      let para = [];
+      const flush = () => {
+        if (para.length)
+          out.push(
+            "<p>" + para.map((l) => inline(esc(l))).join("<br>") + "</p>",
+          );
+        para = [];
+      };
+      for (const line of part.split("\n")) {
+        const h = /^(#{1,4})\s+(.*)/.exec(line),
+          ul = /^\s*[-*•]\s+(.*)/.exec(line),
+          ol = /^\s*\d+[.)]\s+(.*)/.exec(line),
+          q = /^>\s?(.*)/.exec(line);
+        if (h) {
+          flush();
+          close();
+          out.push('<p class="ch-h">' + inline(esc(h[2])) + "</p>");
+        } else if (ul || ol) {
+          flush();
+          const kind = ul ? "ul" : "ol";
+          if (list !== kind) {
+            close();
+            out.push("<" + kind + ">");
+            list = kind;
+          }
+          out.push("<li>" + inline(esc((ul || ol)[1])) + "</li>");
+        } else if (q) {
+          flush();
+          close();
+          out.push("<blockquote>" + inline(esc(q[1])) + "</blockquote>");
+        } else if (!line.trim()) {
+          flush();
+          close();
+        } else {
+          close();
+          para.push(line);
+        }
+      }
+      flush();
+      close();
+    });
+    return out.join("");
+  }
 
   let seen = {};
   try {
     seen = JSON.parse(localStorage.getItem("bs-models") || "{}");
   } catch {}
   const modelKey = (p) => p.provider + ":" + (p.model || "");
-  function modelName(p) {
-    let m = String(seen[modelKey(p)] || p.model || "").trim();
-    if (p.provider !== "claude") return m || p.provider;
+  // The model line in the chat bar: what the agent actually runs, as the CLI names it.
+  function modelName(p, fallback) {
+    let m = String(
+      seen[modelKey(p)] || p.model || fallback?.model || "",
+    ).trim();
+    if (p.provider !== "claude") return m.replace(/^gpt-/, "") || p.provider;
     const wide = /\[1m\]$/.test(m);
     m = m
       .replace(/\[1m\]$/, "")
@@ -58,302 +128,629 @@
     );
     if (!r) return m || "claude";
     const v = r[2] ? r[2] + (r[3] ? "." + r[3] : "") : "";
-    return r[1] + (v ? "-" + v : "") + (wide ? " 1m" : "");
+    return r[1] + (v ? " " + v : "") + (wide ? " · 1M" : "");
   }
+
+  const CHAT = "application/x-blackseal-chat";
+
   function mount(el, i, host) {
     const root = document.createElement("div");
     root.className = "ch";
     el.append(root);
     root.innerHTML = `<div class="ch-log" role="log" aria-live="polite"></div>
- <div class="ch-status" role="status" hidden></div>
- <div class="ch-queue" hidden></div><div class="ch-files" hidden></div>
- <div class="ch-box">${btn("more", "Chat options")}<textarea rows="1" spellcheck="true"></textarea>${btn("up", "Send message")}
- <div class="ch-menu" hidden></div></div>`;
+ <button type="button" class="ch-jump" data-c="jump" hidden aria-label="Jump to latest">${svg("down")}</button>
+ <div class="ch-todos" hidden></div><div class="ch-asks"></div>
+ <div class="ch-box">
+  <div class="ch-input blank" contenteditable="plaintext-only" role="textbox" aria-multiline="true" spellcheck="true"></div>
+  <div class="ch-bar">${btn("more", "Chat options")}<button type="button" class="ch-model" data-c="model"></button><span class="ch-ctx"></span><span class="ch-space"></span>${btn("attach", "Attach files")}${btn("mic", "Dictate · ⌘⇧D", "ch-mic")}${btn("up", "Send", "ch-send")}</div>
+  <div class="ch-menu" hidden></div>
+ </div>
+ <div class="ch-pick" hidden><button type="button" data-c="selCopy">Copy</button><button type="button" data-c="selQuote">Quote</button></div>`;
     const q = (s) => root.querySelector(s),
-      control = (k) => q('[data-c="' + k + '"]'),
       log = q(".ch-log"),
-      input = q("textarea"),
+      input = q(".ch-input"),
       menu = q(".ch-menu"),
-      status = q(".ch-status"),
-      send = control("up");
+      send = q(".ch-send"),
+      jump = q(".ch-jump"),
+      pick = q(".ch-pick"),
+      mic = q(".ch-mic");
     const conversations = new Map();
+    const chips = new Map();
     let p,
       thread,
       active = null,
       ctx,
       levels = [],
       openMenu = "",
-      flashText = "",
-      flashTimer = 0,
-      unread = 0;
-    const flash = (text, ms = 1400) => {
-      clearTimeout(flashTimer);
-      flashText = text;
-      refresh();
-      if (ms) flashTimer = setTimeout(() => ((flashText = ""), refresh()), ms);
-    };
+      unread = 0,
+      chipSeq = 0,
+      dictating = null,
+      ticker = 0;
+
+    // ------------------------------------------------------------- transcript
+    const atBottom = () =>
+      log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     const bottom = () => {
       log.scrollTop = log.scrollHeight;
+      jump.hidden = true;
     };
-    const fit = () => {
-      input.style.height = "auto";
-      input.style.height =
-        Math.min(118, Math.max(33, input.scrollHeight)) + "px";
+    let follow = true;
+    log.addEventListener("scroll", () => {
+      follow = atBottom();
+      jump.hidden = follow;
+    });
+    const stick = () => {
+      if (follow) requestAnimationFrame(bottom);
     };
-    function add(t, role, text) {
-      t.messages.push({ role, text });
-      if (t !== thread) return;
-      const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-      q(".ch-empty")?.remove();
-      const m = document.createElement("div");
-      m.className = "ch-msg " + role;
-      m.innerHTML = `<div class="ch-speaker">${role === "user" ? "You" : role === "error" ? "Status" : esc(p.name)}</div><div class="ch-text">${format(text)}</div>${btn("copy", "Copy message")}`;
-      m.querySelector("button").onclick = async (e) => {
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          host.note("Copy unavailable");
-          return;
-        }
-        const b = m.querySelector("button");
-        b.textContent = "✓";
-        setTimeout(() => (b.innerHTML = svg("copy")), 1200);
-      };
-      log.append(m);
-      if (near || role === "user") {
-        bottom();
-        requestAnimationFrame(bottom);
+    const blank = () => ({
+      items: [],
+      byId: new Map(),
+      draft: [],
+      fresh: true,
+      fast: false,
+      todos: [],
+      asks: [],
+      usage: {},
+      status: "",
+      started: 0,
+    });
+    function item(t, entry) {
+      t.items.push(entry);
+      if (entry.id) t.byId.set(entry.type + ":" + entry.id, entry);
+      if (t === thread) {
+        q(".ch-empty")?.remove();
+        draw(entry);
+        log.append(entry.el);
+        stick();
+      }
+      return entry;
+    }
+    function draw(e) {
+      const fresh = !e.el;
+      if (fresh) {
+        e.el = document.createElement("div");
+        e.el.className = "ch-row " + e.type;
+      }
+      const el = e.el;
+      if (e.type === "user") {
+        el.classList.toggle("pending", !!e.pending);
+        el.innerHTML = `<div class="ch-user">${markdown(e.text)}</div>${e.pending ? '<div class="ch-meta">' + (e.steer ? "sending into this turn…" : "sending…") + "</div>" : ""}${tools()}`;
+      } else if (e.type === "assistant") {
+        el.innerHTML = `<div class="ch-md">${markdown(e.text)}</div>${tools()}`;
+      } else if (e.type === "think") {
+        const live = !e.done;
+        const label = live
+          ? "thinking… " + secs(Date.now() - e.at)
+          : "thought for " + (e.ms ? secs(e.ms) : "a moment");
+        el.classList.toggle("live", live);
+        el.classList.toggle("sealed", !e.text);
+        el.innerHTML =
+          `<button type="button" class="ch-thought" data-c="toggle" ${e.text ? "" : "disabled"} title="${e.text ? "Show reasoning" : "The model's reasoning isn't shared, only its duration"}">✻ ${label}${e.text ? (e.open ? " ▾" : " ▸") : ""}</button>` +
+          (e.open && e.text
+            ? `<div class="ch-thought-body">${esc(e.text)}</div>`
+            : "");
+      } else if (e.type === "tool") {
+        const body = e.diff?.text || e.output || "";
+        const meta = e.diff
+          ? `<span class="ch-plus">+${e.diff.plus}</span> <span class="ch-minus">−${e.diff.minus}</span>`
+          : e.status === "error"
+            ? `<span class="ch-err">⊘ ${esc(e.error || "failed")}</span>`
+            : e.lines
+              ? `<span class="ch-dim">· ${e.lines} line${e.lines === 1 ? "" : "s"}</span>`
+              : "";
+        el.classList.toggle("running", e.status === "running");
+        el.classList.toggle("failed", e.status === "error");
+        el.innerHTML =
+          `<button type="button" class="ch-tool" data-c="toggle" ${body ? "" : "disabled"}><span class="ch-dot">●</span> <b>${esc(e.name)}</b> <span class="ch-arg">${esc(e.label || "")}</span> ${meta}</button>` +
+          (e.open && body
+            ? `<pre class="ch-out${e.diff ? " diff" : ""}">${e.diff ? diffHtml(e.diff.text) : esc(body)}</pre>`
+            : "");
+      } else if (e.type === "note" || e.type === "error") {
+        el.innerHTML = `<span>${esc(e.text)}</span>`;
+      }
+      function tools() {
+        return `<div class="ch-tools">${btn("copy", "Copy")}<span class="ch-grip" draggable="true" title="Drag into another agent's chat">${svg("grip")}</span></div>`;
       }
     }
+    const diffHtml = (t) =>
+      t
+        .split("\n")
+        .map(
+          (l) =>
+            '<span class="' +
+            (l.startsWith("@@")
+              ? "h"
+              : l.startsWith("+")
+                ? "a"
+                : l.startsWith("-")
+                  ? "d"
+                  : "") +
+            '">' +
+            esc(l) +
+            "</span>",
+        )
+        .join("\n");
     function show() {
       log.replaceChildren();
-      const prev = thread.messages;
-      thread.messages = [];
-      if (!prev.length)
+      if (!thread.items.length)
         log.innerHTML = `<div class="ch-empty" aria-hidden="true">${sigil(i)}</div>`;
-      for (const m of prev) add(thread, m.role, m.text);
-      input.value = thread.draft;
-      fit();
+      for (const e of thread.items) {
+        e.el = null;
+        draw(e);
+        log.append(e.el);
+      }
+      restoreDraft(thread.draft);
+      todos();
+      asks();
       bottom();
-      files();
     }
-    function files() {
-      const f = q(".ch-files");
-      f.hidden = !thread.files.length;
-      f.innerHTML = thread.files
+    // A live line at the end, like the CLI's spinner row.
+    const liveRow = document.createElement("div");
+    liveRow.className = "ch-row ch-live";
+    function live() {
+      const t = thread;
+      const busy = active === t;
+      if (!busy) {
+        liveRow.remove();
+        clearInterval(ticker);
+        ticker = 0;
+        return;
+      }
+      const running = [...t.byId.values()]
+        .reverse()
+        .find((e) => e.type === "tool" && e.status === "running");
+      const what =
+        t.status ||
+        (running ? running.name + "…" : t.writing ? "Writing…" : "Working…");
+      liveRow.innerHTML = `<span class="ch-spin">✻</span> ${esc(what)} <span class="ch-dim">(${secs(Date.now() - t.started)} · esc to interrupt)</span>`;
+      if (liveRow.parentNode !== log || log.lastChild !== liveRow)
+        log.append(liveRow);
+      if (!ticker)
+        ticker = setInterval(() => {
+          live();
+          for (const e of thread.items)
+            if (e.type === "think" && !e.done) draw(e);
+        }, 1000);
+    }
+
+    // ------------------------------------------------------------ chat bar
+    function refresh() {
+      const busy = active === thread;
+      root.classList.toggle("busy", busy);
+      const empty = !text().trim() && !chipsIn().length;
+      send.innerHTML = svg(busy && empty ? "stop" : "up");
+      send.classList.toggle("stop", busy && empty);
+      send.title = busy
+        ? empty
+          ? "Stop · Esc"
+          : "Send into this turn · Enter"
+        : "Send · Enter";
+      send.setAttribute("aria-label", send.title);
+      send.disabled = !busy && empty;
+      input.dataset.placeholder = busy
+        ? "Add to this turn…"
+        : "Message " + p.name + "…";
+      input.classList.toggle(
+        "blank",
+        !input.textContent && !input.querySelector(".chip"),
+      );
+      const model = q(".ch-model");
+      model.textContent =
+        modelName(p, fallback) +
+        " · " +
+        (p.effort || fallback.effort || "auto") +
+        (thread.fast ? " · fast" : "");
+      model.title = "Model and thinking level";
+      const u = thread.usage;
+      const ctxEl = q(".ch-ctx");
+      ctxEl.textContent =
+        u.used && u.window
+          ? Math.min(100, Math.round((u.used / u.window) * 100)) + "% context"
+          : "";
+      ctxEl.title = u.used
+        ? u.used.toLocaleString() +
+          " tokens in context" +
+          (u.cost ? " · $" + u.cost.toFixed(2) + " this session" : "")
+        : "";
+      mic.classList.toggle("on", !!dictating);
+      live();
+    }
+    function todos() {
+      const box = q(".ch-todos");
+      const list = thread.todos || [];
+      box.hidden = !list.length || list.every((t) => t.status === "completed");
+      box.innerHTML = list
         .map(
-          (name, n) =>
-            `<button title="${esc(name)}" data-remove="${n}">${esc(name.split("/").pop())}${svg("close")}</button>`,
+          (t) =>
+            `<div class="${t.status}"><span>${t.status === "completed" ? "☒" : t.status === "in_progress" ? "◼" : "☐"}</span>${esc(t.text)}</div>`,
         )
         .join("");
     }
-    function refresh() {
-      const busy = !!active;
-      const hasDraft = !!input.value.trim() || thread.files.length > 0;
-      const queue = q(".ch-queue");
-      queue.hidden = !thread.queue.length;
-      queue.innerHTML =
-        thread.queue
-          .map(
-            ({ text, refs }, n) =>
-              "<div><span>Queued · " +
-              esc(text || refs.join(", ")) +
-              '</span><button data-remove-next="' +
-              n +
-              '" title="Remove follow-up" aria-label="Remove follow-up">' +
-              svg("close") +
-              "</button></div>",
-          )
-          .join("") +
-        (!busy && thread.queue.length
-          ? '<button data-c="resume">Send queued messages</button>'
-          : "");
-      root.classList.toggle("busy", busy);
-      send.innerHTML = svg(busy && !thread.notice && !hasDraft ? "stop" : "up");
-      send.title = thread.notice
-        ? "Save passive notice"
-        : busy
-          ? hasDraft
-            ? "Queue after this reply"
-            : "Stop response"
-          : "Send message";
-      send.setAttribute("aria-label", send.title);
-      send.disabled = !hasDraft && (!busy || thread.notice);
-      root.classList.toggle("noticing", thread.notice);
-      input.placeholder = thread.notice
-        ? "Leave a passive notice…"
-        : busy
-          ? "Queue a follow-up…"
-          : "Message " + p.name + "…";
-      status.hidden =
-        !flashText && !busy && !thread.notice && !thread.notices.length;
-      status.textContent =
-        flashText ||
-        (busy
-          ? active.activity || "Working…"
-          : thread.notice
-            ? "Notice · saved for the next turn"
-            : thread.notices.length +
-              " pending · included with your next message");
-    }
-    const blank = () => ({
-      messages: [],
-      queue: [],
-      files: [],
-      draft: "",
-      fresh: true,
-      notice: false,
-      notices: [],
-      fast: false,
-    });
-    function chooseThread(n, brief = "") {
-      const group = conversations.get(ctx.key);
-      if (n === -1) {
-        n = group.list.length;
-        const next = blank();
-        if (brief) next.draft = "Continue from this saved brief:\n\n" + brief;
-        group.list.push(next);
-      }
-      group.current = n;
-      thread = group.list[n];
-      flashText = "";
-      menu.hidden = true;
-      show();
-      refresh();
-      input.focus();
-    }
-    function update(next, cwd, options, expanded) {
-      const key = JSON.stringify([cwd, next.provider, next.model]);
-      const changed = key !== ctx?.key;
-      p = next;
-      ctx = { key, cwd };
-      levels = options.find((o) => o.id === p.model)?.levels || [];
-      if (!levels.length && p.effort)
-        levels = Array.from(new Set(["low", "medium", "high", p.effort]));
-      if (!conversations.has(key))
-        conversations.set(key, { list: [blank()], current: 0 });
-      const group = conversations.get(key);
-      thread = group.list[group.current];
-      input.setAttribute("aria-label", "Message " + p.name);
-      if (changed) {
-        menu.hidden = true;
-        show();
-      }
-      refresh();
-    }
-    function event(e) {
-      if (!active) return;
-      if (e.kind === "done") {
-        if (e.stopped) add(active, "error", "Stopped.");
-        const finished = active;
-        active.pending = null;
-        active = null;
-        if (
-          !finished.failed &&
-          !e.stopped &&
-          thread === finished &&
-          thread.queue.length
+    function asks() {
+      q(".ch-asks").innerHTML = thread.asks
+        .map(
+          (a) =>
+            `<div class="ch-ask"><div><b>${esc(a.tool)}</b> <span class="ch-arg">${esc(a.label || "")}</span>${a.detail ? '<div class="ch-dim">' + esc(a.detail) + "</div>" : ""}</div><div class="ch-ask-acts"><button type="button" data-allow="${esc(a.id)}">Allow</button><button type="button" data-deny="${esc(a.id)}">Deny</button></div></div>`,
         )
-          queueMicrotask(() => drain(finished));
-        if (el.hidden) host.unread(i, ++unread);
-      } else if (e.kind === "activity") active.activity = e.value;
-      else if (e.kind === "model") {
-        seen[modelKey(p)] = e.value;
+        .join("");
+    }
+
+    // --------------------------------------------------------------- events
+    function event({ kind, value }) {
+      const t = active;
+      if (kind === "model") {
+        seen[modelKey(p)] = value;
         try {
           localStorage.setItem("bs-models", JSON.stringify(seen));
         } catch {}
-      } else if (e.kind === "reply" || e.kind === "error") {
-        if (e.kind === "error") active.failed = true;
-        add(active, e.kind, e.value);
-        if (e.kind === "error" && active.pending) {
-          active.notices.unshift(...active.pending);
-          active.files = [...new Set([...active.sentFiles, ...active.files])];
-          active.pending = null;
-          if (thread === active) files();
+        return refresh();
+      }
+      if (!t) return;
+      const find = (type, id) => t.byId.get(type + ":" + id);
+      if (kind === "text") {
+        let e = find("assistant", value.id);
+        if (!e) e = item(t, { type: "assistant", id: value.id, text: "" });
+        e.text = value.delta != null ? e.text + value.delta : value.text;
+        t.writing = true;
+        repaint(t, e);
+      } else if (kind === "think") {
+        let e = find("think", value.id);
+        if (!e)
+          e = item(t, {
+            type: "think",
+            id: value.id,
+            text: "",
+            at: Date.now(),
+          });
+        if (value.delta != null) e.text += value.delta;
+        if (value.done) {
+          if (value.text) e.text = value.text;
+          e.done = true;
+          e.ms = value.ms ?? Date.now() - e.at;
         }
-        if (e.kind === "error" && !active.draft) {
-          active.draft = active.last;
-          if (thread === active) {
-            input.value = active.draft;
-            fit();
+        t.writing = false;
+        repaint(t, e);
+      } else if (kind === "tool") {
+        let e = find("tool", value.id);
+        if (!e)
+          e = item(t, {
+            type: "tool",
+            id: value.id,
+            name: value.name || "tool",
+            status: "running",
+            output: "",
+          });
+        if (value.append != null)
+          e.output = (e.output + value.append).slice(-20000);
+        else
+          for (const k of [
+            "name",
+            "label",
+            "status",
+            "output",
+            "lines",
+            "diff",
+            "error",
+          ])
+            if (value[k] != null && value[k] !== "") e[k] = value[k];
+        t.writing = false;
+        repaint(t, e);
+      } else if (kind === "todos") {
+        t.todos = value;
+        if (t === thread) todos();
+      } else if (kind === "landed") {
+        const e = t.items.find(
+          (x) => x.type === "user" && x.pending && same(x.sent, value.text),
+        );
+        if (e) {
+          e.pending = false;
+          repaint(t, e);
+        }
+      } else if (kind === "ask") {
+        t.asks.push(value);
+        if (t === thread) asks();
+        if (el.hidden) host.unread(i, ++unread);
+      } else if (kind === "asked") {
+        t.asks = t.asks.filter((a) => String(a.id) !== String(value.id));
+        if (t === thread) asks();
+      } else if (kind === "usage") {
+        t.usage = {
+          ...t.usage,
+          ...Object.fromEntries(
+            Object.entries(value).filter(([, v]) => v != null),
+          ),
+        };
+      } else if (kind === "status") t.status = value;
+      else if (kind === "note") item(t, { type: "note", text: value });
+      else if (kind === "error") {
+        t.failed = true;
+        item(t, { type: "error", text: value });
+      } else if (kind === "done") {
+        const v = value || {};
+        if (v.error) item(t, { type: "error", text: v.error });
+        if (v.stopped) item(t, { type: "note", text: "Interrupted" });
+        for (const e of t.items)
+          if (e.type === "think" && !e.done) {
+            e.done = true;
+            e.ms = Date.now() - e.at;
+            repaint(t, e);
+          }
+        for (const e of t.items)
+          if (e.type === "tool" && e.status === "running") {
+            e.status = v.stopped ? "error" : "done";
+            if (v.stopped) e.error = "interrupted";
+            repaint(t, e);
+          }
+        // Messages that never reached the model go back into the composer, as in the CLI.
+        const lost = t.items.filter((e) => e.type === "user" && e.pending);
+        if (lost.length) {
+          t.items = t.items.filter((e) => !lost.includes(e));
+          for (const e of lost) e.el?.remove();
+          const back = lost.map((e) => e.sent).join("\n\n");
+          t.draft = [
+            { t: "text", v: back },
+            ...(t.draft.length ? [{ t: "text", v: "\n" }, ...t.draft] : []),
+          ];
+          if (t === thread) restoreDraft(t.draft);
+        }
+        t.asks = [];
+        t.status = "";
+        t.writing = false;
+        if (t === thread) asks();
+        active = null;
+        if (el.hidden || !document.hasFocus()) host.unread(i, ++unread);
+      }
+      if (t === thread) refresh();
+    }
+    const same = (a, b) =>
+      String(a || "").trim() === String(b || "").trim() ||
+      String(b || "")
+        .trim()
+        .endsWith(String(a || "").trim());
+    let painting = new Set(),
+      frame = 0;
+    function repaint(t, e) {
+      if (t !== thread) return;
+      painting.add(e);
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        for (const x of painting) if (x.el) draw(x);
+        painting = new Set();
+        if (liveRow.parentNode === log) log.append(liveRow);
+        stick();
+      });
+    }
+
+    // -------------------------------------------------------------- composer
+    function chip(kind, label, value, title) {
+      const id = ++chipSeq;
+      chips.set(id, { kind, label, value });
+      const s = document.createElement("span");
+      s.className = "chip " + kind;
+      s.contentEditable = "false";
+      s.dataset.chip = id;
+      s.title =
+        title || (kind === "paste" ? "Double-click to edit as text" : label);
+      s.innerHTML = `${esc(label)}<button type="button" tabindex="-1" data-x="${id}" aria-label="Remove">${svg("close")}</button>`;
+      return s;
+    }
+    function place(node) {
+      input.focus();
+      const sel = getSelection();
+      let r = sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (!r || !input.contains(r.commonAncestorContainer)) {
+        r = document.createRange();
+        r.selectNodeContents(input);
+        r.collapse(false);
+      }
+      r.deleteContents();
+      r.insertNode(node);
+      const space = document.createTextNode(" ");
+      node.after(space);
+      r.setStartAfter(space);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      changed();
+    }
+    function insertText(t) {
+      input.focus();
+      if (!document.execCommand("insertText", false, t))
+        place(document.createTextNode(t));
+      changed();
+    }
+    // Parts in document order: text runs and chips.
+    function parts() {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.childNodes) {
+          if (c.nodeType === 3) out.push({ t: "text", v: c.nodeValue });
+          else if (c.dataset?.chip) {
+            const x = chips.get(+c.dataset.chip);
+            if (x) out.push({ t: "chip", ...x });
+          } else if (c.classList?.contains("ch-dictation")) continue;
+          else if (c.nodeName === "BR") out.push({ t: "text", v: "\n" });
+          else {
+            if (c.nodeName === "DIV" && out.length)
+              out.push({ t: "text", v: "\n" });
+            walk(c);
           }
         }
-      }
+      };
+      walk(input);
+      return out;
+    }
+    const text = () =>
+      parts()
+        .filter((x) => x.t === "text")
+        .map((x) => x.v)
+        .join("");
+    const chipsIn = () => parts().filter((x) => x.t === "chip");
+    function restoreDraft(draft) {
+      input.replaceChildren();
+      for (const x of draft || [])
+        input.append(
+          x.t === "text"
+            ? document.createTextNode(x.v)
+            : chip(x.kind, x.label, x.value),
+        );
+      changed(false);
+    }
+    function changed(save = true) {
+      if (save && thread) thread.draft = parts();
       refresh();
     }
-    function drain(t) {
-      if (t !== thread || active || !t.queue.length) return;
-      const { text, refs } = t.queue.shift();
-      submit(text, refs, true);
+    // The message the model receives: chips expand in place.
+    function compose(list) {
+      const images = [];
+      const body = list
+        .map((x) => {
+          if (x.t === "text") return x.v;
+          if (x.kind === "paste") return x.value;
+          if (x.kind === "quote")
+            return (
+              "\n" +
+              x.value
+                .split("\n")
+                .map((l) => "> " + l)
+                .join("\n") +
+              "\n"
+            );
+          if (x.kind === "chat")
+            return (
+              "\n[Shared from " +
+              x.value.from +
+              "]\n" +
+              x.value.text +
+              "\n[End of shared " +
+              x.value.what +
+              "]\n"
+            );
+          if (x.kind === "file") {
+            if (/\.(png|jpe?g|gif|webp)$/i.test(x.value)) images.push(x.value);
+            return x.value;
+          }
+          return "";
+        })
+        .join("")
+        .replace(/[ \t]+\n/g, "\n")
+        .trim();
+      // What the transcript shows: chips stay short.
+      const shown = list
+        .map((x) => (x.t === "text" ? x.v : "\x60" + x.label + "\x60"))
+        .join("")
+        .trim();
+      return { body, shown, images };
     }
-    async function submit(
-      text = input.value.trim(),
-      refs = thread.files,
-      external = false,
-    ) {
-      if (!text && !refs.length) return;
+    async function submit() {
+      const list = parts();
+      const { body, shown, images } = compose(list);
+      if (!body) return;
       const t = thread;
-      const body =
-        text + (refs.length ? "\n\nAttached files:\n" + refs.join("\n") : "");
-      if (t.notice && !external) {
-        t.notices.push(body);
-        add(t, "user", "Notice · " + body);
-        input.value = t.draft = "";
-        t.files = [];
-        t.notice = false;
-        files();
-        fit();
-        refresh();
-        return;
+      const steer = active === t;
+      if (active && active !== t)
+        return host.note("Another chat in this agent is replying.");
+      const entry = item(t, {
+        type: "user",
+        text: shown,
+        sent: body,
+        pending: true,
+        steer,
+      });
+      input.replaceChildren();
+      t.draft = [];
+      follow = true;
+      bottom();
+      if (!steer) {
+        active = t;
+        t.started = Date.now();
+        t.failed = false;
       }
-      if (active) {
-        t.queue.push({ text, refs });
-        input.value = t.draft = "";
-        t.files = [];
-        files();
-        fit();
-        refresh();
-        return;
-      }
-      active = t;
-      t.failed = false;
-      const pending = t.notices.splice(0);
-      t.pending = pending;
-      t.sentFiles = refs;
-      const message =
-        (pending.length
-          ? "Previous passive notices:\n" +
-            pending.join("\n") +
-            "\n\nCurrent message:\n"
-          : "") + body;
-      t.last = text;
-      t.activity = "Working…";
-      if (!external) {
-        input.value = t.draft = "";
-        t.files = [];
-        files();
-        fit();
-      }
-      add(t, "user", body);
       refresh();
       try {
         await host.send({
           i,
-          text: message,
+          text: body,
           cwd: ctx.cwd,
           provider: p.provider,
           model: p.model,
           thread: conversations.get(ctx.key).current,
           fresh: t.fresh,
           fast: t.fast,
-          images: refs.filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f)),
+          images,
         });
         t.fresh = false;
       } catch (e) {
-        event({ kind: "error", value: e.message });
-        event({ kind: "done" });
+        entry.pending = false;
+        t.items = t.items.filter((x) => x !== entry);
+        entry.el?.remove();
+        t.draft = list;
+        if (t === thread) restoreDraft(list);
+        host.note(String(e.message || e).replace(/^.*?Error: /, ""));
+        if (!steer) active = null;
+        refresh();
       }
     }
+
+    // ---------------------------------------------------------- conversations
+    function chooseThread(n, brief = "") {
+      const group = conversations.get(ctx.key);
+      if (n === -1) {
+        n = group.list.length;
+        const next = blank();
+        if (brief)
+          next.draft = [
+            { t: "text", v: "Continue from this saved brief:\n\n" },
+            {
+              t: "chip",
+              kind: "paste",
+              label: "Saved brief · " + lines(brief) + " lines",
+              value: brief,
+            },
+          ];
+        group.list.push(next);
+      }
+      group.current = n;
+      thread = group.list[n];
+      menu.hidden = true;
+      show();
+      refresh();
+      input.focus();
+    }
+    let fallback = {};
+    function update(next, cwd, options, expanded, defaults) {
+      fallback = defaults || {};
+      const key = JSON.stringify([cwd, next.provider, next.model]);
+      const changedKey = key !== ctx?.key;
+      p = next;
+      ctx = { key, cwd };
+      levels = options.find((o) => o.id === p.model)?.levels || [];
+      if (!levels.length)
+        levels =
+          p.provider === "claude"
+            ? ["low", "medium", "high", "xhigh", "max"]
+            : ["low", "medium", "high"];
+      if (!conversations.has(key))
+        conversations.set(key, { list: [blank()], current: 0 });
+      const group = conversations.get(key);
+      thread = group.list[group.current];
+      input.setAttribute("aria-label", "Message " + p.name);
+      if (changedKey) {
+        menu.hidden = true;
+        show();
+      }
+      refresh();
+    }
+    const transcript = (t) =>
+      t.items
+        .filter((e) => e.type === "user" || e.type === "assistant")
+        .map((e) =>
+          e.type === "user"
+            ? "User: " + (e.sent || e.text)
+            : p.name + ": " + e.text,
+        )
+        .join("\n\n");
     function popup(k) {
       if (openMenu === k && !menu.hidden) {
         menu.hidden = true;
@@ -361,111 +758,147 @@
       }
       openMenu = k;
       const group = conversations.get(ctx.key);
+      const busy = !!active;
       const items =
         k === "threads"
           ? group.list
               .map((t, n) => [
                 "switch:" + n,
                 (group.current === n ? "✓ " : "") +
-                  (n + 1) +
-                  ". " +
                   (
-                    t.messages.find((m) => m.role === "user")?.text ||
-                    t.draft ||
-                    "New chat"
-                  ).slice(0, 42),
+                    t.items.find((e) => e.type === "user")?.text || "New chat"
+                  ).slice(0, 48),
+                n,
               ])
               .reverse()
-          : k === "effort"
-            ? [["level:", "Automatic"], ...levels.map((l) => ["level:" + l, l])]
+          : k === "model"
+            ? [
+                ...levels.map((l) => [
+                  "level:" + l,
+                  (p.effort === l ? "✓ " : "") + l,
+                ]),
+                ["level:", (!p.effort ? "✓ " : "") + "automatic"],
+                ["bolt", (thread.fast ? "✓ " : "") + "Fast mode · ⌥F"],
+                ["config", "Model and folder…"],
+              ]
             : [
+                ["new", "New chat · ⌘N"],
+                ["threads", "Switch chats · drag one to another agent"],
+                ["newBrief", "New chat from saved brief"],
                 ["attach", "Attach files…"],
-                ["new", "New conversation · ⌘N"],
-                ["threads", "Switch chats"],
-                ["newBrief", "New conversation from saved brief"],
-                [
-                  "notice",
-                  thread.notice ? "Cancel notice · ⌥N" : "Passive notice · ⌥N",
-                ],
-                [
-                  "bolt",
-                  (thread.fast ? "✓ " : "") +
-                    "Fast mode · ⌥F · Uses more quota",
-                ],
-                ...(levels.length
-                  ? [["effort", "Effort · " + (p.effort || "Automatic")]]
-                  : []),
-                ["config", modelName(p) + " · Settings"],
-                ...(active ? [["stop", "Stop reply"]] : []),
                 ["terminal", "Interactive terminal"],
+                ...(busy ? [["stop", "Interrupt · Esc"]] : []),
               ];
       menu.dataset.menu = k;
       menu.innerHTML = items
         .map(
-          ([id, label]) =>
-            `<button data-c="${esc(id)}" ${active && !["attach", "notice", "stop", "config"].includes(id) ? "disabled" : ""}>${esc(label)}${id === "level:" + (p.effort || "") ? " ✓" : ""}</button>`,
+          ([id, label, n]) =>
+            `<button type="button" data-c="${esc(id)}" ${n != null ? 'draggable="true" data-thread="' + n + '"' : ""} ${busy && !["attach", "stop", "config", "terminal", "threads"].includes(id) && !id.startsWith("switch:") ? "disabled" : ""}>${esc(label)}</button>`,
         )
         .join("");
       menu.hidden = false;
     }
+
+    // --------------------------------------------------------------- clicks
     root.addEventListener("click", async (e) => {
-      const b = e.target.closest("button");
+      const x = e.target.closest("[data-x]");
+      if (x) {
+        e.preventDefault();
+        chips.delete(+x.dataset.x);
+        x.parentElement.remove();
+        return changed();
+      }
+      const c = e.target.closest(".chip");
+      if (c && input.contains(c)) {
+        const r = document.createRange();
+        r.selectNode(c);
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+        return;
+      }
+      const allow = e.target.closest("[data-allow],[data-deny]");
+      if (allow) {
+        const id = allow.dataset.allow ?? allow.dataset.deny;
+        const a = thread.asks.find((x) => String(x.id) === id);
+        if (a) host.answer?.(i, a.id, allow.dataset.allow != null);
+        return;
+      }
+      const b = e.target.closest("button[data-c]");
       if (!b) return;
-      if (b.dataset.removeNext != null) {
-        thread.queue.splice(+b.dataset.removeNext, 1);
-        refresh();
-        return;
-      }
-      if (b.dataset.remove != null) {
-        thread.files.splice(+b.dataset.remove, 1);
-        files();
-        refresh();
-        return;
-      }
       const k = b.dataset.c;
-      if (k === "more" || k === "effort" || k === "threads") {
-        popup(k);
+      if (k === "toggle") {
+        const row = b.closest(".ch-row");
+        const entry = thread.items.find((x) => x.el === row);
+        if (entry) {
+          entry.open = !entry.open;
+          draw(entry);
+        }
         return;
       }
+      if (k === "copy") {
+        const row = b.closest(".ch-row");
+        const entry = thread.items.find((x) => x.el === row);
+        try {
+          await navigator.clipboard.writeText(entry?.sent || entry?.text || "");
+          b.innerHTML = svg("check");
+          setTimeout(() => (b.innerHTML = svg("copy")), 1200);
+        } catch {
+          host.note("Copy unavailable");
+        }
+        return;
+      }
+      if (k === "selCopy" || k === "selQuote") {
+        const s = String(getSelection());
+        pick.hidden = true;
+        if (k === "selCopy") {
+          try {
+            await navigator.clipboard.writeText(s);
+            host.note("Copied");
+          } catch {}
+        } else if (s.trim())
+          place(
+            chip(
+              "quote",
+              "Quote · " +
+                lines(s.trim()) +
+                " line" +
+                (lines(s.trim()) === 1 ? "" : "s"),
+              s.trim(),
+            ),
+          );
+        return;
+      }
+      if (k === "more" || k === "model" || k === "threads") return popup(k);
       menu.hidden = true;
+      if (k === "jump") return bottom();
       if (k?.startsWith("switch:") && !active)
         chooseThread(Number(k.split(":")[1]));
       if (k === "config") host.settings(i);
-      if (k === "expand") host.expand(i);
       if (k === "terminal") host.terminal(i);
       if (k === "stop") host.stop(i);
-      if (k === "resume") drain(thread);
+      if (k === "mic") return toggleVoice();
       if (k === "up") {
-        if (
-          active &&
-          !thread.notice &&
-          !input.value.trim() &&
-          !thread.files.length
-        )
+        if (active === thread && !text().trim() && !chipsIn().length)
           host.stop(i);
         else submit();
       }
-      if (k === "notice") {
-        thread.notice = !thread.notice;
-        refresh();
-        input.focus();
-      }
       if (k === "attach") {
-        const destination = thread;
         let selected;
         try {
           selected = await host.files(i);
         } catch {
           return;
         }
-        attach(destination, selected);
+        for (const f of selected || []) place(fileChip(f));
       }
       if (k === "bolt" && !active) {
         thread.fast = !thread.fast;
-        flash(thread.fast ? "Fast mode on" : "Fast mode off");
-        input.focus();
+        host.note(
+          thread.fast ? "Fast mode on · uses more quota" : "Fast mode off",
+        );
+        refresh();
       }
-      if (k?.startsWith("level:")) host.effort(i, k.slice(6));
+      if (k?.startsWith("level:") && !active) host.effort(i, k.slice(6));
       if ((k === "new" || k === "newBrief") && !active) {
         let saved = "";
         if (k === "newBrief") {
@@ -479,31 +912,61 @@
         chooseThread(-1, saved);
       }
     });
+    input.addEventListener("dblclick", (e) => {
+      const c = e.target.closest(".chip.paste,.chip.quote");
+      if (!c) return;
+      const x = chips.get(+c.dataset.chip);
+      if (!x) return;
+      chips.delete(+c.dataset.chip);
+      c.replaceWith(document.createTextNode(x.value));
+      changed();
+    });
     document.addEventListener("pointerdown", (e) => {
       if (
-        !root.contains(e.target) ||
-        !e.target.closest(
-          ".ch-menu,[data-c=more],[data-c=effort],[data-c=threads]",
+        !e.target.closest?.(
+          ".ch-menu,[data-c=more],[data-c=model],[data-c=threads]",
         )
       )
         menu.hidden = true;
+      if (!e.target.closest?.(".ch-pick")) pick.hidden = true;
     });
-    root.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") menu.hidden = true;
+
+    // ----------------------------------------------------- typing and paste
+    input.addEventListener("input", () => changed());
+    input.addEventListener("keydown", (e) => {
+      if (e.altKey && e.code === "KeyF") {
+        e.preventDefault();
+        if (!active) {
+          thread.fast = !thread.fast;
+          host.note(
+            thread.fast ? "Fast mode on · uses more quota" : "Fast mode off",
+          );
+          refresh();
+        }
+        return;
+      }
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        if (e.shiftKey) insertText("\n");
+        else submit();
+      }
     });
-    function attach(t, list) {
-      t.files = [...new Set([...t.files, ...list])];
-      if (t !== thread) return;
-      files();
-      refresh();
-      input.focus();
-      if (list.length)
-        flash(
-          list.length === 1
-            ? "Attached " + list[0].split("/").pop()
-            : "Attached " + list.length + " files",
-        );
-    }
+    const big = (t) => lines(t) > 8 || t.length > 800;
+    input.addEventListener("paste", (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      e.preventDefault();
+      if (files.length) return take(files);
+      const t = (e.clipboardData?.getData("text/plain") || "").replace(
+        /\r\n?/g,
+        "\n",
+      );
+      if (!t) return;
+      if (big(t)) place(chip("paste", "Pasted · " + lines(t) + " lines", t));
+      else insertText(t);
+    });
+
+    // ------------------------------------------------ files and dragged chats
+    const fileChip = (f) => chip("file", f.split("/").pop(), f, f);
     const stamp = (type) =>
       "screenshot-" +
       new Date(Date.now() - new Date().getTimezoneOffset() * 6e4)
@@ -513,9 +976,7 @@
       "." +
       ((type || "").split("/")[1] || "png").replace("jpeg", "jpg");
     async function take(list) {
-      if (!list.length) return;
-      const t = thread,
-        paths = [],
+      const paths = [],
         blobs = [];
       for (const f of list) {
         const where = host.pathFor?.(f) || "";
@@ -534,93 +995,199 @@
       } catch {
         return;
       }
-      attach(t, got);
+      for (const f of got || []) place(fileChip(f));
     }
+    root.addEventListener("dragstart", (e) => {
+      const grip = e.target.closest?.(".ch-grip");
+      const row = e.target.closest?.("[data-thread]");
+      let payload;
+      if (grip) {
+        const entry = thread.items.find(
+          (x) => x.el === grip.closest(".ch-row"),
+        );
+        if (!entry) return;
+        payload = {
+          from: p.name,
+          what: entry.type === "user" ? "message" : "reply",
+          text: entry.sent || entry.text,
+        };
+        e.dataTransfer.setDragImage(entry.el, 12, 12);
+      } else if (row) {
+        const t = conversations.get(ctx.key).list[+row.dataset.thread];
+        if (!t) return;
+        payload = { from: p.name, what: "chat", text: transcript(t) };
+      } else return;
+      e.dataTransfer.effectAllowed = "copy";
+      e.dataTransfer.setData(CHAT, JSON.stringify(payload));
+      e.dataTransfer.setData("text/plain", payload.text);
+    });
     let over = 0;
-    const carries = (e) =>
-      !root.hidden && [...(e.dataTransfer?.types || [])].includes("Files");
+    const accepts = (e) => {
+      const types = [...(e.dataTransfer?.types || [])];
+      return (
+        !root.hidden &&
+        (types.includes("Files") ||
+          types.includes(CHAT) ||
+          types.includes("text/plain"))
+      );
+    };
     el.addEventListener("dragenter", (e) => {
-      if (!carries(e)) return;
+      if (!accepts(e)) return;
       e.preventDefault();
-      if (!over++) {
-        root.classList.add("drop");
-        flash("Drop to attach", 0);
-      }
+      if (!over++) root.classList.add("drop");
     });
     el.addEventListener("dragover", (e) => {
-      if (!carries(e)) return;
+      if (!accepts(e)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     });
     const leave = () => {
       over = 0;
       root.classList.remove("drop");
-      flashText = "";
-      refresh();
     };
     el.addEventListener("dragleave", (e) => {
-      if (carries(e) && --over <= 0) leave();
+      if (accepts(e) && --over <= 0) leave();
     });
     el.addEventListener("drop", (e) => {
-      if (!carries(e)) return;
+      if (!accepts(e)) return;
       e.preventDefault();
       leave();
-      take([...e.dataTransfer.files]);
-    });
-    input.addEventListener("paste", (e) => {
-      const list = [...(e.clipboardData?.files || [])];
-      if (!list.length) return;
-      e.preventDefault();
-      take(list);
-    });
-    input.oninput = () => {
-      thread.draft = input.value;
-      fit();
-      refresh();
-    };
-    input.onkeydown = (e) => {
-      if (e.altKey && (e.code === "KeyN" || e.code === "KeyF")) {
-        e.preventDefault();
-        if (e.code === "KeyF") {
-          if (!active) {
-            thread.fast = !thread.fast;
-            flash(thread.fast ? "Fast mode on" : "Fast mode off");
-          }
-        } else {
-          thread.notice = !thread.notice;
-          refresh();
+      const chat = e.dataTransfer.getData(CHAT);
+      if (chat) {
+        try {
+          const v = JSON.parse(chat);
+          const n = lines(v.text);
+          return place(
+            chip(
+              "chat",
+              v.from +
+                " · " +
+                v.what +
+                " · " +
+                n +
+                " line" +
+                (n === 1 ? "" : "s"),
+              v,
+              v.text.slice(0, 400),
+            ),
+          );
+        } catch {
+          return;
         }
+      }
+      if (e.dataTransfer.files.length) return take([...e.dataTransfer.files]);
+      const t = e.dataTransfer.getData("text/plain");
+      if (t)
+        big(t)
+          ? place(chip("paste", "Dropped · " + lines(t) + " lines", t))
+          : insertText(t);
+    });
+
+    // ----------------------------------------------------- selection pill
+    log.addEventListener("mouseup", () =>
+      setTimeout(() => {
+        const s = getSelection();
+        if (
+          s.isCollapsed ||
+          !s.rangeCount ||
+          !log.contains(s.anchorNode) ||
+          !String(s).trim()
+        )
+          return (pick.hidden = true);
+        const r = s.getRangeAt(0).getBoundingClientRect(),
+          box = root.getBoundingClientRect();
+        pick.hidden = false;
+        pick.style.left =
+          Math.max(
+            8,
+            Math.min(
+              box.width - pick.offsetWidth - 8,
+              r.right - box.left - pick.offsetWidth / 2,
+            ),
+          ) + "px";
+        pick.style.top =
+          Math.max(4, r.top - box.top - pick.offsetHeight - 6) + "px";
+      }),
+    );
+    log.addEventListener("scroll", () => (pick.hidden = true));
+
+    // ---------------------------------------------------------- dictation
+    function toggleVoice() {
+      if (dictating) {
+        dictating.done = true;
+        host.voice?.("voiceStop").catch(() => cancelVoice());
         return;
       }
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        submit();
+      const span = document.createElement("span");
+      span.className = "ch-dictation";
+      span.contentEditable = "false";
+      span.textContent = "listening…";
+      place(span);
+      dictating = { span };
+      refresh();
+      host.voice?.("voiceStart").catch(() => cancelVoice());
+    }
+    function cancelVoice() {
+      if (!dictating) return;
+      if (!dictating.done) host.voice?.("voiceCancel").catch(() => {});
+      dictating.span.remove();
+      dictating = null;
+      refresh();
+    }
+    function voice(v) {
+      if (!dictating) return false;
+      const clean = (s) =>
+        String(s || "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ");
+      if (v.kind === "partial")
+        dictating.span.textContent = clean(v.text) || "listening…";
+      if (v.kind === "final") {
+        const t = clean(v.text).trim();
+        const span = dictating.span;
+        dictating = null;
+        if (t) span.replaceWith(document.createTextNode(t + " "));
+        else span.remove();
+        changed();
+        input.focus();
       }
-    };
+      if (v.kind === "cancel" || v.kind === "error") {
+        if (v.kind === "error" && v.text) host.note(v.text);
+        dictating.done = true;
+        cancelVoice();
+      }
+      return true;
+    }
+
     return {
       root,
       newChat: () => {
         if (!active) chooseThread(-1);
       },
-      insert: (text) => {
-        input.setRangeText(
-          text,
-          input.selectionStart,
-          input.selectionEnd,
-          "end",
-        );
-        input.oninput();
-        input.focus();
-      },
+      insert: (t) => insertText(t),
       dismiss: () => {
+        if (!pick.hidden) {
+          pick.hidden = true;
+          return true;
+        }
         if (menu.hidden) return false;
         menu.hidden = true;
+        return true;
+      },
+      // Esc: close a menu, cancel dictation, then interrupt the turn (as in the CLI).
+      escape() {
+        if (!menu.hidden) menu.hidden = true;
+        else if (!pick.hidden) pick.hidden = true;
+        else if (dictating) cancelVoice();
+        else if (active && active === thread) host.stop(i);
+        else return false;
         return true;
       },
       event,
       update,
       submit,
-      add: (role, text) => add(thread, role, text),
+      voice,
+      toggleVoice,
+      dictating: () => !!dictating,
+      cancelVoice,
       focus: () => input.focus(),
       seen: () => {
         if (unread) {
@@ -631,5 +1198,5 @@
       busy: () => !!active,
     };
   }
-  window.chatPane = { mount };
+  window.chatPane = { mount, markdown };
 })();

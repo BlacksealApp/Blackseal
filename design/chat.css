@@ -1,28 +1,57 @@
+/* Chat desk: the Orgtree layout in Blackseal's palette. Replies are plain text, your
+   messages sit in a quiet box, thinking and tools are dim one-line rows that expand,
+   and one composer holds the text, its chips and the chat bar. */
 .ch {
+  --ch-input: #1c1c1c;
+  --ch-line: #ffffff1a;
+  --ch-dim: #8f8e8a;
+  --ch-accent: #efeee9;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  position: relative;
   min-width: 0;
-  padding: 0 clamp(12px, 1.55vw, 26px) 16px;
+  position: relative;
+  padding: 0 clamp(12px, 1.55vw, 26px) 14px;
   container-type: size;
   color: var(--text);
-  font: 13.5px/1.48 var(--sans);
+  font: 13.5px/1.5 var(--sans);
 }
 .focus .ch {
   align-self: center;
-  margin: 0;
   width: min(100%, 860px);
   height: 100%;
-  padding-bottom: 22px;
-  font-size: 15px;
+  padding-bottom: 20px;
+  font-size: 14.5px;
 }
+.ch button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  cursor: pointer;
+}
+.ch button:disabled {
+  cursor: default;
+}
+.ch svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+/* ------------------------------------------------------------- transcript */
 .ch-log {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 18px 4px 10px;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 16px 2px 10px;
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: #393939 transparent;
@@ -30,187 +59,447 @@
 }
 .ch-empty {
   display: flex;
-  height: 100%;
+  flex: 1;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: 7px;
   color: var(--muted);
-  font: 12px var(--sans);
 }
-.ch-msg {
+.ch-empty .sigil {
+  opacity: 0.5;
+}
+.ch-row {
   position: relative;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin-bottom: 15px;
-  padding-right: 18px;
-}
-.ch-msg:last-child {
-  margin-bottom: 3px;
-}
-.ch-msg.user {
-  color: #c3c0bb;
-}
-.ch-speaker,
-.ch-text {
-  display: inline;
-}
-.ch-speaker {
-  color: var(--text);
-  margin-right: 9px;
-  font-weight: 600;
-  font-size: 0.92em;
-}
-.user .ch-speaker {
-  color: #a9a8a6;
-}
-.ch-msg.error {
-  color: var(--red);
-}
-.ch-text code,
-.ch-text pre {
-  font: 12px/1.55 var(--mono);
-  background: #242425;
-  padding: 1px 4px;
-  color: #dedbd5;
-  border-radius: 4px;
-}
-.ch-text pre {
-  display: block;
-  overflow: auto;
-  padding: 10px;
-  margin: 6px 0;
-}
-.ch button {
-  font: inherit;
-  background: none;
-  border: 0;
-  gap: 4px;
-  padding: 0;
   min-width: 0;
-  color: #aaa9a7;
+  overflow-wrap: anywhere;
 }
-.ch button:hover {
-  color: #fff;
+.ch-row.user {
+  margin-top: 6px;
+}
+.ch-user {
+  background: var(--ch-input);
+  border: 1px solid var(--ch-line);
+  border-radius: 7px;
+  padding: 7px 10px;
+  color: #dcdad5;
+}
+.ch-row.user.pending .ch-user {
+  opacity: 0.6;
+}
+.ch-meta {
+  color: var(--ch-dim);
+  font-size: 11px;
+  padding: 3px 2px 0;
+}
+.ch-row.assistant {
+  padding: 1px 2px;
+}
+.ch-md p,
+.ch-user p {
+  margin: 0 0 7px;
+}
+.ch-md p:last-child,
+.ch-user p:last-child {
+  margin-bottom: 0;
+}
+.ch-md .ch-h {
+  font-weight: 600;
+  margin-top: 10px;
+}
+.ch-md ul,
+.ch-md ol {
+  margin: 2px 0 8px;
+  padding-left: 20px;
+}
+.ch-md blockquote,
+.ch-user blockquote {
+  margin: 4px 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--ch-line);
+  color: var(--muted);
+}
+.ch code {
+  font: 12px var(--mono);
   background: #ffffff0d;
+  border: 1px solid var(--ch-line);
+  border-radius: 4px;
+  padding: 0 4px;
 }
-.ch svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
+.ch-code,
+.ch-out {
+  font: 12px/1.5 var(--mono);
+  background: #0c0c0c;
+  border: 1px solid var(--ch-line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 6px 0;
+  overflow: auto;
+  white-space: pre;
+  max-height: 340px;
 }
-.ch [data-c="copy"] {
+.ch-link {
+  text-decoration: underline;
+  text-decoration-color: var(--ch-line);
+}
+.ch-tools {
   position: absolute;
   top: 2px;
-  right: 0;
+  right: 2px;
+  display: flex;
+  gap: 2px;
   opacity: 0;
+  transition: opacity 0.12s;
 }
-.ch-msg:hover [data-c="copy"],
-.ch [data-c="copy"]:focus {
+.ch-row:hover > .ch-tools {
   opacity: 1;
 }
-.ch-status,
-.ch-files {
-  padding: 4px 6px 7px;
+.ch-tools > *,
+.ch-grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--ch-dim);
+  background: #151515;
+}
+.ch-grip {
+  cursor: grab;
+}
+.ch-tools > :hover {
   color: var(--text);
-  font: 11px var(--sans);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ch-files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  max-height: 65px;
-  overflow: auto;
-}
-.ch-files button {
-  padding: 3px 6px;
-  border: 1px solid #393939;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ch-box {
-  display: flex;
-  position: relative;
-  align-items: flex-end;
-  gap: 10px;
-  padding: 6px 7px;
-  border-radius: 10px;
-  border: 1px solid #343435;
-  background: var(--panel);
-  transition:
-    background 0.18s,
-    border-color 0.18s;
-}
-.ch-box:focus-within {
-  border-color: color-mix(in srgb, var(--text) 53%, #393939);
-  background: #1c1c1c;
-}
-.ch.noticing .ch-box,
-.ch.drop .ch-box {
-  border: 1px dashed var(--text);
 }
 
-.ch-empty .sigil {
-  width: 34px;
-  height: 34px;
-}
-.ch textarea {
-  min-height: 33px;
-  max-height: min(118px, 14vh);
-  background: none;
-  border: none;
-  resize: none;
-  outline: 0;
-  padding: 6px 0;
-  margin: 0;
-  font: 14px/21px var(--sans);
-  scrollbar-width: thin;
-}
-.ch textarea::placeholder {
-  color: #a6a5a2;
-}
-.ch-box > button {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-}
-.ch-box > button svg {
-  width: 17px;
-  height: 17px;
-}
-.ch-box [data-c="up"] {
-  color: #101010;
-  background: var(--text);
-}
-.ch-status {
-  color: var(--muted);
-  font: 12px var(--sans);
-}
-.ch-queue {
-  display: grid;
+/* thinking, tools, notes: dim one-liners, like the CLI */
+.ch-thought,
+.ch-tool {
+  display: flex;
+  align-items: baseline;
   gap: 4px;
+  max-width: 100%;
+  text-align: left;
+  color: var(--ch-dim);
+  font-size: 12px;
+}
+.ch-thought {
+  font-style: italic;
+}
+.ch-thought:not(:disabled):hover,
+.ch-tool:not(:disabled):hover {
+  color: var(--text);
+}
+.ch-row.think.live .ch-thought {
+  color: var(--muted);
+}
+.ch-thought-body {
+  color: var(--ch-dim);
+  font-style: italic;
+  font-size: 12px;
+  white-space: pre-wrap;
+  border-left: 2px solid var(--ch-line);
+  padding: 3px 10px;
+  margin: 4px 0 4px 2px;
+  max-height: 320px;
   overflow: auto;
-  max-height: 70px;
+}
+.ch-tool {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.ch-tool b {
+  font-weight: 500;
+  color: #cfcdc8;
+  flex: none;
+}
+.ch-arg {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ch-dot {
+  font-size: 0.7em;
+  color: var(--green);
+  flex: none;
+}
+.ch-row.running .ch-dot {
+  color: var(--muted);
+  animation: ch-blink 1s steps(2) infinite;
+}
+.ch-row.failed .ch-dot,
+.ch-err {
+  color: var(--red);
+}
+.ch-plus {
+  color: var(--green);
+}
+.ch-minus {
+  color: var(--red);
+}
+.ch-dim {
+  color: var(--ch-dim);
+}
+.ch-out {
+  font-size: 11.5px;
+  margin-left: 14px;
+  max-height: 240px;
+}
+.ch-out.diff .a {
+  color: var(--green);
+}
+.ch-out.diff .d {
+  color: var(--red);
+}
+.ch-out.diff .h {
+  color: var(--ch-dim);
+}
+.ch-row.note,
+.ch-row.error {
+  align-self: center;
+  font-size: 11px;
+  color: var(--ch-dim);
+}
+.ch-row.error {
+  align-self: stretch;
+  color: var(--red);
+  font-size: 12.5px;
+}
+.ch-live {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ch-spin {
+  display: inline-block;
+  color: var(--text);
+  animation: ch-spin 1.6s linear infinite;
+}
+@keyframes ch-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ch-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.ch-jump {
+  position: absolute;
+  right: 50%;
+  transform: translateX(50%);
+  bottom: 112px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50% !important;
+  background: #222 !important;
+  border: 1px solid var(--ch-line) !important;
+  color: var(--text);
+  z-index: 3;
+}
+
+/* checklist and permission prompts sit just above the composer */
+.ch-todos {
   font-size: 12px;
   color: var(--muted);
-  margin: 0 5px 6px;
+  padding: 6px 4px 8px;
+  max-height: 140px;
+  overflow: auto;
 }
-.ch-queue div {
+.ch-todos div {
   display: flex;
-  justify-content: space-between;
+  gap: 7px;
+}
+.ch-todos .in_progress {
+  color: var(--text);
+}
+.ch-todos .completed {
+  color: var(--ch-dim);
+  text-decoration: line-through;
+}
+.ch-ask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid #ffffff38;
+  border-radius: 7px;
+  background: var(--ch-input);
+  font-size: 12.5px;
+}
+.ch-ask > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.ch-ask .ch-arg {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.ch-ask-acts {
+  display: flex;
   gap: 6px;
 }
-.ch-queue span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.ch-ask-acts button {
+  border: 1px solid var(--ch-line) !important;
+  border-radius: 6px;
+  padding: 3px 10px !important;
 }
-.ch-queue button {
-  min-width: 22px;
+.ch-ask-acts [data-allow] {
+  background: var(--text) !important;
+  color: #111 !important;
+}
+
+/* --------------------------------------------------------------- composer */
+.ch-box {
+  position: relative;
+  border: 1px solid var(--ch-line);
+  border-radius: 9px;
+  background: var(--ch-input);
+  padding: 8px 9px 6px 11px;
+}
+.ch-box:focus-within {
+  border-color: #ffffff40;
+}
+.ch.drop .ch-box {
+  border-color: var(--ch-accent);
+  border-style: dashed;
+}
+.ch-input {
+  min-height: 21px;
+  max-height: min(180px, 40cqh);
+  overflow: auto;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  color: var(--text);
+  cursor: text;
+}
+.ch-input.blank::before {
+  content: attr(data-placeholder);
+  color: var(--ch-dim);
+  pointer-events: none;
+  position: absolute;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 0 3px 0 7px;
+  border: 1px solid var(--ch-line);
+  border-radius: 9px;
+  background: #ffffff0f;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--text);
+  vertical-align: 1px;
+  user-select: all;
+  cursor: default;
+  white-space: nowrap;
+}
+.chip.chat {
+  border-color: #ffffff38;
+}
+.chip.quote {
+  font-style: italic;
+}
+.chip button {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  color: var(--ch-dim);
+}
+.chip button svg {
+  width: 10px;
+  height: 10px;
+}
+.chip button:hover {
+  color: var(--text);
+  background: #ffffff14;
+}
+::selection {
+  background: #ffffff38;
+}
+.chip::selection,
+.chip *::selection {
+  background: transparent;
+}
+.chip:has(::selection),
+.ch-input ::selection + .chip {
+  outline: 1px solid var(--ch-accent);
+}
+.ch-dictation {
+  color: var(--muted);
+  font-style: italic;
+}
+.ch-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--ch-dim);
+}
+.ch-bar > button {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  min-width: 24px;
+  border-radius: 6px;
+  color: var(--ch-dim);
+}
+.ch-bar > button:hover {
+  color: var(--text);
+  background: #ffffff0d;
+}
+.ch-model {
+  display: block !important;
+  padding: 0 6px !important;
+  font-size: 11.5px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0 !important;
+}
+.ch-ctx {
+  white-space: nowrap;
+}
+.ch-space {
+  flex: 1;
+}
+.ch-mic.on {
+  color: var(--red) !important;
+}
+.ch-send {
+  width: 26px;
+  height: 26px !important;
+  border-radius: 50% !important;
+  background: var(--ch-accent) !important;
+  color: #111 !important;
+  margin-left: 2px;
+}
+.ch-send:disabled {
+  background: #ffffff14 !important;
+  color: var(--ch-dim) !important;
+}
+.ch-send.stop {
+  background: var(--red) !important;
+  color: #fff !important;
+}
+.ch-send svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+}
+.ch-send.stop svg {
+  fill: currentColor;
+  width: 11px;
 }
 .ch-menu {
   position: absolute;
@@ -221,22 +510,47 @@
   border: 1px solid var(--line);
   border-radius: 9px;
   z-index: 4;
+  min-width: 220px;
   max-width: 100%;
-  max-height: min(300px, calc(100cqh - 62px));
+  max-height: min(320px, calc(100cqh - 80px));
   overflow: auto;
 }
 .ch-menu button {
   display: block;
-  text-align: left;
   width: 100%;
-  font-size: 13px;
-  padding: 8px 10px;
-  color: var(--text);
-  text-overflow: ellipsis;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
-@media (max-height: 700px) {
-  .ch {
-    padding-bottom: 10px;
-  }
+.ch-menu button:hover:not(:disabled) {
+  background: #ffffff10;
+}
+.ch-menu button:disabled {
+  opacity: 0.45;
+}
+.ch-menu [draggable="true"] {
+  cursor: grab;
+}
+.ch-pick {
+  position: absolute;
+  display: flex;
+  gap: 1px;
+  z-index: 5;
+  background: #262626;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px;
+  box-shadow: 0 4px 14px #0008;
+}
+.ch-pick button {
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.ch-pick button:hover {
+  background: #ffffff14;
 }

@@ -22,7 +22,7 @@ async function consult({
     !caller?.chat ||
     ![2, 3].includes(to)
   )
-    throw Error("Only Atlas chat can consult Vesper or Orion.");
+    throw Error("Only agent 1's chat can consult agents 2 and 3.");
   if (!target || !["claude", "codex"].includes(target.provider))
     throw Error("Choose a configured model.");
   if (jobs.has(index))
@@ -33,7 +33,7 @@ async function consult({
   if (!exe) throw Error("Provider unavailable.");
   caller.used ??= new Set();
   if (caller.used.has(index))
-    throw Error("One consultation per advisor per Atlas turn.");
+    throw Error("One consultation per advisor per turn.");
   caller.used.add(index);
   const args =
     target.provider === "claude"
@@ -75,7 +75,7 @@ async function consult({
         cwd,
         env,
         text:
-          "Give Atlas a concise second opinion in under 180 words. Use only the question below. Do not use tools, delegate, or change files.\n\n" +
+          "Give agent 1 a concise second opinion in under 180 words. Use only the question below. Do not use tools, delegate, or change files.\n\n" +
           message,
         notify(kind, value) {
           if (kind === "reply") answer = value.slice(0, 3200);

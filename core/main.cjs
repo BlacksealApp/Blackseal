@@ -71,6 +71,8 @@ if (!state.cwd || state.cwd === home) state.cwd = organization;
 state.organization = organization;
 for (const p of state.panes) p.cwd ??= "";
 workspace.initialize(state, organization);
+const naming = require("./names.cjs");
+naming.apply(state.panes);
 
 function remember() {
   if (state.cwd !== home && state.cwd !== organization)
@@ -159,6 +161,7 @@ function snapshot() {
     access,
     stats,
     update: updating,
+    defaults: naming.defaults(),
     build: installedBuild && {
       commit: installedBuild.commit,
       builtAt: installedBuild.builtAt,
@@ -447,10 +450,163 @@ const chats = new Map();
 function stopAdvisors() {
   for (const j of jobs.values()) if (j.advisor) j.term.kill();
 }
-function start(i, cols, rows, chat) {
+// Chat sessions: one long-lived CLI process per agent conversation (core/chat.cjs).
+// The agent counts as running only while a turn is active, as before; between turns
+// the process waits idle so the next message starts instantly, and closes after a while.
+const sessions = new Map();
+const IDLE_MS = 15 * 60 * 1000;
+function closeSession(i, hard = false) {
+  const c = sessions.get(i);
+  if (!c) return;
+  sessions.delete(i);
+  clearTimeout(c.idle);
+  if (hard) c.session.kill();
+  else c.session.close();
+  for (const f of [c.ticket, c.cfg]) fs.rmSync(f, { force: true });
+  if (jobs.get(i)?.session === c) jobs.delete(i);
+}
+function chat(i, x) {
   const p = state.panes[i];
   if (jobs.get(i)?.advisor)
-    throw Error("This agent is advising Atlas. Your draft is preserved.");
+    throw Error("This agent is advising agent 1. Your draft is preserved.");
+  const j = jobs.get(i);
+  if (j && !j.chat) throw Error("End the terminal session to chat.");
+  const cwd = workspace.workingDirectory(state, p);
+  const identity = JSON.stringify([i, cwd, p.provider, p.model, x.thread]);
+  const launchKey = JSON.stringify([
+    p.effort || "",
+    x.fast === true,
+    p.enabled,
+  ]);
+  let c = sessions.get(i);
+  if (c?.session.busy && c.identity !== identity)
+    throw Error("Stop the current reply before switching chats.");
+  if (c && (c.identity !== identity || c.launchKey !== launchKey || x.fresh)) {
+    closeSession(i);
+    c = null;
+  }
+  if (x.fresh) chats.delete(identity);
+  if (!c) c = openSession(i, p, cwd, identity, launchKey, x.fast === true);
+  clearTimeout(c.idle);
+  const result = c.session.send({ text: x.text, images: x.images });
+  if (!result.steered && !jobs.has(i))
+    jobs.set(i, {
+      key: c.key,
+      cfg: c.cfg,
+      cwd,
+      provider: p.provider,
+      chat: true,
+      env: c.env,
+      session: c,
+      term: { kill: () => c.session.interrupt() },
+    });
+  sync();
+  return result;
+}
+function openSession(i, p, cwd, identity, launchKey, fast) {
+  const exe = binary(p.provider);
+  if (!exe) throw Error("Install " + p.provider + " and sign in first.");
+  const key = crypto.randomBytes(32).toString("hex"),
+    cfg = path.join(temp, key.slice(0, 12) + ".json"),
+    ticket = cfg + ".ticket";
+  fs.writeFileSync(ticket, JSON.stringify({ key, socket }), { mode: 0o600 });
+  const bridge = {
+    command: process.execPath,
+    args: [path.join(__dirname, "bridge.cjs"), ticket],
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  };
+  const servers = state.servers
+    .filter((s) => p.enabled.includes(s.name))
+    .map((s) =>
+      s.source
+        ? s
+        : {
+            ...s,
+            config: JSON.parse(
+              safeStorage.decryptString(Buffer.from(s.sealed, "base64")),
+            ),
+          },
+    );
+  const { args, env } = launch(
+    p.provider,
+    servers,
+    p.enabled,
+    bridge,
+    p.model,
+    cfg,
+    p.effort,
+  );
+  if (cwd !== state.brainRoot) {
+    if (p.provider === "claude") args.push("--add-dir", state.brainRoot);
+    else
+      args.push(
+        "-c",
+        "sandbox_workspace_write.writable_roots=" +
+          JSON.stringify([state.brainRoot]),
+      );
+  }
+  const childEnv = {
+    ...process.env,
+    ...env,
+    PATH: search.join(":"),
+    TERM: "xterm-256color",
+    COLORTERM: "truecolor",
+    TERM_PROGRAM: "Blackseal",
+  };
+  for (const k of [
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDECODE",
+    "ELECTRON_RUN_AS_NODE",
+    "CODEX_THREAD_ID",
+    "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+  ])
+    delete childEnv[k];
+  const c = { identity, launchKey, key, cfg, ticket, env: childEnv };
+  const fallback = naming.defaults()[p.provider] || {};
+  c.session = require("./chat.cjs").open({
+    provider: p.provider,
+    exe,
+    args,
+    cwd,
+    env: childEnv,
+    session: chats.get(identity),
+    model: p.model || fallback.model,
+    effort: p.effort,
+    fast,
+    notify(kind, value) {
+      if (sessions.get(i) !== c) return;
+      if (kind === "session") return chats.set(identity, value);
+      if (kind === "turn") return;
+      if (kind === "done") {
+        if (jobs.get(i)?.session === c) jobs.delete(i);
+        if (i === 0) stopAdvisors();
+        clearTimeout(c.idle);
+        c.idle = setTimeout(() => closeSession(i), IDLE_MS);
+        c.idle.unref?.();
+        emit("chat", { i, kind: "done", value });
+        // A grant belongs to the pane; it lasts until expiry or revocation across replies.
+        return sync();
+      }
+      emit("chat", { i, kind, value });
+    },
+    exit() {
+      if (sessions.get(i) !== c) return;
+      sessions.delete(i);
+      clearTimeout(c.idle);
+      for (const f of [ticket, cfg]) fs.rmSync(f, { force: true });
+      if (jobs.get(i)?.session === c) jobs.delete(i);
+      sync();
+    },
+  });
+  sessions.set(i, c);
+  return c;
+}
+function start(i, cols, rows) {
+  const p = state.panes[i];
+  if (jobs.get(i)?.advisor)
+    throw Error("This agent is advising agent 1. Your draft is preserved.");
   if (!p || jobs.has(i)) throw Error("Agent already running.");
   const cwd = workspace.workingDirectory(state, p);
   const exe =
@@ -487,7 +643,7 @@ function start(i, cols, rows, chat) {
     p.model,
     cfg,
     p.effort,
-    !chat && p.provider === "claude" ? claudeStatusLine() : undefined,
+    p.provider === "claude" ? claudeStatusLine() : undefined,
   );
   if (p.provider !== "shell" && cwd !== state.brainRoot)
     args.push("--add-dir", state.brainRoot);
@@ -509,57 +665,6 @@ function start(i, cols, rows, chat) {
     "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
   ])
     delete childEnv[k];
-  if (chat) {
-    if (chat.fast === true) {
-      if (p.provider === "claude")
-        args.push("--settings", JSON.stringify({ fastMode: true }));
-      else args.push("-c", 'service_tier="fast"');
-    }
-    const job = {
-      key,
-      cfg,
-      cwd,
-      provider: p.provider,
-      chat: true,
-      env: childEnv,
-    };
-    const identity = JSON.stringify([i, cwd, p.provider, p.model, chat.thread]);
-    const cleanup = () => {
-      if (i === 0) stopAdvisors();
-      for (const file of [ticket, cfg]) fs.rmSync(file, { force: true });
-      jobs.delete(i);
-    };
-    try {
-      job.term = require("./chat.cjs").run({
-        exe,
-        provider: p.provider,
-        args,
-        cwd,
-        env: childEnv,
-        session: chat.fresh ? undefined : chats.get(identity),
-        images: chat.images,
-        text: chat.text,
-        notify(kind, value) {
-          if (kind === "session") chats.set(identity, value);
-          else emit("chat", { i, kind, value });
-        },
-        finish(stopped) {
-          cleanup();
-          emit("chat", { i, kind: "done", stopped });
-          // A chat process ends after each reply; the time-limited grant belongs to the pane.
-          // Keep it until expiry or explicit revocation, including across fresh chats.
-          sync();
-        },
-      });
-      if (chat.fresh) chats.delete(identity);
-      jobs.set(i, job);
-      sync();
-    } catch (e) {
-      cleanup();
-      throw e;
-    }
-    return;
-  }
   const term = pty.spawn(exe, args, {
     name: "xterm-256color",
     cols,
@@ -757,6 +862,7 @@ async function handle(e, op, x = {}) {
       break;
     case "agentProject": {
       if (!p || j) throw Error("Stop this agent before changing its project.");
+      closeSession(i);
       if (x.shared) {
         p.cwd = "";
         break;
@@ -845,10 +951,15 @@ async function handle(e, op, x = {}) {
             /\.(png|jpe?g|gif|webp)$/i.test(f) &&
             fs.existsSync(f),
         );
-      start(i, 0, 0, x);
-      return;
+      return chat(i, x);
     }
+    case "chatAnswer":
+      if (typeof x.id !== "string" && typeof x.id !== "number")
+        throw Error("Unknown prompt.");
+      sessions.get(i)?.session.answer(x.id, x.allow === true);
+      return;
     case "start":
+      closeSession(i);
       start(i, x.cols, x.rows);
       return;
     case "stop":
@@ -867,8 +978,8 @@ async function handle(e, op, x = {}) {
           !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[1m\])?$/.test(x.model))
       )
         throw Error("Enter a valid model ID without spaces.");
+      closeSession(i);
       Object.assign(p, {
-        name: x.name.trim().slice(0, 24) || p.name,
         provider: x.provider,
         model: x.model.trim().slice(0, 100),
         effort: x.effort || "",
@@ -936,6 +1047,7 @@ async function handle(e, op, x = {}) {
     default:
       throw Error("Unknown operation");
   }
+  naming.apply(state.panes);
   remember();
   save();
   sync();
@@ -1175,6 +1287,7 @@ app.on("before-quit", () => {
   quitting = true;
   dictation.cancel();
   revoke();
+  for (const i of [...sessions.keys()]) closeSession(i, true);
   for (const j of jobs.values()) j.term.kill();
   broker?.close();
   fs.rmSync(temp, { recursive: true, force: true });
