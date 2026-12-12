@@ -347,6 +347,56 @@ function listen() {
   });
   broker.listen(socket);
 }
+const claudeLimits = path.join(data, "claude-limits.json");
+const quote = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+// Wraps the user's own Claude status line so Blackseal can record rate limits.
+function claudeStatusLine() {
+  let own = "";
+  try {
+    own =
+      JSON.parse(
+        fs.readFileSync(
+          path.join(
+            process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"),
+            "settings.json",
+          ),
+          "utf8",
+        ),
+      ).statusLine?.command || "";
+  } catch {}
+  return [
+    "ELECTRON_RUN_AS_NODE=1",
+    quote(process.execPath),
+    quote(path.join(__dirname, "statusline.cjs")),
+    quote(claudeLimits),
+    ...(own ? [quote(own)] : []),
+  ].join(" ");
+}
+// Claude Code reports used_percentage and resets_at (epoch seconds) per window.
+function readClaudeLimits() {
+  try {
+    const { at, rate_limits: rl } = JSON.parse(
+      fs.readFileSync(claudeLimits, "utf8"),
+    );
+    const win = (w, minutes) => {
+      if (!w) return null;
+      const used = w.used_percentage ?? w.utilization ?? w.used_percent;
+      let reset = w.resets_at;
+      if (typeof reset === "string") reset = Date.parse(reset) / 1000;
+      if (!Number.isFinite(Number(used))) return null;
+      return {
+        window_minutes: minutes,
+        used_percent: Math.round(Number(used)),
+        resets_at: Number.isFinite(reset) ? reset : null,
+      };
+    };
+    const primary = win(rl.five_hour, 300),
+      secondary = win(rl.seven_day, 10080);
+    return primary || secondary ? { primary, secondary, at } : null;
+  } catch {
+    return null;
+  }
+}
 function start(i, cols, rows) {
   const p = state.panes[i];
   if (!p || jobs.has(i)) throw Error("Terminal already running.");
@@ -385,6 +435,7 @@ function start(i, cols, rows) {
     p.model,
     cfg,
     p.effort,
+    p.provider === "claude" ? claudeStatusLine() : undefined,
   );
   const childEnv = {
     ...process.env,
@@ -702,6 +753,8 @@ else
     const ledger = meter(
       () => {},
       (v) => {
+        const limits = readClaudeLimits();
+        if (limits) v.claude.limits = limits;
         stats = v;
         emit("usage", stats);
       },

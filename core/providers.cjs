@@ -85,7 +85,16 @@ function inline(x) {
     );
   return JSON.stringify(x);
 }
-function launch(provider, servers, enabled, bridge, model, configFile, effort) {
+function launch(
+  provider,
+  servers,
+  enabled,
+  bridge,
+  model,
+  configFile,
+  effort,
+  statusLine,
+) {
   const args = [],
     env = {};
   if (provider === "shell") return { args: ["-l"], env };
@@ -137,6 +146,17 @@ function launch(provider, servers, enabled, bridge, model, configFile, effort) {
       "--append-system-prompt",
       "Use blackseal.deliver for finished files and blackseal.desktop when the user requests Mac control.",
     );
+    if (statusLine) {
+      const settings = configFile.replace(/\.json$/, "") + ".settings.json";
+      fs.writeFileSync(
+        settings,
+        JSON.stringify({
+          statusLine: { type: "command", command: statusLine, padding: 0 },
+        }),
+        { mode: 0o600 },
+      );
+      args.push("--settings", settings);
+    }
   } else {
     for (const s of native.filter((d) => d.provider === "codex"))
       if (!selected[s.name])

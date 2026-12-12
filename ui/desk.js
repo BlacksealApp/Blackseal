@@ -640,18 +640,25 @@ function openPage(key) {
                 .map(
                   (l) =>
                     '<div class="card"><h3>' +
-                    esc(l.window_minutes / 60) +
-                    "h allowance · " +
+                    (l.window_minutes >= 1440
+                      ? esc(Math.round(l.window_minutes / 1440)) + "-day"
+                      : esc(l.window_minutes / 60) + "h") +
+                    " limit · " +
                     esc(l.used_percent) +
-                    "% used</h3><p>Resets " +
-                    new Date(l.resets_at * 1000).toLocaleString() +
+                    '% used</h3><div class="track"><div style="width:' +
+                    Math.min(100, Math.max(0, Number(l.used_percent) || 0)) +
+                    '%"></div></div><p>' +
+                    (l.resets_at
+                      ? "Resets " +
+                        new Date(l.resets_at * 1000).toLocaleString()
+                      : "Reset time not reported") +
                     "</p></div>",
                 )
                 .join("")
             );
           })
           .join("") +
-        "<p>Provider reports can lag. These are token counts, not charges. Allowance bars appear only when a provider reports them in local logs.</p>",
+        "<p>Provider reports can lag. These are token counts, not charges. Codex limits come from its local logs. Claude limits come from the status line of Claude sessions started in Blackseal and update after each reply.</p>",
     );
   } else if (name === "control") {
     sheet(
