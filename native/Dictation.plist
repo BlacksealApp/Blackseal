@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>dev.blackseal.workspace.dictation</string>
+  <key>CFBundleName</key><string>Blackseal Dictation</string>
+  <key>NSMicrophoneUsageDescription</key><string>Use your microphone when you start dictation.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Turn speech into editable text on this Mac.</string>
+</dict>
+</plist>

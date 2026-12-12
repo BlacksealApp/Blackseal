@@ -1,13 +1,12 @@
-# Visual handoff • Opus
+# Blackseal interface
 
-Work in design/ only for a visual pass. Use npm start from the repository root. The application starts idle, so previewing layouts does not spend model tokens.
+The launcher is the startup screen. Each name opens or returns to one live terminal. Keep model and folder details in the name’s tooltip and options. Use ⌘0 for the launcher, ⌘G for the grid and ⌘K for the menu.
 
-- theme.css contains the entire stylesheet, @font-face declarations, dark palette, pane accents, grid, drawers and compact-height rules. Preserve .term dimensions and .xterm selectors. The live terminal color palette is passed into xterm in ui/desk.js and needs coordination if you change the terminal background.
-- art.js exports window.engraving(index), returning a decorative inline SVG string for slots 0–3. Keep the .etch class, use currentColor, preserve the four distinct silhouettes and avoid network assets.
-- seal.svg is the title-bar mark and the source for the app icon. native/Icon.swift renders it on a dark tile at packaging time.
-- Keep the first 90 px of the header clear for Mac window controls. Check 960×680 and 1440×900. Prioritize readability while four terminals are active, including the access indicator and stop button.
-- For layout changes coordinate with the implementer on ui/index.html and ui/desk.js. Leave IPC, permissions, provider options and credentials untouched.
+- `art.js` draws four original geometric marks. Color and silhouette identify a pane. Keep names visible for keyboard and screen-reader navigation.
+- `theme.css` owns layout, the terminal frame, controls and sheets. Only the wordmark uses Jacquard 24. Interface text uses the system sans. Terminal content and code use bundled IBM Plex Mono.
+- `chat.css` styles the optional composer. Keep secondary commands in its overflow menu.
+- `dither.css` handles Usage. Chart data comes from local logs.
+- `ui/desk.js` mounts persistent xterm instances. Preserve their DOM and input handlers when switching views. The terminal owns Escape, control sequences and provider progress.
+- `ui/voice.js` keeps microphone transcripts editable until insertion. No automatic submission.
 
-Suggested brief for a new visual pass
-
-“Refine Blackseal as a quiet, precise macOS terminal desk with engraved celestial instruments. Work only in design/. Preserve contrast, keyboard focus, four independent accents, and the emergency stop affordance. Keep the terminal areas visually plain.”
+Review the launcher, focused pane, grid, permission indicators and drawers at 860 × 580 and 1440 × 900. Keep 96 px clear for window controls and honor reduced motion.

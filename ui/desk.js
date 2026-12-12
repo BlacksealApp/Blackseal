@@ -25,11 +25,6 @@ const btn = (id, label, symbol, cls = "") =>
   icon(symbol) +
   "</button>";
 const label = { codex: "Codex", claude: "Claude Code", shell: "Shell" };
-const short = (n) =>
-  new Intl.NumberFormat("en", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(n || 0);
 const units = (n) => Number(n || 0).toLocaleString();
 const slots = [];
 let state,
@@ -57,17 +52,38 @@ function fit(i) {
   s.fit.fit();
   api.resize(i, s.term.cols, s.term.rows);
 }
+function shellQuote(path) {
+  return (
+    "'" + path.replaceAll("'", "'\\''").replace(/[\x00-\x1f\x7f]/g, "") + "'"
+  );
+}
 function build() {
   $("#agents").innerHTML = state.panes
     .map(
-      (p, i) =>
-        `<button data-act="zoom:${i}" title="Focus ${esc(p.name)} · ⌘${i + 1}"><svg viewBox="-16 -16 32 32" aria-hidden="true">${Array.from({ length: [6, 9, 5, 4][i] }, (_, n) => `<ellipse rx="${[4, 2.5, 5, 6][i]}" ry="9" cy="-5" transform="rotate(${(360 * n) / [6, 9, 5, 4][i]})"/>`).join("")}<circle r="2.4"/></svg><span></span></button>`,
+      (_, i) =>
+        '<button data-act="enter:' +
+        i +
+        '">' +
+        sigil(i) +
+        "<span></span>" +
+        icon("arrow-up-right") +
+        "</button>",
     )
     .join("");
-  $("#actions").innerHTML =
-    btn("brain", "Brain", "book-open") +
-    btn("commands", "Commands · ⌘K", "command") +
-    btn("settings", "Settings", "settings-2");
+  $("#agents").oncontextmenu = (e) => {
+    const row = e.target.closest("button");
+    if (!row) return;
+    e.preventDefault();
+    openPage("pane:" + row.dataset.act.split(":")[1]);
+  };
+  $("#agents").onkeydown = (e) => {
+    if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    (e.key === "ArrowUp"
+      ? e.target.previousElementSibling || e.currentTarget.lastElementChild
+      : e.target.nextElementSibling || e.currentTarget.firstElementChild
+    ).focus();
+  };
   for (let i = 0; i < 4; i++) {
     const el = document.createElement("section");
     el.innerHTML =
@@ -84,6 +100,53 @@ function build() {
       head: el.querySelector(".paneHead"),
     };
     slots.push(slot);
+    slot.head.innerHTML =
+      '<button class="identity" data-act="pane:' +
+      i +
+      '">' +
+      sigil(i) +
+      "<span></span>" +
+      icon("chevron-down") +
+      '</button><div class="space"></div><button class="status" hidden></button>' +
+      btn("mic:" + i, "Dictate · ⌘⇧D", "mic", "mic") +
+      btn("zoom:" + i, "Focus · ⌘" + (i + 1), "maximize-2", "expand");
+    slot.head.querySelector(".status").onclick = () => slot.term?.focus();
+    slot.empty.oncontextmenu = (e) => {
+      e.preventDefault();
+      openPage("pane:" + i);
+    };
+    slot.empty.innerHTML =
+      '<button data-act="start:' +
+      i +
+      '">' +
+      sigil(i) +
+      "<span></span>" +
+      icon("arrow-up-right") +
+      "</button>";
+    slot.voice = voiceInput(el, i, {
+      action: act,
+      toast,
+      focus: () => focusInput(i),
+      insert(text) {
+        if (!slot.chat.root.hidden) return slot.chat.insert(text);
+        if (!slot.host.hidden && slot.term) {
+          slot.term.paste(text);
+          slot.term.focus();
+        }
+      },
+    });
+    slot.host.addEventListener("dragover", (e) => e.preventDefault());
+    slot.host.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      const term = slot.term;
+      const paths = [...e.dataTransfer.files]
+        .map((f) => api.pathFor(f))
+        .filter(Boolean);
+      if (paths.length && term && !slot.host.hidden) {
+        term.paste(paths.map(shellQuote).join(" ") + " ");
+        term.focus();
+      }
+    });
     slot.chat = chatPane.mount(el, i, {
       send: (x) => api.action("chat", x),
       stop: (i) => act("stop", { i }),
@@ -136,17 +199,17 @@ function terminal(i) {
   s.host.hidden = false;
   const t = (s.term = new Terminal({
     fontFamily: "Plex, monospace",
-    fontSize: 12.5,
-    lineHeight: 1.23,
+    fontSize: focus === i ? 14 : 12.5,
+    lineHeight: 1.32,
     scrollback: 8000,
     cursorBlink: true,
     cursorStyle: "bar",
     allowProposedApi: false,
     theme: {
-      background: "#151517",
+      background: "#101010",
       foreground: "#e8e6e1",
-      cursor: "#e6bd83",
-      selectionBackground: "#554837",
+      cursor: "#f3f1eb",
+      selectionBackground: "#414141",
       green: "#98c8a4",
       yellow: "#e6bd83",
       blue: "#95b6ea",
@@ -203,22 +266,32 @@ function terminal(i) {
   s.fit.fit();
   t.onData((data) => api.write(i, data));
   t.attachCustomKeyEventHandler(
-    (e) => !(e.metaKey && ["1", "2", "3", "4", "k", "i"].includes(e.key)),
+    (e) =>
+      !(e.metaKey && ["0", "1", "2", "3", "4", "k", "i", "g"].includes(e.key)),
   );
   t.focus();
   return t;
 }
 async function launch(i) {
-  if (state.running.includes(i)) return;
+  const s = slots[i];
+  if (!s || s.starting || state.running.includes(i) || s.chat.busy()) return;
+  if (page && !close()) return;
+  if (grid.hidden || s.el.hidden) display(i);
   selected = i;
-  slots[i].ended = false;
-  close();
-  slots[i].chat.root.hidden = true;
-  const t = terminal(i);
+  s.starting = true;
+  s.writing = false;
+  s.ended = false;
+  s.chat.root.hidden = true;
+  s.head.hidden = false;
+  s.voice.cancel();
+  render();
   try {
+    const t = terminal(i);
     await act("start", { i, cols: t.cols, rows: t.rows });
   } catch {
     suspend(i);
+  } finally {
+    s.starting = false;
     render();
   }
 }
@@ -226,24 +299,42 @@ function suspend(i) {
   const s = slots[i];
   s.host.hidden = true;
   s.empty.hidden = false;
+  s.ask = false;
+  s.voice.cancel();
+}
+function focusInput(i) {
+  const s = slots[i];
+  if (!s || page || s.el.hidden) return;
+  if (grid.hidden) return $("#agents").children[i]?.focus();
+  if (!s.voice.hidden()) return s.voice.focus();
+  if (!s.host.hidden) s.term?.focus();
+  else if (!s.chat.root.hidden) s.chat.focus();
+  else s.empty.querySelector("button").focus();
+}
+function display(index) {
+  const home = index === null;
+  focus = index ?? -1;
+  if (focus >= 0) selected = focus;
+  document.body.classList.toggle("launching", home);
+  $("#start").hidden = !home;
+  grid.hidden = home;
+  grid.classList.toggle("focus", focus >= 0);
+  slots.forEach((s, n) => {
+    s.el.hidden = !home && focus >= 0 && n !== focus;
+    if (home || s.el.hidden) s.voice.cancel();
+    if (s.term) s.term.options.fontSize = n === focus ? 14 : 12.5;
+  });
+  render();
+  slots.forEach((s, n) => fit(n));
+  focusInput(selected);
 }
 function zoom(i) {
-  focus = focus === i ? -1 : i;
-  grid.classList.toggle("focus", focus !== -1);
-  slots.forEach((s, n) => (s.el.hidden = focus !== -1 && n !== i));
-  render();
-  if (i >= 0) selected = i;
-  if (i >= 0) {
-    if (slots[i].chat.root.hidden) slots[i].term?.focus();
-    else slots[i].chat.focus();
-  }
+  display(focus === i ? -1 : i);
 }
-function usageBar() {
-  const t = state.stats;
-  $("#usage span").textContent =
-    short(
-      t ? t.claude.input + t.claude.output + t.codex.input + t.codex.output : 0,
-    ) + " tokens";
+async function enter(i) {
+  display(i);
+  const s = slots[i];
+  if (!s.writing && !state.running.includes(i)) await launch(i);
 }
 function render() {
   $("#folder span").textContent =
@@ -252,11 +343,10 @@ function render() {
       : state.cwd.split("/").pop() || "/";
   $("#folder").title =
     (state.focusProject ? state.cwd : state.brainRoot) + " · Choose folder";
-  $("#count").textContent = state.running.length + " / 4 active";
-  $("#mail b").textContent = state.mail.filter((m) => !m.read).length || "";
-  $("#footerState").textContent = state.running.length
-    ? "Local sessions running"
-    : "Ready on this Mac";
+  const unread = state.mail.filter((m) => !m.read).length;
+  $("#actions").classList.toggle("unread", !!unread);
+  $("#actions").title =
+    "Menu · ⌘K" + (unread ? " · " + unread + " unread" : "");
   $("#activeControl").hidden = !state.access;
   if (state.access)
     $("#activeControl").textContent =
@@ -268,101 +358,67 @@ function render() {
   $("#attention").hidden = !waiting.length;
   $("#attention").textContent = waiting.length + " awaiting input";
   $("#attention").onclick = () => {
+    if (page && !close()) return;
     const n = slots.indexOf(waiting[0]);
     if (n >= 0) {
-      if (focus !== n) zoom(n);
+      if (focus !== n) display(n);
       slots[n].term.focus();
     }
   };
-  usageBar();
   state.panes.forEach((p, i) => {
     const s = slots[i],
-      live = state.running.includes(i),
-      name = label[p.provider],
-      expanded = focus === i;
+      live = state.running.includes(i);
     const project = state.agentProjects?.[i] || state.cwd;
-    s.chat.root.hidden =
-      p.provider === "shell" || (live && !state.chatting?.includes(i));
-    if (!s.chat.root.hidden) {
-      s.chat.update(p, project, state.models[p.provider] || [], expanded);
-      if (!s.el.hidden) s.chat.seen();
+    const terminalOpen = s.starting || (live && !state.chatting?.includes(i));
+    if (p.provider === "shell" && s.writing) {
+      s.voice.cancel();
+      s.writing = false;
     }
-    const chip = $("#agents").children[i];
-    chip.querySelector("span").textContent = p.name;
-    chip.title =
-      p.name +
-      " · ⌘" +
-      (i + 1) +
-      (state.advising?.includes(i) ? " · Advising Atlas" : "");
-    chip.setAttribute("aria-pressed", String(expanded));
-    chip.classList.toggle("working", live || !!state.advising?.includes(i));
-    chip.classList.toggle("unread", !!s.unread);
-    s.el.title = s.chat.root.hidden ? project : "";
-    s.el.classList.toggle("live", live);
+    const writing = !terminalOpen && (s.writing || state.chatting?.includes(i));
+    if (s.writing && s.project && s.project !== project) s.voice.cancel();
+    s.project = project;
+    s.chat.root.hidden = !writing;
+    s.empty.hidden = !!writing || terminalOpen;
+    s.head.hidden = !s.empty.hidden;
+    const dock = focus === i && !grid.hidden && !s.head.hidden;
+    if (dock && s.head.parentNode !== $("header"))
+      $("header").insertBefore(s.head, $("header > .space"));
+    if (!dock && s.head.parentNode !== s.el) s.el.prepend(s.head);
+    if (writing) {
+      s.chat.update(p, project, state.models[p.provider] || [], focus === i);
+      if (!grid.hidden && !s.el.hidden) s.chat.seen();
+    }
+    const row = $("#agents").children[i];
+    const detail = [p.name, p.model || label[p.provider], project].join(" · ");
+    row.querySelector("span").textContent = p.name;
+    row.title = detail + " · ⌘" + (i + 1);
+    row.classList.toggle("live", live);
+    row.classList.toggle("unread", !!s.unread || !!s.ask);
+    const id = s.head.querySelector(".identity");
+    id.querySelector("span").textContent = p.name;
+    id.title = detail + " · Options";
+    const status = s.head.querySelector(".status");
+    status.hidden = !live || !s.ask;
+    status.textContent = "QUESTION";
+    status.title = "Focus prompt";
     s.el.classList.toggle("asking", live && !!s.ask);
-    s.head.innerHTML =
-      '<span class="number">0' +
-      (i + 1) +
-      "</span><strong>" +
-      esc(p.name) +
-      '</strong><button class="pill" data-act="edit:' +
-      i +
-      '">' +
-      esc(name) +
-      icon("chevron-down") +
-      '</button><span class="micro" title="' +
-      esc(state.agentProjects?.[i] || state.cwd) +
-      '">' +
-      esc((state.agentProjects?.[i] || state.cwd).split("/").pop()) +
-      '</span><div class="space"></div><span class="status"><span class="dot"></span>' +
-      (live ? (s.ask ? "QUESTION" : "Live") : "Idle") +
-      "</span>" +
-      (live ? btn("stop:" + i, "End session", "square", "danger") : "") +
-      btn(
-        "zoom:" + i,
-        expanded ? "Restore grid" : "Expand pane",
-        expanded ? "minimize-2" : "maximize-2",
-      );
-    if (!live)
-      s.empty.innerHTML =
-        engraving(i) +
-        "<h2>" +
-        esc(name) +
-        "</h2><small>" +
-        esc(
-          (p.model ||
-            (p.provider === "shell" ? "Login shell" : "Default model")) +
-            (p.effort ? " · " + p.effort : ""),
-        ) +
-        " · " +
-        (p.provider === "shell" ? "Local" : 1 + p.enabled.length + " MCP") +
-        '</small><div class="row"><button data-act="start:' +
-        i +
-        '">' +
-        icon("terminal") +
-        "Start " +
-        name +
-        "</button>" +
-        (s.ended
-          ? btn("history:" + i, "Show last output", "history", "alt")
-          : "") +
-        btn("edit:" + i, "Configure agent", "sliders-horizontal", "alt") +
-        "</div>";
+    s.empty.querySelector("span").textContent = p.name;
+    s.empty.querySelector("button").title = "Start " + detail;
+    s.head.querySelector(".expand").hidden = focus === i;
   });
-  for (const b of document.querySelectorAll("nav button"))
-    b.classList.toggle(
-      "selected",
-      b.dataset.act === (page.split(":")[0] || "home"),
-    );
   paint();
 }
 function close() {
-  if (dirtyNote && !confirm("Discard unsaved note edits?")) return;
+  if (dirtyNote && !confirm("Discard unsaved note edits?")) return false;
   dirtyNote = false;
   page = "";
   drawer.hidden = true;
   $("#backdrop").hidden = true;
+  $("header").inert = false;
+  $("main").inert = false;
   render();
+  focusInput(selected);
+  return true;
 }
 // Live pages (usage, control, brain) re-render on every update; keep the
 // reader's scroll position unless a different page is being opened.
@@ -370,18 +426,25 @@ let sheetKey = "";
 function sheet(title, symbol, content) {
   const keep = !drawer.hidden && sheetKey === page ? drawer.scrollTop : 0;
   sheetKey = page;
+  $("main").inert = true;
+  $("header").inert = true;
+  slots.forEach((s) => {
+    s.voice.cancel();
+    s.chat.dismiss();
+  });
   drawer.hidden = false;
   $("#backdrop").hidden = false;
   drawer.innerHTML =
     '<div class="drawerHead">' +
     icon(symbol) +
-    "<h2>" +
+    '<h2 id="sheetTitle">' +
     esc(title) +
     '</h2><div class="space"></div>' +
     btn("close", "Close", "x") +
     '</div><div class="content">' +
     content +
     "</div>";
+  drawer.querySelector(".drawerHead button").focus({ preventScroll: true });
   drawer.scrollTop = keep;
   render();
 }
@@ -416,13 +479,13 @@ function openPage(key) {
     sheet(
       p.name + " · Settings",
       "sliders-horizontal",
-      '<p>Each agent can use its own project and message the other agents.</p><div class="card"><strong>Working folder</strong><p>' +
+      '<div class="card"><strong>Working folder</strong><p>' +
         esc(state.agentProjects?.[i] || state.cwd) +
         '</p><button data-act="agentProject:' +
         i +
-        '">Choose project for this agent</button><button data-act="agentShared:' +
+        '">Choose folder…</button><button data-act="agentShared:' +
         i +
-        '">Use organization focus</button></div><label>Name</label><input id="alias" maxlength="24" value="' +
+        '">Use shared folder</button></div><label>Name</label><input id="alias" maxlength="24" value="' +
         esc(p.name) +
         '"><label>Provider</label><select id="provider">' +
         choose(p.provider, Object.entries(label)) +
@@ -469,9 +532,9 @@ function openPage(key) {
         : !state.installed[key]
           ? "CLI missing. Install and sign in first."
           : key === "claude"
-            ? "Latest Claude aliases and discovered model IDs. Fable may require usage credits. Your Claude account and provider determine access."
+            ? "Fable may require usage credits."
             : key === "codex"
-              ? "Local Codex catalog plus GPT-6.3 Astra. Other model accepts a model ID. Your CLI checks account access when launched."
+              ? "Access depends on your Codex plan."
               : "";
       updateLevels();
     }
@@ -734,7 +797,7 @@ function openPage(key) {
               "</div>",
           )
           .join("") +
-        "<p>Choose an agent or allow all agents; Chat grants also work before sending a message. Ask it to use Blackseal desktop to inspect a running app.</p>",
+        "<p>You can grant access before starting a chat.</p>",
     );
   } else if (name === "settings") {
     sheet(
@@ -769,28 +832,54 @@ function openPage(key) {
           )
           .join(""),
     );
-  } else if (name === "commands") {
+  } else if (name === "commands" || name === "pane" || name === "agents") {
+    const slot = slots[i];
+    const live = state.running.includes(i);
+    const unread = state.mail.filter((m) => !m.read).length;
+    const entries = slot
+      ? [
+          ...(live || slot.writing
+            ? [["show:" + i, "Return to " + p.name]]
+            : []),
+          ...(!live ? [["start:" + i, "Open terminal"]] : []),
+          ...(!live && p.provider !== "shell" && !slot.writing
+            ? [["chat:" + i, "Open chat"]]
+            : []),
+          ...(live && !slot.host.hidden
+            ? [["attach:" + i, "Insert file path…"]]
+            : []),
+          ["edit:" + i, "Model and folder"],
+          ...(slot.ended ? [["history:" + i, "Last output"]] : []),
+          ...(live
+            ? [["stop:" + i, slot.writing ? "Stop reply" : "End session"]]
+            : []),
+        ]
+      : name === "agents"
+        ? state.panes.map((q, k) => ["pane:" + k, q.name, sigil(k)])
+        : [
+            ...(!grid.hidden ? [["home", "Switch agent", "⌘0"]] : []),
+            ["grid", "All panes", "⌘G"],
+            ["agents", "Agents"],
+            ["projects", "Projects"],
+            ["brain", "Brain"],
+            ["mail", "Inbox" + (unread ? " (" + unread + ")" : ""), "⌘I"],
+            ["usage", "Usage"],
+            ["servers", "MCP servers"],
+            ["control", "Mac control"],
+            ["settings", "Settings"],
+          ];
     sheet(
-      "Commands",
-      "command",
-      [
-        ["home", "Show workspace"],
-        ["projects", "Projects & connections"],
-        ["brain", "Brain"],
-        ["folder", "Choose project"],
-        ["servers", "Manage MCP servers"],
-        ["control", "Mac control"],
-        ["usage", "Show usage"],
-        ["mail", "Open mailroom"],
-        ...state.panes.map((q, k) => ["zoom:" + k, "Focus " + q.name]),
-      ]
+      slot ? p.name : name === "agents" ? "Agents" : "Menu",
+      slot ? "sliders-horizontal" : "menu",
+      entries
         .map(
-          ([id, text]) =>
+          ([id, text, end]) =>
             '<button class="command" data-act="' +
             id +
             '">' +
-            icon("arrow-up-right") +
             esc(text) +
+            '<span class="space"></span>' +
+            (end || icon("chevron-right")) +
             "</button>",
         )
         .join(""),
@@ -809,8 +898,33 @@ async function dispatch(key) {
     case "close":
       return close();
     case "home":
-      close();
-      return zoom(-1);
+      if (close()) display(null);
+      return;
+    case "grid":
+      if (close()) display(-1);
+      return;
+    case "show":
+      if (close()) display(i);
+      return;
+    case "enter":
+      if (!page || close()) return enter(i);
+      return;
+    case "chat":
+      if (state.running.includes(i) || !close()) return;
+      slots[i].writing = true;
+      return display(i);
+    case "mic":
+      return slots[i].voice.toggle();
+    case "attach": {
+      if (!close()) return;
+      const term = slots[i].term;
+      const paths = await act("chatFiles", { i });
+      if (paths.length && term === slots[i].term && !slots[i].host.hidden) {
+        term.paste(paths.map(shellQuote).join(" ") + " ");
+        term.focus();
+      }
+      return;
+    }
     case "start":
       return launch(i);
     case "history": {
@@ -826,11 +940,17 @@ async function dispatch(key) {
       );
     }
     case "stop":
-      if (confirm("End this session and its running command?"))
+      if (
+        slots[i].writing ||
+        confirm("End this session and its running command?")
+      ) {
+        close();
         await act("stop", { i });
+      }
       return;
     case "zoom":
-      close();
+      if (page && !close()) return;
+      if (grid.hidden) return enter(i);
       return zoom(i);
     case "agentProject":
       await act("agentProject", { i });
@@ -921,26 +1041,23 @@ async function dispatch(key) {
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
-  if (b) dispatch(b.dataset.act).catch(() => {});
+  if (b && state) {
+    if (page && b.closest("header") && b.id !== "activeControl" && !close())
+      return;
+    dispatch(b.dataset.act).catch(() => {});
+  }
 });
-for (const [selector, action] of Object.entries({
-  "#folder": "projects",
-  "#tools": "servers",
-  "#mail": "mail",
-  "#usage": "usage",
-  "#activeControl": "revoke",
-  "#backdrop": "close",
-  "#view": "home",
-}))
-  $(selector).onclick = () => dispatch(action).catch(() => {});
 for (const k of ["dragover", "drop"])
   document.addEventListener(k, (e) => e.preventDefault());
 document.addEventListener(
   "keydown",
   (e) => {
-    if (e.key === "Escape" && !e.isComposing) {
+    if (!state || e.isComposing) return;
+    if (e.key === "Escape") {
+      if (!page && e.target.closest?.(".term")) return;
       if (page) close();
       else if (slots.some((s) => s.chat.dismiss())) {
+      } else if (slots[selected]?.voice.dismiss()) {
       } else if (focus !== -1) zoom(-1);
       else return;
       e.preventDefault();
@@ -951,6 +1068,7 @@ document.addEventListener(
       e.metaKey &&
       e.key === "n" &&
       !page &&
+      !grid.hidden &&
       !slots[focus < 0 ? selected : focus]?.chat.root.hidden
     ) {
       e.preventDefault();
@@ -958,7 +1076,17 @@ document.addEventListener(
       return;
     }
     if (!e.metaKey || dirtyNote) return;
+    if (!page && !grid.hidden && e.shiftKey && e.code === "KeyD") {
+      const s = slots[selected];
+      if (!s.head.hidden) {
+        e.preventDefault();
+        s.voice.toggle();
+      }
+      return;
+    }
     const cmd = {
+      0: "home",
+      g: "grid",
       k: "commands",
       i: "mail",
       1: "zoom:0",
@@ -968,18 +1096,20 @@ document.addEventListener(
     }[e.key];
     if (cmd) {
       e.preventDefault();
-      dispatch(cmd);
+      dispatch(cmd).catch(() => {});
     }
   },
   true,
 );
 api.listen((kind, v) => {
+  if (kind === "voice") slots[v.i]?.voice.event(v);
   if (kind === "chat") slots[v.i]?.chat.event(v);
   if (kind === "output") slots[v.i]?.term?.write(v.chunk);
   if (kind === "exit") {
     slots[v.i].ended = true;
     suspend(v.i);
-    toast("Terminal " + (v.i + 1) + " ended · exit " + v.exitCode);
+    if (v.exitCode)
+      toast(state.panes[v.i].name + " exited (" + v.exitCode + ")");
   }
   if (kind === "usage" && state) {
     if (page === "usage" && !state.stats) {
@@ -987,7 +1117,6 @@ api.listen((kind, v) => {
       openPage(page);
     }
     state.stats = v;
-    usageBar();
   }
   if (kind === "state" && slots.length) {
     state = v;

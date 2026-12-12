@@ -20,6 +20,10 @@ const [dir] = await packager({
   ignore: [/^\/(dist|test|scripts|\.git)(\/|$)/],
   osxSign: false,
   extendInfo: {
+    NSMicrophoneUsageDescription:
+      "Use your microphone when you start dictation.",
+    NSSpeechRecognitionUsageDescription:
+      "Turn speech into editable text on this Mac.",
     NSAccessibilityUsageDescription:
       "Interact with native controls when you grant a terminal Mac control.",
   },

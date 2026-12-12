@@ -4,9 +4,13 @@
 
 **Connected services have their own privacy boundaries.** Claude and Codex can send prompts, approved Mac data and tool output to their providers and retain logs. Other MCP servers, shell commands, GitHub and file sync services can also exchange data. The Accessibility gate applies only to Blackseal’s own bridge. Keep sensitive files out of shared folders. This app is not an offline environment or a guarantee of zero retention.
 
-Blackseal opens four conversations using your signed-in Claude Code and Codex accounts. Use the plus button or ⌘N for another chat. The list beside it restores earlier threads, drafts and attachments for the current agent, model and folder while the app stays open. Enter sends, Shift Enter adds a line and Esc restores the grid. The ellipsis opens an interactive terminal or a fresh chat with a saved Brain brief.
+Choose a name to start or return to its interactive Claude Code, Codex or shell session. Blackseal starts idle. Input goes straight to the same terminal while the provider works. The CLI controls live steering, queueing, interrupts, permissions, progress and history. Escape reaches the terminal. Click Blackseal or press ⌘0 for the launcher and ⌘G for all four panes. Right-click a name for options, or use ⌘K → Agents.
 
-The bell holds a notice locally until the next message. The lightning bolt requests fast mode independently of reasoning effort. Provider eligibility and higher usage may apply. Drop or paste files into the composer. External files are copied into the project. Removing the attachment leaves the local copy.
+Click the microphone or press ⌘⇧D to dictate. Grant macOS microphone and speech access when prompted. Dictation requires on-device recognition for the current language and ends after 55 seconds at most. Select Done, review the text, then Insert to paste without submitting it. Escape in the review field discards it. Blackseal does not write audio to disk. The native provider's own voice features remain subject to its settings.
+
+**Optional chat** is available through the agent menu when its terminal is stopped. Enter sends, Shift Enter inserts a line, and additional messages queue in order during a reply. Stopping or failing pauses automatic delivery. Use the queue controls to remove a follow-up or resume. Messages are separate provider turns in this mode. Use the interactive terminal for in-turn input.
+
+The composer menu holds attachments, chats, saved briefs, notices and effort. ⌘N opens another chat. Threads, drafts and attachments are scoped to the current agent, model and folder while the app stays open. ⌥N holds a notice for your next message. ⌥F requests fast mode, which can use more quota. External chat attachments are copied into the project. Removing an attachment leaves its copy. Dropping a Finder file directly on the terminal pastes a quoted path.
 
 **Atlas consultations** are enabled by default. In a chat turn Atlas can call the team tool with action `consult`, a short question and recipient 2 (Vesper) or 3 (Orion). Each is limited to one separate request per Atlas turn with a 75 second timeout. Each uses the selected provider account and counts against its quota. Consultations skip busy agents, use no existing conversation and receive no Blackseal bridge. Turn them off in Workspace settings. The four pane positions define these roles even if renamed.
 
@@ -15,8 +19,8 @@ The bell holds a notice locally until the next message. The lightning bolt reque
 ## Get started
 
 1. Install Claude Code and/or Codex CLI and sign in through their subscription flows. Blackseal launches the installed CLIs. Existing provider configuration and billing choices still apply. The app removes inherited OPENAI_API_KEY, ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN before starting a terminal.
-2. Open Blackseal. Choose the project folder in the title bar. Agents start in Organization/Brain by default. Choose an optional shared project focus or give each agent its own folder through its terminal settings. Running sessions retain their launch folder when the shared focus changes. Start only the panes you need. Click a provider name for settings. Choose a model and reasoning effort from the pane menu. Codex reads the local model catalog and includes GPT-6.3 Astra when that catalog lags. Refresh model list reloads the local catalog. Other model accepts a custom ID. Codex 0.177.3 was verified with 6.3 Astra. An optional per-user runtime in the app data runtime/node_modules/.bin directory takes priority over PATH. Model access still depends on the CLI and account. Claude offers CLI aliases and cached extra options, subject to account access. Atlas, Vesper, Orion and Lyra are editable pane nicknames.
-3. Use ⌘1–4 to expand or restore a pane, ⌘K for commands, ⌘I for mail. Drag the gaps to resize. Closing the window leaves sessions running. Quitting ends them. Stop a session before changing its provider. Use the history button after exit to view its final terminal buffer before restarting.
+2. Open Blackseal. Choose the project folder below the agent names. Agents start in Organization/Brain by default. Choose an optional shared project focus or give each agent its own folder through its terminal settings. Running sessions retain their launch folder when the shared focus changes. Start only the panes you need. Open the agent menu and choose Model and folder to set a model and reasoning effort. Codex reads the local model catalog and includes GPT-6.3 Astra when that catalog lags. Refresh model list reloads the local catalog. Other model accepts a custom ID. Codex 0.177.3 was verified with 6.3 Astra. An optional per-user runtime in the app data runtime/node_modules/.bin directory takes priority over PATH. Model access still depends on the CLI and account. Claude offers CLI aliases and cached extra options, subject to account access. Atlas, Vesper, Orion and Lyra are editable pane nicknames.
+3. Use ⌘1–4 to expand or restore a pane, ⌘K for commands, ⌘I for mail. Drag the gaps to resize. Closing the window leaves sessions running. Quitting ends them. Stop a session before changing its provider. Choose Last output from the agent menu after exit to read the final terminal buffer before restarting.
 4. ⌘K → MCP servers → Connect imports a reference to a discovered local configuration. Add server accepts an executable and one argument per line, a streamable HTTP URL, or one JSON server definition. Select the pane names to enable it, then launch or restart those sessions. Shell panes do not load MCP. Claude uses a strict launch file. Codex gets per-launch overrides for known user servers. Global plugins, managed policies and project configuration can still apply. Verify the actual list with /mcp. Connecting existing servers does not rewrite provider files.
 5. For a file handoff, ask “Use Blackseal deliver to send the final PDF to my mailroom.” A delivery includes a title, summary and up to 12 regular project file links. New letters stay in memory until you quit. Click a file to reveal it in Finder. Removing a letter leaves its files on disk.
 
@@ -44,12 +48,12 @@ npm test
 npm start
 ```
 
-Run `node_modules/.bin/electron test/smoke.cjs` for an isolated four-shell smoke check. Run `npm run package` for an ad-hoc signed native-architecture app and zip under dist. Each developer builds for their own architecture. The distributed preview was built on arm64. The icon and Accessibility helper compile from Swift sources.
+Run `node_modules/.bin/electron test/smoke.cjs` for an isolated four-shell smoke check. Run `npm run package` for an ad-hoc signed native-architecture app and zip under dist. Each developer builds for their own architecture. The distributed preview was built on arm64. The icon, Accessibility and dictation helpers compile from Swift sources.
 
 ## Project map
 
 - [Build plan](PLAN.md)
-- [Visual handoff for Opus](design/README.md)
+- [Interface notes](design/README.md)
 - [Terminal and permissions broker](core/main.cjs)
 - [MCP registration](core/providers.cjs) and [stdio companion](core/bridge.cjs)
 - [Usage reader](core/ledger.cjs) and [native helper](native/Control.swift)

@@ -117,6 +117,10 @@ let win,
 const emit = (kind, value) => {
   if (win && !win.isDestroyed()) win.webContents.send("event", kind, value);
 };
+const dictation = require("./dictation.cjs")(
+  path.join(base, "build/dictation"),
+  emit,
+);
 function snapshot() {
   const native = discover();
   return {
@@ -637,6 +641,14 @@ async function handle(e, op, x = {}) {
     p = state.panes[i],
     j = jobs.get(i);
   switch (op) {
+    case "voiceStart":
+      if (!p || !win.isFocused() || !win.isVisible())
+        throw Error("Bring Blackseal to the front to dictate.");
+      return dictation.start(i);
+    case "voiceStop":
+      return dictation.stop(i);
+    case "voiceCancel":
+      return dictation.cancel(i);
     case "trends":
       if (!scan || Date.now() - scanned > 300000) {
         scanned = Date.now();
@@ -925,7 +937,7 @@ function create() {
     minHeight: 580,
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 20, y: 22 },
-    backgroundColor: "#111113",
+    backgroundColor: "#101010",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -944,6 +956,9 @@ function create() {
     }
   });
   win.on("focus", sync);
+  for (const event of ["hide", "minimize", "closed"])
+    win.on(event, () => dictation.cancel());
+  win.webContents.on("render-process-gone", () => dictation.cancel());
   win.webContents.on("render-process-gone", revoke);
 }
 let quitting = false;
@@ -1000,6 +1015,7 @@ else
   });
 app.on("before-quit", () => {
   quitting = true;
+  dictation.cancel();
   revoke();
   for (const j of jobs.values()) j.term.kill();
   broker?.close();

@@ -4,7 +4,9 @@ const { app, BrowserWindow } = require("electron"),
   os = require("node:os"),
   path = require("node:path"),
   assert = require("node:assert/strict");
-const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bs-smoke-")));
+const folder = fs.realpathSync(
+  fs.mkdtempSync(path.join(os.tmpdir(), "bs-smoke-")),
+);
 app.setPath("userData", folder);
 fs.mkdirSync(path.join(folder, "ProjectA"));
 fs.mkdirSync(path.join(folder, "ProjectB"));
@@ -38,7 +40,25 @@ app
     await new Promise((r) => wc.once("did-finish-load", r));
     await delay(650);
     assert.equal(await js("document.querySelectorAll('section').length"), 4);
-    await js("Promise.all([0,1,2,3].map(launch))");
+    assert.equal(
+      await js(
+        "!$('#start').hidden && $('#grid').hidden && !state.running.length",
+      ),
+      true,
+    );
+    assert.equal(
+      await js("document.querySelectorAll('#agents .sigil').length"),
+      4,
+    );
+    await js("$('#agents button').click()");
+    await delay(450);
+    assert.equal(
+      await js("focus === 0 && !!document.activeElement.closest('.term')"),
+      true,
+    );
+    await js("display(null); enter(0)");
+    assert.equal(await js("state.running.length"), 1);
+    await js("display(-1); Promise.all([1,2,3].map(launch))");
     await delay(550);
     assert.equal(await js("state.running.length"), 4);
     const before = await js("api.action('read')");
@@ -71,6 +91,16 @@ app
     await delay(500);
     assert.equal(await js("$('#attention').hidden"), true);
     console.log("PASS: question highlight and keyboard dismissal");
+    await js("display(0)");
+    assert.equal(
+      await js("document.querySelectorAll('header .paneHead').length"),
+      1,
+    );
+    await js("display(2);display(0);display(-1)");
+    assert.equal(
+      await js("document.querySelectorAll('#grid .paneHead').length"),
+      4,
+    );
     await js(
       "openPage('servers');openPage('mail');openPage('usage');openPage('control');close()",
     );
@@ -127,6 +157,35 @@ app
     console.log(
       "PASS: four interactive shells, terminal output and all drawers",
     );
+    // Exercise the optional composer without launching a model or spending quota.
+    const result = await js(`(async()=>{
+      const el=document.createElement('div'),sent=[];
+      document.body.append(el);
+      const chat=chatPane.mount(el,0,{send:async x=>sent.push(x.text),unread(){}});
+      chat.update({provider:"codex",name:"Example",model:""},"/test",[],true);
+      const input=el.querySelector("textarea");
+      function send(text){
+        input.value=text;input.oninput();
+        input.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+      }
+      send("first");send("second");send("third");
+      const before=sent.length;
+      chat.event({kind:"done"});
+      await Promise.resolve();
+      chat.event({kind:"done",stopped:true});
+      await Promise.resolve();
+      const paused=!el.querySelector(".ch-queue").hidden;
+      const after=sent.slice();
+      el.querySelector('[data-c="resume"]').click();
+      el.remove();
+      return {before,after,paused,sent};
+    })()`);
+    assert.deepEqual(result, {
+      before: 1,
+      after: ["first", "second"],
+      paused: true,
+      sent: ["first", "second", "third"],
+    });
     app.quit();
   })
   .catch((e) => {

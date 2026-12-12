@@ -92,7 +92,7 @@ function drawBrain(notes, selected, onSelect) {
       );
       if (j >= 0 && i !== j) links.push([i, j]);
     }
-  const colors = ["#ffce88", "#b09aff", "#76d6d6", "#ed9d92"];
+  const colors = ["#fb5745", "#efc62f", "#528dff", "#e7e6df"];
   const points = items.map((n, i) => {
     const t = i * 2.39996,
       r = i ? 0.36 + 0.49 * Math.sqrt(i / items.length) : 0;
@@ -115,6 +115,7 @@ function drawBrain(notes, selected, onSelect) {
     hover = hit(e);
     canvas.style.cursor = hover < 0 ? "default" : "pointer";
     canvas.title = points[hover]?.n.name || "";
+    frame();
   };
   canvas.onclick = (e) => {
     const p = points[hit(e)];
@@ -130,33 +131,6 @@ function drawBrain(notes, selected, onSelect) {
       ctx.scale(2, 2);
     }
     ctx.clearRect(0, 0, w, h);
-    const t = matchMedia("(prefers-reduced-motion: reduce)").matches
-      ? 0
-      : time * 0.00065;
-    ctx.globalCompositeOperation = "lighter";
-    for (let j = 0; j < 42; j++) {
-      ctx.beginPath();
-      for (let k = 0; k <= 160; k++) {
-        const u = k / 160,
-          v = (j - 21) / 21,
-          a = Math.sin(u * Math.PI);
-        const y =
-          h *
-          (0.5 +
-            a *
-              (0.25 * Math.sin(10 * u + v * 2 + t) * Math.cos(v * 2 + t * 0.3) +
-                v * 0.18 +
-                0.04 * Math.sin(27 * u + t + v * 5)));
-        ctx.lineTo(w * u, y);
-      }
-      ctx.strokeStyle = j < 21 ? "#a576ff22" : "#58b8c922";
-      ctx.lineWidth = 0.65;
-      ctx.stroke();
-    }
-    for (let n = 0; n < 145; n++) {
-      ctx.fillStyle = "#dcc4ff55";
-      ctx.fillRect((n * 97.31) % w, (n * n * 37.23) % h, 1.2, 1.2);
-    }
     for (const [i, j] of links.slice(0, 350)) {
       const a = points[i],
         b = points[j],
@@ -167,32 +141,21 @@ function drawBrain(notes, selected, onSelect) {
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.bezierCurveTo((x + u) / 2, y, (x + u) / 2, v, u, v);
-      ctx.strokeStyle = i === 0 || j === 0 ? "#e6c3ffbb" : "#aae1ff55";
+      ctx.strokeStyle = i === hover || j === hover ? "#eee" : "#ffffff40";
       ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.setLineDash([3, 64]);
-      ctx.lineDashOffset = -t * 50;
-      ctx.strokeStyle = "#ffd493";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.setLineDash([]);
     }
     points.forEach(({ n, x, y, c }, i) => {
       x *= w;
       y *= h;
       const r = i === hover || !i ? 8 : 4;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
-      g.addColorStop(0, c + "99");
-      g.addColorStop(1, c + "00");
-      ctx.fillStyle = g;
-      ctx.fillRect(x - r * 5, y - r * 5, r * 10, r * 10);
       ctx.beginPath();
       ctx.arc(x, y, r, 0, 7);
       ctx.fillStyle = c;
       ctx.fill();
       if (!i || i === hover || items.length < 15) {
         ctx.textAlign = "center";
-        ctx.font = "12px Manrope";
+        ctx.font = "12px -apple-system, sans-serif";
         ctx.fillStyle = "#eadfce";
         ctx.fillText(
           n.name.split("/").pop().slice(0, 26),
@@ -203,12 +166,20 @@ function drawBrain(notes, selected, onSelect) {
     });
     if (!points.length) {
       ctx.fillStyle = "#fff1dd";
-      ctx.font = "26px Fraunces";
+      ctx.font = "18px -apple-system, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("Project memory", w / 2, h / 2);
     }
-    requestAnimationFrame(frame);
   }
+  const observer = new ResizeObserver(() => {
+    if (!canvas.isConnected || drawer.hidden) observer.disconnect();
+    else frame();
+  });
+  observer.observe(canvas);
+  canvas.onmouseleave = () => {
+    hover = -1;
+    frame();
+  };
   requestAnimationFrame(frame);
 }
 let dirtyNote = false;
@@ -232,7 +203,7 @@ async function brainPanel() {
           : "") +
         "</div><p>" +
         esc(state.vault || "The shared Brain is ready for all agents.") +
-        '</p><p>Waves are decorative. Lines follow [[note links]]. Select a node to read it. Notes/ contains reusable notes. Briefs/ contains labeled fresh-chat briefs for individual agents. AGENTS.md explains the convention.</p></div><div id="editor"></div></div>',
+        '</p><p>Lines follow [[note links]]. Select a node to read it. Notes/ contains reusable notes. Briefs/ contains labeled fresh-chat briefs for individual agents. AGENTS.md explains the convention.</p></div><div id="editor"></div></div>',
     );
     $("#pickVault").onclick = async () => {
       if (dirtyNote && !confirm("Discard unsaved edits?")) return;

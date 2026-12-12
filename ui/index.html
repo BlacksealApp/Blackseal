@@ -22,53 +22,57 @@
     <link rel="stylesheet" href="../design/dither.css" />
     <script defer src="dither.js"></script>
     <script defer src="usage-dither.js"></script>
+    <script defer src="voice.js"></script>
     <script defer src="desk.js"></script>
   </head>
-  <body>
+  <body class="launching">
     <header>
-      <button class="wordmark" data-act="home" title="All agents · Esc">
-        <img src="../design/seal.svg" alt="" />Blackseal
+      <button class="wordmark" data-act="home" title="Switch agent · ⌘0">
+        Blackseal
       </button>
-      <button id="folder" title="Choose working folder">
-        <i data-lucide="folder-closed"></i><span></span
-        ><i data-lucide="chevron-down"></i>
-      </button>
-      <div id="agents"></div>
       <div class="space"></div>
-      <div id="actions"></div>
-      <button id="activeControl" hidden></button>
-      <button id="attention" hidden></button
-      ><button id="usage" title="Usage since launch">
-        <i data-lucide="chart-no-axes-combined"></i><span>Usage</span>
+      <button id="activeControl" data-act="revoke" hidden></button>
+      <button id="attention" hidden></button>
+      <button
+        id="view"
+        data-act="grid"
+        title="All panes · ⌘G"
+        aria-label="All panes"
+      >
+        <i data-lucide="grid-2x2"></i>
       </button>
-      <button id="mail" title="Mailroom · ⌘I">
-        <i data-lucide="inbox"></i>Mailroom<b></b>
+      <button
+        id="actions"
+        data-act="commands"
+        title="Menu · ⌘K"
+        aria-label="Menu"
+      >
+        <i data-lucide="ellipsis"></i>
       </button>
     </header>
-    <div id="shell">
-      <main>
-        <div class="bar">
-          <h1>Workspace</h1>
-          <span class="divider"></span><span id="count"></span>
-          <div class="space"></div>
-          <button id="view" title="Restore grid">
-            <i data-lucide="grid-2x2"></i></button
-          ><button id="tools"><i data-lucide="blocks"></i>MCP servers</button>
+    <main>
+      <div id="start">
+        <div id="directory">
+          <h1>Blackseal</h1>
+          <div id="agents"></div>
+          <button id="folder" data-act="projects" title="Choose working folder">
+            <i data-lucide="folder-closed"></i><span></span
+            ><i data-lucide="chevron-down"></i>
+          </button>
         </div>
-        <div id="grid">
-          <div id="splitX"></div>
-          <div id="splitY"></div>
-        </div>
-        <footer>
-          <span class="dot"></span><span id="footerState"></span>
-          <div class="space"></div>
-          <span>Focus pane</span><kbd>⌘ 1–4</kbd><span>Commands</span
-          ><kbd>⌘ K</kbd>
-        </footer>
-      </main>
-    </div>
-    <div id="backdrop" hidden></div>
-    <aside hidden></aside>
-    <div id="toast" hidden></div>
+      </div>
+      <div id="grid" hidden>
+        <div id="splitX"></div>
+        <div id="splitY"></div>
+      </div>
+    </main>
+    <div id="backdrop" data-act="close" hidden></div>
+    <aside
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sheetTitle"
+      hidden
+    ></aside>
+    <div id="toast" role="status" hidden></div>
   </body>
 </html>

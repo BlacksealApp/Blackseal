@@ -65,12 +65,9 @@
     root.className = "ch";
     el.append(root);
     root.innerHTML = `<div class="ch-log" role="log" aria-live="polite"></div>
- <div class="ch-status" hidden></div><div class="ch-files" hidden></div>
- <div class="ch-box"><div class="ch-stack">${btn("notice", "Passive notice · ⌥N")}${btn("attach", "Attach files · or drop / paste them")}</div><div class="ch-write"><textarea rows="1" spellcheck="true"></textarea>
- <div class="ch-meta"><button data-c="config"><b></b><span></span>${svg("down")}</button>
- ${btn("new", "New chat · ⌘N")}${btn("threads", "Switch chats")}${btn("more", "Conversation options")}</div></div>
- <div class="ch-controls"><div>${btn("bolt", "Fast mode · ⌥F · May use more quota")}${btn("expand", "Fullscreen · ⌘" + (i + 1))}</div>
- <div><button data-c="effort" title="Reasoning effort"></button>${btn("up", "Send message")}</div></div>
+ <div class="ch-status" role="status" hidden></div>
+ <div class="ch-queue" hidden></div><div class="ch-files" hidden></div>
+ <div class="ch-box">${btn("more", "Chat options")}<textarea rows="1" spellcheck="true"></textarea>${btn("up", "Send message")}
  <div class="ch-menu" hidden></div></div>`;
     const q = (s) => root.querySelector(s),
       control = (k) => q('[data-c="' + k + '"]'),
@@ -133,7 +130,7 @@
       const prev = thread.messages;
       thread.messages = [];
       if (!prev.length)
-        log.innerHTML = `<div class="ch-empty"><small>0${i + 1}</small><strong>${esc(p.name)}</strong><span>${esc(modelName(p))} · ${esc(ctx.cwd.split("/").pop() || "/")}</span></div>`;
+        log.innerHTML = `<div class="ch-empty" aria-hidden="true">${sigil(i)}</div>`;
       for (const m of prev) add(thread, m.role, m.text);
       input.value = thread.draft;
       fit();
@@ -152,33 +149,44 @@
     }
     function refresh() {
       const busy = !!active;
-      control("new").disabled = busy;
-      control("threads").title =
-        "Switch chats · " + conversations.get(ctx.key).list.length;
-      control("threads").disabled = busy;
+      const hasDraft = !!input.value.trim() || thread.files.length > 0;
+      const queue = q(".ch-queue");
+      queue.hidden = !thread.queue.length;
+      queue.innerHTML =
+        thread.queue
+          .map(
+            ({ text, refs }, n) =>
+              "<div><span>Queued · " +
+              esc(text || refs.join(", ")) +
+              '</span><button data-remove-next="' +
+              n +
+              '" title="Remove follow-up" aria-label="Remove follow-up">' +
+              svg("close") +
+              "</button></div>",
+          )
+          .join("") +
+        (!busy && thread.queue.length
+          ? '<button data-c="resume">Send queued messages</button>'
+          : "");
       root.classList.toggle("busy", busy);
-      send.innerHTML = svg(busy && !thread.notice ? "stop" : "up");
+      send.innerHTML = svg(busy && !thread.notice && !hasDraft ? "stop" : "up");
       send.title = thread.notice
         ? "Save passive notice"
         : busy
-          ? "Stop response"
+          ? hasDraft
+            ? "Queue after this reply"
+            : "Stop response"
           : "Send message";
       send.setAttribute("aria-label", send.title);
-      send.disabled = !busy && !input.value.trim() && !thread.files.length;
-      const label = p.effort || "Auto";
-      control("effort").innerHTML = esc(label) + svg("down");
-      control("effort").disabled = busy || !levels.length;
-
-      control("bolt").classList.toggle("armed", thread.fast);
-      control("bolt").setAttribute("aria-pressed", String(!!thread.fast));
+      send.disabled = !hasDraft && (!busy || thread.notice);
       root.classList.toggle("noticing", thread.notice);
       input.placeholder = thread.notice
         ? "Leave a passive notice…"
-        : "Message " + p.name + "…";
+        : busy
+          ? "Queue a follow-up…"
+          : "Message " + p.name + "…";
       status.hidden =
         !flashText && !busy && !thread.notice && !thread.notices.length;
-      control("notice").setAttribute("aria-pressed", String(thread.notice));
-      control("notice").classList.toggle("armed", thread.notice);
       status.textContent =
         flashText ||
         (busy
@@ -190,6 +198,7 @@
     }
     const blank = () => ({
       messages: [],
+      queue: [],
       files: [],
       draft: "",
       fresh: true,
@@ -225,14 +234,6 @@
         conversations.set(key, { list: [blank()], current: 0 });
       const group = conversations.get(key);
       thread = group.list[group.current];
-      q("[data-c=config] b").textContent = p.name;
-      q("[data-c=config] span").textContent = modelName(p);
-      control("config").title =
-        p.name + " · " + cwd + " · Model and project settings";
-      control("expand").title = expanded
-        ? "Restore grid · Esc"
-        : "Focus · ⌘" + (i + 1);
-      control("expand").innerHTML = svg(expanded ? "shrink" : "expand");
       input.setAttribute("aria-label", "Message " + p.name);
       if (changed) {
         menu.hidden = true;
@@ -244,8 +245,16 @@
       if (!active) return;
       if (e.kind === "done") {
         if (e.stopped) add(active, "error", "Stopped.");
+        const finished = active;
         active.pending = null;
         active = null;
+        if (
+          !finished.failed &&
+          !e.stopped &&
+          thread === finished &&
+          thread.queue.length
+        )
+          queueMicrotask(() => drain(finished));
         if (el.hidden) host.unread(i, ++unread);
       } else if (e.kind === "activity") active.activity = e.value;
       else if (e.kind === "model") {
@@ -253,8 +262,8 @@
         try {
           localStorage.setItem("bs-models", JSON.stringify(seen));
         } catch {}
-        q("[data-c=config] span").textContent = modelName(p);
       } else if (e.kind === "reply" || e.kind === "error") {
+        if (e.kind === "error") active.failed = true;
         add(active, e.kind, e.value);
         if (e.kind === "error" && active.pending) {
           active.notices.unshift(...active.pending);
@@ -272,16 +281,21 @@
       }
       refresh();
     }
+    function drain(t) {
+      if (t !== thread || active || !t.queue.length) return;
+      const { text, refs } = t.queue.shift();
+      submit(text, refs, true);
+    }
     async function submit(
       text = input.value.trim(),
       refs = thread.files,
       external = false,
     ) {
-      if ((active && !thread.notice) || (!text && !refs.length)) return;
+      if (!text && !refs.length) return;
       const t = thread;
       const body =
         text + (refs.length ? "\n\nAttached files:\n" + refs.join("\n") : "");
-      if (t.notice) {
+      if (t.notice && !external) {
         t.notices.push(body);
         add(t, "user", "Notice · " + body);
         input.value = t.draft = "";
@@ -292,7 +306,17 @@
         refresh();
         return;
       }
+      if (active) {
+        t.queue.push({ text, refs });
+        input.value = t.draft = "";
+        t.files = [];
+        files();
+        fit();
+        refresh();
+        return;
+      }
       active = t;
+      t.failed = false;
       const pending = t.notices.splice(0);
       t.pending = pending;
       t.sentFiles = refs;
@@ -355,21 +379,31 @@
           : k === "effort"
             ? [["level:", "Automatic"], ...levels.map((l) => ["level:" + l, l])]
             : [
-                ["new", "New conversation"],
+                ["attach", "Attach files…"],
+                ["new", "New conversation · ⌘N"],
                 ["threads", "Switch chats"],
                 ["newBrief", "New conversation from saved brief"],
                 [
                   "notice",
                   thread.notice ? "Cancel notice · ⌥N" : "Passive notice · ⌥N",
                 ],
-                ["config", "Model & project"],
+                [
+                  "bolt",
+                  (thread.fast ? "✓ " : "") +
+                    "Fast mode · ⌥F · Uses more quota",
+                ],
+                ...(levels.length
+                  ? [["effort", "Effort · " + (p.effort || "Automatic")]]
+                  : []),
+                ["config", modelName(p) + " · Settings"],
+                ...(active ? [["stop", "Stop reply"]] : []),
                 ["terminal", "Interactive terminal"],
               ];
       menu.dataset.menu = k;
       menu.innerHTML = items
         .map(
           ([id, label]) =>
-            `<button data-c="${esc(id)}" ${active && id !== "config" && id !== "notice" ? "disabled" : ""}>${esc(label)}${id === "level:" + (p.effort || "") ? " ✓" : ""}</button>`,
+            `<button data-c="${esc(id)}" ${active && !["attach", "notice", "stop", "config"].includes(id) ? "disabled" : ""}>${esc(label)}${id === "level:" + (p.effort || "") ? " ✓" : ""}</button>`,
         )
         .join("");
       menu.hidden = false;
@@ -377,6 +411,11 @@
     root.addEventListener("click", async (e) => {
       const b = e.target.closest("button");
       if (!b) return;
+      if (b.dataset.removeNext != null) {
+        thread.queue.splice(+b.dataset.removeNext, 1);
+        refresh();
+        return;
+      }
       if (b.dataset.remove != null) {
         thread.files.splice(+b.dataset.remove, 1);
         files();
@@ -394,8 +433,16 @@
       if (k === "config") host.settings(i);
       if (k === "expand") host.expand(i);
       if (k === "terminal") host.terminal(i);
+      if (k === "stop") host.stop(i);
+      if (k === "resume") drain(thread);
       if (k === "up") {
-        if (active && !thread.notice) host.stop(i);
+        if (
+          active &&
+          !thread.notice &&
+          !input.value.trim() &&
+          !thread.files.length
+        )
+          host.stop(i);
         else submit();
       }
       if (k === "notice") {
@@ -413,7 +460,7 @@
         }
         attach(destination, selected);
       }
-      if (k === "bolt") {
+      if (k === "bolt" && !active) {
         thread.fast = !thread.fast;
         flash(thread.fast ? "Fast mode on" : "Fast mode off");
         input.focus();
@@ -534,8 +581,12 @@
     input.onkeydown = (e) => {
       if (e.altKey && (e.code === "KeyN" || e.code === "KeyF")) {
         e.preventDefault();
-        if (e.code === "KeyF") control("bolt").click();
-        else {
+        if (e.code === "KeyF") {
+          if (!active) {
+            thread.fast = !thread.fast;
+            flash(thread.fast ? "Fast mode on" : "Fast mode off");
+          }
+        } else {
           thread.notice = !thread.notice;
           refresh();
         }
@@ -543,16 +594,24 @@
       }
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
-        if (active && !thread.notice) {
-          host.note("Wait for the reply or stop it before sending.");
-          return;
-        }
         submit();
       }
     };
     return {
       root,
-      newChat: () => control("new").click(),
+      newChat: () => {
+        if (!active) chooseThread(-1);
+      },
+      insert: (text) => {
+        input.setRangeText(
+          text,
+          input.selectionStart,
+          input.selectionEnd,
+          "end",
+        );
+        input.oninput();
+        input.focus();
+      },
       dismiss: () => {
         if (menu.hidden) return false;
         menu.hidden = true;
