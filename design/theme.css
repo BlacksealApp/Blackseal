@@ -145,7 +145,8 @@ header button,
   padding: 0 8px;
   color: var(--muted);
 }
-#actions {
+#actions,
+#inbox {
   position: relative;
 }
 #actions svg {
@@ -258,13 +259,13 @@ h1 {
   right: 6px;
 }
 #agents button.unread::after,
-#actions.unread::after {
+#inbox.unread::after {
   background: #f9c733;
 }
 #agents button.unread:is(:hover, :focus-visible)::after {
   display: none;
 }
-#actions.unread::after {
+#inbox.unread::after {
   top: 6px;
 }
 .sigil {

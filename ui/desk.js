@@ -355,9 +355,12 @@ function render() {
   $("#folder").title =
     (state.focusProject ? state.cwd : state.brainRoot) + " · Choose folder";
   const unread = state.mail.filter((m) => !m.read).length;
-  $("#actions").classList.toggle("unread", !!unread);
-  $("#actions").title =
-    "Menu · ⌘K" + (unread ? " · " + unread + " unread" : "");
+  $("#inbox").classList.toggle("unread", !!unread);
+  $("#inbox").title = "Inbox · ⌘I" + (unread ? " · " + unread + " unread" : "");
+  $("#inbox").setAttribute(
+    "aria-label",
+    "Inbox" + (unread ? ", " + unread + " unread" : ""),
+  );
   $("#activeControl").hidden = !state.access;
   if (state.access)
     $("#activeControl").textContent =
@@ -855,7 +858,6 @@ function openPage(key) {
   } else if (name === "commands" || name === "pane" || name === "agents") {
     const slot = slots[i];
     const live = state.running.includes(i);
-    const unread = state.mail.filter((m) => !m.read).length;
     const entries = slot
       ? [
           ...(live || slot.writing
@@ -882,7 +884,6 @@ function openPage(key) {
             ["agents", "Agents"],
             ["projects", "Projects"],
             ["brain", "Brain"],
-            ["mail", "Inbox" + (unread ? " (" + unread + ")" : ""), "⌘I"],
             ["usage", "Usage"],
             ["servers", "MCP servers"],
             ["control", "Mac control"],
