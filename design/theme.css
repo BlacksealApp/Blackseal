@@ -802,8 +802,9 @@ header .paneHead .status {
 }
 
 /* Glyph shifts (ui/glyph.js): two layers of the same text share one grid cell, so
-   nothing reflows. A letter in the moving edge fades to a ghost of itself and a
-   thin outline glyph is drawn over it, so the layers read through each other. */
+   nothing reflows. A letter in the moving edge fades to a ghost and a glyph cell
+   sits over it: simple shapes stacked one to four deep, each in its own ink, and
+   screened together so overlapping inks mix. */
 .glyph-text {
   display: inline-grid;
 }
@@ -823,30 +824,39 @@ header .paneHead .status {
   opacity: 0;
 }
 .glyph-text .c.g {
-  color: color-mix(in srgb, currentColor 22%, transparent);
+  color: color-mix(in srgb, currentColor 18%, transparent);
 }
-.glyph-text .c.g::after,
-.glyph-cells span {
-  background: var(--gc);
-  -webkit-mask: var(--gm) center / contain no-repeat;
-  mask: var(--gm) center / contain no-repeat;
+.gx {
+  isolation: isolate;
+  pointer-events: none;
 }
-.glyph-text .c.g::after {
-  content: "";
+.glyph-text .gx {
   position: absolute;
   left: 50%;
-  top: 52%;
-  width: 0.62em;
-  height: 0.62em;
+  top: 54%;
+  width: min(var(--gs, 0.6em), 0.6em);
+  height: min(var(--gs, 0.6em), 0.6em);
   transform: translate(-50%, -50%);
+}
+.gx b {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  -webkit-mask: var(--m) center / contain no-repeat;
+  mask: var(--m) center / contain no-repeat;
+  mix-blend-mode: screen;
+  transform: translate(var(--dx), var(--dy)) rotate(var(--r));
+}
+.gx b[hidden] {
+  display: none;
 }
 .glyph-cells {
   display: inline-flex;
-  gap: 2px;
-  vertical-align: -0.1em;
+  gap: 3px;
+  vertical-align: -0.12em;
 }
-.glyph-cells span {
-  display: inline-block;
-  width: 0.85em;
-  height: 0.85em;
+.glyph-cells .gx {
+  position: relative;
+  width: 0.95em;
+  height: 0.95em;
 }
