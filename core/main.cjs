@@ -581,7 +581,7 @@ function wakeText(m) {
   };
 }
 function teamWake(m) {
-  if (!state.autoWake) return null;
+  if (state.autoWake === false) return null; // on unless turned off
   const p = state.panes[m.to];
   if (p?.provider !== "claude") return null;
   const j = jobs.get(m.to);

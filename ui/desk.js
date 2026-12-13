@@ -880,7 +880,7 @@ function openPage(key) {
       "Workspace settings",
       "settings-2",
       `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
-        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone.</p><button data-act="autoWake">${state.autoWake ? "Disable team wakes" : "Enable team wakes"}</button></div>` +
+        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone.</p><button data-act="autoWake">${state.autoWake === false ? "Enable team wakes" : "Disable team wakes"}</button></div>` +
         `<div class="card"><h3>Consultations</h3><p>Agent 1 can ask agents 2 and 3 for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
         '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
@@ -975,7 +975,7 @@ async function dispatch(key) {
     s = state.servers[i];
   switch (o) {
     case "autoWake":
-      await act("autoWake", { enabled: !state.autoWake });
+      await act("autoWake", { enabled: state.autoWake === false });
       return openPage("settings");
     case "consults":
       await act("consults", { enabled: state.consults === false });
