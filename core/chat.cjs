@@ -723,7 +723,48 @@ function openCodex(o, launch) {
         detail: oneLine(p.reason || "", 300),
       });
     }
-    // Other prompts (extra permissions, questions) are declined rather than left hanging.
+    // MCP tool approvals (and other MCP prompts) come as elicitations. A form that only
+    // needs a yes/no is shown as a prompt; anything that needs typed input is declined.
+    if (m.method === "mcpServer/elicitation/request") {
+      const props = p.requestedSchema?.properties || {};
+      const required = p.requestedSchema?.required || [];
+      const content = {};
+      for (const [k, v] of Object.entries(props))
+        if (v?.default !== undefined) content[k] = v.default;
+        else if (v?.type === "boolean") content[k] = true;
+      if (p.mode !== "url" && required.every((k) => k in content)) {
+        asks.set(m.id, { elicit: content });
+        return s.emit("ask", {
+          id: m.id,
+          tool: p.serverName ? "mcp__" + p.serverName : "MCP",
+          label: oneLine(p.message || "Use an MCP tool", 300),
+          detail: "",
+        });
+      }
+      return write({ id: m.id, result: { action: "decline" } });
+    }
+    // Extra sandbox access (another folder, the network) for this turn.
+    if (m.method === "item/permissions/requestApproval") {
+      asks.set(m.id, { permissions: p.permissions || {} });
+      const fs_ = p.permissions?.fileSystem;
+      const paths = [
+        ...(fs_?.write || []),
+        ...(fs_?.read || []),
+        ...(fs_?.entries || []).map((e) => e.path?.path || e.path?.pattern || ""),
+      ].filter(Boolean);
+      return s.emit("ask", {
+        id: m.id,
+        tool: "Permissions",
+        label: [
+          paths.length ? "access to " + paths.map((x) => rel(x, o.cwd)).join(", ") : "",
+          p.permissions?.network?.enabled ? "network access" : "",
+        ]
+          .filter(Boolean)
+          .join(" and ") || "extra permissions",
+        detail: oneLine(p.reason || "", 300),
+      });
+    }
+    // Other prompts (free-form questions) are declined rather than left hanging.
     write({
       id: m.id,
       error: {
@@ -806,7 +847,18 @@ function openCodex(o, launch) {
       clientInfo: { name: "blackseal", title: "Blackseal", version: "0.4.0" },
     });
     write({ method: "initialized", params: {} });
-    const params = { cwd: o.cwd, config, ...(model ? { model } : {}) };
+    // The Codex equivalent of Claude's auto mode: work inside the workspace freely, ask
+    // to go beyond it, and let Codex's reviewer decide routine requests so only risky
+    // ones reach the user. Explicit sandbox or approval settings still win.
+    const params = {
+      cwd: o.cwd,
+      config,
+      ...(model ? { model } : {}),
+      ...("sandbox_mode" in config ? {} : { sandbox: "workspace-write" }),
+      ...("approval_policy" in config
+        ? {}
+        : { approvalPolicy: "on-request", approvalsReviewer: "auto_review" }),
+    };
     const r = o.session
       ? await call("thread/resume", { threadId: o.session, ...params })
       : await call("thread/start", params);
@@ -861,7 +913,19 @@ function openCodex(o, launch) {
     const a = asks.get(id);
     if (!a) return;
     asks.delete(id);
-    write({
+    if (a.elicit)
+      write({
+        id,
+        result: allow
+          ? { action: "accept", content: a.elicit }
+          : { action: "decline" },
+      });
+    else if (a.permissions)
+      write({
+        id,
+        result: { permissions: allow ? a.permissions : {}, scope: "turn" },
+      });
+    else write({
       id,
       result: {
         decision: a.legacy
