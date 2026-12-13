@@ -640,13 +640,13 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
     cfg,
     p.effort,
   );
-  if (cwd !== state.brainRoot) {
-    if (p.provider === "claude") args.push("--add-dir", state.brainRoot);
+  const dirs = agentDirs(cwd);
+  if (dirs.length) {
+    if (p.provider === "claude") args.push(...dirs.flatMap((d) => ["--add-dir", d]));
     else
       args.push(
         "-c",
-        "sandbox_workspace_write.writable_roots=" +
-          JSON.stringify([state.brainRoot]),
+        "sandbox_workspace_write.writable_roots=" + JSON.stringify(dirs),
       );
   }
   const childEnv = {
@@ -756,8 +756,8 @@ function start(i, cols, rows, attach = null) {
         p.effort,
         p.provider === "claude" ? claudeStatusLine() : undefined,
       );
-  if (!attach && p.provider !== "shell" && cwd !== state.brainRoot)
-    args.push("--add-dir", state.brainRoot);
+  if (!attach && p.provider !== "shell" && agentDirs(cwd).length)
+    args.push(...agentDirs(cwd).flatMap((d) => ["--add-dir", d]));
   const childEnv = {
     ...process.env,
     ...env,
@@ -1220,6 +1220,14 @@ function progress(step) {
 function notice(message, detail = "") {
   win.show();
   return dialog.showMessageBox(win, { type: "info", message, detail });
+}
+// Folders every agent can use besides its working folder: the shared Brain, and
+// Blackseal's own source checkout, so agents opened from the app can work on the app.
+function agentDirs(cwd) {
+  const inside = (d) => d && (cwd === d || cwd.startsWith(d + path.sep));
+  return [state.brainRoot, updateSource()].filter(
+    (d, n, all) => d && !inside(d) && all.indexOf(d) === n,
+  );
 }
 function updateSource() {
   return [installedBuild?.source, state.updateSource, base].find(
