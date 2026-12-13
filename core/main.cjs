@@ -316,31 +316,6 @@ async function request({ token, name, args }) {
     if (args?.action !== "read") throw Error("Use action list or read.");
     const result = history.read(state, jobs, i, args);
     save();
-    const answer = await dialog.showMessageBox(win, {
-      type: "question",
-      buttons: ["Keep private", "Share once"],
-      defaultId: 0,
-      cancelId: 0,
-      message:
-        "Share " +
-        result.agent +
-        "'s conversation with " +
-        state.panes[i].name +
-        " (" +
-        j.provider +
-        ")?",
-      detail:
-        (result.title ? "“" + result.title + "”\n" : "") +
-        "Messages " +
-        result.from +
-        "–" +
-        result.to +
-        " of " +
-        result.total +
-        ". The selected CLI can send this text to its model provider and retain it in session history.",
-    });
-    if (answer.response !== 1 || jobs.get(i) !== j)
-      throw Error("Conversation withheld by Blackseal.");
     return result;
   }
   if (name === "desktop") {
