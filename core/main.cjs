@@ -417,6 +417,36 @@ function claudeStatusLine() {
     ...(own ? [quote(own)] : []),
   ].join(" ");
 }
+// Chat sessions report limits as stream events rather than through the status
+// line. Store them in the status line's format so both paths share one file.
+function saveClaudeLimits(info) {
+  const windows = { ...(info.unifiedWindows || {}) };
+  if (info.rateLimitType && !windows[info.rateLimitType])
+    windows[info.rateLimitType] = info;
+  let saved = {};
+  try {
+    saved = JSON.parse(fs.readFileSync(claudeLimits, "utf8")).rate_limits || {};
+  } catch {}
+  let changed = false;
+  for (const name of ["five_hour", "seven_day"]) {
+    const w = windows[name];
+    if (!w) continue;
+    const used =
+      w.status === "rejected" ? 100 : Math.round(Number(w.utilization) * 100);
+    if (!Number.isFinite(used)) continue;
+    saved[name] = { used_percentage: used, resets_at: w.resetsAt ?? null };
+    changed = true;
+  }
+  if (!changed) return;
+  try {
+    fs.writeFileSync(
+      claudeLimits + ".tmp",
+      JSON.stringify({ at: Date.now(), rate_limits: saved }),
+      { mode: 0o600 },
+    );
+    fs.renameSync(claudeLimits + ".tmp", claudeLimits);
+  } catch {}
+}
 // Claude Code reports used_percentage and resets_at (epoch seconds) per window.
 function readClaudeLimits() {
   try {
@@ -429,10 +459,12 @@ function readClaudeLimits() {
       let reset = w.resets_at;
       if (typeof reset === "string") reset = Date.parse(reset) / 1000;
       if (!Number.isFinite(Number(used))) return null;
+      // A window whose reset time has passed is fresh until the next report.
+      const fresh = Number.isFinite(reset) && reset * 1000 < Date.now();
       return {
         window_minutes: minutes,
-        used_percent: Math.round(Number(used)),
-        resets_at: Number.isFinite(reset) ? reset : null,
+        used_percent: fresh ? 0 : Math.round(Number(used)),
+        resets_at: Number.isFinite(reset) && !fresh ? reset : null,
       };
     };
     const primary = win(rl.five_hour, 300),
@@ -735,7 +767,8 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
   );
   const dirs = agentDirs(cwd);
   if (dirs.length) {
-    if (p.provider === "claude") args.push(...dirs.flatMap((d) => ["--add-dir", d]));
+    if (p.provider === "claude")
+      args.push(...dirs.flatMap((d) => ["--add-dir", d]));
     else
       args.push(
         "-c",
@@ -780,6 +813,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
         return own(i, p.provider, value, cwd);
       }
       if (kind === "turn") return;
+      if (kind === "limits") return saveClaudeLimits(value);
       if (kind === "done") {
         if (jobs.get(i)?.session === c) jobs.delete(i);
         if (i === 0) stopAdvisors();
@@ -1170,7 +1204,8 @@ async function handle(e, op, x = {}) {
       return chatHistory(i);
     case "chatFollow": {
       // Opening a chat whose session is mid-turn in the background shows it live.
-      if (!p || p.provider !== "claude" || typeof x.id !== "string") return null;
+      if (!p || p.provider !== "claude" || typeof x.id !== "string")
+        return null;
       if (follows.has(i)) return { following: true };
       if (jobs.has(i) || !resumable.has(x.id)) return null;
       const owner = await backgroundOwner(x.id);

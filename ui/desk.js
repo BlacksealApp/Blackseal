@@ -331,7 +331,16 @@ function display(index) {
   render();
   slots.forEach((s, n) => fit(n));
   focusInput(selected);
+  // Switching agents sweeps the agent's name in. The header wordmark sweeps the
+  // first time it appears (it's hidden on the launch screen).
+  if (focus >= 0 && focus !== shownFocus)
+    glyph.sweep(slots[focus].head.querySelector(".identity span"));
+  if (!home && !wordmarkShown) glyph.sweep($(".wordmark"));
+  wordmarkShown ||= !home;
+  shownFocus = home ? null : focus;
 }
+let shownFocus = null,
+  wordmarkShown = false;
 function zoom(i) {
   display(focus === i ? -1 : i);
 }
@@ -347,11 +356,16 @@ async function enter(i) {
   // A chat whose conversation is mid-turn in the background shows that turn live.
   s.chat.opened?.();
 }
+let shownPlace = null;
 function render() {
-  $("#folder span").textContent =
+  const place =
     !state.focusProject || state.cwd === state.organization
       ? "Organization"
       : state.cwd.split("/").pop() || "/";
+  if (shownPlace !== null && shownPlace !== place)
+    glyph.sweep($("#folder span"), place);
+  else glyph.set($("#folder span"), place);
+  shownPlace = place;
   $("#folder").title =
     (state.focusProject ? state.cwd : state.brainRoot) + " · Choose folder";
   const unread = state.mail.filter((m) => !m.read).length;
@@ -415,7 +429,7 @@ function render() {
     row.classList.toggle("live", live);
     row.classList.toggle("unread", !!s.unread || !!s.ask);
     const id = s.head.querySelector(".identity");
-    id.querySelector("span").textContent = p.name;
+    glyph.set(id.querySelector("span"), p.name);
     id.title = detail + " · Options";
     const status = s.head.querySelector(".status");
     status.hidden = !live || !s.ask;
@@ -446,7 +460,8 @@ function close() {
 // reader's scroll position unless a different page is being opened.
 let sheetKey = "";
 function sheet(title, symbol, content) {
-  const keep = !drawer.hidden && sheetKey === page ? drawer.scrollTop : 0;
+  const same = !drawer.hidden && sheetKey === page;
+  const keep = same ? drawer.scrollTop : 0;
   sheetKey = page;
   $("main").inert = true;
   $("header").inert = true;
@@ -468,6 +483,7 @@ function sheet(title, symbol, content) {
     "</div>";
   drawer.querySelector(".drawerHead button").focus({ preventScroll: true });
   drawer.scrollTop = keep;
+  if (!same) glyph.sweep($("#sheetTitle"));
   render();
 }
 function choose(o, values) {
@@ -1169,9 +1185,38 @@ api.listen((kind, v) => {
     if (page === "control") openPage(page);
   }
 });
+// Clicking the name Blackseal, in the header or on the launcher, runs a sweep
+// through it and through the background fields.
+document.addEventListener("click", (e) => {
+  if (!e.target.closest?.(".wordmark, #directory h1")) return;
+  setTimeout(() => {
+    const name = $("#directory h1").offsetParent
+      ? $("#directory h1")
+      : $(".wordmark");
+    glyph.sweep(name);
+    glyph.pulse();
+  });
+});
 act("read").then((v) => {
   state = v;
   build();
   render();
-  document.fonts.ready.then(() => slots.forEach((_, i) => fit(i)));
+  document.fonts.ready.then(() => {
+    slots.forEach((_, i) => fit(i));
+    // Background glyph fields sit behind the launcher and behind empty panes,
+    // never under their content.
+    glyph.field($("#start"), { avoid: "#directory", pad: 40 });
+    slots.forEach((s) =>
+      glyph.field(s.empty, { avoid: "button", pad: 26, every: 16000 }),
+    );
+    // Launch: the wordmark sweeps in once the display font is ready.
+    setTimeout(() => {
+      glyph.sweep($("#directory h1"));
+      if ($(".wordmark").offsetParent) {
+        wordmarkShown = true;
+        glyph.sweep($(".wordmark"));
+      }
+      glyph.pulse();
+    }, 350);
+  });
 });

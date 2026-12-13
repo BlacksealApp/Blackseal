@@ -640,3 +640,23 @@ test("agents are named after their model and level, numbered only when a model r
   assert.equal(panes[0].name, "Sol - M");
   assert.equal(names.apply(panes, d), false);
 });
+
+test("claude chats pass plan-usage events on, since they have no status line", () => {
+  const got = [];
+  const parse = chat.claudeParser({ emit: (k, v) => got.push([k, v]) });
+  const info = {
+    status: "allowed",
+    rateLimitType: "five_hour",
+    utilization: 0.4,
+    unifiedWindows: {
+      five_hour: { utilization: 0.4, resetsAt: 1797154800, status: "allowed" },
+      seven_day: {
+        utilization: 0.85,
+        resetsAt: 1797271200,
+        status: "allowed_warning",
+      },
+    },
+  };
+  parse({ type: "rate_limit_event", rate_limit_info: info });
+  assert.deepEqual(got, [["limits", info]]);
+});

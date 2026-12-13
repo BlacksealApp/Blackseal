@@ -58,11 +58,16 @@
   overscroll-behavior: contain;
 }
 .ch-empty {
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
   justify-content: center;
   color: var(--muted);
+}
+.ch-empty .sigil {
+  position: relative;
+  z-index: 1;
 }
 .ch-empty .sigil {
   opacity: 0.5;
@@ -277,13 +282,7 @@
 }
 .ch-spin {
   display: inline-block;
-  color: var(--text);
-  animation: ch-spin 1.6s linear infinite;
-}
-@keyframes ch-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  vertical-align: baseline;
 }
 @keyframes ch-blink {
   50% {

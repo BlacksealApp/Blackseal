@@ -184,6 +184,7 @@ main {
   height: calc(100dvh - 58px);
 }
 #start {
+  position: relative;
   display: grid;
   height: 100%;
   place-items: center;
@@ -191,6 +192,8 @@ main {
   overflow: auto;
 }
 #directory {
+  position: relative;
+  z-index: 1;
   width: min(380px, 90vw);
   animation: arrive 0.32s ease-out;
 }
@@ -387,9 +390,14 @@ section {
   color: var(--attention) !important;
 }
 .empty {
+  position: relative;
   display: grid;
   flex: 1;
   place-items: center;
+}
+.empty > button {
+  position: relative;
+  z-index: 1;
 }
 .empty button {
   width: min(200px, 85%);
@@ -799,4 +807,62 @@ header .paneHead .status {
   header:has(#activeControl:not([hidden])) .identity span {
     max-width: 80px;
   }
+}
+
+/* Glyph shifts (ui/glyph.js): two layers of the same text share one grid cell, so
+   nothing reflows. A letter in the moving edge fades to a ghost of itself and a
+   thin outline glyph is drawn over it, so the layers read through each other. */
+.glyph-text {
+  display: inline-grid;
+}
+.glyph-text .q {
+  grid-area: 1 / 1;
+}
+.glyph-text .w {
+  white-space: nowrap;
+}
+.glyph-text .c {
+  position: relative;
+  transition:
+    opacity 0.12s linear,
+    color 0.12s linear;
+}
+.glyph-text .c.off {
+  opacity: 0;
+}
+.glyph-text .c.g {
+  color: color-mix(in srgb, currentColor 22%, transparent);
+}
+.glyph-text .c.g::after,
+.glyph-cells span {
+  background: var(--gc);
+  -webkit-mask: var(--gm) center / contain no-repeat;
+  mask: var(--gm) center / contain no-repeat;
+}
+.glyph-text .c.g::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 0.62em;
+  height: 0.62em;
+  transform: translate(-50%, -50%);
+}
+.glyph-cells {
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: -0.1em;
+}
+.glyph-cells span {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+}
+.glyph-field {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }

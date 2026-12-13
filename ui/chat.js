@@ -303,8 +303,14 @@
         .join("\n");
     function show() {
       log.replaceChildren();
-      if (!thread.items.length)
+      if (!thread.items.length) {
         log.innerHTML = `<div class="ch-empty" aria-hidden="true">${sigil(i)}</div>`;
+        // Stops by itself once the first message removes the empty state.
+        glyph.field(log.querySelector(".ch-empty"), {
+          avoid: ".sigil",
+          pad: 60,
+        });
+      }
       for (const e of thread.items) {
         e.el = null;
         draw(e);
@@ -316,24 +322,33 @@
       bottom();
     }
     // A live line at the end, like the CLI's spinner row.
+    // The label stays still; only the glyph strip beside it moves.
     const liveRow = document.createElement("div");
     liveRow.className = "ch-row ch-live";
+    liveRow.innerHTML =
+      '<span class="ch-spin"></span> <span class="ch-what"></span> <span class="ch-dim"></span>';
+    let stopSpin = null;
     function live() {
       const t = thread;
       const busy = active === t;
       if (!busy) {
         liveRow.remove();
+        stopSpin?.();
+        stopSpin = null;
         clearInterval(ticker);
         ticker = 0;
         return;
       }
+      stopSpin ??= glyph.spinner(liveRow.querySelector(".ch-spin"));
       const running = [...t.byId.values()]
         .reverse()
         .find((e) => e.type === "tool" && e.status === "running");
       const what =
         t.status ||
         (running ? running.name + "…" : t.writing ? "Writing…" : "Working…");
-      liveRow.innerHTML = `<span class="ch-spin">✻</span> ${esc(what)} <span class="ch-dim">(${secs(Date.now() - t.started)} · esc to interrupt)</span>`;
+      liveRow.querySelector(".ch-what").textContent = what;
+      liveRow.querySelector(".ch-dim").textContent =
+        "(" + secs(Date.now() - t.started) + " · esc to interrupt)";
       if (liveRow.parentNode !== log || log.lastChild !== liveRow)
         log.append(liveRow);
       if (!ticker)
@@ -1101,11 +1116,7 @@
       changed();
     });
     document.addEventListener("pointerdown", (e) => {
-      if (
-        !e.target.closest?.(
-          ".ch-menu,[data-c=more],[data-c=model]",
-        )
-      )
+      if (!e.target.closest?.(".ch-menu,[data-c=more],[data-c=model]"))
         menu.hidden = true;
       if (!panel.hidden && !e.target.closest?.(".ch-chats,[data-c=chats]"))
         toggleChats(false);

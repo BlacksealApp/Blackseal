@@ -170,7 +170,9 @@ function claudeArgs(base, { session, fast } = {}) {
     // Print mode otherwise starts in manual mode and asks about every edit and command.
     // Auto mode matches the interactive CLI: routine actions run, and risky ones still
     // come to the user as a prompt in the chat.
-    ...(base.includes("--permission-mode") ? [] : ["--permission-mode", "auto"]),
+    ...(base.includes("--permission-mode")
+      ? []
+      : ["--permission-mode", "auto"]),
     ...(fast ? ["--settings", JSON.stringify({ fastMode: true })] : []),
     ...(session ? ["--resume", session] : []),
   ];
@@ -195,6 +197,9 @@ function claudeParser({ cwd, model, emit }) {
   let msg = "";
   return function parse(e) {
     if (!e || typeof e !== "object") return;
+    // Chats never run a status line, so this is their only report of plan usage.
+    if (e.type === "rate_limit_event" && e.rate_limit_info)
+      return emit("limits", e.rate_limit_info);
     if (e.type === "stream_event") {
       if (e.parent_tool_use_id) return;
       const ev = e.event || {};
@@ -750,17 +755,22 @@ function openCodex(o, launch) {
       const paths = [
         ...(fs_?.write || []),
         ...(fs_?.read || []),
-        ...(fs_?.entries || []).map((e) => e.path?.path || e.path?.pattern || ""),
+        ...(fs_?.entries || []).map(
+          (e) => e.path?.path || e.path?.pattern || "",
+        ),
       ].filter(Boolean);
       return s.emit("ask", {
         id: m.id,
         tool: "Permissions",
-        label: [
-          paths.length ? "access to " + paths.map((x) => rel(x, o.cwd)).join(", ") : "",
-          p.permissions?.network?.enabled ? "network access" : "",
-        ]
-          .filter(Boolean)
-          .join(" and ") || "extra permissions",
+        label:
+          [
+            paths.length
+              ? "access to " + paths.map((x) => rel(x, o.cwd)).join(", ")
+              : "",
+            p.permissions?.network?.enabled ? "network access" : "",
+          ]
+            .filter(Boolean)
+            .join(" and ") || "extra permissions",
         detail: oneLine(p.reason || "", 300),
       });
     }
@@ -925,18 +935,19 @@ function openCodex(o, launch) {
         id,
         result: { permissions: allow ? a.permissions : {}, scope: "turn" },
       });
-    else write({
-      id,
-      result: {
-        decision: a.legacy
-          ? allow
-            ? "approved"
-            : "denied"
-          : allow
-            ? "accept"
-            : "decline",
-      },
-    });
+    else
+      write({
+        id,
+        result: {
+          decision: a.legacy
+            ? allow
+              ? "approved"
+              : "denied"
+            : allow
+              ? "accept"
+              : "decline",
+        },
+      });
     s.emit("asked", { id });
   };
   s.close = () => {
