@@ -44,12 +44,14 @@
   --seal-4: #1e2635;
   --seal-5: #161e2b;
   --icon: var(--seal-1);
+  /* Warm near-black, not used yet. */
+  --umber: #171614;
   /* Model colours: four muted hues at the same low saturation and lightness as the
      navy palette, so each agent reads as its own but the set stays one family. */
   --model-1: #6d80a8; /* slate blue */
   --model-2: #8d7299; /* dusty plum */
   --model-3: #5f8e8a; /* smoky teal */
-  --model-4: #5e503f; /* chocolate */
+  --model-4: #fcf3ea; /* cream */
   --sans:
     -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --mono: Plex, monospace;
