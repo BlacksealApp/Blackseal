@@ -26,7 +26,9 @@ test("one bounded second opinion per advisor, no reused session or fast mode", a
     opts.launch = (c) => {
       assert.equal(c.session, undefined);
       assert.ok(
-        c.args.includes(to === 2 ? "--no-session-persistence" : "--ephemeral"),
+        c.args.includes(
+          to === 2 ? "--no-session-persistence" : 'sandbox_mode="read-only"',
+        ),
       );
       assert.ok(!c.args.includes("fast"));
       queueMicrotask(() => {
