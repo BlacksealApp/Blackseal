@@ -117,9 +117,15 @@ const jobs = new Map(),
   // this run of Blackseal. Old ones are cleared after a week.
   launchDir = path.join(data, "launch");
 fs.mkdirSync(launchDir, { recursive: true, mode: 0o700 });
+const background = require("./jobs.cjs");
+// Background sessions reread their launch files when they respawn, including ones started
+// before an update, whose temp folder is gone. Those come back, and stay while in use.
+const inUse = background.launchPaths(path.join(home, ".claude", "jobs"));
+background.restore(inUse, [launchDir + path.sep, "/tmp/bs-"]);
 for (const n of fs.readdirSync(launchDir))
   try {
     const f = path.join(launchDir, n);
+    if (inUse.has(f)) continue;
     if (Date.now() - fs.statSync(f).mtimeMs > 7 * 86400000) fs.rmSync(f);
   } catch {}
 // Session tickets hold this run's bridge key, so they stay in the temp folder.
@@ -548,7 +554,15 @@ function closeSession(i, hard = false) {
   fs.rmSync(c.ticket, { force: true });
   if (jobs.get(i)?.session === c) jobs.delete(i);
 }
-function chat(i, x) {
+// The background session running this conversation, if one is. Blackseal attaches to it
+// rather than resuming it a second time, which the CLI refuses.
+function backgroundOwner(sessionId) {
+  return background.owner(binary("claude"), sessionId, {
+    ...process.env,
+    PATH: search.join(":"),
+  });
+}
+async function chat(i, x) {
   const p = state.panes[i];
   if (jobs.get(i)?.advisor)
     throw Error("This agent is advising agent 1. Your draft is preserved.");
@@ -571,6 +585,12 @@ function chat(i, x) {
   if (x.fresh) chats.delete(identity);
   if (typeof x.resume === "string" && resumable.has(x.resume) && !x.fresh)
     if (!chats.has(identity)) chats.set(identity, x.resume);
+  if (!c && p.provider === "claude" && chats.has(identity)) {
+    const session = chats.get(identity);
+    const attach = await backgroundOwner(session);
+    if (attach) return { attach, session };
+    if (sessions.get(i)?.identity === identity) c = sessions.get(i);
+  }
   if (!c)
     c = openSession(i, p, cwd, identity, launchKey, x.fast === true, x.thread);
   clearTimeout(c.idle);
@@ -691,7 +711,9 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
   sessions.set(i, c);
   return c;
 }
-function start(i, cols, rows) {
+// attach: { id, session, text } opens a running background session in this pane
+// (`claude attach`) and types in any message the chat was about to send.
+function start(i, cols, rows, attach = null) {
   const p = state.panes[i];
   if (jobs.get(i)?.advisor)
     throw Error("This agent is advising agent 1. Your draft is preserved.");
@@ -721,17 +743,20 @@ function start(i, cols, rows) {
             ),
           },
     );
-  const { args, env } = launch(
-    p.provider,
-    servers,
-    p.enabled,
-    bridge,
-    p.model,
-    cfg,
-    p.effort,
-    p.provider === "claude" ? claudeStatusLine() : undefined,
-  );
-  if (p.provider !== "shell" && cwd !== state.brainRoot)
+  // An attached session keeps the settings it was started with.
+  const { args, env } = attach
+    ? { args: ["attach", attach.id], env: {} }
+    : launch(
+        p.provider,
+        servers,
+        p.enabled,
+        bridge,
+        p.model,
+        cfg,
+        p.effort,
+        p.provider === "claude" ? claudeStatusLine() : undefined,
+      );
+  if (!attach && p.provider !== "shell" && cwd !== state.brainRoot)
     args.push("--add-dir", state.brainRoot);
   const childEnv = {
     ...process.env,
@@ -760,6 +785,17 @@ function start(i, cols, rows) {
   });
   const job = { term, key, cfg, cwd, provider: p.provider };
   jobs.set(i, job);
+  if (attach?.session) own(i, "claude", attach.session, cwd);
+  if (attach?.text) {
+    // Once the session is on screen, paste the message in for the user to send.
+    const first = term.onData(() => {
+      first.dispose();
+      setTimeout(() => {
+        if (jobs.get(i) === job)
+          term.write("\x1b[200~" + attach.text + "\x1b[201~");
+      }, 1200);
+    });
+  }
   if (p.provider !== "shell") {
     // Note which session the terminal runs, so the agent's chat can show it later.
     const look = () => {
@@ -1055,15 +1091,36 @@ async function handle(e, op, x = {}) {
     }
     case "chatHistory":
       return chatHistory(i);
+    case "chatOwner":
+      if (!p || p.provider !== "claude" || typeof x.id !== "string") return null;
+      return backgroundOwner(x.id);
     case "chatAnswer":
       if (typeof x.id !== "string" && typeof x.id !== "number")
         throw Error("Unknown prompt.");
       sessions.get(i)?.session.answer(x.id, x.allow === true);
       return;
-    case "start":
+    case "start": {
+      const attach =
+        p?.provider === "claude" &&
+        typeof x.attach === "string" &&
+        /^[0-9a-f]{6,64}$/i.test(x.attach)
+          ? {
+              id: x.attach,
+              session:
+                typeof x.session === "string" &&
+                /^[0-9a-f-]{36}$/i.test(x.session)
+                  ? x.session
+                  : null,
+              text:
+                typeof x.text === "string" && x.text.length <= 100000
+                  ? x.text
+                  : "",
+            }
+          : null;
       closeSession(i);
-      start(i, x.cols, x.rows);
+      start(i, x.cols, x.rows, attach);
       return;
+    }
     case "stop":
       if (i === 0) stopAdvisors();
       if (j) {

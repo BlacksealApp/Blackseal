@@ -774,7 +774,7 @@
       }
       refresh();
       try {
-        await host.send({
+        const sent = await host.send({
           i,
           text: body,
           cwd: ctx.cwd,
@@ -786,6 +786,21 @@
           fast: t.fast,
           images,
         });
+        if (sent?.attach) {
+          // Still running in the background: open that session and type the message there.
+          entry.pending = false;
+          t.items = t.items.filter((x) => x !== entry);
+          entry.el?.remove();
+          if (!steer) active = null;
+          t.fresh = false;
+          refresh();
+          host.terminal(i, {
+            attach: sent.attach,
+            session: sent.session,
+            text: body,
+          });
+          return;
+        }
         t.fresh = false;
       } catch (e) {
         entry.pending = false;
@@ -800,8 +815,21 @@
     }
 
     // ---------------------------------------------------------- conversations
+    // A chat whose session runs in the background opens as that live session, in the
+    // pane's terminal, with any message the user was sending typed in.
+    async function attachIfBackground(t, text = "") {
+      if (!t?.resume || p.provider !== "claude" || active) return false;
+      let id = null;
+      try {
+        id = await host.owner?.(i, t.resume);
+      } catch {}
+      if (!id || t !== thread || active) return false;
+      host.terminal(i, { attach: id, session: t.resume, text });
+      return true;
+    }
     function chooseThread(n, brief = "") {
       const group = conversations.get(ctx.key);
+      if (n !== -1 && group.list[n]) attachIfBackground(group.list[n]);
       if (n === -1) {
         n = group.list.length;
         const next = blank();
@@ -1310,6 +1338,7 @@
     return {
       root,
       newChat: () => chooseThread(-1),
+      opened: () => attachIfBackground(thread),
       chats: () => toggleChats(),
       insert: (t) => insertText(t),
       dismiss: () => {

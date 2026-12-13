@@ -31,3 +31,7 @@ window.sigil = (index) => {
     "</svg>"
   );
 };
+
+// The four-pointed star from the Eclipse mark, alone, for decorative accents.
+window.star = () =>
+  '<svg class="sigil star" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0l3.2 8.8L24 12l-8.8 3.2L12 24l-3.2-8.8L0 12l8.8-3.2Z"/></svg>';
