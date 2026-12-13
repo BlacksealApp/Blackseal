@@ -1,282 +1,621 @@
-// Glyph shifts, after the "glyph ensemble" study (Brain: Notes/Glyph study).
-// A glyph is a small square cell of simple shapes (bars, dot grids, rings, hashes,
-// frames, rosettes, wedges) stacked one to four layers deep, each layer in its own
-// ink and overprinted so the inks mix. More layers read heavier.
+// Blackseal glyph system ("circuit glyphs"). Full write-up: design/glyph-how-2.md.
 //
-// A shift runs an edge through text in reading order. Ahead of it, old letters fade
-// to a ghost while their glyph gains layers (1 → 4), then go. Behind it, new letters
-// rise from a glyph that sheds layers (4 → 1). Two layers of text share one grid
-// cell and every letter keeps its width, so nothing reflows.
-//   glyph.sweep(el, text?)   shift el's text to `text` (default: the same text)
-//   glyph.set(el, text)      set text without cutting off a shift to the same text
-//   glyph.spinner(el)        three glyph cells shifting beside a still label
-// Respects Reduce Motion, pauses while the window is hidden, and always settles
-// back to plain text.
+// A sweep turns a piece of text into glyphs and back. The text is laid on a square cell grid.
+// Cells the letters fill become whole glyphs: small squares built from marks on a 3x3 lattice
+// (dot grids, rows, hatching, crosses, rings, frames…). Each cell changes on its own beat,
+// adding, dropping or swapping one mark at a time. Circuit traces grow along the grid lines
+// out of the letters and end in terminals. Then every cell fills back up and is the letter again.
+//
+// Everything is vector: the resting text stays real text, the cells in glyph form are cut out of
+// it with a CSS clip-path, and glyphs and traces are SVG paths, so it is sharp at any zoom.
+// Every sweep draws a fresh random seed, so no two sweeps look the same.
+//
+//   glyph.sweep(el, text?)  set el's text (optional) and sweep it
+//   glyph.set(el, text)     set text quietly
+//   glyph.spinner(el)       one glyph cell that keeps changing; returns stop()
+//
+// Respects Reduce Motion, skips hidden windows and elements, never changes layout, and always
+// settles back to the plain text.
 (function () {
-  // ---------- Shapes, on a 24-unit grid ----------
-  const S = 'fill="none" stroke="#fff" stroke-width="1.7"';
-  const line = (x1, y1, x2, y2) => `<path d="M${x1} ${y1}L${x2} ${y2}" ${S}/>`;
-  const circle = (cx, cy, r, filled) =>
-    `<circle cx="${cx}" cy="${cy}" r="${r}" ${filled ? "" : S}/>`;
-  const rect = (x, y, w, h, filled) =>
-    `<rect x="${x}" y="${y}" width="${w}" height="${h}" ${filled ? "" : S}/>`;
-  const grid = (n, r) => {
-    let s = "";
-    const step = 18 / (n - 1);
-    for (let i = 0; i < n; i++)
-      for (let j = 0; j < n; j++)
-        s += circle(3 + i * step, 3 + j * step, r, true);
-    return s;
-  };
-  const SHAPES = [
-    line(12, 2, 12, 22), // bar
-    line(8, 2, 8, 22) + line(16, 2, 16, 22), // double bar
-    line(2, 8, 22, 8) + line(2, 16, 22, 16), // equals
-    line(12, 2, 12, 22) + line(2, 12, 22, 12), // plus
-    line(3, 3, 21, 21) + line(21, 3, 3, 21), // cross
-    line(8, 2, 8, 22) +
-      line(16, 2, 16, 22) +
-      line(2, 8, 22, 8) +
-      line(2, 16, 22, 16), // hash
-    [6, 12, 18].map((v) => line(v, 2, v, 22) + line(2, v, 22, v)).join(""), // fine hash
-    grid(2, 2.4), // 2×2 dots
-    grid(3, 1.9), // 3×3 dots
-    grid(4, 1.5), // 4×4 dots
-    circle(12, 12, 6, true), // disc
-    circle(12, 12, 9), // ring
-    circle(12, 12, 9) + circle(12, 12, 4.5), // target
-    circle(12, 12, 9.5) + circle(12, 12, 6) + circle(12, 12, 2.5), // deep target
-    [0, 60, 120, 180, 240, 300]
-      .map((a) =>
-        circle(
-          12 + 6 * Math.cos((a * Math.PI) / 180),
-          12 + 6 * Math.sin((a * Math.PI) / 180),
-          3.4,
-        ),
-      )
-      .join(""), // rosette
-    rect(3, 3, 18, 18), // frame
-    rect(3, 3, 18, 18) + rect(8, 8, 8, 8), // nested squares
-    rect(3, 3, 18, 18) + line(3, 3, 21, 21) + line(21, 3, 3, 21), // window
-    rect(3, 3, 18, 18) + line(12, 3, 12, 21) + line(3, 12, 21, 12), // panes
-    `<path d="M12 12L12 5A7 7 0 1 1 5 12Z"/>`, // wedge
-    `<path d="M4 3v17h17" ${S}/>`, // corner
-  ];
-  const svg = (inner) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#fff">${inner}</svg>`;
-  const MASKS = SHAPES.map(
-    (s) => `url("data:image/svg+xml,${encodeURIComponent(svg(s))}")`,
-  );
-  // Inks: Blackseal's shared navy accents and the base text colour.
-  // Navy carries most layers; the base colour is the bright one, so it is used
-  // for about one layer in three.
-  const INKS = ["var(--seal-1)", "var(--text)", "var(--seal-1)"];
-  const DUR = 2400; // ms per shift
-  const SHUFFLE = 150; // ms between shape changes inside a cell
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const NS = "http://www.w3.org/2000/svg";
+  const DUR = 1800; // ms per sweep
+  const NAVY = "color-mix(in srgb, var(--seal-1), var(--text) 24%)";
   const still = () =>
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const running = new WeakMap();
 
-  // ---------- Glyph cells ----------
-  // A cell holds up to four stacked layers. Layers are made once and reused.
-  function cell() {
-    const g = document.createElement("i");
-    g.className = "gx";
-    g.setAttribute("aria-hidden", "true");
-    g._layers = [];
-    g._at = 0;
-    return g;
+  // ---------- randomness ----------
+  // hash(seed, …ints) → [0, 1). Fixed within a sweep, different for every seed.
+  function hash(...n) {
+    let h = 0x9e3779b9;
+    for (const v of n) {
+      h = Math.imul(h ^ (v | 0), 0x85ebca6b);
+      h = (h ^ (h >>> 13)) >>> 0;
+      h = Math.imul(h, 0xc2b2ae35);
+      h ^= h >>> 16;
+    }
+    return (h >>> 0) / 4294967296;
   }
-  function roll(b, ink) {
-    b.style.setProperty("--m", pick(MASKS));
-    b.style.setProperty("--ink", ink);
-    // Slight misregistration, like overprinted inks.
-    const off = Math.random() < 0.35;
-    b.style.setProperty("--dx", off ? (Math.random() - 0.5) * 8 + "%" : "0%");
-    b.style.setProperty("--dy", off ? (Math.random() - 0.5) * 8 + "%" : "0%");
-    b.style.setProperty(
-      "--r",
-      Math.random() < 0.25 ? (Math.random() - 0.5) * 12 + "deg" : "0deg",
+  // smooth value noise, for the drifting tone field
+  function noise(seed, x, y) {
+    const xi = Math.floor(x),
+      yi = Math.floor(y),
+      xf = x - xi,
+      yf = y - yi;
+    const s = (t) => t * t * (3 - 2 * t);
+    const a = hash(seed, xi, yi),
+      b = hash(seed, xi + 1, yi),
+      c = hash(seed, xi, yi + 1),
+      d = hash(seed, xi + 1, yi + 1);
+    return (
+      a + (b - a) * s(xf) + (c - a) * s(yf) + (a - b - c + d) * s(xf) * s(yf)
     );
   }
-  function stack(g, n, now) {
-    const ls = g._layers;
-    g._ink ??= (Math.random() * INKS.length) | 0;
-    while (ls.length < n) {
-      const b = document.createElement("b");
-      // Each layer takes a different ink from the one below it.
-      roll(b, INKS[(ls.length + g._ink) % INKS.length]);
-      g.append(b);
-      ls.push(b);
+  const clamp = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+  const f = (n) => +n.toFixed(2);
+
+  // ---------- marks on a 3x3 lattice ----------
+  // C is the cell size. Lattice points sit at 0, 0.5 and 1 of the inner square.
+  function cellGeom(C) {
+    const P = C * 0.15,
+      IN = C - 2 * P;
+    return { C, P, IN, L: (k) => P + (IN * k) / 2 };
+  }
+  const line = (x1, y1, x2, y2) => `M${f(x1)} ${f(y1)}L${f(x2)} ${f(y2)}`;
+  const circle = (cx, cy, r) =>
+    `M${f(cx - r)} ${f(cy)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
+  const box = (x, y, w, h) => `M${f(x)} ${f(y)}h${f(w)}v${f(h)}h${f(-w)}Z`;
+  const lat = (g, x, y, a, b, c, d) =>
+    line(x + g.L(a), y + g.L(b), x + g.L(c), y + g.L(d));
+  // [kind, draw(geometry, x, y) → path data]
+  const MARKS = [
+    // 3x3 dots
+    [
+      "fill",
+      (g, x, y) => {
+        let s = "";
+        for (let a = 0; a < 3; a++)
+          for (let b = 0; b < 3; b++)
+            s += circle(x + g.L(a), y + g.L(b), g.C * 0.1);
+        return s;
+      },
+    ],
+    // corner dots
+    [
+      "fill",
+      (g, x, y) =>
+        [
+          [0, 0],
+          [2, 0],
+          [0, 2],
+          [2, 2],
+        ]
+          .map(([a, b]) => circle(x + g.L(a), y + g.L(b), g.C * 0.11))
+          .join(""),
+    ],
+    // rows
+    [
+      "stroke",
+      (g, x, y) => [0, 1, 2].map((b) => lat(g, x, y, 0, b, 2, b)).join(""),
+    ],
+    // columns
+    [
+      "stroke",
+      (g, x, y) => [0, 1, 2].map((a) => lat(g, x, y, a, 0, a, 2)).join(""),
+    ],
+    // diagonal hatch
+    [
+      "stroke",
+      (g, x, y) =>
+        lat(g, x, y, 0, 2, 2, 0) +
+        lat(g, x, y, 0, 1, 1, 0) +
+        lat(g, x, y, 1, 2, 2, 1),
+    ],
+    // cross
+    [
+      "stroke",
+      (g, x, y) => lat(g, x, y, 0, 0, 2, 2) + lat(g, x, y, 2, 0, 0, 2),
+    ],
+    // plus
+    [
+      "stroke",
+      (g, x, y) => lat(g, x, y, 1, 0, 1, 2) + lat(g, x, y, 0, 1, 2, 1),
+    ],
+    // frame
+    ["stroke", (g, x, y) => box(x + g.P, y + g.P, g.IN, g.IN)],
+    // ring
+    ["stroke", (g, x, y) => circle(x + g.L(1), y + g.L(1), g.IN / 2)],
+    // centre disc
+    ["fill", (g, x, y) => circle(x + g.L(1), y + g.L(1), g.C * 0.2)],
+    // asterisk
+    [
+      "stroke",
+      (g, x, y) =>
+        lat(g, x, y, 1, 0, 1, 2) +
+        lat(g, x, y, 0, 1, 2, 1) +
+        lat(g, x, y, 0, 0, 2, 2) +
+        lat(g, x, y, 2, 0, 0, 2),
+    ],
+    // inner block
+    ["fill", (g, x, y) => box(x + g.L(0.5), y + g.L(0.5), g.IN / 2, g.IN / 2)],
+  ];
+  const solid = (g, x, y) => {
+    const e = g.C * 0.04;
+    return box(x + g.P - e, y + g.P - e, g.IN + 2 * e, g.IN + 2 * e);
+  };
+
+  // The k marks a cell shows at time t. Each cell has its own beat, and slot s only
+  // turns on some beats, so usually one mark changes at a time.
+  function marksFor(seed, i, j, k, t) {
+    const beat = 110 + hash(seed, i, j, 1) * 140;
+    const n = Math.floor((t + hash(seed, i, j, 2) * beat) / beat);
+    const out = [];
+    for (let s = 0; s < k; s++) {
+      const turn = Math.floor((n + s * 1.7) / (1 + (s % 3)));
+      let m = Math.floor(
+        hash(seed, i * 7 + s, j * 3 + turn, s + 4) * MARKS.length,
+      );
+      while (out.includes(m)) m = (m + 1) % MARKS.length;
+      out.push(m);
     }
-    ls.forEach((b, k) => (b.hidden = k >= n));
-    // Now and then one visible layer changes shape, so the cell keeps moving.
-    if (now - g._at > SHUFFLE) {
-      g._at = now;
-      if (Math.random() < 0.45) {
-        const b = ls[(Math.random() * n) | 0];
-        roll(b, b.style.getPropertyValue("--ink"));
-      }
-    }
+    return out;
   }
 
-  // ---------- Text shifts ----------
-  function layer(text, off) {
-    const q = document.createElement("span");
-    q.className = "q";
-    q.setAttribute("aria-hidden", "true");
-    text.split(/(\s+)/).forEach((part) => {
-      if (!part) return;
-      if (/^\s+$/.test(part)) return q.append(part);
-      const w = document.createElement("span");
-      w.className = "w";
-      for (const ch of part) {
-        const c = document.createElement("span");
-        c.className = off ? "c off" : "c";
-        c.textContent = ch;
-        w.append(c);
+  // ---------- trace terminals: [kind, path data] ----------
+  const TERMS = [
+    (x, y, r) => ["fill", circle(x, y, r * 0.55)], // dot
+    (x, y, r) => [
+      "stroke",
+      circle(x, y, r * 0.7) +
+        line(x - r * 1.15, y, x + r * 1.15, y) +
+        line(x, y - r * 1.15, x, y + r * 1.15),
+    ], // ringed crosshair
+    (x, y, r) => [
+      "stroke",
+      [0, 1, 2, 3]
+        .map((q) => {
+          const a = (q / 4) * Math.PI;
+          return line(
+            x - r * Math.cos(a),
+            y - r * Math.sin(a),
+            x + r * Math.cos(a),
+            y + r * Math.sin(a),
+          );
+        })
+        .join(""),
+    ], // asterisk
+    (x, y, r) => [
+      "fill",
+      `M${f(x)} ${f(y - r * 0.9)}L${f(x + r * 0.9)} ${f(y)}L${f(x)} ${f(y + r * 0.9)}L${f(x - r * 0.9)} ${f(y)}Z`,
+    ], // diamond
+  ];
+
+  // ---------- measuring text into a cell grid ----------
+  // Draws the element's own characters (same font, same positions) into an offscreen
+  // canvas to find which cells are letter. Nothing raster is ever shown.
+  function measure(el) {
+    const cs = getComputedStyle(el);
+    const fs = parseFloat(cs.fontSize) || 16;
+    const C = Math.max(3, fs / 10);
+    const at = el.getBoundingClientRect();
+    const chars = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node; (node = walk.nextNode());) {
+      for (let k = 0; k < node.data.length; k++) {
+        if (!node.data[k].trim()) continue;
+        range.setStart(node, k);
+        range.setEnd(node, k + 1);
+        const r = range.getClientRects()[0];
+        if (r && r.width) chars.push({ ch: node.data[k], r });
       }
-      q.append(w);
-    });
-    return q;
-  }
-  function paint(c, n, now) {
-    c.classList.remove("off");
-    c.classList.add("g");
-    if (!c._g) c.append((c._g = cell()));
-    stack(c._g, n, now);
-  }
-  function plain(c) {
-    c.classList.remove("off", "g");
-    c._g?.remove();
-    c._g = null;
-  }
-  function finish(el, text, label) {
-    const r = running.get(el);
-    if (r) {
-      cancelAnimationFrame(r.frame);
-      clearTimeout(r.safety);
     }
-    running.delete(el);
-    el.textContent = text;
-    if (label === null) el.removeAttribute("aria-label");
-    else el.setAttribute("aria-label", label);
+    if (!chars.length) return null;
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const { r } of chars) {
+      x0 = Math.min(x0, r.left);
+      y0 = Math.min(y0, r.top);
+      x1 = Math.max(x1, r.right);
+      y1 = Math.max(y1, r.bottom);
+    }
+    // The grid is anchored to the element box so the clip lines up exactly.
+    const gx = Math.floor((x0 - at.left) / C) * C,
+      gy = Math.floor((y0 - at.top) / C) * C;
+    const cols = Math.ceil((x1 - at.left - gx) / C),
+      rows = Math.ceil((y1 - at.top - gy) / C);
+    const k = Math.max(2, 10 / C); // samples per CSS px
+    const cv = document.createElement("canvas");
+    cv.width = Math.ceil(cols * C * k);
+    cv.height = Math.ceil(rows * C * k);
+    const q = cv.getContext("2d", { willReadFrequently: true });
+    q.scale(k, k);
+    q.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    for (const { ch, r } of chars) {
+      const asc = q.measureText(ch).fontBoundingBoxAscent ?? fs * 0.8;
+      q.fillText(ch, r.left - at.left - gx, r.top - at.top - gy + asc);
+    }
+    const d = q.getImageData(0, 0, cv.width, cv.height).data;
+    const cover = new Float32Array(cols * rows);
+    const step = Math.max(1, Math.floor((C * k) / 6));
+    for (let j = 0; j < rows; j++)
+      for (let i = 0; i < cols; i++) {
+        let s = 0,
+          n = 0;
+        for (
+          let y = Math.floor(j * C * k);
+          y < (j + 1) * C * k && y < cv.height;
+          y += step
+        )
+          for (
+            let x = Math.floor(i * C * k);
+            x < (i + 1) * C * k && x < cv.width;
+            x += step
+          ) {
+            s += d[(y * cv.width + x) * 4 + 3];
+            n++;
+          }
+        cover[j * cols + i] = n ? s / (n * 255) : 0;
+      }
+    return { C, gx, gy, cols, rows, cover, color: cs.color };
   }
-  function measure(holder, q) {
-    const r = holder.getBoundingClientRect(),
-      lh = parseFloat(getComputedStyle(holder).lineHeight) || r.height || 1;
-    return [...q.querySelectorAll(".c")].map((c) => {
-      const cr = c.getBoundingClientRect();
-      // Each glyph cell fits inside its letter's own width, leaving a gap.
-      c.style.setProperty("--gs", Math.max(6, cr.width * 0.82) + "px");
-      return {
-        c,
-        p:
-          Math.round((cr.top - r.top) / lh) * r.width +
-          (cr.left - r.left + cr.width / 2),
-      };
-    });
+
+  // ---------- circuit traces: right-angle walks on the grid lines ----------
+  function buildTraces(seed, m) {
+    const { cols, rows, cover } = m;
+    const lit = (i, j) =>
+      i >= 0 && j >= 0 && i < cols && j < rows && cover[j * cols + i] > 0.3;
+    const starts = [];
+    for (let j = 1; j < rows; j++)
+      for (let i = 1; i < cols; i++)
+        if (lit(i, j) && lit(i - 1, j - 1)) starts.push([i, j]);
+    if (!starts.length) return [];
+    const count = Math.max(2, Math.min(7, Math.round(starts.length / 45)));
+    let r = 0;
+    const rnd = () => hash(seed, 900, r++);
+    const out = [];
+    for (let t = 0; t < count; t++) {
+      const [i0, j0] = starts[Math.floor(rnd() * starts.length)];
+      const pts = [[i0, j0]];
+      let i = i0,
+        j = j0,
+        dir = Math.floor(rnd() * 4);
+      const steps = 6 + Math.floor(rnd() * Math.min(28, 6 + cols * 0.4));
+      for (let s = 0; s < steps; s++) {
+        if (rnd() < 0.25) dir = (dir + (rnd() < 0.5 ? 1 : 3)) % 4;
+        const [di, dj] = [
+          [1, 0],
+          [0, 1],
+          [-1, 0],
+          [0, -1],
+        ][dir];
+        // traces may wander a little past the text, never far
+        if (
+          i + di < -2 ||
+          i + di > cols + 2 ||
+          j + dj < -3 ||
+          j + dj > rows + 3
+        ) {
+          dir = (dir + 2) % 4;
+          continue;
+        }
+        i += di;
+        j += dj;
+        pts.push([i, j]);
+      }
+      out.push({
+        pts,
+        start: (i0 / cols) * 0.4 + rnd() * 0.08,
+        speed: 0.9 + rnd() * 0.6,
+        a: Math.floor(rnd() * TERMS.length),
+        b: Math.floor(rnd() * TERMS.length),
+      });
+    }
+    return out;
   }
+
+  // ---------- a sweep ----------
+  const running = new Map(); // element → stop()
+
   function sweep(el, text) {
     if (!el) return;
-    const now = running.get(el);
-    if (now && (text === undefined || now.text === text)) return; // let it finish
-    const from = now?.text ?? el.textContent;
-    text ??= from;
-    if (now) finish(el, from, now.label);
-    if (still() || document.hidden || !el.isConnected || !el.offsetParent) {
-      el.textContent = text;
-      return;
+    running.get(el)?.();
+    if (text != null && el.textContent !== text) el.textContent = text;
+    if (still() || document.hidden || !el.offsetParent) return;
+    const m = measure(el);
+    if (!m) return;
+    const seed = (Math.random() * 2 ** 31) | 0;
+    const R = (k) => hash(seed, 77, k);
+    const { C, gx, gy, cols, rows, cover } = m;
+    const g = cellGeom(C);
+    const traces = buildTraces(seed, m);
+    // This sweep's own front and tone field.
+    const spread = 0.24 + R(1) * 0.12,
+      ramp = 0.1 + R(2) * 0.05,
+      jitter = 0.05 + R(3) * 0.06,
+      tilt = (R(4) - 0.5) * 0.5,
+      hold = 0.93 - spread - ramp - jitter,
+      scale = 0.16 + R(5) * 0.1,
+      drift = [(R(6) - 0.5) * 3, (R(7) - 0.5) * 1.6];
+    const span = cols + Math.abs(tilt) * rows || 1;
+    // -1: still the letter. Entering, 1 → 0 (solid, shedding marks); leaving, 0 → 1.
+    function phase(i, j, u) {
+      const p = (i + tilt * (tilt > 0 ? j : j - rows)) / span;
+      const jit = hash(seed, i, j, 5) * jitter;
+      const a = (u - p * spread - jit) / ramp,
+        b = (u - p * spread - hold - jit) / ramp;
+      if (a <= 0 || b >= 1) return -1;
+      if (a < 1) return 1 - a;
+      return b > 0 ? b : 0;
     }
-    const label = el.getAttribute("aria-label");
-    const holder = document.createElement("span");
-    holder.className = "glyph-text";
-    const a = layer(from, false),
-      b = layer(text, true);
-    holder.append(a, b);
-    el.setAttribute("aria-label", label ?? text.trim());
-    el.replaceChildren(holder);
-    const olds = measure(holder, a),
-      news = measure(holder, b);
-    const r = holder.getBoundingClientRect(),
-      lh = parseFloat(getComputedStyle(holder).lineHeight) || r.height || 1,
-      size = parseFloat(getComputedStyle(holder).fontSize) || 14;
-    const total = Math.max(1, Math.round(r.height / lh)) * r.width;
-    // The edge is about a dozen letters wide on body text and scales with the type.
-    const BAND = Math.max(160, size * 4.2),
-      HALF = BAND / 2;
-    const start = performance.now();
-    const job = { text, label, frame: 0 };
-    running.set(el, job);
-    // A covered window gets no frames; settle anyway rather than freeze mid-shift.
-    job.safety = setTimeout(() => {
-      if (running.get(el) === job) finish(el, text, label);
-    }, DUR + 600);
-    const step = (t) => {
-      if (running.get(el) !== job) return;
-      if (document.hidden || !el.isConnected) return finish(el, text, label);
-      const f = Math.min(1, (t - start) / DUR) * (total + BAND);
-      for (const o of olds) {
-        const d = f - o.p;
-        if (d < 0) continue;
-        if (d < HALF)
-          paint(o.c, 1 + Math.min(3, Math.floor((d / HALF) * 4)), t);
-        else if (!o.c.classList.contains("off")) {
-          plain(o.c);
-          o.c.classList.add("off");
-        }
-      }
-      for (const n of news) {
-        const d = f - n.p;
-        if (d > BAND) {
-          if (n.c.classList.contains("g")) plain(n.c);
-        } else if (d > HALF)
-          paint(n.c, 4 - Math.min(3, Math.floor(((d - HALF) / HALF) * 4)), t);
-      }
-      if (f >= total + BAND) return finish(el, text, label);
-      job.frame = requestAnimationFrame(step);
+
+    // A fixed SVG over the element, with room for the traces.
+    const at = el.getBoundingClientRect();
+    const M = C * 5;
+    const W = at.width + 2 * M,
+      H = at.height + 2 * M;
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "glyph-layer");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("width", W);
+    svg.setAttribute("height", H);
+    svg.setAttribute("viewBox", `${-M} ${-M} ${W} ${H}`);
+    svg.style.left = at.left - M + "px";
+    svg.style.top = at.top - M + "px";
+    const mk = (attrs) => {
+      const p = document.createElementNS(NS, "path");
+      for (const k in attrs) p.setAttribute(k, attrs[k]);
+      svg.append(p);
+      return p;
     };
-    job.frame = requestAnimationFrame(step);
-  }
-  function set(el, text) {
-    if (!el) return;
-    const r = running.get(el);
-    if (r) {
-      if (r.text !== text) finish(el, text, r.label);
-      return;
+    const sw = Math.max(0.6, C * 0.15);
+    const round = { "stroke-linecap": "round", "stroke-linejoin": "round" };
+    const ink = m.color;
+    const P = {
+      navyFill: mk({ style: `fill:${NAVY}` }),
+      navyStroke: mk({
+        fill: "none",
+        style: `stroke:${NAVY}`,
+        "stroke-width": sw,
+        ...round,
+      }),
+      textFill: mk({ fill: ink }),
+      textStroke: mk({
+        fill: "none",
+        stroke: ink,
+        "stroke-width": sw,
+        ...round,
+      }),
+    };
+    const tw = Math.max(1, C * 0.26);
+    const T = traces.map(() => ({
+      line: mk({ fill: "none", stroke: ink, "stroke-width": tw, ...round }),
+      fill: mk({ fill: ink }),
+      stroke: mk({
+        fill: "none",
+        stroke: ink,
+        "stroke-width": tw * 0.75,
+        ...round,
+      }),
+    }));
+    document.body.append(svg);
+    const before = el.style.clipPath;
+    const big = "M-9999 -9999H9999V9999H-9999Z";
+
+    function frame(time) {
+      const u = time / DUR,
+        tt = time / 1000;
+      // cells along a live trace read darker
+      const heat = new Float32Array(cols * rows);
+      traces.forEach((tr, n) => {
+        const t = u - tr.start;
+        const grow =
+          t > 0
+            ? Math.min(
+                tr.pts.length,
+                Math.floor(t * tr.speed * tr.pts.length * 2.8),
+              )
+            : 0;
+        const fade = Math.min(
+          clamp(1 - (u - (tr.start + 0.4)) / 0.18),
+          clamp((0.86 - u) / 0.12),
+        );
+        const el3 = T[n];
+        if (grow < 2 || fade <= 0) {
+          el3.line.setAttribute("d", "");
+          el3.fill.setAttribute("d", "");
+          el3.stroke.setAttribute("d", "");
+          return;
+        }
+        for (let k = 0; k < grow; k++) {
+          const [i, j] = tr.pts[k];
+          for (const [di, dj] of [
+            [0, 0],
+            [-1, 0],
+            [0, -1],
+            [-1, -1],
+          ]) {
+            const ii = i + di,
+              jj = j + dj;
+            if (ii >= 0 && jj >= 0 && ii < cols && jj < rows)
+              heat[jj * cols + ii] = Math.max(
+                heat[jj * cols + ii],
+                0.45 * fade,
+              );
+          }
+        }
+        const pts = tr.pts
+          .slice(0, grow)
+          .map(([i, j]) => [gx + i * C, gy + j * C]);
+        el3.line.setAttribute(
+          "d",
+          "M" + pts.map((p) => p.map(f).join(" ")).join("L"),
+        );
+        const r = Math.max(2.5, C * 0.6);
+        const ends = [
+          TERMS[tr.a](...pts[0], r),
+          TERMS[tr.b](...pts[pts.length - 1], r),
+        ];
+        el3.fill.setAttribute(
+          "d",
+          ends
+            .filter((e) => e[0] === "fill")
+            .map((e) => e[1])
+            .join(""),
+        );
+        el3.stroke.setAttribute(
+          "d",
+          ends
+            .filter((e) => e[0] === "stroke")
+            .map((e) => e[1])
+            .join(""),
+        );
+        for (const k in el3) el3[k].setAttribute("opacity", f(fade));
+      });
+      const buf = {
+        navyFill: "",
+        navyStroke: "",
+        textFill: "",
+        textStroke: "",
+      };
+      let cut = big;
+      for (let j = 0; j < rows; j++)
+        for (let i = 0; i < cols; i++) {
+          const n = j * cols + i;
+          if (cover[n] <= 0) continue;
+          const ph = phase(i, j, u);
+          if (ph < 0) continue;
+          const x = gx + i * C,
+            y = gy + j * C;
+          cut += box(x, y, C, C);
+          if (cover[n] <= 0.3) continue; // edge slivers go while the cell is a glyph
+          const nz = noise(
+            seed,
+            i * scale + tt * drift[0],
+            j * scale + tt * drift[1],
+          );
+          const tone = clamp(0.04 + nz * 0.8 + heat[n] * 0.7);
+          const lvl = tone + (1 - tone) * ph;
+          if (lvl > 0.97) {
+            buf.textFill += solid(g, x, y);
+            continue;
+          }
+          marksFor(seed, i, j, 1 + Math.floor(lvl * 2.99), time).forEach(
+            (mi, s) => {
+              const [kind, draw] = MARKS[mi];
+              const which = s === 0 && lvl < 0.45 ? "navy" : "text";
+              buf[which + (kind === "fill" ? "Fill" : "Stroke")] += draw(
+                g,
+                x,
+                y,
+              );
+            },
+          );
+        }
+      for (const k in P) P[k].setAttribute("d", buf[k]);
+      el.style.clipPath = `path(evenodd, "${cut}")`;
     }
-    if (el.textContent !== text) el.textContent = text;
+
+    let raf = 0,
+      t0 = 0,
+      done = false;
+    const stop = () => {
+      if (done) return;
+      done = true;
+      cancelAnimationFrame(raf);
+      clearTimeout(safety);
+      svg.remove();
+      el.style.clipPath = before;
+      running.delete(el);
+    };
+    const tick = (now) => {
+      if (done) return;
+      t0 ||= now;
+      const t = now - t0;
+      if (t >= DUR || !el.isConnected) return stop();
+      frame(t);
+      raf = requestAnimationFrame(tick);
+    };
+    // A covered or hidden window gets no frames; never leave the text cut up.
+    const safety = setTimeout(stop, DUR + 600);
+    running.set(el, stop);
+    raf = requestAnimationFrame(tick);
   }
 
-  // ---------- Working indicator ----------
-  // Three fixed-size glyph cells whose layer counts rise and fall in turn; the
-  // label beside them never moves.
+  function set(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  // One glyph cell beside a still label, changing a mark at a time while work runs.
   function spinner(el) {
     if (!el) return () => {};
-    el.classList.add("glyph-cells");
-    el.setAttribute("aria-hidden", "true");
-    const cs = [0, 1, 2].map(() => cell());
-    el.replaceChildren(...cs);
-    if (still()) {
-      cs.forEach((g, k) => stack(g, k + 1, 0));
-      return () => {};
-    }
-    let phase = 0,
-      id = 0;
-    const tick = () => {
-      if (!document.hidden && el.offsetParent) {
-        phase++;
-        const t = performance.now();
-        cs.forEach((g, k) => {
-          const v = (Math.sin((phase - k * 2.2) / 2.8) + 1) / 2;
-          stack(g, 1 + Math.round(v * 3), t);
-        });
-      }
-      id = setTimeout(tick, 140);
+    const C = 12,
+      g = cellGeom(C);
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${C} ${C}`);
+    svg.setAttribute("class", "glyph-spin");
+    svg.setAttribute("aria-hidden", "true");
+    const mk = (attrs) => {
+      const p = document.createElementNS(NS, "path");
+      for (const k in attrs) p.setAttribute(k, attrs[k]);
+      svg.append(p);
+      return p;
     };
-    tick();
-    return () => clearTimeout(id);
+    const round = { "stroke-linecap": "round", "stroke-linejoin": "round" };
+    const P = {
+      navyFill: mk({ style: `fill:${NAVY}` }),
+      navyStroke: mk({
+        fill: "none",
+        style: `stroke:${NAVY}`,
+        "stroke-width": 1.5,
+        ...round,
+      }),
+      textFill: mk({ fill: "currentColor" }),
+      textStroke: mk({
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": 1.5,
+        ...round,
+      }),
+    };
+    el.replaceChildren(svg);
+    const seed = (Math.random() * 2 ** 31) | 0;
+    const draw = (t) => {
+      const buf = {
+        navyFill: "",
+        navyStroke: "",
+        textFill: "",
+        textStroke: "",
+      };
+      const k = 2 + Math.floor(noise(seed, t / 900, 0.5) * 1.99);
+      marksFor(seed, 0, 0, k, t).forEach((mi, s) => {
+        const [kind, d] = MARKS[mi];
+        buf[
+          (s === 0 ? "navy" : "text") + (kind === "fill" ? "Fill" : "Stroke")
+        ] += d(g, 0, 0);
+      });
+      for (const key in P) P[key].setAttribute("d", buf[key]);
+    };
+    draw(0);
+    if (still()) return () => el.replaceChildren();
+    let raf = 0,
+      t0 = 0,
+      last = -1;
+    const tick = (now) => {
+      t0 ||= now;
+      const step = Math.floor((now - t0) / 60);
+      if (step !== last) {
+        last = step;
+        draw(now - t0);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.replaceChildren();
+    };
   }
 
   window.glyph = { sweep, set, spinner };

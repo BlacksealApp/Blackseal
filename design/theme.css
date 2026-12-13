@@ -801,62 +801,17 @@ header .paneHead .status {
   }
 }
 
-/* Glyph shifts (ui/glyph.js): two layers of the same text share one grid cell, so
-   nothing reflows. A letter in the moving edge fades to a ghost and a glyph cell
-   sits over it: simple shapes stacked one to four deep, each in its own ink, and
-   screened together so overlapping inks mix. */
-.glyph-text {
-  display: inline-grid;
-}
-.glyph-text .q {
-  grid-area: 1 / 1;
-}
-.glyph-text .w {
-  white-space: nowrap;
-}
-.glyph-text .c {
-  position: relative;
-  transition:
-    opacity 0.12s linear,
-    color 0.12s linear;
-}
-.glyph-text .c.off {
-  opacity: 0;
-}
-.glyph-text .c.g {
-  color: color-mix(in srgb, currentColor 18%, transparent);
-}
-.gx {
-  isolation: isolate;
+/* Glyph sweeps (ui/glyph.js, write-up in design/glyph-how-2.md): the text stays
+   real text and is clipped cell by cell; the glyph cells and circuit traces draw in this
+   fixed SVG layer above it, so the sweep is vector at any zoom and never moves layout. */
+.glyph-layer {
+  position: fixed;
+  z-index: 50;
+  overflow: visible;
   pointer-events: none;
 }
-.glyph-text .gx {
-  position: absolute;
-  left: 50%;
-  top: 54%;
-  width: min(var(--gs, 0.6em), 0.6em);
-  height: min(var(--gs, 0.6em), 0.6em);
-  transform: translate(-50%, -50%);
-}
-.gx b {
-  position: absolute;
-  inset: 0;
-  background: var(--ink);
-  -webkit-mask: var(--m) center / contain no-repeat;
-  mask: var(--m) center / contain no-repeat;
-  mix-blend-mode: screen;
-  transform: translate(var(--dx), var(--dy)) rotate(var(--r));
-}
-.gx b[hidden] {
-  display: none;
-}
-.glyph-cells {
-  display: inline-flex;
-  gap: 3px;
-  vertical-align: -0.12em;
-}
-.glyph-cells .gx {
-  position: relative;
-  width: 0.95em;
-  height: 0.95em;
+.glyph-spin {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.14em;
 }
