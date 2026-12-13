@@ -92,7 +92,7 @@ function drawBrain(notes, selected, onSelect) {
       );
       if (j >= 0 && i !== j) links.push([i, j]);
     }
-  const colors = ["--seal-1", "--seal-2", "--seal-1", "--seal-2"].map((v) =>
+  const colors = ["--model-1", "--model-2", "--model-3", "--model-4"].map((v) =>
     getComputedStyle(document.documentElement).getPropertyValue(v).trim(),
   );
   const points = items.map((n, i) => {

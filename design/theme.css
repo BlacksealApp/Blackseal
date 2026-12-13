@@ -42,6 +42,12 @@
   --seal-4: #1e2635;
   --seal-5: #161e2b;
   --icon: var(--seal-1);
+  /* Model colours: four muted hues at the same low saturation and lightness as the
+     navy palette, so each agent reads as its own but the set stays one family. */
+  --model-1: #6d80a8; /* slate blue */
+  --model-2: #8d7299; /* dusty plum */
+  --model-3: #5f8e8a; /* smoky teal */
+  --model-4: #a38d63; /* tarnished brass */
   --sans:
     -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --mono: Plex, monospace;
@@ -269,18 +275,16 @@ h1 {
   transition: transform 0.27s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .s0 {
-  color: var(--seal-1);
+  color: var(--model-1);
 }
 .s1 {
-  color: var(--seal-2);
+  color: var(--model-2);
 }
-/* The two darker shades vanish on the near-black background, so icons alternate the
-   two lighter ones; the darker shades fill the dithers. */
 .s2 {
-  color: var(--seal-1);
+  color: var(--model-3);
 }
 .s3 {
-  color: var(--seal-2);
+  color: var(--model-4);
 }
 button:is(:hover, :focus-visible) .sigil {
   transform: rotate(22.5deg) scale(1.07);

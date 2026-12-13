@@ -2,8 +2,8 @@
   --dither-ink: var(--seal-1);
   --dither-faint: var(--seal-3);
   --dither-warn: #ff7063;
-  --dither-violet: var(--seal-1);
-  --dither-mint: var(--seal-1);
+  --dither-violet: var(--model-1);
+  --dither-mint: var(--model-3);
 }
 .dz {
   display: grid;
