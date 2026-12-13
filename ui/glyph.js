@@ -406,6 +406,10 @@
     function frame(time) {
       const u = time / DUR,
         tt = time / 1000;
+      // Follow the text: it may still be sliding in with its sheet or pane.
+      const now = el.getBoundingClientRect();
+      svg.style.left = now.left - M + "px";
+      svg.style.top = now.top - M + "px";
       // cells along a live trace read darker
       const heat = new Float32Array(cols * rows);
       traces.forEach((tr, n) => {
@@ -618,5 +622,71 @@
     };
   }
 
-  window.glyph = { sweep, set, spinner };
+  // ---------- model icons ----------
+  // Each model is its own glyph stack: three marks overprinted in the model's colour
+  // (currentColor, set by .s0–.s3). The bottom layer sits back at lower opacity so the
+  // stack reads as layers. Hovering an icon's button refreshes the stack without end,
+  // a mark at a time; leaving restores the model's own glyph.
+  const SIGILS = [
+    [8, 10, 1], // ring, asterisk, corner dots
+    [7, 5, 9], // frame, cross, centre disc
+    [0, 2, 3], // dots, rows, columns: a grid
+    [4, 7, 11], // hatch, frame, inner block
+  ];
+  const ICON = 12,
+    iconGeom = cellGeom(ICON);
+  function stack(marks) {
+    return marks
+      .map((mi, s) => {
+        const [kind, draw] = MARKS[mi];
+        const d = draw(iconGeom, 0, 0);
+        const op = s === 0 ? ' opacity=".5"' : "";
+        return kind === "fill"
+          ? `<path d="${d}" fill="currentColor"${op}/>`
+          : `<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"${op}/>`;
+      })
+      .join("");
+  }
+  function sigil(index) {
+    const i = index % SIGILS.length;
+    return `<svg class="sigil s${i}" data-sigil="${i}" aria-hidden="true" viewBox="-0.5 -0.5 ${ICON + 1} ${ICON + 1}">${stack(SIGILS[i])}</svg>`;
+  }
+  // Hover refresh: three marks, one swapped every beat, forever while hovered.
+  function refresh(svg) {
+    if (svg._refresh || still()) return;
+    const own = SIGILS[+svg.dataset.sigil] || SIGILS[0];
+    let marks = own.slice(),
+      slot = 0;
+    const id = setInterval(() => {
+      let m;
+      do m = Math.floor(Math.random() * MARKS.length);
+      while (marks.includes(m));
+      marks[slot] = m;
+      slot = (slot + 1 + Math.floor(Math.random() * 2)) % marks.length;
+      svg.innerHTML = stack(marks);
+    }, 120);
+    svg._refresh = () => {
+      clearInterval(id);
+      svg._refresh = null;
+      svg.innerHTML = stack(own);
+    };
+  }
+  const hovered = (e) =>
+    e.target.closest?.("button")?.querySelector("svg.sigil[data-sigil]");
+  document.addEventListener("pointerover", (e) => {
+    const svg = hovered(e);
+    if (!svg || svg._refresh) return;
+    refresh(svg);
+    const button = svg.closest("button");
+    const end = () => svg._refresh?.();
+    button.addEventListener("pointerleave", end, { once: true });
+    // the list may re-render under the pointer; never leave one spinning
+    setTimeout(function check() {
+      if (!svg._refresh) return;
+      if (!svg.isConnected || !button.matches(":hover")) return end();
+      setTimeout(check, 400);
+    }, 400);
+  });
+
+  window.glyph = { sweep, set, spinner, sigil };
 })();

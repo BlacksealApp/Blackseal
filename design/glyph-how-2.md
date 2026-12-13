@@ -143,8 +143,9 @@ The cell's phase follows from those:
    - It holds four paths: navy fill, navy stroke, text fill and text stroke.
    - Each trace has three paths: the line, filled terminals and stroked terminals.
    - Each frame rebuilds the `d` strings. Numbers are rounded to two decimals.
-4. **Cleanup:** remove the SVG and restore the element's previous inline `clip-path`. This also runs if the element leaves the DOM or a new sweep starts on it.
-5. **Safety timeout:** `DUR + 600 ms`. Covered windows get no `requestAnimationFrame` calls, so text must never be left cut up.
+4. **Follow the element.** Each frame, move the overlay to the element's current `getBoundingClientRect()`. Titles often sweep while their sheet or pane is still sliding in, and a layer pinned to the first measurement ends up offset, then jumps back when the text returns. Grid and clip coordinates are relative to the element, so only the overlay's position needs updating.
+5. **Cleanup:** remove the SVG and restore the element's previous inline `clip-path`. This also runs if the element leaves the DOM or a new sweep starts on it.
+6. **Safety timeout:** `DUR + 600 ms`. Covered windows get no `requestAnimationFrame` calls, so text must never be left cut up.
 
 ## 10. Randomness
 
@@ -158,6 +159,7 @@ The cell's phase follows from those:
 glyph.sweep(el, text?) // optionally set el's text, then sweep it
 glyph.set(el, text)    // set the text quietly, with no sweep
 glyph.spinner(el)      // one 12-unit glyph cell that changes a mark every ~60 ms; returns stop()
+glyph.sigil(i)         // SVG markup for model i's icon: its own fixed glyph stack
 ```
 
 - **Load order:** load `glyph.js` as a plain script before the scripts that call it. It sets `window.glyph`.
@@ -180,7 +182,28 @@ glyph.spinner(el)      // one 12-unit glyph cell that changes a mark every ~60 m
   - The folder label when it changes.
   - The chat's "Working…" row uses the spinner.
 
-## 12. Accessibility and safety
+## 12. Model icons (glyph stacks)
+
+Each model's icon is its own fixed **glyph stack**: three marks overprinted on the same 3×3 lattice, in a 12-unit cell drawn at 1.35 stroke width.
+
+- The first mark is the bottom layer, at 0.5 opacity, so the stack reads as layers.
+- Colour is `currentColor`, set by `.s0`–`.s3`, which map to `--model-1` … `--model-4`.
+
+| Model | Stack (bottom → top) |
+|---|---|
+| 1 | ring, asterisk, corner dots |
+| 2 | frame, cross, centre disc |
+| 3 | 3×3 dots, rows, columns (a grid) |
+| 4 | diagonal hatch, frame, inner block |
+
+**Hover:**
+
+- While the pointer is on a button that contains an icon, the icon refreshes without end: one of its three marks is swapped for a random new mark every 120 ms.
+- On `pointerleave` it returns to the model's own stack. A 400 ms check also stops it if the list re-renders under the pointer.
+- Nothing rotates or moves.
+- With Reduce Motion on, the icon stays still.
+
+## 13. Accessibility and safety
 
 - With `prefers-reduced-motion: reduce`, don't sweep; just set the text. The spinner shows a still glyph.
 - Skip if `document.hidden` is true or the element has no `offsetParent`.
@@ -188,7 +211,7 @@ glyph.spinner(el)      // one 12-unit glyph cell that changes a mark every ~60 m
 - Layout never changes: the text node stays where it is, and the overlay is fixed and outside the flow.
 - Screen readers read the real text throughout, since the overlay is `aria-hidden`.
 
-## 13. Porting checklist
+## 14. Porting checklist
 
 1. Copy `ui/glyph.js`, then rename the inks or `window.glyph` if you need to.
 2. Add the two CSS rules from §11.
@@ -200,8 +223,9 @@ glyph.spinner(el)      // one 12-unit glyph cell that changes a mark every ~60 m
    - Run three sweeps and confirm they all look different.
    - Check the end frame is the plain text, with no leftover layer and an empty `clip-path`.
    - Call `Page.bringToFront` first, or `document.hidden` is true and the sweep skips.
+   - After editing scripts, reload with `Page.reload({ ignoreCache: true })`. A plain `location.reload()` in Electron can keep serving the old script.
 
-## 14. Tuning knobs
+## 15. Tuning knobs
 
 | Knob | Default | Effect |
 |---|---|---|
