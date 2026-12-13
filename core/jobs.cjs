@@ -7,7 +7,8 @@ const fs = require("node:fs"),
 
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// The background session id ("49af0281") running this conversation, or null.
+// The background session running this conversation, or null:
+// { id: "49af0281", busy: true while a turn runs, cwd }.
 function owner(exe, sessionId, env) {
   return new Promise((resolve) => {
     if (!exe || !SESSION.test(sessionId || "")) return resolve(null);
@@ -27,10 +28,26 @@ function ownerIn(json, sessionId) {
         a.sessionId === sessionId &&
         /^[0-9a-f]{6,64}$/i.test(a.id || ""),
     );
-    return hit ? hit.id : null;
+    return hit
+      ? {
+          id: hit.id,
+          busy: hit.status === "busy",
+          cwd: typeof hit.cwd === "string" ? hit.cwd : null,
+        }
+      : null;
   } catch {
     return null;
   }
+}
+
+// Stops a background session; its conversation is kept and can be resumed.
+function stop(exe, id, env) {
+  return new Promise((resolve) => {
+    if (!exe || !/^[0-9a-f]{6,64}$/i.test(id || "")) return resolve(false);
+    cp.execFile(exe, ["stop", id], { timeout: 15000, env }, (error) =>
+      resolve(!error),
+    );
+  });
 }
 
 // Every --settings and --mcp-config file a background session will read again.
@@ -82,4 +99,4 @@ function restore(paths, roots) {
   return restored;
 }
 
-module.exports = { owner, ownerIn, launchPaths, restore };
+module.exports = { owner, ownerIn, stop, launchPaths, restore };

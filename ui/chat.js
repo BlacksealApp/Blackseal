@@ -786,21 +786,9 @@
           fast: t.fast,
           images,
         });
-        if (sent?.attach) {
-          // Still running in the background: open that session and type the message there.
-          entry.pending = false;
-          t.items = t.items.filter((x) => x !== entry);
-          entry.el?.remove();
-          if (!steer) active = null;
-          t.fresh = false;
-          refresh();
-          host.terminal(i, {
-            attach: sent.attach,
-            session: sent.session,
-            text: body,
-          });
-          return;
-        }
+        // sent.following: the conversation is finishing a turn in the background; its
+        // progress streams into this chat and the message goes once that turn ends.
+        if (sent?.following && !steer) t.started = Date.now();
         t.fresh = false;
       } catch (e) {
         entry.pending = false;
@@ -815,21 +803,33 @@
     }
 
     // ---------------------------------------------------------- conversations
-    // A chat whose session runs in the background opens as that live session, in the
-    // pane's terminal, with any message the user was sending typed in.
-    async function attachIfBackground(t, text = "") {
-      if (!t?.resume || p.provider !== "claude" || active) return false;
-      let id = null;
+    // A chat whose session is mid-turn in the background shows that turn live, right
+    // here; the reply streams in and the chat stays usable.
+    async function followIfBackground(t) {
+      if (!t?.resume || p.provider !== "claude" || active) return;
+      let r = null;
       try {
-        id = await host.owner?.(i, t.resume);
+        r = await host.follow?.(i, t.resume);
       } catch {}
-      if (!id || t !== thread || active) return false;
-      host.terminal(i, { attach: id, session: t.resume, text });
-      return true;
+      if (!r || active) return;
+      if (r.history) {
+        t.items = [];
+        t.byId = new Map();
+        fill(t, r.history, false);
+      }
+      if (!r.following) {
+        if (t === thread) show();
+        return refresh();
+      }
+      active = t;
+      t.started = Date.now();
+      t.failed = false;
+      if (t === thread) show();
+      refresh();
     }
     function chooseThread(n, brief = "") {
       const group = conversations.get(ctx.key);
-      if (n !== -1 && group.list[n]) attachIfBackground(group.list[n]);
+      if (n !== -1 && group.list[n]) followIfBackground(group.list[n]);
       if (n === -1) {
         n = group.list.length;
         const next = blank();
@@ -884,7 +884,7 @@
       }
       refresh();
     }
-    function fill(t, h) {
+    function fill(t, h, note = true) {
       quiet = true;
       try {
         for (const ev of h.events || []) event(ev, t);
@@ -896,10 +896,11 @@
       t.fresh = false;
       t.resume = h.id;
       t.updated = h.updated;
-      item(t, {
-        type: "note",
-        text: "Resumed · last active " + clock(h.updated),
-      });
+      if (note)
+        item(t, {
+          type: "note",
+          text: "Resumed · last active " + clock(h.updated),
+        });
     }
     function restore(group, h) {
       const t = group.list[0];
@@ -926,6 +927,8 @@
       if (group === conversations.get(ctx.key)) {
         show();
         refresh();
+        // Opened before its chats loaded: check now whether one is running in the background.
+        if (!root.hidden && root.offsetParent) followIfBackground(thread);
       }
     }
     const transcript = (t) =>
@@ -1338,7 +1341,7 @@
     return {
       root,
       newChat: () => chooseThread(-1),
-      opened: () => attachIfBackground(thread),
+      opened: () => followIfBackground(thread),
       chats: () => toggleChats(),
       insert: (t) => insertText(t),
       dismiss: () => {

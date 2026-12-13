@@ -76,8 +76,9 @@ function trim(events) {
   return kept;
 }
 
-function claudeEvents(records, { cwd, model } = {}) {
-  const r = recorder();
+// Reads Claude transcript records one at a time, emitting chat events as it goes. Used
+// for whole sessions (claudeEvents) and to follow one live while another process runs it.
+function claudeFeeder({ cwd, model, emit, user }) {
   let when = null,
     prev = null,
     usage = null,
@@ -91,39 +92,56 @@ function claudeEvents(records, { cwd, model } = {}) {
       if (!["text", "think", "tool", "todos", "note"].includes(kind)) return;
       if (kind === "think" && value.done && value.ms == null && prev != null)
         value.ms = Math.max(0, when - prev);
-      r.push(kind, value, when);
+      emit(kind, value, when);
     },
   });
-  for (const d of records) {
-    if (d.isSidechain || d.isMeta || d.isCompactSummary) continue;
-    const t = at(d.timestamp);
-    prev = when ?? t;
-    when = t ?? when;
-    if (d.type === "system" && d.subtype === "compact_boundary") {
-      parse(d);
-      continue;
-    }
-    if (d.type === "assistant") {
-      if (d.message?.model && d.message.model !== "<synthetic>")
-        seenModel = d.message.model;
-      parse(d);
-      continue;
-    }
-    if (d.type !== "user") continue;
-    const text = userText(d.message?.content);
-    if (text) {
-      if (interrupted(text)) r.push("note", "Interrupted", when);
-      else if (!history.NOISE.test(text)) {
-        const clean = history.clean(text);
-        if (clean) r.user(clean, when);
+  return {
+    feed(d) {
+      if (!d || typeof d !== "object") return;
+      if (d.isSidechain || d.isMeta || d.isCompactSummary) return;
+      const t = at(d.timestamp);
+      prev = when ?? t;
+      when = t ?? when;
+      if (d.type === "system" && d.subtype === "compact_boundary")
+        return void parse(d);
+      if (d.type === "assistant") {
+        if (d.message?.model && d.message.model !== "<synthetic>")
+          seenModel = d.message.model;
+        return void parse(d);
       }
-      continue;
-    }
-    // Tool results: the transcript names the structured patch differently.
-    parse({ ...d, tool_use_result: d.toolUseResult });
-  }
+      if (d.type !== "user") return;
+      const text = userText(d.message?.content);
+      if (text) {
+        if (interrupted(text)) emit("note", "Interrupted", when);
+        else if (!history.NOISE.test(text)) {
+          const clean = history.clean(text);
+          if (clean) user(clean, when);
+        }
+        return;
+      }
+      // Tool results: the transcript names the structured patch differently.
+      parse({ ...d, tool_use_result: d.toolUseResult });
+    },
+    get usage() {
+      return usage;
+    },
+    get model() {
+      return seenModel;
+    },
+  };
+}
+
+function claudeEvents(records, { cwd, model } = {}) {
+  const r = recorder();
+  const feeder = claudeFeeder({
+    cwd,
+    model,
+    emit: (kind, value, when) => r.push(kind, value, when),
+    user: (text, when) => r.user(text, when),
+  });
+  for (const d of records) feeder.feed(d);
   r.close();
-  return { events: trim(r.out), usage, model: seenModel };
+  return { events: trim(r.out), usage: feeder.usage, model: feeder.model };
 }
 
 // Codex rollouts record each finished item; map them to app-server items.
@@ -376,6 +394,7 @@ module.exports = {
   threads,
   events,
   claudeEvents,
+  claudeFeeder,
   codexEvents,
   trim,
 };

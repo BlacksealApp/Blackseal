@@ -159,7 +159,7 @@ function build() {
     slot.chat = chatPane.mount(el, i, {
       send: (x) => api.action("chat", x),
       history: (i) => api.action("chatHistory", { i }),
-      owner: (i, id) => api.action("chatOwner", { i, id }),
+      follow: (i, id) => api.action("chatFollow", { i, id }),
       answer: (i, id, allow) => act("chatAnswer", { i, id, allow }),
       voice: (op) => act(op, { i }),
       stop: (i) => act("stop", { i }),
@@ -285,9 +285,7 @@ function terminal(i) {
   t.focus();
   return t;
 }
-// opts.attach opens a running background session instead of starting a new one.
-async function launch(i, opts) {
-  const o = opts && typeof opts === "object" && opts.attach ? opts : {};
+async function launch(i) {
   const s = slots[i];
   if (!s || s.starting || state.running.includes(i) || s.chat.busy()) return;
   if (page && !close()) return;
@@ -302,14 +300,7 @@ async function launch(i, opts) {
   render();
   try {
     const t = terminal(i);
-    await act("start", {
-      i,
-      cols: t.cols,
-      rows: t.rows,
-      attach: o.attach,
-      session: o.session,
-      text: o.text,
-    });
+    await act("start", { i, cols: t.cols, rows: t.rows });
   } catch {
     suspend(i);
   } finally {
@@ -362,7 +353,7 @@ async function enter(i) {
   s.writing = true;
   render();
   focusInput(i);
-  // A chat still running as a background session opens straight into it.
+  // A chat whose conversation is mid-turn in the background shows that turn live.
   s.chat.opened?.();
 }
 function render() {

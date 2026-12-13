@@ -554,18 +554,126 @@ function closeSession(i, hard = false) {
   fs.rmSync(c.ticket, { force: true });
   if (jobs.get(i)?.session === c) jobs.delete(i);
 }
-// The background session running this conversation, if one is. Blackseal attaches to it
-// rather than resuming it a second time, which the CLI refuses.
+// The background session running this conversation, if one is. The CLI refuses to resume
+// a conversation a background session still holds, so the chat follows or takes it over.
+const cliEnv = () => ({ ...process.env, PATH: search.join(":") });
 function backgroundOwner(sessionId) {
-  return background.owner(binary("claude"), sessionId, {
-    ...process.env,
-    PATH: search.join(":"),
+  return background.owner(binary("claude"), sessionId, cliEnv());
+}
+// A chat whose conversation is mid-turn in a background session stays in the chat: its
+// progress streams in from the session's transcript, a message sent meanwhile waits,
+// and when the turn ends the background session is stopped and this chat resumes the
+// same conversation with that message. The user never leaves the chat.
+const follows = new Map();
+function stopFollow(i) {
+  const f = follows.get(i);
+  if (!f) return null;
+  follows.delete(i);
+  clearInterval(f.timer);
+  if (jobs.get(i)?.follow === f) jobs.delete(i);
+  return f;
+}
+function followBackground(i, owner, session, cwd, queued = null) {
+  stopFollow(i);
+  const p = state.panes[i];
+  const where = owner.cwd || cwd;
+  const file = path.join(
+    home,
+    ".claude",
+    "projects",
+    history.slug(where),
+    session + ".jsonl",
+  );
+  let offset = 0,
+    rest = "";
+  try {
+    offset = fs.statSync(file).size;
+  } catch {}
+  const send = (kind, value) => emit("chat", { i, kind, value });
+  const feeder = replay.claudeFeeder({
+    cwd: where,
+    model: p.model,
+    emit: (kind, value) => send(kind, value),
+    user: (text) => send("user", { text }),
   });
+  const read = () => {
+    let size = 0;
+    try {
+      size = fs.statSync(file).size;
+    } catch {
+      return;
+    }
+    if (size <= offset) return;
+    const fd = fs.openSync(file, "r");
+    try {
+      const buf = Buffer.alloc(Math.min(size - offset, 8 * 1024 * 1024));
+      fs.readSync(fd, buf, 0, buf.length, offset);
+      offset += buf.length;
+      const lines = (rest + buf.toString("utf8")).split("\n");
+      rest = lines.pop();
+      for (const line of lines)
+        try {
+          feeder.feed(JSON.parse(line));
+        } catch {}
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const f = { owner, session, queued, checking: false };
+  follows.set(i, f);
+  jobs.set(i, {
+    cwd,
+    provider: p.provider,
+    chat: true,
+    follow: f,
+    term: { kill: () => interruptFollow(i) },
+  });
+  f.timer = setInterval(async () => {
+    if (follows.get(i) !== f || f.checking) return;
+    f.checking = true;
+    try {
+      read();
+      const now = await backgroundOwner(session);
+      if (follows.get(i) !== f || now?.busy) return;
+      read();
+      stopFollow(i);
+      if (f.queued) {
+        try {
+          await chat(i, f.queued);
+        } catch (e) {
+          send("done", { error: String(e.message || e) });
+        }
+      } else send("done", {});
+      sync();
+    } finally {
+      f.checking = false;
+    }
+  }, 1000);
+  sync();
+}
+async function interruptFollow(i) {
+  const f = stopFollow(i);
+  if (!f) return;
+  await background.stop(binary("claude"), f.owner.id, cliEnv());
+  emit("chat", { i, kind: "done", value: { stopped: true } });
+  sync();
 }
 async function chat(i, x) {
   const p = state.panes[i];
   if (jobs.get(i)?.advisor)
     throw Error("This agent is advising agent 1. Your draft is preserved.");
+  // While a background turn is being followed, messages wait for it to finish.
+  const following = follows.get(i);
+  if (following) {
+    if (following.queued)
+      following.queued = {
+        ...following.queued,
+        text: following.queued.text + "\n\n" + x.text,
+        images: [...(following.queued.images || []), ...(x.images || [])],
+      };
+    else following.queued = x;
+    return { following: true };
+  }
   const j = jobs.get(i);
   if (j && !j.chat) throw Error("End the terminal session to chat.");
   const cwd = workspace.workingDirectory(state, p);
@@ -585,10 +693,20 @@ async function chat(i, x) {
   if (x.fresh) chats.delete(identity);
   if (typeof x.resume === "string" && resumable.has(x.resume) && !x.fresh)
     if (!chats.has(identity)) chats.set(identity, x.resume);
-  if (!c && p.provider === "claude" && chats.has(identity)) {
+  if (!c?.session.busy && p.provider === "claude" && chats.has(identity)) {
     const session = chats.get(identity);
-    const attach = await backgroundOwner(session);
-    if (attach) return { attach, session };
+    const owner = await backgroundOwner(session);
+    // A background session took this conversation over; this chat's own process is stale.
+    if (owner && c) {
+      closeSession(i);
+      c = null;
+    }
+    if (owner?.busy) {
+      followBackground(i, owner, session, cwd, x);
+      return { following: true };
+    }
+    // An idle background session hands its conversation over to this chat.
+    if (owner) await background.stop(binary("claude"), owner.id, cliEnv());
     if (sessions.get(i)?.identity === identity) c = sessions.get(i);
   }
   if (!c)
@@ -711,9 +829,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
   sessions.set(i, c);
   return c;
 }
-// attach: { id, session, text } opens a running background session in this pane
-// (`claude attach`) and types in any message the chat was about to send.
-function start(i, cols, rows, attach = null) {
+function start(i, cols, rows) {
   const p = state.panes[i];
   if (jobs.get(i)?.advisor)
     throw Error("This agent is advising agent 1. Your draft is preserved.");
@@ -743,21 +859,18 @@ function start(i, cols, rows, attach = null) {
             ),
           },
     );
-  // An attached session keeps the settings it was started with.
-  const { args, env } = attach
-    ? { args: ["attach", attach.id], env: {} }
-    : launch(
-        p.provider,
-        servers,
-        p.enabled,
-        bridge,
-        p.model,
-        cfg,
-        p.effort,
-        p.provider === "claude" ? claudeStatusLine() : undefined,
-      );
-  if (!attach && p.provider !== "shell" && agentDirs(cwd).length)
-    args.push(...agentDirs(cwd).flatMap((d) => ["--add-dir", d]));
+  const { args, env } = launch(
+    p.provider,
+    servers,
+    p.enabled,
+    bridge,
+    p.model,
+    cfg,
+    p.effort,
+    p.provider === "claude" ? claudeStatusLine() : undefined,
+  );
+  if (p.provider !== "shell")
+    args.push(...agentDirs(cwd, true).flatMap((d) => ["--add-dir", d]));
   const childEnv = {
     ...process.env,
     ...env,
@@ -785,17 +898,6 @@ function start(i, cols, rows, attach = null) {
   });
   const job = { term, key, cfg, cwd, provider: p.provider };
   jobs.set(i, job);
-  if (attach?.session) own(i, "claude", attach.session, cwd);
-  if (attach?.text) {
-    // Once the session is on screen, paste the message in for the user to send.
-    const first = term.onData(() => {
-      first.dispose();
-      setTimeout(() => {
-        if (jobs.get(i) === job)
-          term.write("\x1b[200~" + attach.text + "\x1b[201~");
-      }, 1200);
-    });
-  }
   if (p.provider !== "shell") {
     // Note which session the terminal runs, so the agent's chat can show it later.
     const look = () => {
@@ -1091,36 +1193,37 @@ async function handle(e, op, x = {}) {
     }
     case "chatHistory":
       return chatHistory(i);
-    case "chatOwner":
+    case "chatFollow": {
+      // Opening a chat whose session is mid-turn in the background shows it live.
       if (!p || p.provider !== "claude" || typeof x.id !== "string") return null;
-      return backgroundOwner(x.id);
+      if (follows.has(i)) return { following: true };
+      if (jobs.has(i) || !resumable.has(x.id)) return null;
+      const owner = await backgroundOwner(x.id);
+      if (!owner || jobs.has(i) || follows.has(i)) return null;
+      const cwd = workspace.workingDirectory(state, p);
+      // Bring the chat up to date with what the background session did.
+      const [now] = replay.threads({
+        ids: [x.id],
+        provider: "claude",
+        cwd: owner.cwd || cwd,
+        model: p.model || naming.defaults().claude?.model,
+      });
+      if (!owner.busy) return { following: false, history: now || null };
+      // The turn is still running, so it has no "worked for" line yet.
+      if (now?.events.at(-1)?.kind === "turn") now.events.pop();
+      followBackground(i, owner, x.id, cwd);
+      return { following: true, history: now || null };
+    }
     case "chatAnswer":
       if (typeof x.id !== "string" && typeof x.id !== "number")
         throw Error("Unknown prompt.");
       sessions.get(i)?.session.answer(x.id, x.allow === true);
       return;
-    case "start": {
-      const attach =
-        p?.provider === "claude" &&
-        typeof x.attach === "string" &&
-        /^[0-9a-f]{6,64}$/i.test(x.attach)
-          ? {
-              id: x.attach,
-              session:
-                typeof x.session === "string" &&
-                /^[0-9a-f-]{36}$/i.test(x.session)
-                  ? x.session
-                  : null,
-              text:
-                typeof x.text === "string" && x.text.length <= 100000
-                  ? x.text
-                  : "",
-            }
-          : null;
+    case "start":
+      stopFollow(i);
       closeSession(i);
-      start(i, x.cols, x.rows, attach);
+      start(i, x.cols, x.rows);
       return;
-    }
     case "stop":
       if (i === 0) stopAdvisors();
       if (j) {
@@ -1223,11 +1326,31 @@ function notice(message, detail = "") {
 }
 // Folders every agent can use besides its working folder: the shared Brain, and
 // Blackseal's own source checkout, so agents opened from the app can work on the app.
-function agentDirs(cwd) {
+// An interactive terminal asks about every extra folder Claude Code hasn't trusted yet,
+// at every start, so terminals only get the source folder once it's trusted. Chats never
+// ask, so they always get it.
+function agentDirs(cwd, terminal = false) {
   const inside = (d) => d && (cwd === d || cwd.startsWith(d + path.sep));
-  return [state.brainRoot, updateSource()].filter(
-    (d, n, all) => d && !inside(d) && all.indexOf(d) === n,
-  );
+  const source = updateSource();
+  return [
+    state.brainRoot,
+    terminal && !claudeTrusts(source) ? null : source,
+  ].filter((d, n, all) => d && !inside(d) && all.indexOf(d) === n);
+}
+function claudeTrusts(dir) {
+  if (!dir) return false;
+  try {
+    const projects =
+      JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8"))
+        .projects || {};
+    return Object.entries(projects).some(
+      ([p, v]) =>
+        v?.hasTrustDialogAccepted &&
+        (dir === p || dir.startsWith(p.replace(/\/$/, "") + path.sep)),
+    );
+  } catch {
+    return false;
+  }
 }
 function updateSource() {
   return [installedBuild?.source, state.updateSource, base].find(

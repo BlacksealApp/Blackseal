@@ -13,7 +13,11 @@ test("a conversation running in the background is found by its session id", () =
     { kind: "background", id: "49af0281", sessionId: id, status: "busy" },
     { kind: "background", id: "aaaa1111", sessionId: "other" },
   ]);
-  assert.equal(jobs.ownerIn(list, id), "49af0281");
+  assert.deepEqual(jobs.ownerIn(list, id), {
+    id: "49af0281",
+    busy: true,
+    cwd: null,
+  });
   assert.equal(jobs.ownerIn(list, "0dc9e4d3-d166-4c91-a7fe-9d29cd4b1a29"), null);
   // Only background sessions count; an open terminal session isn't attached to.
   assert.equal(
