@@ -213,7 +213,13 @@
         }
         tip.textContent = hit ? describe(r, c) : base;
       }
-      dither.heatmap(map, rows, { cell, gap, animate, onHover: hover });
+      dither.heatmap(map, rows, {
+        cell,
+        gap,
+        animate,
+        color: color("activity"),
+        onHover: hover,
+      });
       map.onfocus = () => {
         if (rows.length) hover({ row: r, col: c });
       };
@@ -245,6 +251,7 @@
           : "",
       ).join("");
       dither.heatmap(find(".dz-key canvas"), [[0, 1, 4, 9, 16, 25]], {
+        color: color("activity"),
         cell: 10,
         gap: 0,
         animate: 0,

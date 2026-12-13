@@ -170,9 +170,16 @@ header button,
   background: #3b82ff1c;
 }
 .wordmark,
-h1 {
+.brand-name {
   font: 400 36px/1 var(--display);
   color: var(--text);
+}
+h1 {
+  font: 400 36px/1 var(--sans);
+  color: var(--text);
+}
+h1.brand-name {
+  font-family: var(--display);
 }
 .launching header {
   border: 0;
@@ -476,7 +483,7 @@ aside {
   border-bottom: 1px solid var(--line);
 }
 .drawerHead h2 {
-  font: 400 24px/1.1 var(--display);
+  font: 400 24px/1.1 var(--sans);
 }
 .drawerHead > svg {
   color: var(--icon);
@@ -560,7 +567,7 @@ select {
   cursor: pointer;
 }
 .big {
-  font: 30px var(--display);
+  font: 30px var(--sans);
   margin: 10px 0;
   color: var(--gold);
 }
@@ -576,6 +583,7 @@ select {
   height: 100%;
 }
 .letter {
+  position: relative;
   padding: 15px 0;
   display: block;
   text-align: left;
@@ -583,6 +591,13 @@ select {
   width: 100%;
   border-radius: 0;
   border-bottom: 1px solid var(--line);
+}
+.letter.unread {
+  padding-right: 24px;
+}
+.letter.unread::after {
+  top: 20px;
+  background: var(--attention);
 }
 .letter h3 {
   margin: 8px 0;
@@ -610,7 +625,7 @@ select {
   padding: 15vh 10px;
 }
 .emptyMail h2 {
-  font: 400 28px var(--display);
+  font: 400 28px var(--sans);
   margin: 12px 0;
 }
 .emptyMail svg {

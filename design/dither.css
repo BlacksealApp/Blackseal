@@ -4,6 +4,7 @@
   --dither-warn: #ff7063;
   --dither-violet: var(--model-1);
   --dither-mint: var(--model-3);
+  --dither-activity: #93b8ff;
 }
 .dz {
   display: grid;

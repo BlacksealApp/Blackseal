@@ -669,31 +669,51 @@ function openPage(key) {
     };
     $("#kind").onchange = fields;
     fields();
-  } else if (name === "mail") {
+  } else if (name === "mail" || name === "team") {
+    const teamInbox = name === "team";
+    const route = (m) =>
+      m.from +
+      (Number.isInteger(m.to)
+        ? " → " + (state.panes[m.to]?.name || "Agent " + (m.to + 1))
+        : "");
     sheet(
-      "Mailroom",
-      "inbox",
-      '<p>New deliveries stay in memory until quit. Files link to the originals. Ask your agent to use Blackseal deliver.</p><input id="query" style="margin-top:16px" placeholder="Search deliveries"><div id="letters"></div>',
+      teamInbox ? "Team Inbox" : "Mailroom",
+      teamInbox ? "messages-square" : "inbox",
+      (teamInbox
+        ? "<p>Messages between agents. Your unread dots are separate from whether the receiving agent has read a message. New messages stay in memory until quit.</p>"
+        : "<p>New deliveries stay in memory until quit. Files link to the originals. Ask your agent to use Blackseal deliver.</p>") +
+        '<input id="query" style="margin-top:16px" placeholder="Search ' +
+        (teamInbox ? "team messages" : "deliveries") +
+        '"><div id="letters"></div>',
     );
     const letters = () => {
       $("#letters").innerHTML =
         state.mail
+          .filter((m) => !teamInbox || Number.isInteger(m.to))
           .filter((m) =>
-            [m.title, m.body, m.from]
+            [m.title, m.body, route(m)]
               .join(" ")
               .toLowerCase()
               .includes($("#query").value.toLowerCase()),
           )
           .map(
             (m) =>
-              '<button class="letter" data-act="letter:' +
+              '<button class="letter' +
+              (!m.read ? " unread" : "") +
+              '" aria-label="' +
+              esc(m.title + (!m.read ? " · Unread" : "")) +
+              '" data-act="letter:' +
               m.id +
               '"><div class="row"><span class="micro">' +
-              esc(m.from) +
+              esc(route(m)) +
               " · " +
               new Date(m.at).toLocaleString() +
               "</span>" +
-              (!m.read ? '<span class="badge">New</span>' : "") +
+              (teamInbox
+                ? '<span class="badge">' +
+                  (m.agentRead ? "Read by agent" : "Awaiting agent") +
+                  "</span>"
+                : "") +
               (m.files.length ? icon("paperclip") : "") +
               "</div><h3>" +
               esc(m.title) +
@@ -704,7 +724,9 @@ function openPage(key) {
           .join("") ||
         '<div class="emptyMail">' +
           icon("mail-open") +
-          "<h2>No deliveries here</h2><p>Ask an agent to deliver a file to the Blackseal mailroom.</p></div>";
+          (teamInbox
+            ? "<h2>No team messages found</h2><p>Messages sent between agents appear here.</p></div>"
+            : "<h2>No deliveries here</h2><p>Ask an agent to deliver a file to the Blackseal mailroom.</p></div>");
       paint();
     };
     $("#query").oninput = letters;
@@ -712,11 +734,22 @@ function openPage(key) {
   } else if (name === "letter") {
     const m = state.mail.find((m) => m.id === id);
     if (!m) return openPage("mail");
+    const teamMessage = Number.isInteger(m.to);
     sheet(
-      "Delivery",
+      teamMessage ? "Team Message" : "Delivery",
       "mail-open",
-      '<button data-act="mail">← Mailroom</button><div class="section"><span class="micro">' +
+      '<button data-act="' +
+        (teamMessage ? "team" : "mail") +
+        '">← ' +
+        (teamMessage ? "Team Inbox" : "Mailroom") +
+        '</button><div class="section"><span class="micro">' +
         esc(m.from) +
+        (teamMessage
+          ? " → " +
+            esc(state.panes[m.to]?.name || "Agent " + (m.to + 1)) +
+            " · " +
+            (m.agentRead ? "Read by agent" : "Awaiting agent")
+          : "") +
         " · " +
         new Date(m.at).toLocaleString() +
         "</span>" +
@@ -900,6 +933,12 @@ function openPage(key) {
             ["agents", "Agents"],
             ["projects", "Projects"],
             ["brain", "Brain"],
+            [
+              "team",
+              "Team Inbox",
+              state.mail.filter((m) => Number.isInteger(m.to) && !m.read)
+                .length + " unread",
+            ],
             ["usage", "Usage"],
             ["servers", "MCP servers"],
             ["control", "Mac control"],
@@ -1079,8 +1118,11 @@ async function dispatch(key) {
       );
       return toast("Copied");
     case "archive":
+      const inbox = Number.isInteger(state.mail.find((m) => m.id === id)?.to)
+        ? "team"
+        : "mail";
       await act("clear", { id });
-      return openPage("mail");
+      return openPage(inbox);
     default:
       openPage(key);
   }
@@ -1182,6 +1224,7 @@ api.listen((kind, v) => {
   if (kind === "state" && slots.length) {
     state = v;
     render();
+    if (page === "team" || page === "mail") $("#query")?.oninput?.();
     if (page === "control") openPage(page);
   }
 });
