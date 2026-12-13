@@ -167,6 +167,10 @@ function claudeArgs(base, { session, fast } = {}) {
     "--replay-user-messages",
     "--permission-prompts",
     "host",
+    // Print mode otherwise starts in manual mode and asks about every edit and command.
+    // Auto mode matches the interactive CLI: routine actions run, and risky ones still
+    // come to the user as a prompt in the chat.
+    ...(base.includes("--permission-mode") ? [] : ["--permission-mode", "auto"]),
     ...(fast ? ["--settings", JSON.stringify({ fastMode: true })] : []),
     ...(session ? ["--resume", session] : []),
   ];

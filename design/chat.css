@@ -97,6 +97,13 @@
 .ch-user p {
   margin: 0 0 7px;
 }
+/* theme.css colours every <p> muted; replies and messages keep the normal text colour. */
+.ch-md p,
+.ch-user p {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
 .ch-md p:last-child,
 .ch-user p:last-child {
   margin-bottom: 0;

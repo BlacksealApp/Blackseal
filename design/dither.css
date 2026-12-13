@@ -1,8 +1,9 @@
 :root {
-  --dither-ink: #79a3ff;
+  --dither-ink: var(--seal-1);
+  --dither-faint: var(--seal-3);
   --dither-warn: #ff7063;
-  --dither-violet: #f0c74c;
-  --dither-mint: #deded8;
+  --dither-violet: var(--seal-1);
+  --dither-mint: var(--seal-1);
 }
 .dz {
   display: grid;
@@ -63,7 +64,7 @@
     Arial,
     sans-serif;
   border-radius: 20px;
-  color: var(--dither-mint);
+  color: #deded8;
   background: color-mix(in srgb, currentColor 10%, transparent);
   padding: 0 7px;
 }
