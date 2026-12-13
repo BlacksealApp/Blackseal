@@ -15,6 +15,7 @@
     close: "M6 6 18 18M18 6 6 18",
     down: "M6 9 12 15 18 9",
     check: "M5 12 10 17 19 7",
+    plus: "M12 5V19M5 12H19",
   };
   const svg = (k) =>
     '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="' +
@@ -154,7 +155,9 @@
     const root = document.createElement("div");
     root.className = "ch";
     el.append(root);
-    root.innerHTML = `<div class="ch-log" role="log" aria-live="polite"></div>
+    root.innerHTML = `<div class="ch-head"><button type="button" class="ch-title" data-c="chats" aria-haspopup="true" title="All chats · ⌘J"><span class="ch-title-text"></span><span class="ch-count"></span>${svg("down")}</button><span class="ch-space"></span><button type="button" class="ch-new" data-c="new" title="New chat · ⌘N">${svg("plus")}<span>New chat</span></button></div>
+ <div class="ch-chats" hidden></div>
+ <div class="ch-log" role="log" aria-live="polite"></div>
  <button type="button" class="ch-jump" data-c="jump" hidden aria-label="Jump to latest">${svg("down")}</button>
  <div class="ch-todos" hidden></div><div class="ch-asks"></div>
  <div class="ch-box">
@@ -167,6 +170,7 @@
       log = q(".ch-log"),
       input = q(".ch-input"),
       menu = q(".ch-menu"),
+      panel = q(".ch-chats"),
       send = q(".ch-send"),
       jump = q(".ch-jump"),
       pick = q(".ch-pick"),
@@ -380,7 +384,61 @@
           (u.cost ? " · $" + u.cost.toFixed(2) + " this session" : "")
         : "";
       mic.classList.toggle("on", !!dictating);
+      head();
       live();
+    }
+    // ------------------------------------------------------------ chat list
+    const titleOf = (t) =>
+      (t.items.find((e) => e.type === "user")?.text || "New chat")
+        .replace(/\s+/g, " ")
+        .trim();
+    // Last real activity; the "Resumed" note added on restore doesn't count.
+    const lastAt = (t) =>
+      Math.max(
+        t.updated || 0,
+        t.items.findLast((e) => e.type !== "note")?.at || 0,
+      );
+    let shownRows = "";
+    function head() {
+      if (!ctx) return;
+      const group = conversations.get(ctx.key);
+      q(".ch-title-text").textContent = titleOf(thread);
+      const n = group.list.length;
+      q(".ch-count").textContent = n > 1 ? n + " chats" : "";
+      q(".ch-title").classList.toggle("open", !panel.hidden);
+      if (!panel.hidden) chatList();
+    }
+    // Every chat for this agent, newest first, with when it was last active.
+    function chatList() {
+      const group = conversations.get(ctx.key);
+      const rows = group.list
+        .map((t, n) => ({ t, n, at: lastAt(t) }))
+        .sort((a, b) => (b.t === active) - (a.t === active) || b.at - a.at)
+        .map(({ t, n, at }) => {
+          const said = t.items.filter((e) => e.type === "user").length;
+          const meta =
+            t === active
+              ? '<span class="ch-live-dot"></span>Replying…'
+              : said
+                ? esc(clock(at)) +
+                  " · " +
+                  said +
+                  (said === 1 ? " message" : " messages")
+                : "Empty";
+          return `<button type="button" class="ch-chat${n === group.current ? " cur" : ""}" data-c="switch:${n}" draggable="true" data-thread="${n}" title="${esc(titleOf(t))}"><span class="ch-chat-name">${esc(titleOf(t))}</span><span class="ch-chat-meta">${meta}</span></button>`;
+        })
+        .join("");
+      // Replies refresh many times a second; rebuild only when the list changes.
+      if (rows === shownRows) return;
+      shownRows = rows;
+      panel.innerHTML = `<div class="ch-chats-top"><b>Chats</b><span class="ch-space"></span><button type="button" data-c="newBrief">From saved brief</button><button type="button" class="ch-new" data-c="new">${svg("plus")}<span>New chat</span></button></div><div class="ch-chats-list">${rows}</div><div class="ch-chats-hint">Drag a chat onto another agent to hand it over.</div>`;
+    }
+    function toggleChats(open = panel.hidden) {
+      panel.hidden = !open;
+      shownRows = "";
+      menu.hidden = true;
+      head();
+      if (open) panel.querySelector(".ch-chat.cur")?.focus();
     }
     const checklist = (list) =>
       (list || [])
@@ -762,6 +820,7 @@
       group.current = n;
       thread = group.list[n];
       menu.hidden = true;
+      panel.hidden = true;
       show();
       refresh();
       input.focus();
@@ -797,12 +856,9 @@
       }
       refresh();
     }
-    function restore(group, h) {
-      const t = group.list[0];
-      if (t.items.length || t.resume || active === t) return;
+    function fill(t, h) {
       quiet = true;
       try {
-        if (h.model) event({ kind: "model", value: h.model });
         for (const ev of h.events || []) event(ev, t);
       } finally {
         quiet = false;
@@ -811,11 +867,35 @@
       t.todos = [];
       t.fresh = false;
       t.resume = h.id;
+      t.updated = h.updated;
       item(t, {
         type: "note",
         text: "Resumed · last active " + clock(h.updated),
       });
-      if (t === thread) {
+    }
+    function restore(group, h) {
+      const t = group.list[0];
+      if (t.items.length || t.resume || active === t || group.list.length > 1)
+        return;
+      if (h.model) event({ kind: "model", value: h.model });
+      // Saved chats come back in their places, so each keeps its session; the newest opens.
+      if (h.threads?.length) {
+        const list = h.threads.map((x) => {
+          const n = blank();
+          fill(n, x);
+          return n;
+        });
+        let newest = 0;
+        h.threads.forEach((x, n) => {
+          if (x.updated > h.threads[newest].updated) newest = n;
+        });
+        list[newest].draft = t.draft;
+        group.list = list;
+        group.current = newest;
+        if (thread === t) thread = list[newest];
+      } else if (h.id) fill(t, h);
+      else return;
+      if (group === conversations.get(ctx.key)) {
         show();
         refresh();
       }
@@ -837,41 +917,29 @@
       openMenu = k;
       const group = conversations.get(ctx.key);
       const busy = !!active;
+      panel.hidden = true;
+      head();
       const items =
-        k === "threads"
-          ? group.list
-              .map((t, n) => [
-                "switch:" + n,
-                (group.current === n ? "✓ " : "") +
-                  (
-                    t.items.find((e) => e.type === "user")?.text || "New chat"
-                  ).slice(0, 48),
-                n,
-              ])
-              .reverse()
-          : k === "model"
-            ? [
-                ...levels.map((l) => [
-                  "level:" + l,
-                  (p.effort === l ? "✓ " : "") + l,
-                ]),
-                ["level:", (!p.effort ? "✓ " : "") + "CLI default"],
-                ["bolt", (thread.fast ? "✓ " : "") + "Fast mode · ⌥F"],
-                ["config", "Model and folder…"],
-              ]
-            : [
-                ["new", "New chat · ⌘N"],
-                ["threads", "Switch chats · drag one to another agent"],
-                ["newBrief", "New chat from saved brief"],
-                ["attach", "Attach files…"],
-                ["terminal", "Interactive terminal"],
-                ...(busy ? [["stop", "Interrupt · Esc"]] : []),
-              ];
+        k === "model"
+          ? [
+              ...levels.map((l) => [
+                "level:" + l,
+                (p.effort === l ? "✓ " : "") + l,
+              ]),
+              ["level:", (!p.effort ? "✓ " : "") + "CLI default"],
+              ["bolt", (thread.fast ? "✓ " : "") + "Fast mode · ⌥F"],
+              ["config", "Model and folder…"],
+            ]
+          : [
+              ["attach", "Attach files…"],
+              ["terminal", "Interactive terminal"],
+              ...(busy ? [["stop", "Interrupt · Esc"]] : []),
+            ];
       menu.dataset.menu = k;
       menu.innerHTML = items
         .map(
-          ([id, label, n]) =>
-            `<button type="button" data-c="${esc(id)}" ${n != null ? 'draggable="true" data-thread="' + n + '"' : ""} ${busy && !["attach", "stop", "config", "terminal", "threads"].includes(id) && !id.startsWith("switch:") ? "disabled" : ""}>${esc(label)}</button>`,
+          ([id, label]) =>
+            `<button type="button" data-c="${esc(id)}" ${busy && !["attach", "stop", "config", "terminal"].includes(id) ? "disabled" : ""}>${esc(label)}</button>`,
         )
         .join("");
       menu.hidden = false;
@@ -946,11 +1014,12 @@
           );
         return;
       }
-      if (k === "more" || k === "model" || k === "threads") return popup(k);
+      if (k === "more" || k === "model") return popup(k);
+      if (k === "chats") return toggleChats();
       menu.hidden = true;
       if (k === "jump") return bottom();
-      if (k?.startsWith("switch:") && !active)
-        chooseThread(Number(k.split(":")[1]));
+      // Replies stream to the chat that sent them, so reading another chat meanwhile is safe.
+      if (k?.startsWith("switch:")) chooseThread(Number(k.split(":")[1]));
       if (k === "config") host.settings(i);
       if (k === "terminal") host.terminal(i);
       if (k === "stop") host.stop(i);
@@ -977,7 +1046,8 @@
         refresh();
       }
       if (k?.startsWith("level:") && !active) host.effort(i, k.slice(6));
-      if ((k === "new" || k === "newBrief") && !active) {
+      // A new chat can be opened while another replies; it sends once that reply ends.
+      if (k === "new" || k === "newBrief") {
         let saved = "";
         if (k === "newBrief") {
           try {
@@ -1002,10 +1072,12 @@
     document.addEventListener("pointerdown", (e) => {
       if (
         !e.target.closest?.(
-          ".ch-menu,[data-c=more],[data-c=model],[data-c=threads]",
+          ".ch-menu,[data-c=more],[data-c=model]",
         )
       )
         menu.hidden = true;
+      if (!panel.hidden && !e.target.closest?.(".ch-chats,[data-c=chats]"))
+        toggleChats(false);
       if (!e.target.closest?.(".ch-pick")) pick.hidden = true;
     });
 
@@ -1237,13 +1309,16 @@
 
     return {
       root,
-      newChat: () => {
-        if (!active) chooseThread(-1);
-      },
+      newChat: () => chooseThread(-1),
+      chats: () => toggleChats(),
       insert: (t) => insertText(t),
       dismiss: () => {
         if (!pick.hidden) {
           pick.hidden = true;
+          return true;
+        }
+        if (!panel.hidden) {
+          toggleChats(false);
           return true;
         }
         if (menu.hidden) return false;
@@ -1252,7 +1327,8 @@
       },
       // Esc: close a menu, cancel dictation, then interrupt the turn (as in the CLI).
       escape() {
-        if (!menu.hidden) menu.hidden = true;
+        if (!panel.hidden) toggleChats(false);
+        else if (!menu.hidden) menu.hidden = true;
         else if (!pick.hidden) pick.hidden = true;
         else if (dictating) cancelVoice();
         else if (active && active === thread) host.stop(i);

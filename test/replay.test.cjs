@@ -345,3 +345,49 @@ test("an agent gets back its own session, never another agent's", () => {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("an agent's saved chats come back in order, without ones whose session is gone", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bs-threads-"));
+  try {
+    const cwd = "/work/brain";
+    const dir = path.join(home, ".claude", "projects", slug(cwd));
+    fs.mkdirSync(dir, { recursive: true });
+    const write = (id, text) =>
+      fs.writeFileSync(
+        path.join(dir, id + ".jsonl"),
+        JSON.stringify({
+          type: "user",
+          timestamp: T(1),
+          message: { content: text },
+        }) + "\n",
+      );
+    const a = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      b = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      gone = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+    write(a, "first chat");
+    write(b, "second chat");
+    const d = {
+      claude: path.join(home, ".claude"),
+      codex: path.join(home, ".codex"),
+    };
+    const got = replay.threads({
+      ids: [b, null, gone, a, b],
+      provider: "claude",
+      cwd,
+      d,
+    });
+    assert.deepEqual(
+      got.map((t) => t.id),
+      [b, a],
+    );
+    assert.equal(got[0].events[0].value.text, "second chat");
+    assert.equal(got[1].events[0].value.text, "first chat");
+    assert.ok(got[0].updated > 0);
+    assert.deepEqual(
+      replay.threads({ ids: [a], provider: "codex", cwd, d }),
+      [],
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

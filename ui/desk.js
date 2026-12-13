@@ -1094,13 +1094,17 @@ document.addEventListener(
     }
     if (
       e.metaKey &&
-      e.key === "n" &&
+      !e.shiftKey &&
+      (e.key === "n" || e.key === "j") &&
       !page &&
       !grid.hidden &&
       !slots[focus < 0 ? selected : focus]?.chat.root.hidden
     ) {
       e.preventDefault();
-      slots[focus < 0 ? selected : focus]?.chat.newChat();
+      const chat = slots[focus < 0 ? selected : focus]?.chat;
+      // ⌘N starts a chat, ⌘J opens the list of this agent's chats.
+      if (e.key === "n") chat?.newChat();
+      else chat?.chats();
       return;
     }
     if (!e.metaKey || dirtyNote) return;

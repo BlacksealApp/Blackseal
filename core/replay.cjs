@@ -345,4 +345,37 @@ function load(opts) {
   return null;
 }
 
-module.exports = { load, find, events, claudeEvents, codexEvents, trim };
+// An agent's saved chats, in order, so its chat list comes back after a restart.
+// Chats whose session file is gone or too large to replay are dropped.
+function threads({ ids, provider, cwd, model, d = history.dirs() }) {
+  const list = history
+    .candidates([cwd], d)
+    .filter((c) => c.provider === provider);
+  const out = [],
+    seen = new Set();
+  for (const id of ids || []) {
+    if (typeof id !== "string" || seen.has(id)) continue;
+    const c = list.find((x) => x.id === id);
+    if (!c) continue;
+    let size = 0;
+    try {
+      size = fs.statSync(c.file).size;
+    } catch {
+      continue;
+    }
+    if (size > 200 * 1024 * 1024) continue;
+    seen.add(id);
+    out.push({ id, provider, updated: c.updated, ...events(c, model) });
+  }
+  return out;
+}
+
+module.exports = {
+  load,
+  find,
+  threads,
+  events,
+  claudeEvents,
+  codexEvents,
+  trim,
+};

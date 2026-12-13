@@ -111,7 +111,27 @@ function save() {
 }
 const jobs = new Map(),
   temp = fs.mkdtempSync("/tmp/bs-"),
-  socket = path.join(temp, "desk.sock");
+  socket = path.join(temp, "desk.sock"),
+  // CLI launch configs (--mcp-config, --settings). The CLI saves these paths with each
+  // session and reads them again when it resumes or respawns one, so they must outlive
+  // this run of Blackseal. Old ones are cleared after a week.
+  launchDir = path.join(data, "launch");
+fs.mkdirSync(launchDir, { recursive: true, mode: 0o700 });
+for (const n of fs.readdirSync(launchDir))
+  try {
+    const f = path.join(launchDir, n);
+    if (Date.now() - fs.statSync(f).mtimeMs > 7 * 86400000) fs.rmSync(f);
+  } catch {}
+// Session tickets hold this run's bridge key, so they stay in the temp folder.
+function launchFiles() {
+  const key = crypto.randomBytes(32).toString("hex"),
+    name = key.slice(0, 12);
+  return {
+    key,
+    cfg: path.join(launchDir, name + ".json"),
+    ticket: path.join(temp, name + ".ticket"),
+  };
+}
 let win,
   broker,
   stats,
@@ -476,7 +496,39 @@ function chatHistory(i) {
     model: p.model || naming.defaults()[p.provider]?.model,
   });
   if (found) resumable.add(found.id);
-  return found;
+  const key = threadKey(i, cwd, p);
+  const saved = state.threads?.[key];
+  if (!saved?.length) return found;
+  const threads = replay.threads({
+    ids: saved,
+    provider: p.provider,
+    cwd,
+    model: p.model || naming.defaults()[p.provider]?.model,
+  });
+  // A session the agent ran in its terminal comes back as one more chat.
+  if (
+    found &&
+    found.id === state.lastSession?.[i]?.id &&
+    !threads.some((t) => t.id === found.id)
+  )
+    threads.push(found);
+  for (const t of threads) resumable.add(t.id);
+  // Chats whose session is gone drop out, so list positions match the chat desk.
+  state.threads[key] = threads.map((t) => t.id);
+  save();
+  return { ...(found || {}), threads };
+}
+// Each agent's chat list, as session ids by position, keyed like the chat desk.
+const threadKey = (i, cwd, p) =>
+  JSON.stringify([i, cwd, p.provider, p.model || ""]);
+function saveThread(key, n, id) {
+  if (!Number.isInteger(n) || n < 0 || n >= 100) return;
+  state.threads ??= {};
+  const list = (state.threads[key] ??= []);
+  if (list[n] === id) return;
+  while (list.length < n) list.push(null);
+  list[n] = id;
+  save();
 }
 function stopAdvisors() {
   for (const j of jobs.values()) if (j.advisor) j.term.kill();
@@ -493,7 +545,7 @@ function closeSession(i, hard = false) {
   clearTimeout(c.idle);
   if (hard) c.session.kill();
   else c.session.close();
-  for (const f of [c.ticket, c.cfg]) fs.rmSync(f, { force: true });
+  fs.rmSync(c.ticket, { force: true });
   if (jobs.get(i)?.session === c) jobs.delete(i);
 }
 function chat(i, x) {
@@ -519,7 +571,8 @@ function chat(i, x) {
   if (x.fresh) chats.delete(identity);
   if (typeof x.resume === "string" && resumable.has(x.resume) && !x.fresh)
     if (!chats.has(identity)) chats.set(identity, x.resume);
-  if (!c) c = openSession(i, p, cwd, identity, launchKey, x.fast === true);
+  if (!c)
+    c = openSession(i, p, cwd, identity, launchKey, x.fast === true, x.thread);
   clearTimeout(c.idle);
   const result = c.session.send({ text: x.text, images: x.images });
   if (!result.steered && !jobs.has(i))
@@ -536,12 +589,10 @@ function chat(i, x) {
   sync();
   return result;
 }
-function openSession(i, p, cwd, identity, launchKey, fast) {
+function openSession(i, p, cwd, identity, launchKey, fast, thread) {
   const exe = binary(p.provider);
   if (!exe) throw Error("Install " + p.provider + " and sign in first.");
-  const key = crypto.randomBytes(32).toString("hex"),
-    cfg = path.join(temp, key.slice(0, 12) + ".json"),
-    ticket = cfg + ".ticket";
+  const { key, cfg, ticket } = launchFiles();
   fs.writeFileSync(ticket, JSON.stringify({ key, socket }), { mode: 0o600 });
   const bridge = {
     command: process.execPath,
@@ -612,6 +663,7 @@ function openSession(i, p, cwd, identity, launchKey, fast) {
       if (sessions.get(i) !== c) return;
       if (kind === "session") {
         chats.set(identity, value);
+        saveThread(threadKey(i, cwd, p), thread, value);
         return own(i, p.provider, value, cwd);
       }
       if (kind === "turn") return;
@@ -631,7 +683,7 @@ function openSession(i, p, cwd, identity, launchKey, fast) {
       if (sessions.get(i) !== c) return;
       sessions.delete(i);
       clearTimeout(c.idle);
-      for (const f of [ticket, cfg]) fs.rmSync(f, { force: true });
+      fs.rmSync(ticket, { force: true });
       if (jobs.get(i)?.session === c) jobs.delete(i);
       sync();
     },
@@ -650,9 +702,7 @@ function start(i, cols, rows) {
       ? process.env.SHELL || "/bin/zsh"
       : binary(p.provider);
   if (!exe) throw Error("Install " + p.provider + " and sign in first.");
-  const key = crypto.randomBytes(32).toString("hex"),
-    cfg = path.join(temp, key.slice(0, 12) + ".json");
-  const ticket = cfg + ".ticket";
+  const { key, cfg, ticket } = launchFiles();
   fs.writeFileSync(ticket, JSON.stringify({ key, socket }), { mode: 0o600 });
   const bridge = {
     command: process.execPath,
@@ -724,8 +774,8 @@ function start(i, cols, rows) {
   }
   term.onData((chunk) => emit("output", { i, chunk }));
   term.onExit(({ exitCode }) => {
+    // The config stays: a session moved to the background still needs it.
     fs.rmSync(ticket, { force: true });
-    fs.rmSync(cfg, { force: true });
     clearTimeout(job.first);
     clearInterval(job.watch);
     if (jobs.get(i) !== job) return;
