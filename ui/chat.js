@@ -53,6 +53,9 @@
       ? Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s"
       : Math.max(1, Math.round(ms / 1000)) + "s";
 
+  // Thinking and finished turns show a still ring, one of the glyph marks (glyph.js).
+  const STILL = () => glyph.mark(8);
+
   // Small, safe markdown: everything is escaped first, then a few forms are restored.
   function inline(t) {
     return t
@@ -64,6 +67,16 @@
         '<span class="ch-link" title="$2">$1</span>',
       );
   }
+  const isRow = (l) => /^\s*\|.*\|\s*$/.test(l || "");
+  const isRule = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l || "");
+  // Split a pipe row into cells; a backslash-escaped pipe stays in the cell.
+  const cells = (l) =>
+    l
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split(/(?<!\\)\|/)
+      .map((c) => c.trim().replace(/\\\|/g, "|"));
   function markdown(src) {
     const out = [];
     const parts = String(src ?? "").split(/^\x60\x60\x60[^\n]*\n?/m);
@@ -87,9 +100,47 @@
           );
         para = [];
       };
-      for (const line of part.split("\n")) {
+      const lines = part.split("\n");
+      for (let k = 0; k < lines.length; k++) {
+        const line = lines[k];
         // Codex app directives such as ::browser-complete{…} aren't for reading.
         if (/^::[\w-]+\{.*\}\s*$/.test(line)) continue;
+        // GitHub-style table: a pipe row followed by a |---|:--:| separator.
+        if (isRow(line) && isRule(lines[k + 1])) {
+          flush();
+          close();
+          const align = cells(lines[k + 1]).map((c) =>
+            /^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "",
+          );
+          const row = (l, tag) =>
+            "<tr>" +
+            cells(l)
+              .map(
+                (c, x) =>
+                  "<" +
+                  tag +
+                  (align[x] ? ' style="text-align:' + align[x] + '"' : "") +
+                  ">" +
+                  inline(esc(c)) +
+                  "</" +
+                  tag +
+                  ">",
+              )
+              .join("") +
+            "</tr>";
+          let body = "";
+          for (k += 2; k < lines.length && isRow(lines[k]); k++)
+            body += row(lines[k], "td");
+          k--;
+          out.push(
+            '<div class="ch-table"><table><thead>' +
+              row(line, "th") +
+              "</thead><tbody>" +
+              body +
+              "</tbody></table></div>",
+          );
+          continue;
+        }
         const h = /^(#{1,4})\s+(.*)/.exec(line),
           ul = /^\s*[-*•]\s+(.*)/.exec(line),
           ol = /^\s*\d+[.)]\s+(.*)/.exec(line),
@@ -250,7 +301,7 @@
         el.classList.toggle("live", live);
         el.classList.toggle("sealed", !e.text);
         el.innerHTML =
-          `<button type="button" class="ch-thought" data-c="toggle" ${e.text ? "" : "disabled"} title="${e.text ? "Show reasoning" : "The model's reasoning isn't shared, only its duration"}">✻ ${label}${e.text ? (e.open ? " ▾" : " ▸") : ""}</button>` +
+          `<button type="button" class="ch-thought" data-c="toggle" ${e.text ? "" : "disabled"} title="${e.text ? "Show reasoning" : "The model's reasoning isn't shared, only its duration"}">${STILL()}${label}${e.text ? (e.open ? " ▾" : " ▸") : ""}</button>` +
           (e.open && e.text
             ? `<div class="ch-thought-body">${esc(e.text)}</div>`
             : "");
@@ -271,7 +322,7 @@
             ? `<pre class="ch-out${e.diff ? " diff" : ""}">${e.diff ? diffHtml(e.diff.text) : esc(body)}</pre>`
             : "");
       } else if (e.type === "turn") {
-        el.innerHTML = `<span class="ch-mark">✻</span> Worked for ${e.ms ? secs(e.ms) : "a moment"} <span class="ch-dim">· ${clock(e.at)}</span>`;
+        el.innerHTML = `<span class="ch-mark">${STILL()}</span> Worked for ${e.ms ? secs(e.ms) : "a moment"} <span class="ch-dim">· ${clock(e.at)}</span>`;
       } else if (e.type === "todos") {
         el.innerHTML =
           `<div class="ch-tool" aria-hidden="true"><span class="ch-dot">●</span> <b>Update Todos</b></div>` +
@@ -757,14 +808,17 @@
         .trim();
       return { body, shown, images };
     }
-    async function submit() {
-      const list = parts();
-      const { body, shown, images } = compose(list);
-      if (!body) return;
+    // given: a message Blackseal sends on the agent's behalf (a team wake), not the draft.
+    async function submit(given) {
+      const list = given ? null : parts();
+      const { body, shown, images } = given || compose(list);
+      if (!body) return false;
       const t = thread;
       const steer = active === t;
-      if (active && active !== t)
-        return host.note("Another chat in this agent is replying.");
+      if (active && active !== t) {
+        if (!given) host.note("Another chat in this agent is replying.");
+        return false;
+      }
       const entry = item(t, {
         type: "user",
         text: shown,
@@ -772,8 +826,10 @@
         pending: true,
         steer,
       });
-      input.replaceChildren();
-      t.draft = [];
+      if (!given) {
+        input.replaceChildren();
+        t.draft = [];
+      }
       follow = true;
       bottom();
       if (!steer) {
@@ -794,21 +850,33 @@
           resume: t.resume,
           fast: t.fast,
           images,
+          ...(given?.wake ? { wake: given.wake } : {}),
         });
         // sent.following: the conversation is finishing a turn in the background; its
         // progress streams into this chat and the message goes once that turn ends.
         if (sent?.following && !steer) t.started = Date.now();
         t.fresh = false;
+        return true;
       } catch (e) {
         entry.pending = false;
         t.items = t.items.filter((x) => x !== entry);
         entry.el?.remove();
-        t.draft = list;
-        if (t === thread) restoreDraft(list);
+        if (!given) {
+          t.draft = list;
+          if (t === thread) restoreDraft(list);
+        }
         host.note(String(e.message || e).replace(/^.*?Error: /, ""));
         if (!steer) active = null;
         refresh();
+        return false;
       }
+    }
+    // A team message for this agent: it goes into the open conversation, after that
+    // conversation's earlier session has been restored, so the agent keeps its context.
+    async function wake({ id, text, shown }) {
+      if (!p || p.provider !== "claude") return false;
+      await conversations.get(ctx.key)?.ready;
+      return submit({ body: text, shown, images: [], wake: id });
     }
 
     // ---------------------------------------------------------- conversations
@@ -879,7 +947,7 @@
         const fresh = { list: [blank()], current: 0 };
         conversations.set(key, fresh);
         // Bring back the agent's earlier session, from chat or the terminal.
-        host
+        fresh.ready = host
           .history?.(i)
           .then((h) => h && restore(fresh, h))
           .catch(() => {});
@@ -1387,6 +1455,7 @@
         }
       },
       busy: () => !!active,
+      wake,
     };
   }
   window.chatPane = { mount, markdown };

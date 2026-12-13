@@ -1,4 +1,4 @@
-function team(state, jobs, sender, args, notify) {
+function team(state, jobs, sender, args, notify, onSend) {
   if (args.action === "list")
     return {
       you: sender + 1,
@@ -22,8 +22,9 @@ function team(state, jobs, sender, args, notify) {
       m.agentRead = true;
     });
     notify();
-    return messages.map(({ from, title, body, at, cwd }) => ({
+    return messages.map(({ from, title, body, at, cwd, auto }) => ({
       from,
+      ...(auto ? { automatic: true } : {}),
       title,
       body,
       at,
@@ -44,7 +45,10 @@ function team(state, jobs, sender, args, notify) {
       "Choose another agent numbered 1–4 and a message up to 12,000 characters.",
     );
   const to = args.to - 1;
-  state.mail.unshift({
+  // RFC 3834: an automatic turn never triggers another one, so agents can't ping-pong.
+  const auto = !!jobs.get(sender)?.waking;
+  const wake = args.wake !== false && !auto;
+  const msg = {
     id: require("node:crypto").randomUUID(),
     from: state.panes[sender].name,
     fromAgent: sender,
@@ -59,14 +63,22 @@ function team(state, jobs, sender, args, notify) {
     at: Date.now(),
     read: false,
     agentRead: false,
+    wake,
+    auto,
     files: [],
-  });
+  };
+  state.mail.unshift(msg);
   notify();
+  const woke = wake && onSend ? onSend(msg) : null;
   return {
     queued: true,
     to: state.panes[to].name,
-    delivery:
-      "Recipient can read this with team inbox. Sending does not start an agent or interrupt its prompt.",
+    delivery: woke
+      ? "Recipient will get it now: " + woke + "."
+      : (auto
+          ? "Sent as a notice because this is an automatic turn. "
+          : "") +
+        "Recipient reads it with team inbox on its next turn. Sending does not interrupt a terminal prompt.",
   };
 }
 module.exports = { team };

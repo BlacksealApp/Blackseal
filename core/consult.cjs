@@ -48,9 +48,10 @@ async function consult({
           "1",
         ]
       : [
-          "--ephemeral",
-          "--sandbox",
-          "read-only",
+          "-c",
+          'sandbox_mode="read-only"',
+          "-c",
+          'approval_policy="never"',
           "-c",
           'web_search="disabled"',
           "-c",

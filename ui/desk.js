@@ -357,6 +357,11 @@ async function enter(i) {
   s.chat.opened?.();
 }
 let shownPlace = null;
+function teamStatus(m) {
+  if (m.needsTurn) return "Needs a full turn";
+  if (m.agentRead) return m.auto ? "Read · automatic reply" : "Read by agent";
+  return m.held ? "Waiting · " + m.held : "Awaiting agent";
+}
 function render() {
   const place =
     !state.focusProject || state.cwd === state.organization
@@ -368,7 +373,9 @@ function render() {
   shownPlace = place;
   $("#folder").title =
     (state.focusProject ? state.cwd : state.brainRoot) + " · Choose folder";
-  const unread = state.mail.filter((m) => !m.read).length;
+  const unread = state.mail.filter(
+    (m) => !m.read && !Number.isInteger(m.to),
+  ).length;
   $("#inbox").classList.toggle("unread", !!unread);
   $("#inbox").title = "Inbox · ⌘I" + (unread ? " · " + unread + " unread" : "");
   $("#inbox").setAttribute(
@@ -689,7 +696,7 @@ function openPage(key) {
     const letters = () => {
       $("#letters").innerHTML =
         state.mail
-          .filter((m) => !teamInbox || Number.isInteger(m.to))
+          .filter((m) => teamInbox === Number.isInteger(m.to))
           .filter((m) =>
             [m.title, m.body, route(m)]
               .join(" ")
@@ -710,9 +717,7 @@ function openPage(key) {
               new Date(m.at).toLocaleString() +
               "</span>" +
               (teamInbox
-                ? '<span class="badge">' +
-                  (m.agentRead ? "Read by agent" : "Awaiting agent") +
-                  "</span>"
+                ? '<span class="badge">' + esc(teamStatus(m)) + "</span>"
                 : "") +
               (m.files.length ? icon("paperclip") : "") +
               "</div><h3>" +
@@ -748,7 +753,7 @@ function openPage(key) {
           ? " → " +
             esc(state.panes[m.to]?.name || "Agent " + (m.to + 1)) +
             " · " +
-            (m.agentRead ? "Read by agent" : "Awaiting agent")
+            esc(teamStatus(m))
           : "") +
         " · " +
         new Date(m.at).toLocaleString() +
@@ -875,6 +880,7 @@ function openPage(key) {
       "Workspace settings",
       "settings-2",
       `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
+        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone.</p><button data-act="autoWake">${state.autoWake ? "Disable team wakes" : "Enable team wakes"}</button></div>` +
         `<div class="card"><h3>Consultations</h3><p>Agent 1 can ask agents 2 and 3 for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
         '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
@@ -968,6 +974,9 @@ async function dispatch(key) {
     i = Number(id),
     s = state.servers[i];
   switch (o) {
+    case "autoWake":
+      await act("autoWake", { enabled: !state.autoWake });
+      return openPage("settings");
     case "consults":
       await act("consults", { enabled: state.consults === false });
       return openPage("settings");
@@ -1202,6 +1211,8 @@ api.listen((kind, v) => {
   if (kind === "voice" && !slots[v.i]?.chat.voice(v))
     slots[v.i]?.voice.event(v);
   if (kind === "chat") slots[v.i]?.chat.event(v);
+  // A team wake goes to the agent's chat; a closed or terminal pane leaves it unread.
+  if (kind === "wake" && slots[v.i]?.writing) slots[v.i].chat.wake(v);
   if (kind === "output") slots[v.i]?.term?.write(v.chunk);
   if (kind === "exit") {
     slots[v.i].ended = true;

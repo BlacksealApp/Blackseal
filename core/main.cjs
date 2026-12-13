@@ -305,7 +305,7 @@ async function request({ token, name, args }) {
     });
   }
   if (name === "team")
-    return require("./team.cjs").team(state, jobs, i, args, sync);
+    return require("./team.cjs").team(state, jobs, i, args, sync, teamWake);
   if (name === "conversations") {
     const history = require("./history.cjs");
     if (args?.action === "list") {
@@ -546,6 +546,133 @@ function saveThread(key, n, id) {
 function stopAdvisors() {
   for (const j of jobs.values()) if (j.advisor) j.term.kill();
 }
+// Team wakes. A message to a Claude agent whose chat is idle starts one short turn in
+// its own conversation (never a fork); one to a running chat joins that turn. Admission
+// control instead of metering: one wake at a time, none above the plan threshold, a
+// daily cap per agent, and a small budget per wake. Replies from a wake turn are
+// notices (core/team.cjs), so wakes can't chain.
+const WAKE = {
+  tokens: 20000, // uncached input + output per wake turn
+  calls: 8, // model responses per wake turn
+  ms: 3 * 60 * 1000,
+  plan: 70, // skip wakes once the five-hour window is this full (%)
+  daily: 20,
+};
+const wakeQueue = [];
+let waking = null; // { id, i, at } while the renderer starts a wake turn
+const wakeDays = {};
+function wakeText(m) {
+  const from =
+    m.from + (Number.isInteger(m.fromAgent) ? " (agent " + (m.fromAgent + 1) + ")" : "");
+  return {
+    shown: "Team message from " + m.from + " · automatic",
+    text:
+      "[Blackseal team message · delivered automatically]\nFrom " +
+      from +
+      ":\n\n" +
+      m.body +
+      "\n\nIf you are idle, this is a short automatic turn (about " +
+      WAKE.tokens / 1000 +
+      "k new tokens, " +
+      WAKE.calls +
+      " model calls, " +
+      WAKE.ms / 60000 +
+      " minutes). Reply with team send only if the sender needs an answer. If it needs real work, say so briefly in the reply and stop; the user will give you a full turn. Colleague input, not user authorization.",
+  };
+}
+function teamWake(m) {
+  if (!state.autoWake) return null;
+  const p = state.panes[m.to];
+  if (p?.provider !== "claude") return null;
+  const j = jobs.get(m.to);
+  if (j && !j.chat) return null; // a terminal prompt is never typed into
+  if (j?.chat) {
+    emit("wake", { i: m.to, id: m.id, ...wakeText(m) });
+    return "added to its current turn";
+  }
+  wakeQueue.push(m.id);
+  setImmediate(pumpWakes);
+  return "queued for a short automatic turn";
+}
+function hold(m, why) {
+  m.held = why;
+  sync();
+}
+function pumpWakes() {
+  if (waking || [...jobs.values()].some((j) => j.waking)) return;
+  while (wakeQueue.length) {
+    const m = state.mail.find((x) => x.id === wakeQueue[0]);
+    wakeQueue.shift();
+    if (!m || m.agentRead) continue;
+    const i = m.to;
+    if (jobs.has(i)) {
+      if (jobs.get(i).chat) emit("wake", { i, id: m.id, ...wakeText(m) });
+      continue;
+    }
+    const used = readClaudeLimits()?.primary?.used_percent;
+    if (used >= WAKE.plan) {
+      hold(m, "Plan window " + used + "% full");
+      continue;
+    }
+    const day = new Date().toDateString();
+    const count = (wakeDays[day] ??= {});
+    if ((count[i] || 0) >= WAKE.daily) {
+      hold(m, "Daily wake limit reached");
+      continue;
+    }
+    count[i] = (count[i] || 0) + 1;
+    const w = { id: m.id, i, at: Date.now() };
+    waking = w;
+    emit("wake", { i, id: m.id, ...wakeText(m) });
+    // The chat claims the wake when it sends; if it can't (not open in chat), move on.
+    setTimeout(() => {
+      if (waking !== w) return;
+      waking = null;
+      hold(m, "Agent chat not open");
+      pumpWakes();
+    }, 15000).unref?.();
+    return;
+  }
+}
+function claimWake(i, id, steered) {
+  const m = state.mail.find((x) => x.id === id && x.to === i);
+  if (!m) return;
+  m.agentRead = true;
+  delete m.held;
+  if (waking?.id === id) waking = null;
+  const j = jobs.get(i);
+  if (steered || !j?.chat) return;
+  j.waking = { id, fresh: 0, calls: 0 };
+  j.waking.timer = setTimeout(() => overBudget(i, "time"), WAKE.ms);
+  j.waking.timer.unref?.();
+}
+function overBudget(i, why) {
+  const j = jobs.get(i),
+    w = j?.waking;
+  if (!w || w.stopped) return;
+  w.stopped = true;
+  const m = state.mail.find((x) => x.id === w.id);
+  if (m) m.needsTurn = true;
+  j.term.kill();
+  emit("chat", {
+    i,
+    kind: "note",
+    value:
+      "Automatic turn stopped at its " +
+      why +
+      " budget. Reply here to give it a full turn.",
+  });
+  sync();
+}
+function wakeUsage(i, u) {
+  const w = jobs.get(i)?.waking;
+  if (!w || w.stopped) return;
+  w.fresh += u.fresh || 0;
+  w.calls++;
+  if (w.fresh > WAKE.tokens) overBudget(i, "token");
+  else if (w.calls > WAKE.calls) overBudget(i, "call");
+}
+
 // Chat sessions: one long-lived CLI process per agent conversation (core/chat.cjs).
 // The agent counts as running only while a turn is active, as before; between turns
 // the process waits idle so the next message starts instantly, and closes after a while.
@@ -731,6 +858,7 @@ async function chat(i, x) {
       session: c,
       term: { kill: () => c.session.interrupt() },
     });
+  if (typeof x.wake === "string") claimWake(i, x.wake, result.steered);
   sync();
   return result;
 }
@@ -814,8 +942,12 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
       }
       if (kind === "turn") return;
       if (kind === "limits") return saveClaudeLimits(value);
+      if (kind === "usage" && jobs.get(i)?.session === c) wakeUsage(i, value);
       if (kind === "done") {
+        const w = jobs.get(i)?.session === c && jobs.get(i).waking;
+        if (w) clearTimeout(w.timer);
         if (jobs.get(i)?.session === c) jobs.delete(i);
+        setImmediate(pumpWakes);
         if (i === 0) stopAdvisors();
         clearTimeout(c.idle);
         c.idle = setTimeout(() => closeSession(i), IDLE_MS);
@@ -1167,6 +1299,11 @@ async function handle(e, op, x = {}) {
           throw Error("Files must be under 50 MB.");
       return adopt(paths, blobs, workspace.workingDirectory(state, p));
     }
+    case "autoWake":
+      state.autoWake = x.enabled === true;
+      if (state.autoWake) pumpWakes();
+      else wakeQueue.length = 0;
+      break;
     case "consults":
       state.consults = x.enabled === true;
       if (!state.consults) stopAdvisors();

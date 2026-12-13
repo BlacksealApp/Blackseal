@@ -236,6 +236,7 @@ test("claude stream becomes thinking, streamed text, tool rows with diffs, todos
   );
   assert.deepEqual(got.find(([k, v]) => k === "usage" && v.used)[1], {
     used: 1100,
+    fresh: 10,
     window: 1000000,
   });
   assert.deepEqual(got.find(([k]) => k === "landed")[1], { text: "also do X" });

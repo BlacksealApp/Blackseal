@@ -688,5 +688,15 @@
     }, 400);
   });
 
-  window.glyph = { sweep, set, spinner, sigil };
+  // One still mark from MARKS, in the spinner's cell, so the two always match in size.
+  function mark(mi) {
+    const C = 12,
+      [kind, d] = MARKS[mi];
+    const paint =
+      kind === "fill"
+        ? 'fill="currentColor"'
+        : 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
+    return `<svg class="glyph-spin" viewBox="0 0 ${C} ${C}" aria-hidden="true"><path ${paint} d="${d(cellGeom(C), 0, 0)}"/></svg>`;
+  }
+  window.glyph = { sweep, set, spinner, sigil, mark };
 })();

@@ -124,6 +124,26 @@
   border-left: 2px solid var(--ch-line);
   color: var(--muted);
 }
+/* Wide tables scroll sideways inside the reply instead of stretching the pane. */
+.ch-table {
+  overflow-x: auto;
+  margin: 6px 0 8px;
+}
+.ch-table table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.ch-table th,
+.ch-table td {
+  border: 1px solid var(--ch-line);
+  padding: 4px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+.ch-table th {
+  font-weight: 600;
+  background: #ffffff08;
+}
 .ch code {
   font: 12px var(--mono);
   background: #ffffff0d;
@@ -278,6 +298,13 @@
 .ch-spin {
   display: inline-block;
   vertical-align: baseline;
+}
+/* The working glyph and the still mark share one size, about a capital's height. */
+.ch .glyph-spin {
+  width: 0.75em;
+  height: 0.75em;
+  vertical-align: -0.02em;
+  flex: none;
 }
 @keyframes ch-blink {
   50% {

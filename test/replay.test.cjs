@@ -131,7 +131,7 @@ test("a Claude transcript comes back with messages, thinking, tools, checklists,
     at: ms(20),
   });
   assert.ok(events.every((e) => e.at));
-  assert.deepEqual(usage, { used: 1000, window: 1000000 });
+  assert.deepEqual(usage, { used: 1000, fresh: 5, window: 1000000 });
   assert.equal(model, "claude-opus-5-5");
 });
 

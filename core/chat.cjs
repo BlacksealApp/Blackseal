@@ -306,6 +306,8 @@ function claudeParser({ cwd, model, emit }) {
             (u.input_tokens || 0) +
             (u.cache_read_input_tokens || 0) +
             (u.cache_creation_input_tokens || 0),
+          // Uncached input plus output: what a turn adds beyond rereading cached context.
+          fresh: (u.input_tokens || 0) + (u.output_tokens || 0),
           window: st.window,
         });
       return;
@@ -1022,7 +1024,57 @@ function open(o, launch = spawn) {
   throw Error("Choose a chat model.");
 }
 
+// One bounded turn on its own process, for consultations: the reply, then exit.
+// notify("reply" | "error", text); finish(stopped) once. Returns { kill }.
+function run({ exe, provider, args, cwd, env, text, notify, finish }, launch) {
+  const texts = new Map();
+  let ended = false,
+    killed = false,
+    s;
+  const end = (stopped) => {
+    if (ended) return;
+    ended = true;
+    finish(stopped || killed);
+    s?.close();
+  };
+  s = open(
+    {
+      provider,
+      exe,
+      args,
+      cwd,
+      env,
+      notify(kind, value) {
+        if (kind === "text")
+          texts.set(
+            value.id,
+            value.text ?? (texts.get(value.id) || "") + (value.delta || ""),
+          );
+        // An advisor has no one to approve tools, so every request is declined.
+        else if (kind === "ask") s?.answer(value.id, false);
+        else if (kind === "error") notify("error", String(value));
+        else if (kind === "done") {
+          const answer = [...texts.values()].join("\n\n").trim();
+          if (answer && !value.stopped) notify("reply", answer);
+          if (value.error) notify("error", String(value.error));
+          end(!!value.stopped);
+        }
+      },
+      exit: () => end(false),
+    },
+    launch,
+  );
+  s.send({ text });
+  return {
+    kill() {
+      killed = true;
+      s.kill();
+    },
+  };
+}
+
 module.exports = {
+  run,
   open,
   claudeArgs,
   claudeParser,
