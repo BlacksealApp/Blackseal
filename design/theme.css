@@ -34,6 +34,8 @@
   --gold: #efeee9;
   --red: #ff7866;
   --green: #a9cbac;
+  /* Attention: questions waiting on you and unread mail. */
+  --attention: #3b82ff;
   /* Navy palette for icons, glyphs and dithers, lightest to darkest. Text and
      backgrounds keep the neutral colours above. */
   --seal-1: #475577;
@@ -47,7 +49,7 @@
   --model-1: #6d80a8; /* slate blue */
   --model-2: #8d7299; /* dusty plum */
   --model-3: #5f8e8a; /* smoky teal */
-  --model-4: #a38d63; /* tarnished brass */
+  --model-4: #8f6a55; /* chocolate */
   --sans:
     -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   --mono: Plex, monospace;
@@ -162,7 +164,8 @@ header button,
   overflow: hidden;
 }
 #attention {
-  color: #f6ca54;
+  color: var(--attention);
+  background: #3b82ff1c;
 }
 .wordmark,
 h1 {
@@ -260,7 +263,7 @@ h1 {
 }
 #agents button.unread::after,
 #inbox.unread::after {
-  background: #f9c733;
+  background: var(--attention);
 }
 #agents button.unread:is(:hover, :focus-visible)::after {
   display: none;
@@ -379,7 +382,7 @@ section {
 }
 .status {
   font-size: 10px;
-  color: #efc62f !important;
+  color: var(--attention) !important;
 }
 .empty {
   display: grid;
@@ -414,7 +417,7 @@ kbd {
     padding: 0;
     width: 8px;
     height: 8px;
-    background: #efc62f;
+    background: var(--attention);
   }
 }
 .term {
