@@ -27,15 +27,6 @@ const btn = (id, label, symbol, cls = "") =>
 const label = { codex: "Codex", claude: "Claude Code", shell: "Shell" };
 const units = (n) => Number(n || 0).toLocaleString();
 const slots = [];
-// Glyphs mark decorative places only (header, panels, empty and loading states), never
-// anything that has to be read, and never the chat window.
-const mark = (n, cls) =>
-  '<span class="' +
-  cls +
-  '" aria-hidden="true">' +
-  (n === "star" ? star() : sigil(n)) +
-  "</span>";
-$(".wordmark")?.insertAdjacentHTML("afterbegin", mark("star", "wordGlyph"));
 let state,
   page = "",
   focus = -1,
@@ -467,9 +458,7 @@ function sheet(title, symbol, content) {
     icon(symbol) +
     '<h2 id="sheetTitle">' +
     esc(title) +
-    "</h2>" +
-    mark("star", "drawerGlyph") +
-    '<div class="space"></div>' +
+    '</h2><div class="space"></div>' +
     btn("close", "Close", "x") +
     '</div><div class="content">' +
     content +
@@ -695,7 +684,7 @@ function openPage(key) {
           )
           .join("") ||
         '<div class="emptyMail">' +
-          mark(1, "emptyGlyph") +
+          icon("mail-open") +
           "<h2>No deliveries here</h2><p>Ask an agent to deliver a file to the Blackseal mailroom.</p></div>";
       paint();
     };
@@ -744,7 +733,7 @@ function openPage(key) {
       return sheet(
         "Usage",
         "chart-no-axes-combined",
-        mark(2, "loadGlyph") + "<p>Preparing local usage history…</p>",
+        "<p>Preparing local usage history…</p>",
       );
     sheet(
       "Usage",

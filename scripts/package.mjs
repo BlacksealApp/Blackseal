@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { sign } from "./signing.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (name) => {
@@ -63,9 +64,9 @@ fs.writeFileSync(
   path.join(bundle, "Contents/Resources/app/update.json"),
   JSON.stringify(stamp, null, 2) + "\n",
 );
-execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle], {
-  stdio: "inherit",
-});
+// One fixed identity, so macOS keeps Blackseal's permissions and keychain access across
+// updates instead of asking again after every build (see scripts/signing.mjs).
+sign(bundle);
 if (argv.includes("--zip"))
   execFileSync(
     "ditto",

@@ -184,13 +184,7 @@ function drawBrain(notes, selected, onSelect) {
 }
 let dirtyNote = false;
 async function brainPanel() {
-  sheet(
-    "Brain",
-    "brain-circuit",
-    '<span class="loadGlyph" aria-hidden="true">' +
-      sigil(2) +
-      "</span><p>Loading local notes…</p>",
-  );
+  sheet("Brain", "brain-circuit", "<p>Loading local notes…</p>");
   let notes = await act("notes");
   if (page !== "brain") return;
   let active = notes[0];
