@@ -32,6 +32,21 @@
     `<button type="button" class="${cls}" data-c="${k}" aria-label="${label}" title="${label}">${svg(k)}</button>`;
   const lines = (t) =>
     t ? String(t).replace(/\n$/, "").split("\n").length : 0;
+  // "3:42 PM" today, "Dec 11, 3:42 PM" otherwise, like a terminal scrollback stamp.
+  function clock(at) {
+    if (!at) return "";
+    const d = new Date(at),
+      today = new Date().toDateString() === d.toDateString();
+    const time = d.toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    return today
+      ? time
+      : d.toLocaleDateString([], { month: "short", day: "numeric" }) +
+          ", " +
+          time;
+  }
   const secs = (ms) =>
     ms >= 60000
       ? Math.floor(ms / 60000) + "m " + Math.round((ms % 60000) / 1000) + "s"
@@ -72,6 +87,8 @@
         para = [];
       };
       for (const line of part.split("\n")) {
+        // Codex app directives such as ::browser-complete{…} aren't for reading.
+        if (/^::[\w-]+\{.*\}\s*$/.test(line)) continue;
         const h = /^(#{1,4})\s+(.*)/.exec(line),
           ul = /^\s*[-*•]\s+(.*)/.exec(line),
           ol = /^\s*\d+[.)]\s+(.*)/.exec(line),
@@ -193,11 +210,14 @@
       usage: {},
       status: "",
       started: 0,
+      skip: new Set(),
     });
+    let quiet = false;
     function item(t, entry) {
       t.items.push(entry);
       if (entry.id) t.byId.set(entry.type + ":" + entry.id, entry);
-      if (t === thread) {
+      entry.at ??= Date.now();
+      if (t === thread && !quiet) {
         q(".ch-empty")?.remove();
         draw(entry);
         log.append(entry.el);
@@ -212,9 +232,10 @@
         e.el.className = "ch-row " + e.type;
       }
       const el = e.el;
+      if (e.at) el.title = new Date(e.at).toLocaleString();
       if (e.type === "user") {
         el.classList.toggle("pending", !!e.pending);
-        el.innerHTML = `<div class="ch-user">${markdown(e.text)}</div>${e.pending ? '<div class="ch-meta">' + (e.steer ? "sending into this turn…" : "sending…") + "</div>" : ""}${tools()}`;
+        el.innerHTML = `<div class="ch-user">${markdown(e.text)}</div><div class="ch-meta">${e.pending ? (e.steer ? "sending into this turn…" : "sending…") : clock(e.at)}</div>${tools()}`;
       } else if (e.type === "assistant") {
         el.innerHTML = `<div class="ch-md">${markdown(e.text)}</div>${tools()}`;
       } else if (e.type === "think") {
@@ -245,6 +266,12 @@
           (e.open && body
             ? `<pre class="ch-out${e.diff ? " diff" : ""}">${e.diff ? diffHtml(e.diff.text) : esc(body)}</pre>`
             : "");
+      } else if (e.type === "turn") {
+        el.innerHTML = `<span class="ch-mark">✻</span> Worked for ${e.ms ? secs(e.ms) : "a moment"} <span class="ch-dim">· ${clock(e.at)}</span>`;
+      } else if (e.type === "todos") {
+        el.innerHTML =
+          `<div class="ch-tool" aria-hidden="true"><span class="ch-dot">●</span> <b>Update Todos</b></div>` +
+          `<div class="ch-list">${checklist(e.list)}</div>`;
       } else if (e.type === "note" || e.type === "error") {
         el.innerHTML = `<span>${esc(e.text)}</span>`;
       }
@@ -338,7 +365,7 @@
       model.textContent =
         modelName(p, fallback) +
         " · " +
-        (p.effort || fallback.effort || "auto") +
+        (p.effort || fallback.effort || "default effort") +
         (thread.fast ? " · fast" : "");
       model.title = "Model and thinking level";
       const u = thread.usage;
@@ -355,16 +382,22 @@
       mic.classList.toggle("on", !!dictating);
       live();
     }
+    const checklist = (list) =>
+      (list || [])
+        .map(
+          (t) =>
+            `<div class="${esc(t.status)}"><span>${t.status === "completed" ? "☒" : t.status === "in_progress" ? "◼" : "☐"}</span>${esc(t.text)}</div>`,
+        )
+        .join("");
+    // The current checklist stays pinned above the composer while a turn runs.
     function todos() {
       const box = q(".ch-todos");
       const list = thread.todos || [];
-      box.hidden = !list.length || list.every((t) => t.status === "completed");
-      box.innerHTML = list
-        .map(
-          (t) =>
-            `<div class="${t.status}"><span>${t.status === "completed" ? "☒" : t.status === "in_progress" ? "◼" : "☐"}</span>${esc(t.text)}</div>`,
-        )
-        .join("");
+      box.hidden =
+        active !== thread ||
+        !list.length ||
+        list.every((t) => t.status === "completed");
+      box.innerHTML = checklist(list);
     }
     function asks() {
       q(".ch-asks").innerHTML = thread.asks
@@ -376,8 +409,8 @@
     }
 
     // --------------------------------------------------------------- events
-    function event({ kind, value }) {
-      const t = active;
+    function event({ kind, value, at }, t = active) {
+      const when = at ?? Date.now();
       if (kind === "model") {
         seen[modelKey(p)] = value;
         try {
@@ -387,9 +420,14 @@
       }
       if (!t) return;
       const find = (type, id) => t.byId.get(type + ":" + id);
-      if (kind === "text") {
+      if (kind === "user")
+        item(t, { type: "user", text: value.text, sent: value.text, at: when });
+      else if (kind === "turn")
+        item(t, { type: "turn", ms: value.ms, at: when });
+      else if (kind === "text") {
         let e = find("assistant", value.id);
-        if (!e) e = item(t, { type: "assistant", id: value.id, text: "" });
+        if (!e)
+          e = item(t, { type: "assistant", id: value.id, text: "", at: when });
         e.text = value.delta != null ? e.text + value.delta : value.text;
         t.writing = true;
         repaint(t, e);
@@ -400,7 +438,7 @@
             type: "think",
             id: value.id,
             text: "",
-            at: Date.now(),
+            at: when,
           });
         if (value.delta != null) e.text += value.delta;
         if (value.done) {
@@ -411,6 +449,10 @@
         t.writing = false;
         repaint(t, e);
       } else if (kind === "tool") {
+        // Checklist updates show as the checklist itself, as in the CLI.
+        if (/^(TodoWrite|update_plan)$/.test(value.name || ""))
+          t.skip.add(value.id);
+        if (t.skip.has(value.id)) return;
         let e = find("tool", value.id);
         if (!e)
           e = item(t, {
@@ -419,6 +461,7 @@
             name: value.name || "tool",
             status: "running",
             output: "",
+            at: when,
           });
         if (value.append != null)
           e.output = (e.output + value.append).slice(-20000);
@@ -437,6 +480,7 @@
         repaint(t, e);
       } else if (kind === "todos") {
         t.todos = value;
+        item(t, { type: "todos", list: value, at: when });
         if (t === thread) todos();
       } else if (kind === "landed") {
         const e = t.items.find(
@@ -461,7 +505,8 @@
           ),
         };
       } else if (kind === "status") t.status = value;
-      else if (kind === "note") item(t, { type: "note", text: value });
+      else if (kind === "note")
+        item(t, { type: "note", text: value, at: when });
       else if (kind === "error") {
         t.failed = true;
         item(t, { type: "error", text: value });
@@ -493,11 +538,13 @@
           ];
           if (t === thread) restoreDraft(t.draft);
         }
+        if (t.started) item(t, { type: "turn", ms: Date.now() - t.started });
         t.asks = [];
         t.status = "";
         t.writing = false;
         if (t === thread) asks();
         active = null;
+        if (t === thread) todos();
         if (el.hidden || !document.hasFocus()) host.unread(i, ++unread);
       }
       if (t === thread) refresh();
@@ -677,6 +724,7 @@
           model: p.model,
           thread: conversations.get(ctx.key).current,
           fresh: t.fresh,
+          resume: t.resume,
           fast: t.fast,
           images,
         });
@@ -731,8 +779,15 @@
           p.provider === "claude"
             ? ["low", "medium", "high", "xhigh", "max"]
             : ["low", "medium", "high"];
-      if (!conversations.has(key))
-        conversations.set(key, { list: [blank()], current: 0 });
+      if (!conversations.has(key)) {
+        const fresh = { list: [blank()], current: 0 };
+        conversations.set(key, fresh);
+        // Bring back the agent's earlier session, from chat or the terminal.
+        host
+          .history?.(i)
+          .then((h) => h && restore(fresh, h))
+          .catch(() => {});
+      }
       const group = conversations.get(key);
       thread = group.list[group.current];
       input.setAttribute("aria-label", "Message " + p.name);
@@ -741,6 +796,29 @@
         show();
       }
       refresh();
+    }
+    function restore(group, h) {
+      const t = group.list[0];
+      if (t.items.length || t.resume || active === t) return;
+      quiet = true;
+      try {
+        if (h.model) event({ kind: "model", value: h.model });
+        for (const ev of h.events || []) event(ev, t);
+      } finally {
+        quiet = false;
+      }
+      if (h.usage) t.usage = { ...h.usage };
+      t.todos = [];
+      t.fresh = false;
+      t.resume = h.id;
+      item(t, {
+        type: "note",
+        text: "Resumed · last active " + clock(h.updated),
+      });
+      if (t === thread) {
+        show();
+        refresh();
+      }
     }
     const transcript = (t) =>
       t.items
@@ -777,7 +855,7 @@
                   "level:" + l,
                   (p.effort === l ? "✓ " : "") + l,
                 ]),
-                ["level:", (!p.effort ? "✓ " : "") + "automatic"],
+                ["level:", (!p.effort ? "✓ " : "") + "CLI default"],
                 ["bolt", (thread.fast ? "✓ " : "") + "Fast mode · ⌥F"],
                 ["config", "Model and folder…"],
               ]

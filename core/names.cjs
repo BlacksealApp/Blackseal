@@ -1,5 +1,6 @@
-// Agent names come from what each agent runs: "<Model> - <level><n>", e.g. "Sol - M1".
-// The number counts agents that share the same model and level, in pane order.
+// Agent names come from what each agent runs: "<Model> - <level>", e.g. "Sol - M".
+// When two or more agents run the same model they are numbered in pane order:
+// "Sol - M1", "Sol - H2". The level is left out when it can't be known.
 const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os");
@@ -45,6 +46,14 @@ function defaults(home = os.homedir()) {
     );
     if (typeof s.model === "string") out.claude.model = s.model;
     if (typeof s.effortLevel === "string") out.claude.effort = s.effortLevel;
+    // Claude Code also keeps a level per model: modelSettings["claude-opus-5-5"].
+    const per = s.modelSettings;
+    if (per && typeof per === "object")
+      out.claude.perModel = Object.fromEntries(
+        Object.entries(per)
+          .filter(([, v]) => typeof v?.effortLevel === "string")
+          .map(([k, v]) => [k.toLowerCase(), v.effortLevel]),
+      );
   } catch {}
   return out;
 }
@@ -70,26 +79,49 @@ function modelWord(model, provider) {
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 
 function levelLetter(effort) {
-  if (!effort) return "A";
+  if (!effort) return "";
   return LEVELS[effort] || effort.charAt(0).toUpperCase();
 }
 
-function names(panes, fallback = defaults()) {
-  const counts = new Map();
+// The model and level each agent actually runs with, after the CLI's own defaults.
+function effective(panes, fallback = defaults()) {
   return panes.map((p) => {
-    if (p.provider === "shell") return "Shell" + bump(counts, "Shell");
+    if (p.provider === "shell") return { model: "", effort: "" };
     const d = fallback[p.provider] || {};
-    const base =
-      modelWord(p.model || d.model, p.provider) +
-      " - " +
-      levelLetter(p.effort || d.effort);
-    return base + bump(counts, base);
+    const model = p.model || d.model || "";
+    let effort = p.effort || "";
+    if (!effort && d.perModel) {
+      // Match the exact id, or an alias like "opus[1m]" to "claude-opus-5-5".
+      const id = model.replace(/\[1m\]$/i, "").toLowerCase();
+      const word = modelWord(model, p.provider).toLowerCase();
+      effort =
+        d.perModel[id] ||
+        Object.entries(d.perModel).find(([k]) =>
+          k.split(/[-_]/).includes(word),
+        )?.[1] ||
+        "";
+    }
+    return { model, effort: effort || d.effort || "" };
   });
 }
-function bump(counts, key) {
-  const n = (counts.get(key) || 0) + 1;
-  counts.set(key, n);
-  return n;
+
+function names(panes, fallback = defaults()) {
+  const runs = effective(panes, fallback);
+  const words = panes.map((p, i) =>
+    p.provider === "shell" ? "Shell" : modelWord(runs[i].model, p.provider),
+  );
+  const total = new Map(),
+    seen = new Map();
+  for (const w of words) total.set(w, (total.get(w) || 0) + 1);
+  return panes.map((p, i) => {
+    const w = words[i];
+    const n =
+      total.get(w) > 1
+        ? (seen.set(w, (seen.get(w) || 0) + 1), seen.get(w))
+        : "";
+    const level = p.provider === "shell" ? "" : levelLetter(runs[i].effort);
+    return level ? w + " - " + level + n : w + (n ? " " + n : "");
+  });
 }
 
 // Renames panes in place; returns true when anything changed.
@@ -105,4 +137,12 @@ function apply(panes, fallback) {
   return changed;
 }
 
-module.exports = { names, apply, defaults, modelWord, levelLetter, LEVELS };
+module.exports = {
+  names,
+  apply,
+  defaults,
+  effective,
+  modelWord,
+  levelLetter,
+  LEVELS,
+};

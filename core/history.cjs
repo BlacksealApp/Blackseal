@@ -250,7 +250,7 @@ function catalog(state, jobs, sender, d = dirs()) {
       [
         state.cwd,
         state.organization,
-    state.brainRoot,
+        state.brainRoot,
         ...state.panes.map((p, i) => jobs.get(i)?.cwd || p.cwd),
         ...(state.projects || []),
       ].filter(Boolean),
@@ -356,4 +356,16 @@ function read(state, jobs, sender, args, d) {
   };
 }
 
-module.exports = { list, read, parseClaude, parseCodex, slug };
+module.exports = {
+  list,
+  read,
+  parseClaude,
+  parseCodex,
+  slug,
+  dirs,
+  lines,
+  candidates,
+  liveSession,
+  clean,
+  NOISE,
+};

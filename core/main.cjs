@@ -161,7 +161,7 @@ function snapshot() {
     access,
     stats,
     update: updating,
-    defaults: naming.defaults(),
+    effective: naming.effective(state.panes),
     build: installedBuild && {
       commit: installedBuild.commit,
       builtAt: installedBuild.builtAt,
@@ -447,6 +447,37 @@ const limitsLog = trends.limitLog(path.join(data, "limit-history.json"));
 let scan,
   scanned = 0;
 const chats = new Map();
+// Sessions the chat desk was shown, and may therefore resume.
+const resumable = new Set();
+const history = require("./history.cjs");
+const replay = require("./replay.cjs");
+// Remember which agent ran a CLI session, so its chat can bring that work back.
+function own(i, provider, id, cwd) {
+  const p = state.panes[i];
+  if (!p || typeof id !== "string") return;
+  state.sessions ??= {};
+  state.lastSession ??= {};
+  if (state.lastSession[i]?.id === id && state.sessions[id]?.number === i + 1)
+    return;
+  state.sessions[id] = { agent: p.name, number: i + 1, provider };
+  state.lastSession[i] = { id, provider, cwd };
+  save();
+}
+function chatHistory(i) {
+  const p = state.panes[i];
+  if (!p || p.provider === "shell") return null;
+  const cwd = workspace.workingDirectory(state, p);
+  const found = replay.load({
+    state,
+    jobs,
+    i,
+    provider: p.provider,
+    cwd,
+    model: p.model || naming.defaults()[p.provider]?.model,
+  });
+  if (found) resumable.add(found.id);
+  return found;
+}
 function stopAdvisors() {
   for (const j of jobs.values()) if (j.advisor) j.term.kill();
 }
@@ -486,6 +517,8 @@ function chat(i, x) {
     c = null;
   }
   if (x.fresh) chats.delete(identity);
+  if (typeof x.resume === "string" && resumable.has(x.resume) && !x.fresh)
+    if (!chats.has(identity)) chats.set(identity, x.resume);
   if (!c) c = openSession(i, p, cwd, identity, launchKey, x.fast === true);
   clearTimeout(c.idle);
   const result = c.session.send({ text: x.text, images: x.images });
@@ -577,7 +610,10 @@ function openSession(i, p, cwd, identity, launchKey, fast) {
     fast,
     notify(kind, value) {
       if (sessions.get(i) !== c) return;
-      if (kind === "session") return chats.set(identity, value);
+      if (kind === "session") {
+        chats.set(identity, value);
+        return own(i, p.provider, value, cwd);
+      }
       if (kind === "turn") return;
       if (kind === "done") {
         if (jobs.get(i)?.session === c) jobs.delete(i);
@@ -674,10 +710,24 @@ function start(i, cols, rows) {
   });
   const job = { term, key, cfg, cwd, provider: p.provider };
   jobs.set(i, job);
+  if (p.provider !== "shell") {
+    // Note which session the terminal runs, so the agent's chat can show it later.
+    const look = () => {
+      if (jobs.get(i) !== job) return clearInterval(job.watch);
+      const s = history.liveSession(job, history.dirs());
+      if (s) own(i, s.provider, s.id, cwd);
+    };
+    job.first = setTimeout(look, 6000);
+    job.watch = setInterval(look, 60000);
+    job.first.unref?.();
+    job.watch.unref?.();
+  }
   term.onData((chunk) => emit("output", { i, chunk }));
   term.onExit(({ exitCode }) => {
     fs.rmSync(ticket, { force: true });
     fs.rmSync(cfg, { force: true });
+    clearTimeout(job.first);
+    clearInterval(job.watch);
     if (jobs.get(i) !== job) return;
     jobs.delete(i);
     if (access?.scope !== "organization" && access?.index === i) revoke();
@@ -953,6 +1003,8 @@ async function handle(e, op, x = {}) {
         );
       return chat(i, x);
     }
+    case "chatHistory":
+      return chatHistory(i);
     case "chatAnswer":
       if (typeof x.id !== "string" && typeof x.id !== "number")
         throw Error("Unknown prompt.");

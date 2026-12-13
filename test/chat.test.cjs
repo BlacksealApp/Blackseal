@@ -607,34 +607,36 @@ test("a session that dies mid-turn reports why and ends the turn", async () => {
   ]);
 });
 
-test("agents are named after their model and thinking level, numbered when they match", () => {
+test("agents are named after their model and level, numbered only when a model repeats", () => {
   const d = {
     codex: { model: "gpt-6.1-sol", effort: "medium" },
-    claude: { model: "opus[1m]" },
+    claude: { model: "opus[1m]", perModel: { "claude-opus-5-5": "medium" } },
   };
   assert.deepEqual(
     names.names(
       [
         { provider: "codex", model: "gpt-6.3-astra", effort: "high" },
         { provider: "codex", model: "", effort: "" },
-        { provider: "codex", model: "gpt-6.2-sol" },
+        { provider: "codex", model: "gpt-6.2-sol", effort: "high" },
         { provider: "claude", model: "claude-fable-5-2[1m]", effort: "max" },
-        { provider: "claude", effort: "low" },
+        { provider: "claude" },
+        { provider: "claude", model: "sonnet" },
         { provider: "shell" },
       ],
       d,
     ),
     [
-      "Astra - H1",
+      "Astra - H",
       "Sol - M1",
-      "Sol - M2",
-      "Fable - Mx1",
-      "Opus - L1",
-      "Shell1",
+      "Sol - H2",
+      "Fable - Mx",
+      "Opus - M",
+      "Sonnet",
+      "Shell",
     ],
   );
   const panes = [{ provider: "codex", name: "Atlas" }];
   assert.equal(names.apply(panes, d), true);
-  assert.equal(panes[0].name, "Sol - M1");
+  assert.equal(panes[0].name, "Sol - M");
   assert.equal(names.apply(panes, d), false);
 });

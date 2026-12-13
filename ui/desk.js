@@ -116,7 +116,7 @@ function build() {
       openPage("pane:" + i);
     };
     slot.empty.innerHTML =
-      '<button data-act="start:' +
+      '<button data-act="open:' +
       i +
       '">' +
       sigil(i) +
@@ -149,6 +149,7 @@ function build() {
     });
     slot.chat = chatPane.mount(el, i, {
       send: (x) => api.action("chat", x),
+      history: (i) => api.action("chatHistory", { i }),
       answer: (i, id, allow) => act("chatAnswer", { i, id, allow }),
       voice: (op) => act(op, { i }),
       stop: (i) => act("stop", { i }),
@@ -333,10 +334,15 @@ function display(index) {
 function zoom(i) {
   display(focus === i ? -1 : i);
 }
+// Agents open in chat; shells, and agents whose terminal is running, open the terminal.
 async function enter(i) {
   display(i);
   const s = slots[i];
-  if (!s.writing && !state.running.includes(i)) await launch(i);
+  if (s.writing || state.running.includes(i)) return;
+  if (state.panes[i].provider === "shell") return launch(i);
+  s.writing = true;
+  render();
+  focusInput(i);
 }
 function render() {
   $("#folder span").textContent =
@@ -392,7 +398,7 @@ function render() {
         project,
         state.models[p.provider] || [],
         focus === i,
-        state.defaults?.[p.provider],
+        state.effective?.[i],
       );
       if (!grid.hidden && !s.el.hidden) s.chat.seen();
     }
@@ -411,7 +417,8 @@ function render() {
     status.title = "Focus prompt";
     s.el.classList.toggle("asking", live && !!s.ask);
     s.empty.querySelector("span").textContent = p.name;
-    s.empty.querySelector("button").title = "Start " + detail;
+    s.empty.querySelector("button").title =
+      (p.provider === "shell" ? "Start " : "Chat with ") + detail;
     s.head.querySelector(".expand").hidden = focus === i;
     s.head.querySelector(".mic").hidden = writing;
   });
@@ -939,6 +946,11 @@ async function dispatch(key) {
       }
       return;
     }
+    case "open":
+      if (state.panes[i].provider === "shell") return launch(i);
+      slots[i].writing = true;
+      render();
+      return focusInput(i);
     case "start":
       return launch(i);
     case "history": {
