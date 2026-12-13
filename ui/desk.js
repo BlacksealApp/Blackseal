@@ -1186,7 +1186,7 @@ api.listen((kind, v) => {
   }
 });
 // Clicking the name Blackseal, in the header or on the launcher, runs a sweep
-// through it and through the background fields.
+// through it.
 document.addEventListener("click", (e) => {
   if (!e.target.closest?.(".wordmark, #directory h1")) return;
   setTimeout(() => {
@@ -1194,7 +1194,6 @@ document.addEventListener("click", (e) => {
       ? $("#directory h1")
       : $(".wordmark");
     glyph.sweep(name);
-    glyph.pulse();
   });
 });
 act("read").then((v) => {
@@ -1203,12 +1202,6 @@ act("read").then((v) => {
   render();
   document.fonts.ready.then(() => {
     slots.forEach((_, i) => fit(i));
-    // Background glyph fields sit behind the launcher and behind empty panes,
-    // never under their content.
-    glyph.field($("#start"), { avoid: "#directory", pad: 40 });
-    slots.forEach((s) =>
-      glyph.field(s.empty, { avoid: "button", pad: 26, every: 16000 }),
-    );
     // Launch: the wordmark sweeps in once the display font is ready.
     setTimeout(() => {
       glyph.sweep($("#directory h1"));
@@ -1216,7 +1209,6 @@ act("read").then((v) => {
         wordmarkShown = true;
         glyph.sweep($(".wordmark"));
       }
-      glyph.pulse();
     }, 350);
   });
 });

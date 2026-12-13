@@ -303,14 +303,8 @@
         .join("\n");
     function show() {
       log.replaceChildren();
-      if (!thread.items.length) {
+      if (!thread.items.length)
         log.innerHTML = `<div class="ch-empty" aria-hidden="true">${sigil(i)}</div>`;
-        // Stops by itself once the first message removes the empty state.
-        glyph.field(log.querySelector(".ch-empty"), {
-          avoid: ".sigil",
-          pad: 60,
-        });
-      }
       for (const e of thread.items) {
         e.el = null;
         draw(e);
