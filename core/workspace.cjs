@@ -47,6 +47,9 @@ function initialize(state, organization) {
   return state.brainRoot;
 }
 function workingDirectory(state, pane) {
+  // An agent in its own git worktree works there (core/worktree.cjs).
+  if (pane.worktree?.path && fs.existsSync(pane.worktree.path))
+    return fs.realpathSync(pane.worktree.path);
   return fs.realpathSync(
     pane.cwd ||
       (state.focusProject && state.cwd && state.cwd !== state.organization

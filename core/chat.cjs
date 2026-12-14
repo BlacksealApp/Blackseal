@@ -475,6 +475,16 @@ function openClaude(o, launch) {
     });
     s.forceAfter(8000);
   };
+  // Plan mode is Claude's "plan" permission mode; off returns to the launch mode.
+  const launchMode = o.args.includes("--permission-mode")
+    ? o.args[o.args.indexOf("--permission-mode") + 1]
+    : "auto";
+  s.setPlan = (on) =>
+    write({
+      type: "control_request",
+      request_id: "mode-" + ++n,
+      request: { subtype: "set_permission_mode", mode: on ? "plan" : launchMode },
+    });
   s.answer = (id, allow) => {
     const r = asks.get(id);
     if (!r) return;
@@ -826,6 +836,11 @@ function openCodex(o, launch) {
         const u = p.tokenUsage || {};
         return s.emit("usage", {
           used: u.last?.totalTokens ?? null,
+          // Uncached input plus output for this response, as for Claude.
+          fresh:
+            (u.last?.inputTokens || 0) -
+            (u.last?.cachedInputTokens || 0) +
+            (u.last?.outputTokens || 0),
           window: u.modelContextWindow ?? null,
         });
       }
@@ -854,6 +869,11 @@ function openCodex(o, launch) {
       }
     }
   }
+  let plan = null,
+    actual = model || o.model || null;
+  s.setPlan = (on) => {
+    plan = !!on;
+  };
   const ready = (async () => {
     await call("initialize", {
       clientInfo: { name: "blackseal", title: "Blackseal", version: "0.4.0" },
@@ -876,7 +896,10 @@ function openCodex(o, launch) {
       : await call("thread/start", params);
     thread = r.thread?.id;
     if (thread) s.emit("session", thread);
-    if (r.model) s.emit("model", r.model);
+    if (r.model) {
+      actual = r.model;
+      s.emit("model", r.model);
+    }
   })();
   ready.catch(() => {});
   function startTurn(input) {
@@ -888,6 +911,19 @@ function openCodex(o, launch) {
           input,
           ...(o.effort ? { effort: o.effort } : {}),
           ...(o.fast ? { serviceTier: "fast" } : {}),
+          // Codex plan mode is a collaboration mode, sent with every turn once used.
+          ...(plan !== null && actual
+            ? {
+                collaborationMode: {
+                  mode: plan ? "plan" : "default",
+                  settings: {
+                    model: actual,
+                    reasoning_effort: o.effort || null,
+                    developer_instructions: null,
+                  },
+                },
+              }
+            : {}),
           summary: "auto",
         }),
       )

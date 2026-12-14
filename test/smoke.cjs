@@ -109,7 +109,7 @@ app
       4,
     );
     await js(
-      "openPage('servers');openPage('mail');openPage('usage');openPage('control');close()",
+      "openPage('servers');openPage('mail');openPage('team');openPage('questions');openPage('task');openPage('preview:0');openPage('edit:0');openPage('usage');openPage('control');close()",
     );
     await js(
       "openPage('projects'); openPage('edit:1'); $('#provider').value='claude'; $('#provider').onchange(); $('#model').value='opus'; $('#model').onchange()",
@@ -213,7 +213,7 @@ app
       chipLabel: "Pasted · 12 lines",
       sentSecond: true,
       rows: ["user", "user", "think", "tool", "assistant"],
-      thought: "✻ thought for 2s ▸",
+      thought: "thought for 2s ▸",
       tool: "● Bash npm test · 1 line",
       reply: "<p><b>Done</b></p>",
       answers: [["p1", true]],

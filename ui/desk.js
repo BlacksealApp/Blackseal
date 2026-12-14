@@ -149,6 +149,8 @@ function build() {
     });
     slot.chat = chatPane.mount(el, i, {
       send: (x) => api.action("chat", x),
+      escStops: () => state.escStops === true,
+      plan: (i, on) => api.action("chatPlan", { i, on }),
       history: (i) => api.action("chatHistory", { i }),
       follow: (i, id) => api.action("chatFollow", { i, id }),
       answer: (i, id, allow) => act("chatAnswer", { i, id, allow }),
@@ -357,8 +359,143 @@ async function enter(i) {
   s.chat.opened?.();
 }
 let shownPlace = null;
+// "now", "12m", "3h", then a date. The full time is in the title.
+function ago(at) {
+  const sec = (Date.now() - at) / 1000;
+  if (sec < 60) return "now";
+  if (sec < 3600) return Math.floor(sec / 60) + "m";
+  if (sec < 86400) return Math.floor(sec / 3600) + "h";
+  return new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+// Quick Look thumbnails for delivered files, fetched once per file and size.
+const thumbCache = new Map();
+function fillThumbs() {
+  for (const el of drawer.querySelectorAll("[data-thumb]")) {
+    const k = el.dataset.thumb,
+      [id, n, size] = k.split(":");
+    if (!thumbCache.has(k))
+      thumbCache.set(
+        k,
+        api
+          .action("thumb", { id, n: Number(n), size: Number(size) })
+          .catch(() => null),
+      );
+    thumbCache.get(k).then((r) => {
+      if (!el.isConnected) return;
+      if (r?.missing) {
+        el.classList.add("missing");
+        el.title = "File moved or deleted";
+      } else if (r?.url) el.innerHTML = '<img alt="" src="' + r.url + '">';
+    });
+  }
+}
+// Agents sharing a repo each work on their own branch and folder; merging rebases,
+// runs the project's check, and fast-forwards the base (core/worktree.cjs).
+async function worktreeCard(i) {
+  const p = state.panes[i],
+    w = p.worktree,
+    running = state.running.includes(i);
+  let st = null;
+  if (w) st = await api.action("worktreeStatus", { i }).catch(() => null);
+  const card = $("#wtCard");
+  if (!card) return;
+  card.innerHTML = w
+    ? "<strong>Own worktree</strong><p class=\"micro\">" +
+      esc(w.branch) +
+      " off " +
+      esc(w.base) +
+      (st && !st.error
+        ? " · " + st.ahead + " ahead · " + st.behind + " behind" + (st.dirty ? " · " + st.dirty + " uncommitted" : "")
+        : "") +
+      '</p><label for="wtCheck">Check before merging</label><input id="wtCheck" placeholder="npm test" value="' +
+      esc(state.checks?.[w.repo] || "") +
+      '"><button class="primary" data-act="worktreeMerge:' +
+      i +
+      '">Merge into ' +
+      esc(w.base) +
+      '</button><button data-act="worktreeOff:' +
+      i +
+      '"' +
+      (running ? " disabled" : "") +
+      ">Leave worktree</button>"
+    : '<strong>Own worktree</strong><p class="micro">Work on a separate branch in its own folder, so agents sharing a git repo never edit the same files at once.</p><button data-act="worktreeOn:' +
+      i +
+      '"' +
+      (running ? " disabled" : "") +
+      ">Use own worktree</button>";
+  const check = $("#wtCheck");
+  if (check)
+    check.onchange = () => act("worktreeCheck", { i, command: check.value });
+}
+function showRouted(r) {
+  const name = state.panes[r.to]?.name || "Agent " + (r.to + 1);
+  $("#routed").innerHTML =
+    '<div class="card"><p>Sent to <b>' +
+    esc(name) +
+    "</b>" +
+    (r.reason ? " · " + esc(r.reason) : "") +
+    (r.delivery ? '</p><p class="micro">' + esc(r.delivery) : '</p><p class="micro">Not woken: open its chat or check Settings → Team wakes') +
+    '</p><div class="tabs">' +
+    state.panes
+      .map((q, k) =>
+        k !== r.to && ["claude", "codex"].includes(q.provider)
+          ? '<button class="outline" data-act="reassign:' +
+            r.id +
+            ":" +
+            k +
+            '">Move to ' +
+            esc(q.name) +
+            "</button>"
+          : "",
+      )
+      .join("") +
+    "</div></div>";
+}
+let previewItems = [];
+function showPreviews(v) {
+  previewItems = v.items;
+  $("#previewWhere").textContent = v.cwd;
+  $("#previews").innerHTML = v.items.length
+    ? v.items
+        .map(
+          (it, n) =>
+            '<button class="preview" data-act="previewOpen:' +
+            v.i +
+            ":" +
+            n +
+            '" title="' +
+            esc(it.path) +
+            '"><span class="thumb">' +
+            (it.url ? '<img alt="" src="' + it.url + '">' : icon("file")) +
+            '</span><span class="micro">' +
+            esc(it.name) +
+            " · " +
+            ago(it.at) +
+            "</span></button>",
+        )
+        .join("")
+    : "<p>Nothing to preview yet. Images, PDFs and HTML pages the agent writes appear here as it works.</p>";
+  paint();
+}
+function stopPreview() {
+  if (!page.startsWith("preview:")) return;
+  api.action("preview", { i: Number(page.split(":")[1]), on: false }).catch(() => {});
+}
+const openQuestions = () =>
+  state.mail.filter((m) => m.kind === "question" && !m.answer);
 function teamStatus(m) {
   if (m.needsTurn) return "Needs a full turn";
+  if (m.kind === "task")
+    return m.reassigned
+      ? "Task · reassigned"
+      : m.answered
+        ? "Task · done"
+        : m.agentRead
+          ? "Task · working"
+          : m.held
+            ? "Task · waiting · " + m.held
+            : "Task · queued";
+  if (m.kind === "result") return "Result" + (m.agentRead ? " · read" : "");
   if (m.agentRead) return m.auto ? "Read · automatic reply" : "Read by agent";
   return m.held ? "Waiting · " + m.held : "Awaiting agent";
 }
@@ -373,9 +510,9 @@ function render() {
   shownPlace = place;
   $("#folder").title =
     (state.focusProject ? state.cwd : state.brainRoot) + " · Choose folder";
-  const unread = state.mail.filter(
-    (m) => !m.read && !Number.isInteger(m.to),
-  ).length;
+  const unread =
+    state.mail.filter((m) => !m.read && m.to == null).length +
+    openQuestions().length;
   $("#inbox").classList.toggle("unread", !!unread);
   $("#inbox").title = "Inbox · ⌘I" + (unread ? " · " + unread + " unread" : "");
   $("#inbox").setAttribute(
@@ -454,6 +591,7 @@ function render() {
 function close() {
   if (dirtyNote && !confirm("Discard unsaved note edits?")) return false;
   dirtyNote = false;
+  stopPreview();
   page = "";
   drawer.hidden = true;
   $("#backdrop").hidden = true;
@@ -508,6 +646,7 @@ function choose(o, values) {
     .join("");
 }
 function openPage(key) {
+  if (page !== key) stopPreview();
   if (key === "projects") {
     page = key;
     return projectPanel();
@@ -530,7 +669,26 @@ function openPage(key) {
         i +
         '">Choose folder…</button><button data-act="agentShared:' +
         i +
-        '">Use shared folder</button></div><input id="alias" type="hidden" value="' +
+        '">Use shared folder</button></div>' +
+        '<div class="card" id="wtCard"><strong>Own worktree</strong><p class="micro">Checking…</p></div>' +
+        '<div class="card"><strong>Tier</strong><p class="micro">Who it may delegate to: lower tiers always, same or higher only if allowed in Settings.</p><select id="tier"><option value="">Auto (' +
+        (state.tiers?.[i] ?? "?") +
+        ")</option>" +
+        [1, 2, 3]
+          .map(
+            (t) =>
+              '<option value="' +
+              t +
+              '"' +
+              (p.tier === t ? " selected" : "") +
+              ">" +
+              t +
+              " · " +
+              ["small", "mid", "large"][t - 1] +
+              "</option>",
+          )
+          .join("") +
+        '</select></div><input id="alias" type="hidden" value="' +
         esc(p.name) +
         '"><label>Provider</label><select id="provider">' +
         choose(p.provider, Object.entries(label)) +
@@ -540,6 +698,9 @@ function openPage(key) {
         (state.running.includes(i) ? "disabled" : "") +
         '>Save agent</button><button class="outline full" data-act="servers">Manage MCP servers</button>',
     );
+    $("#tier").onchange = () =>
+      act("tier", { i, tier: Number($("#tier").value) || null });
+    worktreeCard(i);
     const provider = $("#provider"),
       model = $("#model"),
       effort = $("#effort");
@@ -678,6 +839,11 @@ function openPage(key) {
     fields();
   } else if (name === "mail" || name === "team") {
     const teamInbox = name === "team";
+    // Deliveries have no recipient; team mail goes to an agent; questions to the user.
+    const list = state.mail.filter((m) =>
+      teamInbox ? Number.isInteger(m.to) : m.to == null,
+    );
+    const open = openQuestions().length;
     const route = (m) =>
       m.from +
       (Number.isInteger(m.to)
@@ -686,22 +852,26 @@ function openPage(key) {
     sheet(
       teamInbox ? "Team Inbox" : "Mailroom",
       teamInbox ? "messages-square" : "inbox",
-      (teamInbox
-        ? "<p>Messages between agents. Your unread dots are separate from whether the receiving agent has read a message. New messages stay in memory until quit.</p>"
-        : "<p>New deliveries stay in memory until quit. Files link to the originals. Ask your agent to use Blackseal deliver.</p>") +
-        '<input id="query" style="margin-top:16px" placeholder="Search ' +
-        (teamInbox ? "team messages" : "deliveries") +
-        '"><div id="letters"></div>',
+      (list.length > 6
+        ? '<input id="query" placeholder="Search ' +
+          (teamInbox ? "messages" : "deliveries") +
+          '">'
+        : "") +
+        (open && !teamInbox
+          ? '<button class="banner" data-act="questions">' +
+            icon("circle-help") +
+            open +
+            (open === 1 ? " question" : " questions") +
+            " waiting for you</button>"
+          : "") +
+        '<div id="letters"></div>',
     );
     const letters = () => {
+      const q = ($("#query")?.value || "").toLowerCase();
       $("#letters").innerHTML =
-        state.mail
-          .filter((m) => teamInbox === Number.isInteger(m.to))
+        list
           .filter((m) =>
-            [m.title, m.body, route(m)]
-              .join(" ")
-              .toLowerCase()
-              .includes($("#query").value.toLowerCase()),
+            [m.title, m.body, route(m)].join(" ").toLowerCase().includes(q),
           )
           .map(
             (m) =>
@@ -711,30 +881,36 @@ function openPage(key) {
               esc(m.title + (!m.read ? " · Unread" : "")) +
               '" data-act="letter:' +
               m.id +
-              '"><div class="row"><span class="micro">' +
-              esc(route(m)) +
-              " · " +
-              new Date(m.at).toLocaleString() +
-              "</span>" +
+              '">' +
               (teamInbox
-                ? '<span class="badge">' + esc(teamStatus(m)) + "</span>"
-                : "") +
-              (m.files.length ? icon("paperclip") : "") +
-              "</div><h3>" +
+                ? ""
+                : '<span class="letterThumb"' +
+                  (m.files.length ? ' data-thumb="' + m.id + ':0:96"' : "") +
+                  ">" +
+                  icon(m.files.length ? "file" : "mail") +
+                  "</span>") +
+              '<span class="letterText"><span class="letterTop"><b>' +
               esc(m.title) +
-              "</h3><p>" +
-              esc(m.body) +
-              "</p></button>",
+              '</b><span class="micro" title="' +
+              esc(new Date(m.at).toLocaleString()) +
+              '">' +
+              ago(m.at) +
+              '</span></span><span class="micro">' +
+              esc(route(m)) +
+              (m.files.length > 1 ? " · " + m.files.length + " files" : "") +
+              (teamInbox ? " · " + esc(teamStatus(m)) : "") +
+              "</span></span></button>",
           )
           .join("") ||
         '<div class="emptyMail">' +
-          icon("mail-open") +
+          icon(teamInbox ? "messages-square" : "inbox") +
           (teamInbox
-            ? "<h2>No team messages found</h2><p>Messages sent between agents appear here.</p></div>"
-            : "<h2>No deliveries here</h2><p>Ask an agent to deliver a file to the Blackseal mailroom.</p></div>");
+            ? "<h2>No team messages</h2><p>Messages between agents land here.</p></div>"
+            : "<h2>No deliveries yet</h2><p>Ask an agent to use Blackseal deliver. Deliveries stay until you remove them.</p></div>");
       paint();
+      fillThumbs();
     };
-    $("#query").oninput = letters;
+    if ($("#query")) $("#query").oninput = letters;
     letters();
   } else if (name === "letter") {
     const m = state.mail.find((m) => m.id === id);
@@ -743,11 +919,13 @@ function openPage(key) {
     sheet(
       teamMessage ? "Team Message" : "Delivery",
       "mail-open",
-      '<button data-act="' +
+      '<button class="back" data-act="' +
         (teamMessage ? "team" : "mail") +
         '">← ' +
         (teamMessage ? "Team Inbox" : "Mailroom") +
-        '</button><div class="section"><span class="micro">' +
+        '</button><div class="section"><span class="micro" title="' +
+        esc(m.cwd + " · " + new Date(m.at).toLocaleString()) +
+        '">' +
         esc(m.from) +
         (teamMessage
           ? " → " +
@@ -756,7 +934,9 @@ function openPage(key) {
             esc(teamStatus(m))
           : "") +
         " · " +
-        new Date(m.at).toLocaleString() +
+        ago(m.at) +
+        " · " +
+        esc(String(m.cwd || "").split("/").pop()) +
         "</span>" +
         btn("copy:" + id, "Copy message", "copy") +
         "</div><h3>" +
@@ -764,26 +944,123 @@ function openPage(key) {
         '</h3><div class="message">' +
         esc(m.body) +
         "</div>" +
-        m.files
+        (m.files.length
+          ? '<div class="deliverables">' +
+            m.files
+              .map(
+                (f, n) =>
+                  '<div class="deliverable"><button class="thumbOpen" title="Open" data-act="open:' +
+                  id +
+                  ":" +
+                  n +
+                  '"><span class="thumb" data-thumb="' +
+                  id +
+                  ":" +
+                  n +
+                  ':320">' +
+                  icon("file") +
+                  '</span></button><div class="row"><span class="fileName" title="' +
+                  esc(f) +
+                  '">' +
+                  esc(f.split("/").pop().replace(/^\d+-/, "")) +
+                  "</span>" +
+                  btn("file:" + id + ":" + n, "Show in Finder", "folder-open") +
+                  "</div></div>",
+              )
+              .join("") +
+            "</div>"
+          : "") +
+        '<button class="quiet danger" data-act="archive:' +
+        id +
+        '">Remove</button>',
+    );
+    fillThumbs();
+    if (!m.read) act("seen", { id });
+  } else if (name === "questions") {
+    const qs = state.mail.filter((m) => m.kind === "question");
+    sheet(
+      "Questions",
+      "circle-help",
+      qs
+        .sort((a, b) => !!a.answer - !!b.answer || b.blocking - a.blocking || b.at - a.at)
+        .map(
+          (q) =>
+            '<div class="question' +
+            (q.answer ? " answered" : "") +
+            '"><div class="row"><span class="micro">' +
+            esc(q.from) +
+            " · " +
+            ago(q.at) +
+            "</span>" +
+            (q.blocking && !q.answer ? '<span class="badge">Blocking</span>' : "") +
+            '</div><div class="message">' +
+            esc(q.body) +
+            "</div>" +
+            (q.answer
+              ? '<p class="micro">Answered: ' + esc(q.answer) + "</p>"
+              : '<div class="options">' +
+                q.options
+                  .map(
+                    (o, n) =>
+                      '<button class="outline" data-act="answer:' +
+                      q.id +
+                      ":" +
+                      n +
+                      '">' +
+                      esc(o) +
+                      "</button>",
+                  )
+                  .join("") +
+                '</div><div class="row"><input id="a-' +
+                q.id +
+                '" placeholder="Answer ' +
+                esc(q.from) +
+                '"><button class="primary" data-act="answer:' +
+                q.id +
+                '">Send</button></div>') +
+            "</div>",
+        )
+        .join("") ||
+        '<div class="emptyMail">' +
+          icon("circle-help") +
+          "<h2>No questions</h2><p>When an agent needs you, its question appears here.</p></div>",
+    );
+  } else if (name === "task") {
+    sheet(
+      "New task",
+      "send",
+      '<textarea id="taskText" rows="6" placeholder="Describe the work. Blackseal picks the agent."></textarea><div class="row"><select id="taskTo"><option value="">Pick for me</option>' +
+        state.panes
+          .map((q, k) =>
+            ["claude", "codex"].includes(q.provider)
+              ? '<option value="' + k + '">' + esc(q.name) + "</option>"
+              : "",
+          )
+          .join("") +
+        '</select><button class="primary" data-act="route">Send</button></div><div id="routed"></div>',
+    );
+    $("#taskText").focus();
+  } else if (name === "preview") {
+    sheet(
+      "Live preview",
+      "eye",
+      '<div class="tabs">' +
+        state.panes
           .map(
-            (f, n) =>
-              '<button class="file outline full" data-act="file:' +
-              id +
-              ":" +
-              n +
+            (q, k) =>
+              '<button class="' +
+              (k === i ? "primary" : "outline") +
+              '" data-act="preview:' +
+              k +
               '">' +
-              icon("folder-open") +
-              esc(f.split("/").pop().replace(/^\d+-/, "")) +
+              esc(q.name) +
               "</button>",
           )
           .join("") +
-        "<p>" +
-        esc(m.cwd) +
-        '</p><button class="full danger" data-act="archive:' +
-        id +
-        '">Remove from inbox</button>',
+        '</div><p class="micro" id="previewWhere"></p><div id="previews" class="previews"><p>Looking for images, PDFs and pages…</p></div>',
     );
-    if (!m.read) act("seen", { id });
+    previewItems = [];
+    api.action("preview", { i, on: true }).catch(() => {});
   } else if (name === "usage") {
     const t = state.stats;
     if (!t)
@@ -880,7 +1157,9 @@ function openPage(key) {
       "Workspace settings",
       "settings-2",
       `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
-        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone.</p><button data-act="autoWake">${state.autoWake === false ? "Enable team wakes" : "Disable team wakes"}</button></div>` +
+        `<div class="card"><h3>Delegation</h3><p>Agents may always hand work to a lower tier. Allow handing work to the same tier or a higher one here. Tiers: ${state.panes.map((q, k) => esc(q.name) + " " + (state.tiers?.[k] ?? "?")).join(" · ")}. Change an agent's tier in its settings.</p><button data-act="delegateSame">${state.delegateSame ? "Stop same-tier delegation" : "Allow same-tier delegation"}</button><button data-act="delegateUp">${state.delegateUp ? "Stop delegating upward" : "Allow delegating upward"}</button></div>` +
+        `<div class="card"><h3>Esc key</h3><p>Esc closes menus, sheets and expanded panes. It can also stop the agent's reply, as in the CLI.</p><button data-act="escStops">${state.escStops ? "Esc closes only" : "Esc also stops replies"}</button></div>` +
+        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude or Codex agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone.</p><button data-act="autoWake">${state.autoWake === false ? "Enable team wakes" : "Disable team wakes"}</button></div>` +
         `<div class="card"><h3>Consultations</h3><p>Agent 1 can ask agents 2 and 3 for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
         '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
@@ -945,6 +1224,13 @@ function openPage(key) {
               state.mail.filter((m) => Number.isInteger(m.to) && !m.read)
                 .length + " unread",
             ],
+            ["task", "New task", "auto-delegate"],
+            [
+              "questions",
+              "Questions",
+              openQuestions().length + " open",
+            ],
+            ["preview:" + (selected ?? 0), "Live preview"],
             ["usage", "Usage"],
             ["servers", "MCP servers"],
             ["control", "Mac control"],
@@ -974,6 +1260,64 @@ async function dispatch(key) {
     i = Number(id),
     s = state.servers[i];
   switch (o) {
+    case "open":
+      return act("openFile", { id, n: Number(k) });
+    case "answer": {
+      const q = state.mail.find((m) => m.id === id);
+      const text = k !== undefined ? q?.options[Number(k)] : $("#a-" + id)?.value;
+      if (!text?.trim()) return toast("Write an answer first.");
+      await act("answer", { id, text });
+      return openPage("questions");
+    }
+    case "route": {
+      const text = $("#taskText").value;
+      if (!text.trim()) return toast("Describe the task first.");
+      const to = $("#taskTo").value;
+      $("#routed").innerHTML = '<p class="micro">Picking an agent…</p>';
+      try {
+        const r = await api.action("route", {
+          text,
+          ...(to !== "" ? { to: Number(to) } : {}),
+        });
+        showRouted(r);
+        $("#taskText").value = "";
+      } catch (e) {
+        $("#routed").innerHTML = "";
+        toast(String(e.message || e).replace(/^.*?Error: /, ""));
+      }
+      return;
+    }
+    case "reassign": {
+      try {
+        showRouted(await api.action("reassign", { id, to: Number(k) }));
+      } catch (e) {
+        toast(String(e.message || e).replace(/^.*?Error: /, ""));
+      }
+      return;
+    }
+    case "delegateSame":
+      await act("delegation", { same: !state.delegateSame });
+      return openPage("settings");
+    case "delegateUp":
+      await act("delegation", { up: !state.delegateUp });
+      return openPage("settings");
+    case "worktreeOn":
+    case "worktreeOff":
+    case "worktreeMerge": {
+      try {
+        const r = await api.action(o, { i });
+        if (o === "worktreeMerge")
+          toast("Merged into " + r.base + " at " + r.commit);
+      } catch (e) {
+        toast(String(e.message || e).replace(/^.*?Error: /, ""));
+      }
+      return openPage("edit:" + i);
+    }
+    case "previewOpen":
+      return act("previewOpen", { i, path: previewItems[Number(k)]?.path });
+    case "escStops":
+      await act("escStops", { enabled: !state.escStops });
+      return openPage("settings");
     case "autoWake":
       await act("autoWake", { enabled: state.autoWake === false });
       return openPage("settings");
@@ -1211,8 +1555,22 @@ api.listen((kind, v) => {
   if (kind === "voice" && !slots[v.i]?.chat.voice(v))
     slots[v.i]?.voice.event(v);
   if (kind === "chat") slots[v.i]?.chat.event(v);
-  // A team wake goes to the agent's chat; a closed or terminal pane leaves it unread.
-  if (kind === "wake" && slots[v.i]?.writing) slots[v.i].chat.wake(v);
+  // A team wake goes to the agent's chat, opening it if it hasn't been opened since
+  // launch. A running terminal is never typed into; the message stays unread.
+  if (kind === "wake" && slots[v.i]) {
+    const s = slots[v.i];
+    const terminal =
+      s.starting ||
+      (state.running.includes(v.i) && !state.chatting?.includes(v.i));
+    if (!terminal && state.panes[v.i]?.provider !== "shell") {
+      if (!s.writing) {
+        s.writing = true;
+        render();
+      }
+      s.chat.wake(v);
+    }
+  }
+  if (kind === "preview" && page === "preview:" + v.i) showPreviews(v);
   if (kind === "output") slots[v.i]?.term?.write(v.chunk);
   if (kind === "exit") {
     slots[v.i].ended = true;
@@ -1233,7 +1591,13 @@ api.listen((kind, v) => {
     state.stats = v;
   }
   if (kind === "state" && slots.length) {
+    const known = new Set(state.mail.filter((m) => m.kind === "question").map((m) => m.id));
     state = v;
+    const fresh = openQuestions().filter((q) => !known.has(q.id));
+    if (fresh.length)
+      toast(fresh[0].from + " has a question · ⌘K → Questions");
+    if (fresh.length && page === "questions" && !document.activeElement?.matches?.("input,textarea"))
+      openPage("questions");
     render();
     if (page === "team" || page === "mail") $("#query")?.oninput?.();
     if (page === "control") openPage(page);

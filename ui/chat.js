@@ -213,7 +213,7 @@
  <div class="ch-todos" hidden></div><div class="ch-asks"></div>
  <div class="ch-box">
   <div class="ch-input blank" contenteditable="plaintext-only" role="textbox" aria-multiline="true" spellcheck="true"></div>
-  <div class="ch-bar">${btn("more", "Chat options")}<button type="button" class="ch-model" data-c="model"></button><span class="ch-ctx"></span><span class="ch-space"></span>${btn("attach", "Attach files")}${btn("mic", "Dictate · ⌘⇧D", "ch-mic")}${btn("up", "Send", "ch-send")}</div>
+  <div class="ch-bar">${btn("more", "Chat options")}<button type="button" class="ch-model" data-c="model"></button><span class="ch-mode" hidden title="Plan mode · type /plan to leave">Plan</span><span class="ch-ctx"></span><span class="ch-space"></span>${btn("attach", "Attach files")}${btn("mic", "Dictate · ⌘⇧D", "ch-mic")}${btn("up", "Send", "ch-send")}</div>
   <div class="ch-menu" hidden></div>
  </div>
  <div class="ch-pick" hidden><button type="button" data-c="selCopy">Copy</button><button type="button" data-c="selQuote">Quote</button></div>`;
@@ -809,10 +809,35 @@
       return { body, shown, images };
     }
     // given: a message Blackseal sends on the agent's behalf (a team wake), not the draft.
+    // /plan toggles plan mode for this agent (Claude and Codex); "/plan <text>" turns it
+    // on and sends the text. No button: the label beside the context meter shows it.
+    let planOn = false;
+    async function setPlan(on) {
+      try {
+        const r = await host.plan?.(i, on);
+        planOn = !!r?.plan;
+      } catch (e) {
+        host.note(String(e.message || e));
+      }
+      q(".ch-mode").hidden = !planOn;
+      host.note(planOn ? "Plan mode on" : "Plan mode off");
+    }
     async function submit(given) {
       const list = given ? null : parts();
-      const { body, shown, images } = given || compose(list);
+      let { body, shown, images } = given || compose(list);
       if (!body) return false;
+      const slash = !given && /^\/plan(?:\s+([\s\S]*))?$/.exec(body);
+      if (slash) {
+        if (!slash[1]?.trim()) {
+          input.replaceChildren();
+          thread.draft = [];
+          await setPlan(!planOn);
+          return true;
+        }
+        if (!planOn) await setPlan(true);
+        body = slash[1].trim();
+        shown = shown.replace(/^\/plan\s+/, "");
+      }
       const t = thread;
       const steer = active === t;
       if (active && active !== t) {
@@ -874,7 +899,7 @@
     // A team message for this agent: it goes into the open conversation, after that
     // conversation's earlier session has been restored, so the agent keeps its context.
     async function wake({ id, text, shown }) {
-      if (!p || p.provider !== "claude") return false;
+      if (!p || !["claude", "codex"].includes(p.provider)) return false;
       await conversations.get(ctx.key)?.ready;
       return submit({ body: text, shown, images: [], wake: id });
     }
@@ -1436,7 +1461,8 @@
         else if (!menu.hidden) menu.hidden = true;
         else if (!pick.hidden) pick.hidden = true;
         else if (dictating) cancelVoice();
-        else if (active && active === thread) host.stop(i);
+        // Stopping the reply on Esc is opt-in (Settings); by default Esc only closes things.
+        else if (active && active === thread && host.escStops?.()) host.stop(i);
         else return false;
         return true;
       },
