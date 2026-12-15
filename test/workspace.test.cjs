@@ -79,10 +79,20 @@ test("per-pane selections produce a strict private Claude config and Codex overr
   fs.rmSync(dir, { recursive: true });
 });
 test("stdio companion exposes team messaging, delivery and direct accessibility", () => {
-  const raw = cp.execFileSync(process.execPath, ["core/bridge.cjs"], {
-    input: '{"id":1,"jsonrpc":"2.0","method":"tools/list"}\n',
-  });
-  const tools = JSON.parse(raw).result.tools;
+  const list = (env) =>
+    JSON.parse(
+      cp.execFileSync(process.execPath, ["core/bridge.cjs"], {
+        input: '{"id":1,"jsonrpc":"2.0","method":"tools/list"}\n',
+        env: { ...process.env, BLACKSEAL_TICKET: "", ...env },
+      }),
+    ).result.tools;
+  // Outside Blackseal (no launch ticket) the bridge offers nothing.
+  assert.deepEqual(list({}), []);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "seal-test-")),
+    ticket = path.join(dir, "ticket.json");
+  fs.writeFileSync(ticket, JSON.stringify({ socket: path.join(dir, "none.sock") }));
+  const tools = list({ BLACKSEAL_TICKET: ticket });
+  fs.rmSync(dir, { recursive: true });
   assert.deepEqual(
     tools.map((t) => t.name),
     ["team", "conversations", "brain", "deliver", "desktop"],
