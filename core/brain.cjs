@@ -110,6 +110,10 @@ function tool(root, args = {}) {
       throw Error(
         "Keep shared agent notes under 12,000 characters. Use a concise handoff.",
       );
+    // New notes without a folder are reusable notes, so they go in Notes/.
+    const name = String(args.name || "").replace(/\.md$/i, "");
+    const top = !args.rev && name && !name.includes("/") && !notes.some((n) => n.name === name);
+    args = { ...args, name: top && fs.existsSync(path.join(root, "Notes")) ? "Notes/" + name : name };
     write(root, args);
     const note = load(root).find((n) => n.name === args.name);
     return { name: note.name, rev: note.rev, saved: true };
