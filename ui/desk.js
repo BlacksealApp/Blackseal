@@ -295,7 +295,10 @@ function reshape() {
 async function addPanel(i) {
   for (let t = 0; t < 100 && !slots[i]; t++) await new Promise((r) => setTimeout(r, 20));
   if (!slots[i] || !close()) return;
-  setOpen([...(state.open || []).filter((id) => id !== state.panes[i].id), state.panes[i].id], state.panes[i].id);
+  // From fullscreen, the new panel joins the one on screen; panels open but out of sight
+  // (restored after a restart) stay closed and keep working.
+  const base = focus >= 0 ? [state.panes[focus].id] : state.open || [];
+  setOpen([...base.filter((id) => id !== state.panes[i].id), state.panes[i].id], state.panes[i].id);
   display(-1);
   wake(i);
 }
@@ -881,7 +884,7 @@ function openPage(key) {
     // Agents not on screen, most recently used first; "New agent" last.
     const rest = state.panes
       .map((q, k) => [q, k])
-      .filter(([q, k]) => !q.removed && !isOpen(k))
+      .filter(([q, k]) => !q.removed && !(focus >= 0 ? k === focus : isOpen(k)))
       .sort(([a], [b]) => (b.usedAt || 0) - (a.usedAt || 0));
     return sheet(
       "Add agent",
