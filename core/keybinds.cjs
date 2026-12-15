@@ -1,0 +1,183 @@
+// Configurable keyboard shortcuts for Blackseal.
+// Canonical combo strings look like "Cmd+U", "Cmd+Shift+D", "Alt+F", "Cmd+,".
+// Empty string "" means explicitly unbound.
+
+const DEFS = [
+  { id: "usage", label: "Usage", hint: "Quotas, token history, and OpenRouter budget", default: "Cmd+U", scope: "app" },
+  { id: "commands", label: "Menu", hint: "Open the main menu", default: "Cmd+K", scope: "app" },
+  { id: "mail", label: "Inbox", hint: "Open Mailroom and Team Inbox", default: "Cmd+I", scope: "app" },
+  { id: "brain", label: "Brain", hint: "Open shared Brain notes", default: "Cmd+B", scope: "app" },
+  { id: "settings", label: "Settings", hint: "Open Blackseal settings", default: "Cmd+,", scope: "app" },
+  { id: "grid", label: "All panes", hint: "Show all open agent panels", default: "Cmd+G", scope: "app" },
+  { id: "home", label: "Switch agent", hint: "Return to the agent directory", default: "Cmd+0", scope: "app" },
+  { id: "newChat", label: "New chat", hint: "Start a fresh chat in the active pane", default: "Cmd+N", scope: "chat" },
+  { id: "chats", label: "All chats", hint: "Open the chat list for the active agent", default: "Cmd+J", scope: "chat" },
+  { id: "dictate", label: "Dictate", hint: "Start or stop voice dictation", default: "Cmd+Shift+D", scope: "pane" },
+  { id: "fastMode", label: "Fast mode", hint: "Toggle fast mode in the chat composer", default: "Alt+F", scope: "composer" },
+];
+
+const BY_ID = Object.fromEntries(DEFS.map((d) => [d.id, d]));
+const DEFAULTS = Object.fromEntries(DEFS.map((d) => [d.id, d.default]));
+
+const MODS = ["Cmd", "Ctrl", "Alt", "Shift"];
+const MOD_ALIAS = {
+  ctrl: "Ctrl",
+  control: "Ctrl",
+  alt: "Alt",
+  option: "Alt",
+  opt: "Alt",
+  shift: "Shift",
+  cmd: "Cmd",
+  command: "Cmd",
+  meta: "Cmd",
+  super: "Cmd",
+};
+
+const VALID_KEYS = new Set([
+  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""),
+  ..."0123456789".split(""),
+  ",", ".", "/", ";", "'", "[", "]", "\\", "-", "=", "`",
+  "Space", "Tab", "Enter",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+  "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+]);
+
+const RESERVED = new Set([
+  "Cmd+Q", "Cmd+W", "Cmd+H", "Cmd+M",
+  "Cmd+C", "Cmd+V", "Cmd+X", "Cmd+A", "Cmd+Z", "Cmd+Shift+Z",
+  "Cmd+1", "Cmd+2", "Cmd+3", "Cmd+4", "Cmd+5", "Cmd+6", "Cmd+7", "Cmd+8", "Cmd+9",
+]);
+
+function normalizeKey(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (s.length === 1) {
+    const up = s.toUpperCase();
+    return VALID_KEYS.has(up) ? up : null;
+  }
+  const f = /^f(\d{1,2})$/i.exec(s);
+  if (f) {
+    const k = "F" + Number(f[1]);
+    return VALID_KEYS.has(k) ? k : null;
+  }
+  const named = {
+    space: "Space",
+    " ": "Space",
+    tab: "Tab",
+    enter: "Enter",
+    return: "Enter",
+    arrowup: "ArrowUp",
+    up: "ArrowUp",
+    arrowdown: "ArrowDown",
+    down: "ArrowDown",
+    arrowleft: "ArrowLeft",
+    left: "ArrowLeft",
+    arrowright: "ArrowRight",
+    right: "ArrowRight",
+    comma: ",",
+    period: ".",
+    slash: "/",
+    semicolon: ";",
+    quote: "'",
+    bracketleft: "[",
+    bracketright: "]",
+    backslash: "\\",
+    minus: "-",
+    equal: "=",
+    backquote: "`",
+  }[s.toLowerCase()];
+  return named || null;
+}
+
+function normalize(combo) {
+  if (combo === "" || combo === null || combo === undefined) return "";
+  if (typeof combo !== "string" || combo.length > 48)
+    throw Error("Invalid keyboard shortcut.");
+  const parts = combo.split("+").map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return "";
+  const mods = new Set();
+  let key = null;
+  for (const part of parts) {
+    const m = MOD_ALIAS[part.toLowerCase()];
+    if (m) {
+      mods.add(m);
+      continue;
+    }
+    if (key !== null) throw Error("Use one key with optional modifiers.");
+    const k = normalizeKey(part);
+    if (!k) throw Error("Unsupported key: " + part);
+    key = k;
+  }
+  if (!key) throw Error("Include a key with the modifier.");
+  const isFn = /^F\d{1,2}$/.test(key);
+  if (!isFn && !mods.has("Cmd") && !mods.has("Ctrl") && !mods.has("Alt"))
+    throw Error("Include ⌘, ⌃, or ⌥ in the shortcut.");
+  const ordered = MODS.filter((m) => mods.has(m));
+  const out = [...ordered, key].join("+");
+  if (RESERVED.has(out))
+    throw Error(format(out) + " is reserved by macOS or Blackseal.");
+  return out;
+}
+
+function format(combo) {
+  if (!combo) return "Unset";
+  const parts = combo.split("+");
+  const sym = {
+    Ctrl: "⌃",
+    Alt: "⌥",
+    Shift: "⇧",
+    Cmd: "⌘",
+    Space: "Space",
+    Tab: "⇥",
+    Enter: "↩",
+    ArrowUp: "↑",
+    ArrowDown: "↓",
+    ArrowLeft: "←",
+    ArrowRight: "→",
+  };
+  return parts.map((p) => sym[p] || p).join("");
+}
+
+function resolve(overrides = {}) {
+  const out = { ...DEFAULTS };
+  if (!overrides || typeof overrides !== "object") return out;
+  for (const d of DEFS) {
+    if (!(d.id in overrides)) continue;
+    try {
+      out[d.id] = normalize(overrides[d.id]);
+    } catch {}
+  }
+  return out;
+}
+
+function set(overrides, id, rawCombo) {
+  if (!BY_ID[id]) throw Error("Unknown shortcut action.");
+  const combo = normalize(rawCombo);
+  const current = resolve(overrides);
+  if (combo) {
+    const conflict = DEFS.find((d) => d.id !== id && current[d.id] === combo);
+    if (conflict)
+      throw Error(format(combo) + " is already used by " + conflict.label + ".");
+  }
+  const next = { ...(overrides || {}) };
+  if (combo === BY_ID[id].default) delete next[id];
+  else next[id] = combo;
+  return next;
+}
+
+function reset(overrides, id) {
+  if (!id) return {};
+  if (!BY_ID[id]) throw Error("Unknown shortcut action.");
+  return set(overrides, id, BY_ID[id].default);
+}
+
+module.exports = {
+  DEFS,
+  DEFAULTS,
+  RESERVED,
+  normalize,
+  format,
+  resolve,
+  set,
+  reset,
+};

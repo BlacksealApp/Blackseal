@@ -63,11 +63,94 @@ const slots = [];
 // The agent being set up from + → New agent; it exists only in this form until Create.
 let draft = null;
 let settingsQuery = "";
+let recordingKey = null;
 let state,
   page = "",
   focus = -1,
   toastTimer,
   selected = 0;
+
+// Keybind helpers: mirror core/keybinds.cjs canonical format ("Cmd+Shift+D", "Alt+F").
+const KB_CODE = {
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Semicolon: ";",
+  Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Minus: "-",
+  Equal: "=",
+  Backquote: "`",
+  Space: "Space",
+  Tab: "Tab",
+  Enter: "Enter",
+  ArrowUp: "ArrowUp",
+  ArrowDown: "ArrowDown",
+  ArrowLeft: "ArrowLeft",
+  ArrowRight: "ArrowRight",
+};
+function kbKeyFromEvent(e) {
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3);
+  if (/^Digit[0-9]$/.test(e.code)) return e.code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(e.code)) return e.code;
+  if (KB_CODE[e.code]) return KB_CODE[e.code];
+  if (typeof e.key === "string" && e.key.length === 1 && /^[a-z0-9,./;'[\]\\\-=`]$/i.test(e.key))
+    return e.key.toUpperCase();
+  return null;
+}
+function kbCombo(e) {
+  const key = kbKeyFromEvent(e);
+  if (!key) return null;
+  const mods = [];
+  if (e.metaKey) mods.push("Cmd");
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  return [...mods, key].join("+");
+}
+function kbFmt(combo) {
+  if (!combo) return "Unset";
+  const sym = {
+    Cmd: "⌘",
+    Ctrl: "⌃",
+    Alt: "⌥",
+    Shift: "⇧",
+    Space: "Space",
+    Tab: "⇥",
+    Enter: "↩",
+    ArrowUp: "↑",
+    ArrowDown: "↓",
+    ArrowLeft: "←",
+    ArrowRight: "→",
+  };
+  return combo
+    .split("+")
+    .map((p) => sym[p] || p)
+    .join("");
+}
+const kbOf = (id) => state?.keybinds?.[id] || "";
+const kbTitle = (base, id) => (kbOf(id) ? base + " · " + kbFmt(kbOf(id)) : base);
+const kbMatch = (e, id) => {
+  const want = kbOf(id);
+  return !!want && kbCombo(e) === want;
+};
+const KB_SHEETS = new Set(["usage", "commands", "mail", "brain", "settings"]);
+function kbAppAction(e) {
+  const combo = kbCombo(e);
+  if (!combo) return null;
+  for (const id of ["usage", "commands", "mail", "brain", "settings", "grid", "home"])
+    if (kbOf(id) === combo) return id;
+  if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+    const n = Number(e.code.slice(5)) - 1;
+    const live = state.panes
+      .map((q, k) => [q, k])
+      .filter(([q]) => !q.removed);
+    if (live[n]) return "zoom:" + live[n][1];
+  }
+  return null;
+}
 function toast(t) {
   clearTimeout(toastTimer);
   $("#toast").textContent = t;
@@ -247,6 +330,7 @@ function addSlot(i) {
       terminal: launch,
       settings: (i) => openPage("edit:" + i),
       effort: (i, effort) => act("configure", { ...state.panes[i], i, effort }),
+      keybind: { of: kbOf, fmt: kbFmt, match: kbMatch },
       unread: (i, n) => {
         slot.unread = n;
         const count = slots.reduce((a, s) => a + (s.unread || 0), 0);
@@ -415,8 +499,7 @@ function terminal(i) {
   s.fit.fit();
   t.onData((data) => api.write(i, data));
   t.attachCustomKeyEventHandler(
-    (e) =>
-      !(e.metaKey && /^[0-9kig]$/.test(e.key)),
+    (e) => !(kbAppAction(e) || kbMatch(e, "dictate")),
   );
   t.focus();
   return t;
@@ -714,7 +797,11 @@ function render() {
     state.mail.filter((m) => !m.read && m.to == null).length +
     openQuestions().length;
   $("#inbox").classList.toggle("unread", !!unread);
-  $("#inbox").title = "Inbox · ⌘I" + (unread ? " · " + unread + " unread" : "");
+  $("#inbox").title =
+    kbTitle("Inbox", "mail") + (unread ? " · " + unread + " unread" : "");
+  $(".wordmark").title = kbTitle("Switch agent", "home");
+  $("#view").title = kbTitle("All panes", "grid");
+  $("#actions").title = kbTitle("Menu", "commands");
   $("#inbox").setAttribute(
     "aria-label",
     "Inbox" + (unread ? ", " + unread + " unread" : ""),
@@ -802,7 +889,9 @@ function render() {
       ? "Questions · " + open.length + " open" + (mine ? ", " + mine + " from " + p.name : "")
       : "Questions";
     s.head.querySelector(".expand").hidden = focus === i;
-    s.head.querySelector(".mic").hidden = writing;
+    const micBtn = s.head.querySelector(".mic");
+    micBtn.hidden = writing;
+    micBtn.title = kbTitle("Dictate", "dictate");
   });
   paint();
 }
@@ -810,6 +899,7 @@ function close() {
   if (dirtyNote && !confirm("Discard unsaved note edits?")) return false;
   dirtyNote = false;
   settingsQuery = "";
+  recordingKey = null;
   stopPreview();
   page = "";
   drawer.hidden = true;
@@ -865,7 +955,10 @@ function choose(o, values) {
     .join("");
 }
 function openPage(key) {
-  if (page !== key) stopPreview();
+  if (page !== key) {
+    stopPreview();
+    recordingKey = null;
+  }
   if (key === "projects") {
     page = key;
     return projectPanel();
@@ -1815,6 +1908,20 @@ function openPage(key) {
         sw("autoWake", state.autoWake !== false, "Team wakes", "bell", "wake mail messages") +
         sw("consults", state.consults !== false, "Consultations", "messages-square", "second opinion consult") +
         row("folder", "Project folder", "folder", note(shownPlace || ""), "directory workspace cwd") +
+        row(
+          "keybinds",
+          "Keyboard shortcuts",
+          "keyboard",
+          note(
+            (() => {
+              const n = (state.keybindDefs || []).filter(
+                (d) => (state.keybinds?.[d.id] ?? d.default) !== d.default,
+              ).length;
+              return n ? n + " custom" : "";
+            })(),
+          ),
+          "keybinds hotkeys shortcuts keys usage",
+        ) +
         row("servers", "MCP servers", "server", "", "tools mcp") +
         row("control", "Mac control", "monitor", "", "computer desktop access") +
         ["claude", "codex"]
@@ -1841,6 +1948,59 @@ function openPage(key) {
     };
     box.oninput();
     if (settingsQuery) box.focus();
+  } else if (name === "keybinds") {
+    const defs = state.keybindDefs || [];
+    const customCount = defs.filter(
+      (d) => (state.keybinds?.[d.id] ?? d.default) !== d.default,
+    ).length;
+    sheet(
+      "Keyboard shortcuts",
+      "keyboard",
+      '<button class="back" data-act="settings">← Settings</button>' +
+        "<p>Click a shortcut, then press a new key combination. Press Esc to cancel, or Backspace to clear it.</p>" +
+        '<div class="kb-list">' +
+        defs
+          .map((d) => {
+            const cur = state.keybinds?.[d.id] ?? d.default;
+            const rec = recordingKey === d.id;
+            const custom = cur !== d.default;
+            return (
+              '<div class="kb-row"><div class="kb-info"><strong>' +
+              esc(d.label) +
+              '</strong><span class="micro">' +
+              esc(d.hint) +
+              '</span></div><div class="kb-acts">' +
+              '<button class="kb-pill' +
+              (rec ? " recording" : "") +
+              (!cur && !rec ? " unset" : "") +
+              '" data-act="kbRec:' +
+              esc(d.id) +
+              '" aria-pressed="' +
+              rec +
+              '">' +
+              esc(rec ? "Press keys…" : kbFmt(cur)) +
+              "</button>" +
+              (custom
+                ? '<button class="kb-reset" data-act="kbReset:' +
+                  esc(d.id) +
+                  '" title="Reset to ' +
+                  esc(kbFmt(d.default)) +
+                  '" aria-label="Reset ' +
+                  esc(d.label) +
+                  '">' +
+                  icon("rotate-ccw") +
+                  "</button>"
+                : "") +
+              "</div></div>"
+            );
+          })
+          .join("") +
+        "</div>" +
+        '<div class="kb-foot"><button class="outline full" data-act="kbResetAll"' +
+        (customCount ? "" : " disabled") +
+        ">Reset all to defaults</button>" +
+        '<p class="micro">Fixed shortcuts: ⌘1–⌘9 focus open agents · Esc closes sheets or focus · ⌘⇧Esc revokes Mac control.</p></div>',
+    );
   } else if (name === "commands" || name === "pane" || name === "agents") {
     const slot = slots[i];
     const live = state.running.includes(i);
@@ -1871,24 +2031,26 @@ function openPage(key) {
             ...state.panes.flatMap((q, k) => (q.removed ? [] : [["pane:" + k, q.name, sigil(k)]])),
           ]
         : [
-            ["agents", "Agents", icon("users")],
-            ["brain", "Brain", icon("brain")],
-            ["usage", "Usage", icon("gauge")],
-            ["settings", "Settings", icon("settings")],
+            ["agents", "Agents", icon("users"), ""],
+            ["brain", "Brain", icon("brain"), kbOf("brain")],
+            ["usage", "Usage", icon("gauge"), kbOf("usage")],
+            ["settings", "Settings", icon("settings"), kbOf("settings")],
           ];
     sheet(
       slot ? p.name : name === "agents" ? "Agents" : "Menu",
       slot ? "sliders-horizontal" : "menu",
       entries
         .map(
-          ([id, text, lead]) =>
+          ([id, text, lead, kb]) =>
             '<button class="command" data-act="' +
             id +
             '">' +
             (lead || "") +
             "<span>" +
             esc(text) +
-            "</span></button>",
+            "</span>" +
+            (kb ? "<kbd>" + esc(kbFmt(kb)) + "</kbd>" : "") +
+            "</button>",
         )
         .join(""),
     );
@@ -2073,6 +2235,18 @@ async function dispatch(key) {
     case "escStops":
       await act("escStops", { enabled: !state.escStops });
       return openPage("settings");
+    case "kbRec":
+      recordingKey = recordingKey === id ? null : id;
+      return openPage("keybinds");
+    case "kbReset":
+      recordingKey = null;
+      await act("resetKeybinds", { id });
+      return openPage("keybinds");
+    case "kbResetAll":
+      recordingKey = null;
+      await act("resetKeybinds", {});
+      toast("Keyboard shortcuts reset to defaults.");
+      return openPage("keybinds");
     case "autoWake":
       await act("autoWake", { enabled: state.autoWake === false });
       return openPage("settings");
@@ -2276,6 +2450,38 @@ document.addEventListener(
   "keydown",
   (e) => {
     if (!state || e.isComposing) return;
+    if (recordingKey && page === "keybinds") {
+      if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const target = recordingKey;
+      if (e.key === "Escape") {
+        recordingKey = null;
+        return openPage("keybinds");
+      }
+      if (
+        (e.key === "Backspace" || e.key === "Delete") &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
+        recordingKey = null;
+        act("setKeybind", { id: target, combo: "" })
+          .then(() => openPage("keybinds"))
+          .catch(() => openPage("keybinds"));
+        return;
+      }
+      const combo = kbCombo(e);
+      if (!combo) {
+        toast("That key isn't supported for shortcuts.");
+        return;
+      }
+      recordingKey = null;
+      act("setKeybind", { id: target, combo })
+        .then(() => openPage("keybinds"))
+        .catch(() => openPage("keybinds"));
+      return;
+    }
     if (e.key === "Escape") {
       if (!page && e.target.closest?.(".term")) return;
       const owner = !page && slots.find((s) => s.chat.root.contains(e.target));
@@ -2290,22 +2496,19 @@ document.addEventListener(
       return;
     }
     if (
-      e.metaKey &&
-      !e.shiftKey &&
-      (e.key === "n" || e.key === "j") &&
       !page &&
       !grid.hidden &&
-      !slots[focus < 0 ? selected : focus]?.chat.root.hidden
+      !slots[focus < 0 ? selected : focus]?.chat.root.hidden &&
+      (kbMatch(e, "newChat") || kbMatch(e, "chats"))
     ) {
       e.preventDefault();
       const chat = slots[focus < 0 ? selected : focus]?.chat;
-      // ⌘N starts a chat, ⌘J opens the list of this agent's chats.
-      if (e.key === "n") chat?.newChat();
+      if (kbMatch(e, "newChat")) chat?.newChat();
       else chat?.chats();
       return;
     }
-    if (!e.metaKey || dirtyNote) return;
-    if (!page && !grid.hidden && e.shiftKey && e.code === "KeyD") {
+    if (dirtyNote) return;
+    if (!page && !grid.hidden && kbMatch(e, "dictate")) {
       const s = slots[selected];
       if (!s.chat.root.hidden) {
         e.preventDefault();
@@ -2316,22 +2519,11 @@ document.addEventListener(
       }
       return;
     }
-    const cmd = {
-      0: "home",
-      g: "grid",
-      k: "commands",
-      i: "mail",
-      ...Object.fromEntries(
-        state.panes
-          .map((q, k) => [q, k])
-          .filter(([q]) => !q.removed)
-          .slice(0, 9)
-          .map(([, k], n) => [n + 1, "zoom:" + k]),
-      ),
-    }[e.key];
+    const cmd = kbAppAction(e);
     if (cmd) {
       e.preventDefault();
-      dispatch(cmd).catch(() => {});
+      if (KB_SHEETS.has(cmd) && page === cmd) close();
+      else dispatch(cmd).catch(() => {});
     }
   },
   true,
@@ -2386,6 +2578,7 @@ api.listen((kind, v) => {
     if (!reshape()) render();
     if (page === "team" || page === "mail") $("#query")?.oninput?.();
     if (page === "control") openPage(page);
+    if (page === "keybinds" && !recordingKey) openPage(page);
   }
 });
 // Clicking the name Blackseal, in the header or on the launcher, runs a sweep

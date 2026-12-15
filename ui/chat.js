@@ -421,6 +421,16 @@
         : "Send · Enter";
       send.setAttribute("aria-label", send.title);
       send.disabled = !busy && empty;
+      if (host.keybind) {
+        const kbTitle = (base, id) => {
+          const c = host.keybind.of(id);
+          return c ? base + " · " + host.keybind.fmt(c) : base;
+        };
+        q(".ch-title").title = kbTitle("All chats", "chats");
+        q(".ch-new").title = kbTitle("New chat", "newChat");
+        mic.title = kbTitle("Dictate", "dictate");
+        mic.setAttribute("aria-label", mic.title);
+      }
       input.dataset.placeholder = busy
         ? "Add to this turn…"
         : "Message " + p.name + "…";
@@ -1063,7 +1073,16 @@
                 (p.effort === l ? "✓ " : "") + l,
               ]),
               ["level:", (!p.effort ? "✓ " : "") + "CLI default"],
-              ["bolt", (thread.fast ? "✓ " : "") + "Fast mode · ⌥F"],
+              [
+                "bolt",
+                (thread.fast ? "✓ " : "") +
+                  "Fast mode" +
+                  (host.keybind?.of("fastMode")
+                    ? " · " + host.keybind.fmt(host.keybind.of("fastMode"))
+                    : host.keybind
+                      ? ""
+                      : " · ⌥F"),
+              ],
               ["config", "Model and folder…"],
             ]
           : [
@@ -1216,7 +1235,11 @@
     // ----------------------------------------------------- typing and paste
     input.addEventListener("input", () => changed());
     input.addEventListener("keydown", (e) => {
-      if (e.altKey && e.code === "KeyF") {
+      if (
+        host.keybind
+          ? host.keybind.match(e, "fastMode")
+          : e.altKey && e.code === "KeyF"
+      ) {
         e.preventDefault();
         if (!active) {
           thread.fast = !thread.fast;

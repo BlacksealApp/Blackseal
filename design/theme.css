@@ -1346,3 +1346,71 @@ details.more[open] > summary::before {
   max-width: 100%;
   margin: 10px 0 4px;
 }
+/* Keyboard shortcuts editor inside Settings. */
+.kb-list {
+  margin-top: 12px;
+}
+.kb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.kb-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.kb-info strong {
+  font-weight: 500;
+  color: var(--text);
+  font-size: 13.5px;
+}
+.kb-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.kb-pill {
+  min-width: 72px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #48484e;
+  border-radius: 6px;
+  background: #121212;
+  color: var(--text);
+  font: 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.kb-pill:hover {
+  border-color: #7c7c86;
+  background: #1e1e22;
+  color: #ffffff;
+}
+.kb-pill.unset {
+  color: var(--muted);
+  border-style: dashed;
+}
+.kb-pill.recording {
+  border-color: var(--attention);
+  background: #3b82ff22;
+  color: #ffffff;
+  font-family: var(--sans);
+}
+.kb-reset {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: #c5cbd8;
+}
+.kb-reset:hover {
+  color: #ffffff;
+}
+.kb-foot {
+  margin-top: 18px;
+  display: grid;
+  gap: 10px;
+}

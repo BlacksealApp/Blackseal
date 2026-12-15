@@ -18,7 +18,8 @@ const fs = require("node:fs"),
   cp = require("node:child_process");
 const pty = require("node-pty"),
   { discover, launch, valid } = require("./providers.cjs"),
-  { meter } = require("./ledger.cjs");
+  { meter } = require("./ledger.cjs"),
+  keybinds = require("./keybinds.cjs");
 const base = path.join(__dirname, ".."),
   home = os.homedir();
 app.setName("Blackseal");
@@ -430,6 +431,8 @@ function snapshot() {
       builtAt: installedBuild.builtAt,
     },
     trusted: systemPreferences.isTrustedAccessibilityClient(false),
+    keybinds: keybinds.resolve(state.keybinds),
+    keybindDefs: keybinds.DEFS,
   };
 }
 const sync = () => emit("state", snapshot());
@@ -2352,6 +2355,12 @@ async function handle(e, op, x = {}) {
       return { plan: planning.has(p.id) };
     case "escStops":
       state.escStops = x.enabled === true;
+      break;
+    case "setKeybind":
+      state.keybinds = keybinds.set(state.keybinds, x.id, x.combo);
+      break;
+    case "resetKeybinds":
+      state.keybinds = keybinds.reset(state.keybinds, x.id || null);
       break;
     case "answer":
       answer(x.id, x.text);
