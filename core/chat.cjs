@@ -1040,7 +1040,13 @@ function openAntigravity(o, launch) {
   const s = base(o, child);
   let pending = 0,
     sessionSeen = false;
-  const steps = new Map();
+  const steps = new Map(),
+    unlanded = []; // sent texts agy hasn't picked up yet
+  // A message has reached the model once agy starts a step for it; the composer only
+  // gets back messages that never landed.
+  const land = (n = 1) => {
+    for (const text of unlanded.splice(0, n)) s.emit("landed", { text });
+  };
   createInterface({ input: child.stdout }).on("line", (line) => {
     let e;
     try {
@@ -1059,6 +1065,10 @@ function openAntigravity(o, launch) {
     if (e.event === "step_update") {
       const u = e.step_update || {},
         id = "agy:" + u.conversation_id + ":" + u.step_index;
+      if (u.step_type === "user_input") {
+        if (!steps.has(id)) steps.set(id, true), land();
+        return;
+      }
       if (u.step_type === "agent_response") {
         if (u.thinking_delta) s.emit("think", { id: id + ":think", delta: u.thinking_delta });
         if (u.text_delta) s.emit("text", { id, delta: u.text_delta });
@@ -1092,6 +1102,7 @@ function openAntigravity(o, launch) {
     if (e.event === "result") {
       const r = e.result || {};
       pending = Math.max(0, pending - 1);
+      if (r.status === "SUCCESS") land();
       if (pending) return;
       s.turnEnded();
       s.emit("done", {
@@ -1104,6 +1115,7 @@ function openAntigravity(o, launch) {
     const steered = s.busy;
     if (!steered) s.turnStarted();
     pending++;
+    unlanded.push(text);
     // Images go as paths the agent can open with its own tools.
     const body = images.length ? text + "\n\nAttached: " + images.join(", ") : text;
     if (!s.ended)
