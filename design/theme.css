@@ -1131,11 +1131,138 @@ button.chip.on {
   outline: none;
 }
 
-/* + → Open agent: recent agents, each with a quiet forget button. */
-.recent {
-  gap: 4px;
+/* + on the right edge of the workspace: add an agent beside the open panels. */
+#addPanel {
+  position: fixed;
+  right: 12px;
+  top: 50%;
+  z-index: 5;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  border: 1px solid var(--line, #2c2c2c);
+  opacity: 0.55;
+  transition: opacity 0.15s;
 }
-.recent .command {
+#addPanel:hover,
+#addPanel:focus-visible {
+  opacity: 1;
+}
+#addPanel[hidden] {
+  display: none;
+}
+.command.pick {
+  gap: 10px;
+}
+.command .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent, #7fd18b);
+}
+button.danger {
+  color: #ff7b72;
+}
+
+/* Agent settings: the essentials first, everything else under More. */
+details.more {
+  margin-top: 18px;
+}
+details.more > summary {
+  cursor: pointer;
+  color: var(--muted, #9a9a9a);
+  padding: 8px 0;
+  list-style: none;
+}
+details.more > summary::before {
+  content: "›";
+  display: inline-block;
+  margin-right: 8px;
+  transition: transform 0.15s;
+}
+details.more[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+/* Mailroom | Team, an iOS-style segmented switch. */
+.segmented {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  margin-bottom: 14px;
+  border-radius: 9px;
+  background: #ffffff10;
+}
+.segmented button {
   flex: 1;
-  gap: 8px;
+  padding: 6px 0;
+  border-radius: 7px;
+  border: 0;
+  background: none;
+  color: var(--muted, #9a9a9a);
+}
+.segmented button.on {
+  background: #ffffff1c;
+  color: inherit;
+}
+
+/* Settings: one row per setting, a search field on top. */
+#setSearch {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.setRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+.setRow[hidden] {
+  display: none;
+}
+.setRow svg {
+  width: 17px;
+  height: 17px;
+  opacity: 0.75;
+}
+.switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 10px;
+  background: #ffffff26;
+  transition: background 0.15s;
+  flex: none;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.switch.on {
+  background: #34c759;
+}
+.switch.on::after {
+  transform: translateX(14px);
+}
+.command > svg:first-child {
+  width: 17px;
+  height: 17px;
+  margin-right: 10px;
+  opacity: 0.75;
 }

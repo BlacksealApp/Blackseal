@@ -49,12 +49,12 @@ app
     assert.equal(await js("document.querySelectorAll('section').length"), 4);
     assert.equal(
       await js(
-        "$('#start').hidden && !$('#grid').hidden && !state.running.length",
+        "!$('#start').hidden && $('#grid').hidden && !state.running.length",
       ),
       true,
     );
-    // + opens a picker and a draft; nothing joins the workspace until Create.
-    await js("$('#add').click()");
+    // + lists agents not on screen and a draft; nothing is created until Create.
+    await js("dispatch('addAgent')");
     await delay(150);
     assert.equal(await js("page"), "open");
     await js("dispatch('newAgent')");
@@ -62,7 +62,6 @@ app
     assert.equal(await js("page === 'edit:new' && !!$('#agentName').value"), true);
     await js("close()");
     assert.equal(await js("state.panes.length"), 4);
-    await js("display(null)");
     assert.equal(
       await js("document.querySelectorAll('#agents .sigil').length"),
       4,
@@ -122,21 +121,21 @@ app
       "openPage('servers');openPage('mail');openPage('team');openPage('questions');openPage('task');openPage('preview:0');openPage('edit:0');openPage('usage');openPage('control');close()",
     );
     await js(
-      "openPage('projects'); openPage('edit:1'); $('#provider').value='claude'; $('#provider').onchange(); $('#model').value='opus'; $('#model').onchange()",
+      "openPage('projects'); openPage('edit:1'); $('#pick').value='claude|opus'; $('#pick').onchange()",
     );
     assert.equal(await js("document.querySelector('#effort').max"), "5");
     assert.equal(
       await js("[...$('#model').options].some(o=>o.value==='fable')"),
       true,
     );
-    await js("$('#model').value='haiku';$('#model').onchange()");
+    await js("$('#pick').value='claude|haiku';$('#pick').onchange()");
     assert.equal(await js("$('#effort').disabled"), false);
-    await js("$('#provider').value='codex'; $('#provider').onchange()");
+    await js("$('#pick').value='codex|'; $('#pick').onchange()");
     assert.equal(
       await js("[...$('#model').options].some(o=>o.value==='gpt-6.3-astra')"),
       true,
     );
-    await js("$('#model').value='__custom__';$('#model').onchange()");
+    await js("$('#pick').value='codex|__custom__';$('#pick').onchange()");
     assert.equal(await js("$('#customModel').hidden"), false);
     await js("api.action('stop',{i:1})");
     await delay(200);
@@ -158,6 +157,7 @@ app
       "(async()=>{Object.assign(state,await api.action('read'));openPage('edit:1')})()",
     );
     assert.equal(await js("$('#model').value"), "claude-fable-5-2[1m]");
+    assert.equal(await js("$('#pick').value"), "claude|claude-fable-5-2[1m]");
     assert.equal(await js("$('#effort').dataset.level"), "medium");
     await js("close();openPage('brain')");
     await delay(300);

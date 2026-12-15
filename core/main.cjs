@@ -1031,11 +1031,20 @@ function removeAgent(k) {
   previews.delete(k);
   p.removed = true;
   planning.delete(p.id);
+  state.open = (state.open || []).filter((id) => id !== p.id);
   agents.reindex(state);
   // Its open questions close; its brief is archived, not deleted.
   for (const m of state.mail)
     if (m.kind === "question" && m.fromId === p.id && !m.answer)
-      m.answer = "(" + p.name + " was closed)";
+      m.answer = "(" + p.name + " was deleted)";
+  const brief = agents.briefPath(state.brainRoot, p.name);
+  try {
+    if (fs.existsSync(brief)) {
+      const dir = path.join(state.brainRoot, "Briefs", "Removed");
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.renameSync(brief, path.join(dir, path.basename(brief, ".md") + " " + Date.now() + ".md"));
+    }
+  } catch {}
   compact();
 }
 // Drop removed panes once nothing from the first of them on is running. Returns true if
@@ -1051,7 +1060,7 @@ function compact() {
     previews.delete(i);
   }
   for (let i = state.panes.length - 1; i >= first; i--)
-    if (state.panes[i].removed) agents.shelve(state, state.panes.splice(i, 1)[0]);
+    if (state.panes[i].removed) state.panes.splice(i, 1);
   agents.reindex(state);
   return true;
 }
@@ -2154,30 +2163,12 @@ async function handle(e, op, x = {}) {
     }
     case "suggestNew":
       return agents.suggest(state);
-    // Closed agents wait on the shelf with their name, roles, settings, chats and mail.
-    case "reopenAgent": {
-      const k = (state.shelf || []).findIndex((q) => q.id === x.id);
-      if (k < 0) throw Error("That agent is gone.");
-      if (state.panes.filter((q) => !q.removed).length >= 12)
-        throw Error("Twelve open agents at most. Close one first.");
-      const [back] = state.shelf.splice(k, 1);
-      delete back.closedAt;
-      state.panes.push(back);
-      agents.reindex(state);
-      break;
-    }
-    case "forgetAgent": {
-      const k = (state.shelf || []).findIndex((q) => q.id === x.id);
-      if (k < 0) return;
-      const [gone] = state.shelf.splice(k, 1);
-      const brief = agents.briefPath(state.brainRoot, gone.name);
-      try {
-        if (fs.existsSync(brief)) {
-          const dir = path.join(state.brainRoot, "Briefs", "Removed");
-          fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-          fs.renameSync(brief, path.join(dir, path.basename(brief, ".md") + " " + Date.now() + ".md"));
-        }
-      } catch {}
+    // Which agents are on screen, in order, and which was just used (recent first in +).
+    case "panels": {
+      const ids = new Set(state.panes.filter((p) => !p.removed).map((p) => p.id));
+      if (Array.isArray(x?.open)) state.open = [...new Set(x.open)].filter((id) => ids.has(id));
+      const used = state.panes.find((p) => p.id === x?.used);
+      if (used) used.usedAt = Date.now();
       break;
     }
     case "removeAgent": {

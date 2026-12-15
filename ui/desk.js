@@ -42,8 +42,6 @@ const LOCAL = {
   ollama: { name: "Ollama", url: "http://127.0.0.1:11434", serve: "ollama serve", codex: "yes" },
   other: { name: "Other", url: "http://127.0.0.1:8080", serve: "", codex: "unknown" },
 };
-const HARNESS_NOTE =
-  "The harness is the agent program that gives your model tools, file access and chat. Your model does all the thinking; only model requests go to your server, and the harness's telemetry and error reports are off.";
 // Removed agents stay hidden in place until Blackseal compacts the grid (core/main.cjs).
 const liveCount = () => state.panes.filter((p) => !p.removed).length;
 // Chat, team mail and wakes need Claude Code or Codex; the rest run in a terminal.
@@ -53,9 +51,18 @@ const kindOf = (p) => p.endpoint?.kind || p.provider;
 // The team hierarchy, by tier number: 3 top, 2 mid, 1 bottom.
 const LEVEL = { 3: "Top", 2: "Mid", 1: "Bottom" };
 const units = (n) => Number(n || 0).toLocaleString();
+// Agents are the roster; panels are the agents on screen now (state.open, by id).
+const isOpen = (i) => !state.panes[i]?.removed && (state.open || []).includes(state.panes[i].id);
+const openCount = () => state.panes.filter((_, i) => isOpen(i)).length;
+const working = (i) => state.running.includes(i) || !!state.chatting?.includes(i);
+function setOpen(ids, used) {
+  state.open = ids;
+  api.action("panels", { open: ids, used }).catch(() => {});
+}
 const slots = [];
 // The agent being set up from + → New agent; it exists only in this form until Create.
 let draft = null;
+let settingsQuery = "";
 let state,
   page = "",
   focus = -1,
@@ -100,10 +107,7 @@ function agentList() {
         icon("arrow-up-right") +
         "</button>",
     )
-    .join("") +
-    (liveCount() < 12
-      ? '<button class="add" data-act="addAgent">' + icon("plus") + "<span>Open agent</span></button>"
-      : "");
+    .join("");
   $("#agents").oncontextmenu = (e) => {
     const row = e.target.closest("button");
     if (!row?.dataset.act.startsWith("enter:")) return;
@@ -138,20 +142,23 @@ function bestFit(n, W, H) {
 }
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 function layout() {
-  const n = liveCount(),
+  const n = openCount(),
     W = grid.clientWidth || innerWidth,
     H = grid.clientHeight || innerHeight - 56;
   const rows = bestFit(Math.max(1, n), W, H);
   // Rows with different counts share one column grid: each pane spans its share of it.
   const cols = rows.reduce((a, c) => (a * c) / gcd(a, c), 1);
-  const split = n === 4 && n === state.panes.length && rows.length === 2;
+  const split = n === 4 && n === state.panes.length && rows.length === 2 && !grid.classList.contains("focus");
   grid.classList.toggle("many", !split);
   grid.style.setProperty("--cols", cols);
   grid.style.setProperty("--rows", rows.length);
-  let k = 0;
-  const spans = rows.flatMap((c) => Array(c).fill(cols / c));
+  // Panels sit in the order they were opened, so a new one appears on the right.
+  const spans = rows.flatMap((c) => Array(c).fill(cols / c)),
+    order = state.open || [];
   slots.forEach((s, i) => {
-    s.el.style.setProperty("--span", state.panes[i]?.removed ? 1 : spans[k++] || 1);
+    const k = order.indexOf(state.panes[i]?.id);
+    s.el.style.order = split ? "" : k;
+    s.el.style.setProperty("--span", isOpen(i) ? spans[k] || 1 : 1);
   });
 }
 function addSlot(i) {
@@ -284,13 +291,22 @@ function reshape() {
   display(grid.hidden ? null : focus >= from || state.panes[focus]?.removed ? -1 : focus);
   return true;
 }
-// After an agent joins the workspace: show every panel, the new one autofit among them.
-async function showNewPanel() {
-  for (let t = 0; t < 100 && slots.length < state.panes.length; t++)
-    await new Promise((r) => setTimeout(r, 20));
-  close();
+// + puts an agent beside the open panels; the grid refits around it.
+async function addPanel(i) {
+  for (let t = 0; t < 100 && !slots[i]; t++) await new Promise((r) => setTimeout(r, 20));
+  if (!slots[i] || !close()) return;
+  setOpen([...(state.open || []).filter((id) => id !== state.panes[i].id), state.panes[i].id], state.panes[i].id);
   display(-1);
-  focusInput(state.panes.length - 1);
+  wake(i);
+}
+// Closing a panel only takes it off screen; the agent keeps working. The last one closed
+// returns to the agent list.
+function closePanel(i) {
+  const p = state.panes[i];
+  if (working(i) && !confirm(p.name + " is working. Close the panel? It keeps working.")) return;
+  setOpen((state.open || []).filter((id) => id !== p.id));
+  if (page) close();
+  display(openCount() ? -1 : null);
 }
 function build() {
   agentList();
@@ -442,6 +458,9 @@ function focusInput(i) {
   else s.empty.querySelector("button").focus();
 }
 function display(index) {
+  if (Number.isInteger(index) && index >= 0 && !isOpen(index))
+    setOpen([...(state.open || []), state.panes[index].id], state.panes[index].id);
+  if (index === -1 && !openCount()) index = null;
   const home = index === null;
   focus = index ?? -1;
   if (focus >= 0) selected = focus;
@@ -450,10 +469,11 @@ function display(index) {
   grid.hidden = home;
   grid.classList.toggle("focus", focus >= 0);
   slots.forEach((s, n) => {
-    s.el.hidden = (!home && focus >= 0 && n !== focus) || !!state.panes[n]?.removed;
+    s.el.hidden = (!home && focus >= 0 && n !== focus) || !isOpen(n);
     if (home || s.el.hidden) s.voice.cancel();
     if (s.term) s.term.options.fontSize = n === focus ? 14 : 12.5;
   });
+  layout();
   render();
   slots.forEach((s, n) => fit(n));
   focusInput(selected);
@@ -473,6 +493,9 @@ function zoom(i) {
 // Agents open in chat; shells, and agents whose terminal is running, open the terminal.
 async function enter(i) {
   display(i);
+  wake(i);
+}
+function wake(i) {
   const s = slots[i];
   if (s.writing || state.running.includes(i)) return;
   if (!chatty(state.panes[i])) return launch(i);
@@ -565,7 +588,7 @@ async function worktreeCard(i) {
       '"' +
       (running ? " disabled" : "") +
       ">Leave worktree</button>"
-    : '<strong>Own worktree</strong><p class="micro">Work on a separate branch in its own folder, so agents sharing a git repo never edit the same files at once.</p><button data-act="worktreeOn:' +
+    : '<strong>Own worktree</strong><button data-act="worktreeOn:' +
       i +
       '"' +
       (running ? " disabled" : "") +
@@ -693,7 +716,7 @@ function render() {
     "aria-label",
     "Inbox" + (unread ? ", " + unread + " unread" : ""),
   );
-  $("#add").hidden = liveCount() >= 12;
+  $("#addPanel").hidden = grid.hidden || !!page;
   $("#activeControl").hidden = !state.access;
   if (state.access)
     $("#activeControl").textContent =
@@ -783,6 +806,7 @@ function render() {
 function close() {
   if (dirtyNote && !confirm("Discard unsaved note edits?")) return false;
   dirtyNote = false;
+  settingsQuery = "";
   stopPreview();
   page = "";
   drawer.hidden = true;
@@ -854,55 +878,60 @@ function openPage(key) {
     p = isNew ? draft : state.panes[i];
   if (isNew && !draft) return close();
   if (name === "open") {
-    const shelf = state.shelf || [];
+    // Agents not on screen, most recently used first; "New agent" last.
+    const rest = state.panes
+      .map((q, k) => [q, k])
+      .filter(([q, k]) => !q.removed && !isOpen(k))
+      .sort(([a], [b]) => (b.usedAt || 0) - (a.usedAt || 0));
     return sheet(
-      "Open agent",
+      "Add agent",
       "plus",
-      '<button class="command" data-act="newAgent">' +
+      rest
+        .map(
+          ([q, k]) =>
+            '<button class="command pick" data-act="pick:' +
+            k +
+            '">' +
+            sigil(k) +
+            "<span>" +
+            esc(q.name) +
+            '</span><small class="run">' +
+            esc(state.labels?.[k] || "") +
+            '</small><span class="space"></span>' +
+            (working(k) ? '<span class="dot" title="Working"></span>' : "") +
+            "</button>",
+        )
+        .join("") +
+        '<button class="command" data-act="newAgent">' +
         icon("plus") +
-        "New agent" +
-        '<span class="space"></span>' +
-        icon("chevron-right") +
-        "</button>" +
-        (shelf.length
-          ? '<div class="section"><h3>Recent</h3></div>' +
-            shelf
-              .map(
-                (q) =>
-                  '<div class="row recent"><button class="command" data-act="reopen:' +
-                  q.id +
-                  '"><span>' +
-                  esc(q.name) +
-                  '</span><small class="run">' +
-                  esc(
-                    [q.model || label[kindOf(q)] || q.provider, ...(q.roles || [])].join(" · "),
-                  ) +
-                  '</small><span class="space"></span><span class="micro">' +
-                  ago(q.closedAt || 0) +
-                  "</span></button>" +
-                  btn("forget:" + q.id, "Forget " + q.name, "trash-2") +
-                  "</div>",
-              )
-              .join("")
-          : '<p class="micro">Agents you close wait here with their chats and mail, ready to reopen.</p>'),
+        "<span>New agent</span></button>",
     );
   }
   if (name === "edit") {
     sheet(
       isNew ? "New agent" : p.name + " · Settings",
       "sliders-horizontal",
-      '<div class="card"><strong>Name</strong><p class="micro">' +
-        (isNew
-          ? "Teammates will address it by this name. Nothing is created until you press Create agent."
-          : "Teammates address it by this name. Runs " + esc(state.labels?.[i] || label[p.provider] || "") + ".") +
-        '</p><div class="row nameRow"><input id="agentName" maxlength="24" value="' +
+      '<div class="card"><strong>Name</strong><div class="row nameRow"><input id="agentName" maxlength="24" value="' +
         esc(p.name) +
         '" aria-label="Agent name"><button class="outline" data-act="shuffleName:' +
         i +
         '" title="Suggest a name" aria-label="Suggest a name">' +
         icon("shuffle") +
         "</button></div></div>" +
-        '<div class="card"><strong>Roles</strong><p class="micro">Tag what this agent does. Each tag adds its file from Brain/Roles (a few lines) to the agent\'s instructions, and teammates can send work to the tag.</p><div class="chips">' +
+        // One picker for provider and model; the provider/model pair underneath stays hidden.
+        '<label for="pick">Model</label><select id="pick"></select>' +
+        '<select id="provider" hidden>' +
+        choose(kindOf(p), Object.entries(label)) +
+        '</select><input id="customModel" aria-label="Model ID" placeholder="Model ID" hidden><div id="extra"></div><div id="inference"><select id="model" hidden></select><div class="section"><strong>Effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Effort"></div><p id="hint" class="micro"></p>' +
+        '<button class="primary full" data-act="save:' +
+        i +
+        '" ' +
+        (state.running.includes(i) ? "disabled" : "") +
+        ">" +
+        (isNew ? "Create agent" : "Save") +
+        "</button>" +
+        '<details class="more"><summary>More</summary>' +
+        '<div class="card"><strong>Roles</strong><div class="chips">' +
         (state.roleTags || [])
           .map(
             (r) =>
@@ -941,11 +970,8 @@ function openPage(key) {
             '">Choose folder…</button><button data-act="agentShared:' +
             i +
             '">Use shared folder</button></div>') +
-        '<label>Provider</label><select id="provider">' +
-        choose(kindOf(p), Object.entries(label)) +
-        '</select><div id="extra"></div><div id="inference"><label for="model">Model</label><select id="model"></select><input id="customModel" aria-label="Custom model ID" placeholder="Model ID" hidden><button id="refreshModels" class="outline full">Refresh model list</button><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p>' +
         (isNew ? "" : '<div class="card" id="wtCard"><strong>Own worktree</strong><p class="micro">Checking…</p></div>') +
-        '<div class="card"><strong>Level</strong><p class="micro">Where it sits in the team. It may always hand work to a level below; to its own level or above only if allowed in Settings → Delegation.</p><select id="tier"><option value="">Auto (' +
+        '<div class="card"><strong>Level</strong><select id="tier"><option value="">Auto (' +
         (isNew ? "from model" : LEVEL[state.tiers?.[i]] ?? "?") +
         ")</option>" +
         [3, 2, 1]
@@ -961,14 +987,13 @@ function openPage(key) {
           )
           .join("") +
         '</select></div>' +
-        '<button class="primary full" data-act="save:' +
-        i +
-        '" ' +
-        (state.running.includes(i) ? "disabled" : "") +
-        ">" +
-        (isNew ? "Create agent" : "Save agent") +
-        "</button>" +
-        (isNew ? "" : '<button class="outline full" data-act="servers">Manage MCP servers</button>'),
+        (isNew
+          ? ""
+          : '<button class="outline full" data-act="servers">MCP servers</button>' +
+            (liveCount() > 1
+              ? '<button class="outline full danger" data-act="removeAgent:' + i + '">Delete agent</button>'
+              : "")) +
+        "</details>",
     );
     $("#tier").onchange = () =>
       isNew
@@ -1027,8 +1052,8 @@ function openPage(key) {
         harness +
         (key === "openrouter"
           ? '<label for="orKey">OpenRouter API key</label><input id="orKey" type="password" placeholder="' +
-            (state.keys?.openrouter ? "Saved in Keychain · paste to replace" : "sk-or-…") +
-            '"><p class="micro">Stored encrypted with macOS Keychain. Pick any OpenRouter model ID below with Other model…, for example moonshotai/kimi-k2.</p>'
+            (state.keys?.openrouter ? "Saved · paste to replace" : "sk-or-…") +
+            '">'
           : key === "local"
             ? '<label for="olPreset">Server</label><select id="olPreset">' +
               choose(p.endpoint?.preset || "llamacpp", Object.entries(LOCAL).map(([k, v]) => [k, v.name])) +
@@ -1038,18 +1063,16 @@ function openPage(key) {
               esc(p.endpoint?.serve || "") +
               '" placeholder="' +
               esc(LOCAL[p.endpoint?.preset || "llamacpp"].serve) +
-              '"><p class="micro">If nothing answers at the address, Blackseal runs the start command and waits. Pick a model that supports tool calling, and enter the name the server serves with Other model….</p>'
+              '">'
             : key === "command"
               ? '<label for="cmdLine">Command</label><input id="cmdLine" placeholder="aider --model ollama/qwen3-coder" value="' +
                 esc(p.command || "") +
-                '"><p class="micro">Runs in this agent\'s folder in a terminal, through your login shell. No chat or team tools.</p>'
-              : key === "gemini"
-                ? '<p class="micro">Runs in a terminal with Blackseal\'s tools. Install with npm i -g @google/gemini-cli and sign in once.</p>'
-                : "");
+                '">'
+              : "");
       if (saved && !options.some((o) => o[0] === saved))
         options.push([saved, saved + " (saved)"]);
       model.innerHTML = choose(saved, [
-        ["", "Provider default"],
+        ["", "Default"],
         ...options,
         ["__custom__", "Other model…"],
       ]);
@@ -1060,13 +1083,12 @@ function openPage(key) {
         const h = $("#harness").value,
           server = LOCAL[$("#olPreset")?.value];
         $("#harnessNote").textContent =
-          HARNESS_NOTE +
           (h === "codex" && server?.codex === "partial"
-            ? " " + server.name + "'s Responses API, which Codex needs, is still partial; Claude Code is the safer harness here."
+            ? server.name + "'s Responses API, which Codex needs, is still partial; Claude Code is the safer harness here."
             : h === "codex" && server?.codex === "unknown"
-              ? " Codex needs the server's /v1/responses endpoint."
+              ? "Codex needs the server's /v1/responses endpoint."
               : h === "codex" && key === "openrouter"
-                ? " Codex uses OpenRouter's Responses API (beta)."
+                ? "Codex uses OpenRouter's Responses API (beta)."
                 : "");
       };
       if ($("#harness")) $("#harness").onchange = note;
@@ -1081,27 +1103,49 @@ function openPage(key) {
       $("#hint").textContent = state.running.includes(i)
         ? "End this session to change settings."
         : !state.installed[key]
-          ? "CLI missing. Install and sign in first."
-          : key === "claude"
-            ? "Fable may require usage credits."
-            : key === "codex"
-              ? "Access depends on your Codex plan."
-              : "";
+          ? label[key] + " isn't installed."
+          : "";
       updateLevels();
     }
-    $("#refreshModels").onclick = async () => {
-      const selected = model.value;
-      const fresh = await act("read");
-      state.models = fresh.models;
-      populate();
-      if ([...model.options].some((o) => o.value === selected))
-        model.value = selected;
+    // The visible picker: providers as groups, their models inside, "provider|model" values.
+    const SHORT = { openrouter: "OpenRouter", local: "Local model", command: "Command" };
+    const pick = $("#pick");
+    function fillPick() {
+      const groups = Object.keys(label).map((k) => {
+        const name = SHORT[k] || label[k];
+        if (["shell", "command"].includes(k)) return [[k + "|", name]];
+        const saved = kindOf(p) === k && p.model ? [[k + "|" + p.model, p.model]] : [];
+        const list = (state.models[k] || []).map((m) => [k + "|" + m.id, m.label]);
+        return [
+          ...(k === "openrouter" || k === "local" ? [] : [[k + "|", "Default"]]),
+          ...list,
+          ...saved.filter(([v]) => !list.some(([w]) => w === v)),
+          [k + "|__custom__", "Other model…"],
+        ].map(([v, t]) => [v, t, name]);
+      });
+      const want = provider.value + "|" + (model.value || "");
+      pick.innerHTML = groups
+        .map((g) =>
+          g.length === 1 && !g[0][0].endsWith("__custom__")
+            ? choose(want, [[g[0][0], g[0][1]]])
+            : '<optgroup label="' + esc(g[0][2]) + '">' + choose(want, g.map(([v, t]) => [v, t])) + "</optgroup>",
+        )
+        .join("");
+      if (!pick.value) pick.selectedIndex = 0;
+    }
+    pick.onchange = () => {
+      const [k, m] = pick.value.split(/\|(.*)/s);
+      if (provider.value !== k) {
+        provider.value = k;
+        populate();
+      }
+      if (m && ![...model.options].some((o) => o.value === m))
+        model.insertAdjacentHTML("beforeend", choose(m, [[m, m]]));
+      model.value = m;
       updateLevels();
-      toast("Model list reloaded from local provider settings.");
     };
-    provider.onchange = populate;
-    model.onchange = updateLevels;
     populate();
+    fillPick();
   } else if (name === "servers") {
     const add = state.available.filter(
       (d) =>
@@ -1199,7 +1243,12 @@ function openPage(key) {
     sheet(
       teamInbox ? "Team Inbox" : "Mailroom",
       teamInbox ? "messages-square" : "inbox",
-      (list.length > 6
+      '<div class="segmented"><button data-act="mail"' +
+        (teamInbox ? "" : ' class="on"') +
+        '>Mailroom</button><button data-act="team"' +
+        (teamInbox ? ' class="on"' : "") +
+        ">Team</button></div>" +
+        (list.length > 6
         ? '<input id="query" placeholder="Search ' +
           (teamInbox ? "messages" : "deliveries") +
           '">'
@@ -1458,7 +1507,8 @@ function openPage(key) {
             );
           })
           .join("") +
-        "<p>Limits reflect the last report from each provider and may lag.</p>",
+        '<div class="section"><h3>Team wakes</h3></div>' +
+        wakeStats(),
     );
     const target = $("#trends");
     api
@@ -1501,104 +1551,117 @@ function openPage(key) {
         "<p>You can grant access before starting a chat.</p>",
     );
   } else if (name === "settings") {
+    // One line per setting, like System Settings. Search also finds pages and agents.
+    const row = (act, text, ic, end = "", k = "", only = false) =>
+      '<button class="setRow' +
+      (only ? " searchOnly" : "") +
+      '" data-act="' +
+      act +
+      '" data-k="' +
+      esc(k) +
+      '">' +
+      icon(ic) +
+      "<span>" +
+      esc(text) +
+      '</span><span class="space"></span>' +
+      end +
+      "</button>";
+    const sw = (act, on, text, ic, k) =>
+      row(act, text, ic, '<span class="switch' + (on ? " on" : "") + '" role="switch" aria-checked="' + on + '"></span>', k);
+    const note = (t) => '<span class="micro">' + esc(t) + "</span>";
     sheet(
-      "Workspace settings",
+      "Settings",
       "settings-2",
-      `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
-        `<div class="card"><h3>Delegation</h3><p>Agents may always hand work to a level below them. Allow handing work to the same level or above here. Levels: ${state.panes.map((q, k) => q.removed ? "" : esc(q.name) + " " + (LEVEL[state.tiers?.[k]] ?? "?")).filter(Boolean).join(" · ")}. Change an agent's level in its settings.</p><button data-act="delegateSame">${state.delegateSame ? "Stop same-level delegation" : "Allow same-level delegation"}</button><button data-act="delegateUp">${state.delegateUp ? "Stop delegating upward" : "Allow delegating upward"}</button></div>` +
-        `<div class="card"><h3>Esc key</h3><p>Esc closes menus, sheets and expanded panes. It can also stop the agent's reply, as in the CLI.</p><button data-act="escStops">${state.escStops ? "Esc closes only" : "Esc also stops replies"}</button></div>` +
-        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude or Codex agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone. New tokens exclude cached context.</p>${wakeStats()}<button data-act="autoWake">${state.autoWake === false ? "Enable team wakes" : "Disable team wakes"}</button></div>` +
-        `<div class="card"><h3>Consultations</h3><p>Agent 1 can ask agents 2 and 3 for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
-        '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
-        esc(state.cwd) +
-        '</p><button class="outline full" data-act="folder">Change folder</button><div class="section"><h3>Local providers</h3></div>' +
-        ["codex", "claude"]
-          .map(
-            (k) =>
-              '<div class="card row">' +
-              label[k] +
-              '<div class="space"></div><span class="micro">' +
-              (state.installed[k] ? "CLI found" : "Missing") +
-              "</span></div>",
+      '<input id="setSearch" type="search" placeholder="Search" value="' +
+        esc(settingsQuery) +
+        '"><div id="setRows">' +
+        row(
+          "update",
+          state.update ? state.update.step : "Check for updates",
+          "refresh-cw",
+          note(state.build?.commit?.slice(0, 7) || ""),
+          "update version build install",
+        ) +
+        sw("delegateSame", !!state.delegateSame, "Delegate to same level", "users", "delegation level hierarchy") +
+        sw("delegateUp", !!state.delegateUp, "Delegate upward", "arrow-up", "delegation level hierarchy") +
+        sw("escStops", !!state.escStops, "Esc stops replies", "keyboard", "escape key shortcut") +
+        sw("autoWake", state.autoWake !== false, "Team wakes", "bell", "wake mail messages") +
+        sw("consults", state.consults !== false, "Consultations", "messages-square", "second opinion consult") +
+        row("folder", "Project folder", "folder", note(shownPlace || ""), "directory workspace cwd") +
+        row("servers", "MCP servers", "server", "", "tools mcp") +
+        row("control", "Mac control", "monitor", "", "computer desktop access") +
+        ["claude", "codex"]
+          .filter((k) => !state.installed[k])
+          .map((k) => row("settings", label[k] + " isn't installed", "x", "", "cli provider"))
+          .join("") +
+        row("usage", "Usage", "gauge", "", "limits tokens spend", true) +
+        row("brain", "Brain", "brain", "", "notes memory", true) +
+        state.panes
+          .map((q, k) =>
+            q.removed ? "" : row("edit:" + k, q.name, "sliders-horizontal", note("Agent"), "agent model " + q.provider, true),
           )
           .join("") +
-        '<p>Sign in with your provider inside the terminal. Closing the window keeps sessions running. Quitting ends all sessions.</p><div class="section"><h3>Agents</h3></div>' +
-        state.panes
-          .map(
-            (q, k) =>
-              q.removed ? "" : '<button class="command" data-act="edit:' +
-              k +
-              '">' +
-              icon("terminal") +
-              esc(q.name) +
-              " · " +
-              label[q.provider] +
-              "</button>",
-          )
-          .join(""),
+        "</div>",
     );
+    const box = $("#setSearch");
+    box.oninput = () => {
+      settingsQuery = box.value;
+      const q = box.value.trim().toLowerCase();
+      for (const r of $("#setRows").children)
+        r.hidden = q
+          ? !(r.textContent + " " + r.dataset.k).toLowerCase().includes(q)
+          : r.classList.contains("searchOnly");
+    };
+    box.oninput();
+    if (settingsQuery) box.focus();
   } else if (name === "commands" || name === "pane" || name === "agents") {
     const slot = slots[i];
     const live = state.running.includes(i);
     const entries = slot
       ? [
           ...(live || slot.writing
-            ? [["show:" + i, "Return to " + p.name]]
+            ? [["show:" + i, "Return to " + p.name, icon("undo-2")]]
             : []),
-          ...(!live ? [["start:" + i, "Open terminal"]] : []),
+          ...(!live ? [["start:" + i, "Open terminal", icon("terminal")]] : []),
           ...(!live && chatty(p) && !slot.writing
-            ? [["chat:" + i, "Open chat"]]
+            ? [["chat:" + i, "Open chat", icon("message-square")]]
             : []),
           ...(live && !slot.host.hidden
-            ? [["attach:" + i, "Insert file path…"]]
+            ? [["attach:" + i, "Insert file path…", icon("paperclip")]]
             : []),
-          ["edit:" + i, "Model and folder"],
-          ...(slot.ended ? [["history:" + i, "Last output"]] : []),
+          ["edit:" + i, "Settings", icon("sliders-horizontal")],
+          ["preview:" + i, "Live preview", icon("eye")],
+          ...(slot.ended ? [["history:" + i, "Last output", icon("scroll-text")]] : []),
           ...(live
-            ? [["stop:" + i, slot.writing ? "Stop reply" : "End session"]]
+            ? [["stop:" + i, slot.writing ? "Stop reply" : "End session", icon("square")]]
             : []),
-          ...(liveCount() > 1 ? [["removeAgent:" + i, "Close panel"]] : []),
+          ...(isOpen(i) && !grid.hidden ? [["closePanel:" + i, "Close panel", icon("x")]] : []),
         ]
       : name === "agents"
-        ? state.panes.flatMap((q, k) => (q.removed ? [] : [["pane:" + k, q.name, sigil(k)]]))
+        ? [
+            ["task", "New task", icon("send")],
+            ["newAgent", "New agent", icon("plus")],
+            ...state.panes.flatMap((q, k) => (q.removed ? [] : [["pane:" + k, q.name, sigil(k)]])),
+          ]
         : [
-            ...(!grid.hidden ? [["home", "Switch agent", "⌘0"]] : []),
-            ["grid", "All panes", "⌘G"],
-            ["agents", "Agents"],
-            ["projects", "Projects"],
-            ["brain", "Brain"],
-            [
-              "team",
-              "Team Inbox",
-              state.mail.filter((m) => Number.isInteger(m.to) && !m.read)
-                .length + " unread",
-            ],
-            ["task", "New task", "auto-delegate"],
-            ["addAgent", "Add agent"],
-            [
-              "questions",
-              "Questions",
-              openQuestions().length + " open",
-            ],
-            ["preview:" + (selected ?? 0), "Live preview"],
-            ["usage", "Usage"],
-            ["servers", "MCP servers"],
-            ["control", "Mac control"],
-            ["settings", "Settings"],
+            ["agents", "Agents", icon("users")],
+            ["brain", "Brain", icon("brain")],
+            ["usage", "Usage", icon("gauge")],
+            ["settings", "Settings", icon("settings")],
           ];
     sheet(
       slot ? p.name : name === "agents" ? "Agents" : "Menu",
       slot ? "sliders-horizontal" : "menu",
       entries
         .map(
-          ([id, text, end]) =>
+          ([id, text, lead]) =>
             '<button class="command" data-act="' +
             id +
             '">' +
+            (lead || "") +
+            "<span>" +
             esc(text) +
-            '<span class="space"></span>' +
-            (end || icon("chevron-right")) +
-            "</button>",
+            "</span></button>",
         )
         .join(""),
     );
@@ -1623,31 +1686,22 @@ async function dispatch(key) {
         enabled: [],
       };
       return openPage("edit:new");
-    case "reopen":
-      await act("reopenAgent", { id });
-      return showNewPanel();
-    case "forget": {
-      const q = (state.shelf || []).find((x) => x.id === id);
-      if (q && confirm("Forget " + q.name + "? Its brief is archived; its chats stay on disk."))
-        await act("forgetAgent", { id });
-      return openPage("open");
-    }
+    case "pick":
+      return addPanel(i);
+    case "closePanel":
+      return closePanel(i);
     case "removeAgent": {
       const n = state.panes[i]?.name;
-      if (
-        !confirm(
-          "Close " + n + "?" +
-            (state.running.includes(i) ? " It's working; closing stops it." : "") +
-            " It moves to Recent under +, with its chats and mail.",
-        )
-      )
+      if (!confirm("Delete " + n + "?" + (working(i) ? " It's working; deleting stops it." : "") + " Its chats stay on disk."))
         return;
       try {
         await api.action(o, { i });
       } catch (e) {
         return toast(String(e.message || e).replace(/^.*?Error: /, ""));
       }
-      return toast("Closed " + n + ". Reopen it from +.");
+      close();
+      display(openCount() ? -1 : null);
+      return toast("Deleted " + n + ".");
     }
     case "openFile":
       return act("openFile", { id, n: Number(k) });
@@ -1904,7 +1958,7 @@ async function dispatch(key) {
           command: $("#cmdLine")?.value,
         });
         draft = null;
-        return showNewPanel();
+        return addPanel(state.panes.length - 1);
       }
       await act("configure", {
         i,
@@ -2121,8 +2175,7 @@ document.addEventListener("click", (e) => {
 act("read").then((v) => {
   state = v;
   build();
-  // Blackseal opens straight into the workspace; ⌘0 still shows the agent list.
-  display(-1);
+  render();
   document.fonts.ready.then(() => {
     slots.forEach((_, i) => fit(i));
     // Launch: the wordmark sweeps in once the display font is ready.
