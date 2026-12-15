@@ -186,6 +186,9 @@
     let m = String(
       seen[modelKey(p)] || p.model || fallback?.model || "",
     ).trim();
+    // "gemini-4-hydrogen-low" reads as "hydrogen 4 · low".
+    const g = /^gemini-(\d+(?:\.\d+)?)-([a-z]+)(?:-([a-z]+))?$/.exec(m);
+    if (g) return g[2] + " " + g[1] + (g[3] ? " · " + g[3] : "");
     if (p.provider !== "claude") return m.replace(/^gpt-/, "") || p.provider;
     const wide = /\[1m\]$/.test(m);
     m = m
@@ -899,7 +902,7 @@
     // A team message for this agent: it goes into the open conversation, after that
     // conversation's earlier session has been restored, so the agent keeps its context.
     async function wake({ id, text, shown }) {
-      if (!p || !["claude", "codex"].includes(p.provider)) return false;
+      if (!p || !["claude", "codex", "antigravity"].includes(p.provider)) return false;
       await conversations.get(ctx.key)?.ready;
       return submit({ body: text, shown, images: [], wake: id });
     }

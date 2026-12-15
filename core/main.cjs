@@ -254,7 +254,7 @@ for (const n of fs.readdirSync(launchDir))
 // Session tickets hold this run's bridge key, so they stay in the temp folder.
 // Claude Code can run against any Anthropic-compatible endpoint: OpenRouter (any model it
 // hosts) or a local Ollama server. The agent keeps chat, tools, wakes and team mail.
-const AGENTS = ["claude", "codex"]; // providers with chat, MCP and team tools
+const AGENTS = ["claude", "codex", "antigravity"]; // providers with chat, MCP and team tools
 // Endpoint agents: an OpenRouter or local model doing the thinking inside an agent
 // harness, Claude Code or Codex, which supplies the tools and the loop. Only model requests
 // go to the endpoint; the harness's telemetry, error reports and update checks are off.
@@ -403,6 +403,7 @@ function snapshot() {
       codex: !!binary("codex"),
       claude: !!binary("claude"),
       gemini: !!binary("gemini"),
+      antigravity: !!binary("agy"),
       openrouter: !!binary("claude"),
       local: !!binary("claude"),
       command: true,
@@ -753,6 +754,14 @@ function chatHistory(i) {
   const p = state.panes[i];
   if (!p || !AGENTS.includes(p.provider)) return null;
   const cwd = workspace.workingDirectory(state, p);
+  if (p.provider === "antigravity") {
+    const key = threadKey(i, cwd, p);
+    const threads = agyThreads(state.threads?.[key]);
+    for (const t of threads) resumable.add(t.id);
+    if (state.threads?.[key]) state.threads[key] = threads.map((t) => t.id);
+    const last = threads[threads.length - 1];
+    return last ? { ...last, threads } : threads.length ? { threads } : null;
+  }
   const found = replay.load({
     state,
     jobs,
@@ -833,12 +842,14 @@ function wakeText(m) {
     message: "[Blackseal team message from " + from + " · id " + m.id + "]",
   }[m.kind || "message"];
   const ask = {
-    task:
-      'Do this task. When done, send the result with team send to "' +
-      m.from +
-      '" and reply_to "' +
-      m.id +
-      '" (deliver files to the mailroom if useful). If you are blocked, use team ask.',
+    // The user isn't a team member: their tasks are answered in the Mailroom.
+    task: m.user
+      ? "Do this task. When done, report the result with deliver (a short title and the answer as the summary; attach files if useful). The user reads it in the Mailroom. If you are blocked, use team ask."
+      : 'Do this task. When done, send the result with team send to "' +
+        m.from +
+        '" and reply_to "' +
+        m.id +
+        '" (deliver files to the mailroom if useful). If you are blocked, use team ask.',
     result: "Continue the work this result was for.",
     answer: "Continue with this answer.",
     message:
@@ -858,7 +869,7 @@ function wakeText(m) {
 function teamWake(m) {
   if (state.autoWake === false && !m.user) return null; // on unless turned off
   const p = state.panes[m.to];
-  if (!["claude", "codex"].includes(p?.provider)) return null;
+  if (!AGENTS.includes(p?.provider)) return null;
   const j = jobs.get(m.to);
   if (j && !j.chat) return null; // a terminal prompt is never typed into
   if (j?.chat) {
@@ -1067,7 +1078,7 @@ function compact() {
 // Applies the provider, model and endpoint choices from an agent's settings form.
 // Validates everything before changing anything, so a refused form leaves the agent as it was.
 function configurePane(p, x) {
-  if (!["codex", "claude", "shell", "gemini", "openrouter", "local", "command"].includes(x.provider))
+  if (!["codex", "claude", "shell", "gemini", "antigravity", "openrouter", "local", "command"].includes(x.provider))
     throw Error("Choose a provider.");
   x.model = typeof x.model === "string" ? x.model : "";
   if (x.provider === "command" && (typeof x.command !== "string" || !x.command.trim() || x.command.length > 500))
@@ -1134,7 +1145,7 @@ async function route(text, chosen) {
   const team = require("./team.cjs");
   const agents = state.panes
     .map((p, i) => ({ p, i }))
-    .filter(({ p }) => !p.removed && ["claude", "codex"].includes(p.provider));
+    .filter(({ p }) => !p.removed && AGENTS.includes(p.provider));
   if (!agents.length) throw Error("Configure a Claude or Codex agent first.");
   let to = Number.isInteger(chosen) ? chosen : null,
     reason = to === null ? "" : "Chosen by you";
@@ -1480,8 +1491,164 @@ function instruct(p, args) {
   } else if (p.provider === "codex")
     args.push("-c", "developer_instructions=" + JSON.stringify(text));
 }
+// Antigravity has no system-prompt flag and reads MCP servers from config files. A
+// launch-scoped custom agent carries the name and roles: its body joins the system prompt
+// (no model turn). Interactive agy ignores a custom agent's MCP servers, so Blackseal's
+// bridge sits in Antigravity's shared MCP config and finds this launch's ticket in the
+// environment; its tools may run without asking. Returns the agent file, removed at exit.
+// A custom agent without a tools list loses agy's shell tool, and a tools list is a
+// whitelist, so it lists every default tool. agy prints its tools on start, but some of
+// them aren't valid in a list, and agy names those (a few at a time, before any model
+// call) when a turn starts. So the list is checked once per agy build with one tiny turn,
+// and cached.
+function agyTools() {
+  const exe = binary("agy");
+  if (!exe) return null;
+  const st = fs.statSync(exe),
+    stamp = st.size + ":" + st.mtimeMs,
+    file = path.join(data, "antigravity-tools.json");
+  try {
+    const c = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (c.stamp === stamp && c.tools?.length) return c.tools;
+  } catch {}
+  const cp = require("node:child_process"),
+    dir = path.join(data, "launch", "agy-probe"),
+    agent = path.join(home, ".gemini", "config", "agents", "blackseal-toolcheck.md"),
+    run = (extra, input) =>
+      cp.spawnSync(
+        exe,
+        ["--settings", JSON.stringify({ trustedWorkspaces: [dir] }), ...extra, "--input-format", "stream-json", "--output-format", "stream-json", "-p="],
+        { cwd: dir, input, timeout: 60000, encoding: "utf8" },
+      );
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const init = run([], "")
+      .stdout.split("\n")
+      .map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch {}
+      })
+      .find((e) => e?.event === "init");
+    let tools = (init?.init?.tools || []).filter(
+      (t) => /^[a-z][a-z0-9_]*$/.test(t) && !t.startsWith("browser_"),
+    );
+    for (let n = 0; tools.length && n < 12; n++) {
+      fs.mkdirSync(path.dirname(agent), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(
+        agent,
+        "---\nname: blackseal-toolcheck\ndescription: \"Blackseal tool check\"\nsubagent: false\ntools: " +
+          JSON.stringify(tools) +
+          "\n---\nReply OK.\n",
+        { mode: 0o600 },
+      );
+      const r = run(
+        ["--agent", "blackseal-toolcheck"],
+        JSON.stringify({ event: "user", message: { role: "user", content: "Reply OK" } }) + "\n",
+      );
+      const bad = new Set(
+        [...((r.stdout || "") + (r.stderr || "")).matchAll(/tool \\?"([a-z0-9_]+)\\?" not found/g)].map((m) => m[1]),
+      );
+      if (!bad.size) {
+        if (!/"status":\s*"SUCCESS"/.test(r.stdout || "")) break;
+        fs.writeFileSync(file, JSON.stringify({ stamp, tools }), { mode: 0o600 });
+        return tools;
+      }
+      tools = tools.filter((t) => !bad.has(t));
+    }
+  } catch {
+  } finally {
+    fs.rmSync(agent, { force: true });
+  }
+  return null;
+}
+function antigravityLaunch(p, cwd, bridge, mcp, ticket, args, env) {
+  const tools = agyTools();
+  const name = "blackseal-" + p.id;
+  const file = path.join(home, ".gemini", "config", "agents", name + ".md");
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(
+    file,
+    "---\nname: " + name +
+      "\ndescription: " + JSON.stringify(p.name + ", a Blackseal agent") +
+      "\nsubagent: false" +
+      (tools ? "\ntools: " + JSON.stringify(tools) : "") +
+      "\nmcpServers: " + JSON.stringify(mcp.filter((m) => m.name !== "blackseal")) +
+      "\n---\n" + agents.instructions(state, p) + "\n",
+    { mode: 0o600 },
+  );
+  const shared = path.join(home, ".gemini", "config", "mcp_config.json");
+  let conf = {};
+  try {
+    conf = JSON.parse(fs.readFileSync(shared, "utf8"));
+  } catch {}
+  conf.mcpServers = { ...(conf.mcpServers || {}), blackseal: { ...bridge, args: [bridge.args[0]] } };
+  fs.writeFileSync(shared, JSON.stringify(conf, null, 2) + "\n", { mode: 0o600 });
+  env.BLACKSEAL_TICKET = ticket;
+  args.push(
+    "--agent", name,
+    "--settings", JSON.stringify({ permissions: { allow: ["mcp(blackseal/*)"] }, trustedWorkspaces: [cwd] }),
+    ...agentDirs(cwd, true).flatMap((d) => ["--add-dir", d]),
+  );
+  return file;
+}
+// Blackseal records Antigravity chats itself (agy keeps its own in a private database),
+// as replay events, so they come back after a restart like Claude and Codex chats.
+const agyChats = path.join(data, "chats", "antigravity");
+function recordAgy(c) {
+  let buf = [],
+    texts = new Map(),
+    turnAt = null;
+  const now = () => Date.now();
+  const flush = () => {
+    if (!c.conversation || !buf.length) return;
+    fs.mkdirSync(agyChats, { recursive: true, mode: 0o700 });
+    fs.appendFileSync(
+      path.join(agyChats, c.conversation + ".jsonl"),
+      buf.map((e) => JSON.stringify(e) + "\n").join(""),
+      { mode: 0o600 },
+    );
+    buf = [];
+  };
+  return {
+    user(text) {
+      turnAt = now();
+      buf.push({ kind: "user", value: { text }, at: turnAt });
+    },
+    event(kind, value) {
+      if (kind === "text") texts.set(value.id, (texts.get(value.id) || "") + (value.delta || value.text || ""));
+      if (kind === "tool" && value.status !== "running") {
+        for (const [id, text] of texts) buf.push({ kind: "text", value: { id, text }, at: now() });
+        texts.clear();
+        buf.push({ kind: "tool", value, at: now() });
+      }
+      if (kind === "done") {
+        for (const [id, text] of texts) buf.push({ kind: "text", value: { id, text }, at: now() });
+        texts.clear();
+        buf.push({ kind: "turn", value: { ms: turnAt ? now() - turnAt : null }, at: now() });
+        flush();
+      }
+    },
+  };
+}
+function agyThreads(ids) {
+  const out = [];
+  for (const id of ids || []) {
+    if (typeof id !== "string" || !/^[\w-]{8,64}$/.test(id)) continue;
+    const file = path.join(agyChats, id + ".jsonl");
+    try {
+      const events = fs
+        .readFileSync(file, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+      out.push({ id, provider: "antigravity", updated: fs.statSync(file).mtimeMs, events: replay.trim(events) });
+    } catch {}
+  }
+  return out;
+}
 function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
-  const exe = binary(p.provider);
+  const exe = binary(p.provider === "antigravity" ? "agy" : p.provider);
   if (!exe) throw Error("Install " + p.provider + " and sign in first.");
   const { key, cfg, ticket } = launchFiles();
   fs.writeFileSync(ticket, JSON.stringify({ key, socket }), { mode: 0o600 });
@@ -1502,7 +1669,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
             ),
           },
     );
-  const { args, env } = launch(
+  const { args, env, mcp } = launch(
     p.provider,
     servers,
     p.enabled,
@@ -1513,7 +1680,9 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
   );
   instruct(p, args);
   endpointArgs(p, args);
-  const dirs = agentDirs(cwd);
+  const agentFile =
+    p.provider === "antigravity" ? antigravityLaunch(p, cwd, bridge, mcp, ticket, args, env) : null;
+  const dirs = p.provider === "antigravity" ? [] : agentDirs(cwd);
   if (dirs.length) {
     if (p.provider === "claude")
       args.push(...dirs.flatMap((d) => ["--add-dir", d]));
@@ -1543,6 +1712,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
     delete childEnv[k];
   Object.assign(childEnv, endpointEnv(p));
   const c = { identity, launchKey, key, cfg, ticket, env: childEnv };
+  const log = p.provider === "antigravity" ? recordAgy(c) : null;
   const fallback = naming.defaults()[p.provider] || {};
   c.session = require("./chat.cjs").open({
     provider: p.provider,
@@ -1559,7 +1729,9 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
     fast,
     notify(kind, value) {
       if (sessions.get(i) !== c) return;
+      log?.event(kind, value);
       if (kind === "session") {
+        c.conversation = value;
         chats.set(identity, value);
         saveThread(threadKey(i, cwd, p), thread, value);
         return own(i, p.provider, value, cwd);
@@ -1591,10 +1763,18 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
       sessions.delete(i);
       clearTimeout(c.idle);
       fs.rmSync(ticket, { force: true });
+      if (agentFile) fs.rmSync(agentFile, { force: true });
       if (jobs.get(i)?.session === c) jobs.delete(i);
       sync();
     },
   });
+  if (log) {
+    const send = c.session.send;
+    c.session.send = (m) => {
+      log.user(m.text);
+      return send(m);
+    };
+  }
   sessions.set(i, c);
   if (planning.has(p.id)) c.session.setPlan?.(true);
   return c;
@@ -1610,16 +1790,19 @@ function start(i, cols, rows) {
       ? process.env.SHELL || "/bin/zsh"
       : p.provider === "command"
         ? "/bin/zsh"
-        : binary(p.provider);
+        : binary(p.provider === "antigravity" ? "agy" : p.provider);
   if (!exe)
     throw Error(
-      p.provider === "gemini"
+      p.provider === "antigravity"
+        ? "Install Antigravity first: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy login."
+        : p.provider === "gemini"
         ? "Install the Gemini CLI first: npm i -g @google/gemini-cli, then run gemini once to sign in."
         : "Install " + p.provider + " and sign in first.",
     );
   if (p.provider === "command" && !p.command)
     throw Error("Set this agent's command in its settings.");
   const { key, cfg, ticket } = launchFiles();
+  let agentFile = null;
   fs.writeFileSync(ticket, JSON.stringify({ key, socket }), { mode: 0o600 });
   const bridge = {
     command: process.execPath,
@@ -1638,7 +1821,7 @@ function start(i, cols, rows) {
             ),
           },
     );
-  const { args, env } = launch(
+  const { args, env, mcp } = launch(
     p.provider,
     servers,
     p.enabled,
@@ -1652,7 +1835,9 @@ function start(i, cols, rows) {
   endpointArgs(p, args);
   if (p.provider === "claude") args.push("-n", chatTitle(p));
   if (p.provider === "command") args.push("-lc", p.command);
-  else if (p.provider === "gemini") {
+  else if (p.provider === "antigravity") {
+    agentFile = antigravityLaunch(p, cwd, bridge, mcp, ticket, args, env);
+  } else if (p.provider === "gemini") {
     // Gemini CLI has no system-prompt option. Its name and role text go in a GEMINI.md in
     // a launch-scoped folder that Gemini loads as context (no model turn).
     const ctx = cfg.replace(/\.json$/, "") + ".context";
@@ -1714,6 +1899,7 @@ function start(i, cols, rows) {
   term.onExit(({ exitCode }) => {
     // The config stays: a session moved to the background still needs it.
     fs.rmSync(ticket, { force: true });
+    if (agentFile) fs.rmSync(agentFile, { force: true });
     clearTimeout(job.first);
     clearInterval(job.watch);
     if (jobs.get(i) !== job) return;

@@ -140,6 +140,13 @@ function labels(panes, fallback = defaults()) {
       return cap(path.basename(String(p.command || "command").trim().split(/\s+/)[0]));
     // A local or OpenRouter model shows its own id ("qwen3-coder", "kimi-k2"), not one word.
     if (p.endpoint && runs[i].model) return runs[i].model.split("/").pop().slice(0, 28);
+    // Antigravity: "gemini-4-hydrogen-high" reads as "Hydrogen H".
+    if (p.provider === "antigravity" && !/^claude-/.test(p.model || "")) {
+      const m = /gemini-\d+(?:\.\d+)?-([a-z]+)(?:-([a-z]+))?/.exec(p.model || "gemini-4-neon-high");
+      if (!m) return "Gemini";
+      const lvl = { low: "L", medium: "M", high: "H", xhigh: "XH", max: "Max" }[m[2]];
+      return cap(m[1]) + (lvl ? " " + lvl : "");
+    }
     const level = levelLetter(runs[i].effort);
     return modelWord(runs[i].model, p.endpoint?.kind || p.provider) + (level ? " " + level : "");
   });

@@ -89,7 +89,10 @@ app
       "PASS: separate agent folders and shared focus changes during active sessions",
     );
     await js("slots.forEach((_,i)=>api.write(i,'echo $((278*3))\\r'))");
-    await delay(700);
+    for (let t = 0; t < 40; t++) {
+      await delay(100);
+      if (await js("slots.every(s=>Array.from({length:s.term.rows},(_,n)=>s.term.buffer.active.getLine(n)?.translateToString(true)).includes('834'))")) break;
+    }
     assert.equal(
       await js(
         "slots.every(s=>Array.from({length:s.term.rows},(_,n)=>s.term.buffer.active.getLine(n)?.translateToString(true)).includes('834'))",
@@ -97,7 +100,9 @@ app
       true,
     );
     await js("api.write(0, \"echo 'Continue with this change?'\\r\")");
-    await delay(700);
+    // Wait for the prompt to show rather than a fixed time; startup work can slow the shell.
+    for (let t = 0; t < 40 && !(await js("!!document.querySelector('.asking .status')")); t++)
+      await delay(100);
     assert.equal(
       await js("document.querySelector('.asking .status')?.textContent"),
       "QUESTION",

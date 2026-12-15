@@ -1000,6 +1000,134 @@ function openCodex(o, launch) {
 }
 
 // Shared process bookkeeping: busy state, stderr tail, exit handling, forced stop.
+// ---------------------------------------------------------------- Antigravity
+// `agy -p= --input-format stream-json --output-format stream-json` keeps one process per
+// conversation: each {"event":"user"} line on stdin runs a turn, and step_update events
+// stream the reply and tool steps. A message sent mid-turn runs as the next turn, so the
+// turn stays open until every sent message has had its result. Headless agy can't ask
+// for approval: tools outside its auto mode are declined, and the reply says so.
+const AGY_TOOLS = {
+  run_command: "Bash",
+  read_file: "Read",
+  view_file: "Read",
+  write_to_file: "Write",
+  replace_file_content: "Edit",
+  multi_replace_file_content: "Edit",
+  grep_search: "Grep",
+  find_by_name: "Glob",
+  list_dir: "List",
+  search_web: "WebSearch",
+  read_url_content: "WebFetch",
+};
+function agyLabel(name, params = {}, cwd) {
+  const file = params.Path || params.AbsolutePath || params.TargetFile || params.DirectoryPath;
+  if (params.CommandLine) return oneLine(params.CommandLine);
+  if (file) return rel(file, cwd);
+  if (params.Query || params.SearchPath) return oneLine(params.Query || params.SearchPath, 100);
+  return describe(name, params, cwd);
+}
+function openAntigravity(o, launch) {
+  const args = [
+    ...o.args,
+    ...(o.session ? ["--conversation", o.session] : []),
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "-p=",
+  ];
+  const child = launch(o.exe, args, { cwd: o.cwd, env: o.env, stdio: "pipe" });
+  const s = base(o, child);
+  let pending = 0,
+    sessionSeen = false;
+  const steps = new Map();
+  createInterface({ input: child.stdout }).on("line", (line) => {
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (e.event === "init") {
+      if (e.conversation_id && !sessionSeen) {
+        sessionSeen = true;
+        s.emit("session", e.conversation_id);
+      }
+      if (e.init?.model) s.emit("model", e.init.model);
+      return;
+    }
+    if (e.event === "step_update") {
+      const u = e.step_update || {},
+        id = "agy:" + u.conversation_id + ":" + u.step_index;
+      if (u.step_type === "agent_response") {
+        if (u.thinking_delta) s.emit("think", { id: id + ":think", delta: u.thinking_delta });
+        if (u.text_delta) s.emit("text", { id, delta: u.text_delta });
+        if (u.state === "DONE" && u.usage)
+          s.emit("usage", {
+            used: (u.usage.input_tokens || 0) + (u.usage.cache_read_tokens || 0),
+            fresh: (u.usage.input_tokens || 0) + (u.usage.output_tokens || 0),
+            window: null,
+          });
+        return;
+      }
+      if (u.step_type === "tool") {
+        const raw = u.tool_name || u.tool_info?.name || "tool",
+          name = AGY_TOOLS[raw] || toolName(raw),
+          params = u.tool_info?.parameters || {};
+        const done = u.state === "DONE",
+          failed = /ERROR|FAIL|CANCEL/.test(u.state || "");
+        if (!steps.has(id) || done || failed) {
+          steps.set(id, true);
+          s.emit("tool", {
+            id,
+            name,
+            label: agyLabel(raw, params, o.cwd),
+            status: failed ? "error" : done ? "done" : "running",
+            ...(done || failed ? { output: clip(String(u.tool_info?.output ?? ""), 12000) } : {}),
+          });
+        }
+      }
+      return;
+    }
+    if (e.event === "result") {
+      const r = e.result || {};
+      pending = Math.max(0, pending - 1);
+      if (pending) return;
+      s.turnEnded();
+      s.emit("done", {
+        stopped: !!s.stopping,
+        error: r.status && r.status !== "SUCCESS" && !s.stopping ? r.error || r.status : null,
+      });
+    }
+  });
+  s.send = ({ text, images = [] }) => {
+    const steered = s.busy;
+    if (!steered) s.turnStarted();
+    pending++;
+    // Images go as paths the agent can open with its own tools.
+    const body = images.length ? text + "\n\nAttached: " + images.join(", ") : text;
+    if (!s.ended)
+      child.stdin.write(
+        JSON.stringify({ event: "user", message: { role: "user", content: body } }) + "\n",
+      );
+    return { steered };
+  };
+  // No interrupt message in agy's stream protocol: Stop ends the process, and the
+  // conversation resumes by id on the next message.
+  s.interrupt = () => {
+    if (!s.busy) return;
+    s.stopping = true;
+    child.kill("SIGINT");
+    s.forceAfter(4000);
+  };
+  s.answer = () => {};
+  s.close = () => {
+    if (!s.ended) child.stdin.end();
+    s.forceAfter(3000, true);
+  };
+  return s;
+}
+
 function base(o, child) {
   let stderr = "",
     timer = null;
@@ -1061,6 +1189,7 @@ function base(o, child) {
 function open(o, launch = spawn) {
   if (o.provider === "claude") return openClaude(o, launch);
   if (o.provider === "codex") return openCodex(o, launch);
+  if (o.provider === "antigravity") return openAntigravity(o, launch);
   throw Error("Choose a chat model.");
 }
 

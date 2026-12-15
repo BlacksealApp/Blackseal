@@ -111,6 +111,20 @@ function launch(
       if (!config) throw Error("Missing MCP configuration for " + s.name);
       selected[s.name] = valid(config);
     }
+  // Antigravity takes MCP servers per custom agent; main writes them into the agent file.
+  if (provider === "antigravity") {
+    const mcp = Object.entries(selected).map(([name, c]) =>
+      c.url
+        ? { name, serverUrl: c.url, headers: c.headers || c.http_headers || {} }
+        : { name, command: c.command, args: c.args || [], env: c.env || {} },
+    );
+    // "Default" means Neon High when the plan has it; otherwise agy picks.
+    const neon = "gemini-4-neon-high";
+    if (!model && require("./models.cjs").models().antigravity.some((m) => m.id === neon)) model = neon;
+    if (model) args.push("--model", model);
+    if (effort) args.push("--effort", effort);
+    return { args, env, mcp };
+  }
   // Gemini CLI reads MCP servers from settings files only. Blackseal points it at a
   // launch-scoped settings file through the system-settings override.
   if (provider === "gemini") {

@@ -27,7 +27,7 @@ const btn = (id, label, symbol, cls = "") =>
 const label = {
   claude: "Claude Code",
   codex: "Codex",
-  gemini: "Gemini CLI",
+  antigravity: "Antigravity (Gemini)",
   openrouter: "OpenRouter (any hosted model)",
   local: "Local model: llama.cpp, Strata, Basalt, Ollama",
   command: "Command (any terminal agent)",
@@ -45,7 +45,7 @@ const LOCAL = {
 // Removed agents stay hidden in place until Blackseal compacts the grid (core/main.cjs).
 const liveCount = () => state.panes.filter((p) => !p.removed).length;
 // Chat, team mail and wakes need Claude Code or Codex; the rest run in a terminal.
-const chatty = (p) => ["claude", "codex"].includes(p?.provider);
+const chatty = (p) => ["claude", "codex", "antigravity"].includes(p?.provider);
 // The picker's choice for an agent: OpenRouter and Ollama are Claude Code endpoints.
 const kindOf = (p) => p.endpoint?.kind || p.provider;
 // The team hierarchy, by tier number: 3 top, 2 mid, 1 bottom.
@@ -608,7 +608,7 @@ function showRouted(r) {
     '</p><div class="tabs">' +
     state.panes
       .map((q, k) =>
-        k !== r.to && !q.removed && ["claude", "codex"].includes(q.provider)
+        k !== r.to && !q.removed && chatty(q)
           ? '<button class="outline" data-act="reassign:' +
             r.id +
             ":" +
@@ -1108,7 +1108,7 @@ function openPage(key) {
       updateLevels();
     }
     // The visible picker: providers as groups, their models inside, "provider|model" values.
-    const SHORT = { openrouter: "OpenRouter", local: "Local model", command: "Command" };
+    const SHORT = { antigravity: "Antigravity", openrouter: "OpenRouter", local: "Local model", command: "Command" };
     const pick = $("#pick");
     function fillPick() {
       const groups = Object.keys(label).map((k) => {
@@ -1429,7 +1429,7 @@ function openPage(key) {
       '<textarea id="taskText" rows="6" placeholder="Describe the work. Blackseal picks the agent."></textarea><div class="row"><select id="taskTo"><option value="">Pick for me</option>' +
         state.panes
           .map((q, k) =>
-            !q.removed && ["claude", "codex"].includes(q.provider)
+            !q.removed && chatty(q)
               ? '<option value="' + k + '">' + esc(q.name) + "</option>"
               : "",
           )

@@ -1,9 +1,13 @@
 // Stdio companion. Only JSON-RPC goes to stdout.
 const readline = require("node:readline"),
   net = require("node:net");
-const ticket = process.argv[2]
-  ? JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"))
-  : {};
+// The launch ticket comes as an argument, or (Antigravity's shared config) through the
+// environment. Without one, as when agy runs outside Blackseal, it offers no tools.
+const ticketFile = process.argv[2] || process.env.BLACKSEAL_TICKET;
+let ticket = {};
+try {
+  if (ticketFile) ticket = JSON.parse(require("node:fs").readFileSync(ticketFile, "utf8"));
+} catch {}
 const str = { type: "string" },
   num = { type: "number" };
 function tool(name, description, properties, required = []) {
@@ -121,7 +125,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
       capabilities: { tools: {} },
       serverInfo: { name: "blackseal", version: "0.1.0" },
     };
-  else if (method === "tools/list") result = { tools };
+  else if (method === "tools/list") result = { tools: ticket.socket ? tools : [] };
   else if (method === "ping") result = {};
   else if (
     method === "tools/call" &&

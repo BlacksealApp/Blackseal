@@ -66,6 +66,13 @@ function migrate(state) {
     delete state.shelf;
     changed = true;
   }
+  // Google retired Gemini CLI for personal accounts; its agents move to Antigravity.
+  for (const p of state.panes)
+    if (p.provider === "gemini") {
+      p.provider = "antigravity";
+      p.model = /neon/i.test(p.model || "") ? "gemini-4-neon-high" : "";
+      changed = true;
+    }
   for (const p of state.panes)
     if (!p.id) {
       p.id = newId();

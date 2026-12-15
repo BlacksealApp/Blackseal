@@ -8,7 +8,28 @@ function load(file) {
     return {};
   }
 }
+// Antigravity lists the models your Google plan allows with `agy models`. It's slow and
+// needs the network, so it runs in the background and the last list is used meanwhile.
+let agyModels = [],
+  agyAt = 0;
+function refreshAntigravity() {
+  const exe = [path.join(home, ".local/bin/agy"), "/opt/homebrew/bin/agy", "/usr/local/bin/agy"].find((f) =>
+    fs.existsSync(f),
+  );
+  if (!exe || Date.now() - agyAt < 10 * 60e3) return;
+  agyAt = Date.now();
+  require("node:child_process").execFile(exe, ["models"], { timeout: 30e3 }, (err, out) => {
+    if (err) return (agyAt = 0);
+    const list = String(out)
+      .split("\n")
+      .map((l) => l.split("\t"))
+      .filter(([id, label]) => /^[a-z0-9][a-z0-9.-]+$/.test(id || "") && label)
+      .map(([id, label]) => ({ id, label: label.trim(), levels: [] }));
+    if (list.length) agyModels = list;
+  });
+}
 function models() {
+  refreshAntigravity();
   const codex = (
     load(
       path.join(
@@ -64,6 +85,6 @@ function models() {
       ]),
     ).values(),
   ];
-  return { codex, claude, shell: [] };
+  return { codex, claude, antigravity: agyModels, shell: [] };
 }
 module.exports = { models };
