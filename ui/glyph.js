@@ -3,11 +3,11 @@
 // A sweep turns a piece of text into glyphs and back. The text is laid on a square cell grid.
 // Cells the letters fill become whole glyphs: small squares built from marks on a 3x3 lattice
 // (dot grids, rows, hatching, crosses, rings, frames…). Each cell changes on its own beat,
-// adding, dropping or swapping one mark at a time. Circuit traces grow along the grid lines
-// out of the letters and end in terminals. Then every cell fills back up and is the letter again.
+// adding, dropping or swapping one mark at a time. Then every cell fills back up and is the
+// letter again.
 //
 // Everything is vector: the resting text stays real text, the cells in glyph form are cut out of
-// it with a CSS clip-path, and glyphs and traces are SVG paths, so it is sharp at any zoom.
+// it with a CSS clip-path, and the glyphs are SVG paths, so it is sharp at any zoom.
 // Every sweep draws a fresh random seed, so no two sweeps look the same.
 //
 //   glyph.sweep(el, text?)  set el's text (optional) and sweep it
@@ -160,35 +160,6 @@
     return out;
   }
 
-  // ---------- trace terminals: [kind, path data] ----------
-  const TERMS = [
-    (x, y, r) => ["fill", circle(x, y, r * 0.55)], // dot
-    (x, y, r) => [
-      "stroke",
-      circle(x, y, r * 0.7) +
-        line(x - r * 1.15, y, x + r * 1.15, y) +
-        line(x, y - r * 1.15, x, y + r * 1.15),
-    ], // ringed crosshair
-    (x, y, r) => [
-      "stroke",
-      [0, 1, 2, 3]
-        .map((q) => {
-          const a = (q / 4) * Math.PI;
-          return line(
-            x - r * Math.cos(a),
-            y - r * Math.sin(a),
-            x + r * Math.cos(a),
-            y + r * Math.sin(a),
-          );
-        })
-        .join(""),
-    ], // asterisk
-    (x, y, r) => [
-      "fill",
-      `M${f(x)} ${f(y - r * 0.9)}L${f(x + r * 0.9)} ${f(y)}L${f(x)} ${f(y + r * 0.9)}L${f(x - r * 0.9)} ${f(y)}Z`,
-    ], // diamond
-  ];
-
   // ---------- measuring text into a cell grid ----------
   // Draws the element's own characters (same font, same positions) into an offscreen
   // canvas to find which cells are letter. Nothing raster is ever shown.
@@ -261,60 +232,6 @@
     return { C, gx, gy, cols, rows, cover, color: cs.color };
   }
 
-  // ---------- circuit traces: right-angle walks on the grid lines ----------
-  function buildTraces(seed, m) {
-    const { cols, rows, cover } = m;
-    const lit = (i, j) =>
-      i >= 0 && j >= 0 && i < cols && j < rows && cover[j * cols + i] > 0.3;
-    const starts = [];
-    for (let j = 1; j < rows; j++)
-      for (let i = 1; i < cols; i++)
-        if (lit(i, j) && lit(i - 1, j - 1)) starts.push([i, j]);
-    if (!starts.length) return [];
-    const count = Math.max(2, Math.min(7, Math.round(starts.length / 45)));
-    let r = 0;
-    const rnd = () => hash(seed, 900, r++);
-    const out = [];
-    for (let t = 0; t < count; t++) {
-      const [i0, j0] = starts[Math.floor(rnd() * starts.length)];
-      const pts = [[i0, j0]];
-      let i = i0,
-        j = j0,
-        dir = Math.floor(rnd() * 4);
-      const steps = 6 + Math.floor(rnd() * Math.min(28, 6 + cols * 0.4));
-      for (let s = 0; s < steps; s++) {
-        if (rnd() < 0.25) dir = (dir + (rnd() < 0.5 ? 1 : 3)) % 4;
-        const [di, dj] = [
-          [1, 0],
-          [0, 1],
-          [-1, 0],
-          [0, -1],
-        ][dir];
-        // traces may wander a little past the text, never far
-        if (
-          i + di < -2 ||
-          i + di > cols + 2 ||
-          j + dj < -3 ||
-          j + dj > rows + 3
-        ) {
-          dir = (dir + 2) % 4;
-          continue;
-        }
-        i += di;
-        j += dj;
-        pts.push([i, j]);
-      }
-      out.push({
-        pts,
-        start: (i0 / cols) * 0.4 + rnd() * 0.08,
-        speed: 0.9 + rnd() * 0.6,
-        a: Math.floor(rnd() * TERMS.length),
-        b: Math.floor(rnd() * TERMS.length),
-      });
-    }
-    return out;
-  }
-
   // ---------- a sweep ----------
   const running = new Map(); // element → stop()
 
@@ -329,7 +246,6 @@
     const R = (k) => hash(seed, 77, k);
     const { C, gx, gy, cols, rows, cover } = m;
     const g = cellGeom(C);
-    const traces = buildTraces(seed, m);
     // This sweep's own front and tone field.
     const spread = 0.24 + R(1) * 0.12,
       ramp = 0.1 + R(2) * 0.05,
@@ -350,9 +266,9 @@
       return b > 0 ? b : 0;
     }
 
-    // A fixed SVG over the element, with room for the traces.
+    // A fixed SVG over the element.
     const at = el.getBoundingClientRect();
-    const M = C * 5;
+    const M = C;
     const W = at.width + 2 * M,
       H = at.height + 2 * M;
     const svg = document.createElementNS(NS, "svg");
@@ -388,17 +304,6 @@
         ...round,
       }),
     };
-    const tw = Math.max(1, C * 0.26);
-    const T = traces.map(() => ({
-      line: mk({ fill: "none", stroke: ink, "stroke-width": tw, ...round }),
-      fill: mk({ fill: ink }),
-      stroke: mk({
-        fill: "none",
-        stroke: ink,
-        "stroke-width": tw * 0.75,
-        ...round,
-      }),
-    }));
     document.body.append(svg);
     const before = el.style.clipPath;
     const big = "M-9999 -9999H9999V9999H-9999Z";
@@ -410,73 +315,6 @@
       const now = el.getBoundingClientRect();
       svg.style.left = now.left - M + "px";
       svg.style.top = now.top - M + "px";
-      // cells along a live trace read darker
-      const heat = new Float32Array(cols * rows);
-      traces.forEach((tr, n) => {
-        const t = u - tr.start;
-        const grow =
-          t > 0
-            ? Math.min(
-                tr.pts.length,
-                Math.floor(t * tr.speed * tr.pts.length * 2.8),
-              )
-            : 0;
-        const fade = Math.min(
-          clamp(1 - (u - (tr.start + 0.4)) / 0.18),
-          clamp((0.86 - u) / 0.12),
-        );
-        const el3 = T[n];
-        if (grow < 2 || fade <= 0) {
-          el3.line.setAttribute("d", "");
-          el3.fill.setAttribute("d", "");
-          el3.stroke.setAttribute("d", "");
-          return;
-        }
-        for (let k = 0; k < grow; k++) {
-          const [i, j] = tr.pts[k];
-          for (const [di, dj] of [
-            [0, 0],
-            [-1, 0],
-            [0, -1],
-            [-1, -1],
-          ]) {
-            const ii = i + di,
-              jj = j + dj;
-            if (ii >= 0 && jj >= 0 && ii < cols && jj < rows)
-              heat[jj * cols + ii] = Math.max(
-                heat[jj * cols + ii],
-                0.45 * fade,
-              );
-          }
-        }
-        const pts = tr.pts
-          .slice(0, grow)
-          .map(([i, j]) => [gx + i * C, gy + j * C]);
-        el3.line.setAttribute(
-          "d",
-          "M" + pts.map((p) => p.map(f).join(" ")).join("L"),
-        );
-        const r = Math.max(2.5, C * 0.6);
-        const ends = [
-          TERMS[tr.a](...pts[0], r),
-          TERMS[tr.b](...pts[pts.length - 1], r),
-        ];
-        el3.fill.setAttribute(
-          "d",
-          ends
-            .filter((e) => e[0] === "fill")
-            .map((e) => e[1])
-            .join(""),
-        );
-        el3.stroke.setAttribute(
-          "d",
-          ends
-            .filter((e) => e[0] === "stroke")
-            .map((e) => e[1])
-            .join(""),
-        );
-        for (const k in el3) el3[k].setAttribute("opacity", f(fade));
-      });
       const buf = {
         navyFill: "",
         navyStroke: "",
@@ -499,7 +337,7 @@
             i * scale + tt * drift[0],
             j * scale + tt * drift[1],
           );
-          const tone = clamp(0.04 + nz * 0.8 + heat[n] * 0.7);
+          const tone = clamp(0.04 + nz * 0.8);
           const lvl = tone + (1 - tone) * ph;
           if (lvl > 0.97) {
             buf.textFill += solid(g, x, y);
