@@ -49,7 +49,7 @@ function binary(name) {
 }
 let state = {
   cwd: home,
-  // A new setup starts with one agent; ⌘K → Add agent adds more.
+  // A new setup starts with one agent; + opens more.
   panes: [
     {
       provider: binary("claude") ? "claude" : binary("codex") ? "codex" : "shell",
@@ -1035,15 +1035,7 @@ function removeAgent(k) {
   // Its open questions close; its brief is archived, not deleted.
   for (const m of state.mail)
     if (m.kind === "question" && m.fromId === p.id && !m.answer)
-      m.answer = "(" + p.name + " was removed)";
-  const brief = agents.briefPath(state.brainRoot, p.name);
-  try {
-    if (fs.existsSync(brief)) {
-      const dir = path.join(state.brainRoot, "Briefs", "Removed");
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      fs.renameSync(brief, path.join(dir, path.basename(brief, ".md") + " " + Date.now() + ".md"));
-    }
-  } catch {}
+      m.answer = "(" + p.name + " was closed)";
   compact();
 }
 // Drop removed panes once nothing from the first of them on is running. Returns true if
@@ -1059,9 +1051,56 @@ function compact() {
     previews.delete(i);
   }
   for (let i = state.panes.length - 1; i >= first; i--)
-    if (state.panes[i].removed) state.panes.splice(i, 1);
+    if (state.panes[i].removed) agents.shelve(state, state.panes.splice(i, 1)[0]);
   agents.reindex(state);
   return true;
+}
+// Applies the provider, model and endpoint choices from an agent's settings form.
+// Validates everything before changing anything, so a refused form leaves the agent as it was.
+function configurePane(p, x) {
+  if (!["codex", "claude", "shell", "gemini", "openrouter", "local", "command"].includes(x.provider))
+    throw Error("Choose a provider.");
+  x.model = typeof x.model === "string" ? x.model : "";
+  if (x.provider === "command" && (typeof x.command !== "string" || !x.command.trim() || x.command.length > 500))
+    throw Error("Enter the command that starts this agent.");
+  if (x.provider === "local" && x.url && !/^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(x.url))
+    throw Error("Enter a server address like http://127.0.0.1:8080, without /v1.");
+  if (x.provider === "local" && x.serve && (typeof x.serve !== "string" || x.serve.length > 500))
+    throw Error("Keep the start command under 500 characters.");
+  if (
+    x.model &&
+    (x.model.length > 100 ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[1m\])?$/.test(x.model))
+  )
+    throw Error("Enter a valid model ID without spaces.");
+  // OpenRouter and local servers run inside a harness: Claude Code or Codex.
+  if (["openrouter", "local"].includes(x.provider)) {
+    const harness = x.harness === "codex" ? "codex" : "claude";
+    if (!binary(harness))
+      throw Error("Install " + (harness === "codex" ? "Codex" : "Claude Code") + " to use it as the harness.");
+    if (harness === "codex" && !x.model?.trim())
+      throw Error("Enter the model name your server serves.");
+  }
+  Object.assign(p, {
+    provider: ["openrouter", "local"].includes(x.provider)
+      ? x.harness === "codex"
+        ? "codex"
+        : "claude"
+      : x.provider,
+    model: x.model.trim().slice(0, 100),
+    effort: x.effort || "",
+  });
+  if (x.provider === "openrouter") p.endpoint = { kind: "openrouter" };
+  else if (x.provider === "local")
+    p.endpoint = {
+      kind: "local",
+      preset: ["llamacpp", "strata", "basalt", "ollama"].includes(x.preset) ? x.preset : "other",
+      url: (x.url || "http://127.0.0.1:8080").replace(/\/$/, ""),
+      ...(x.serve?.trim() ? { serve: x.serve.trim() } : {}),
+    };
+  else delete p.endpoint;
+  if (x.provider === "command") p.command = x.command.trim();
+  else delete p.command;
 }
 function answer(id, text) {
   const q = state.mail.find((m) => m.id === id && m.kind === "question");
@@ -2077,54 +2116,9 @@ async function handle(e, op, x = {}) {
       }
       return;
     case "configure":
-      if (
-        j ||
-        !p ||
-        !["codex", "claude", "shell", "gemini", "openrouter", "local", "command"].includes(x.provider)
-      )
-        throw Error("Stop the pane first.");
-      if (x.provider === "command" && (typeof x.command !== "string" || !x.command.trim() || x.command.length > 500))
-        throw Error("Enter the command that starts this agent.");
-      if (x.provider === "local" && x.url && !/^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(x.url))
-        throw Error("Enter a server address like http://127.0.0.1:8080, without /v1.");
-      if (x.provider === "local" && x.serve && (typeof x.serve !== "string" || x.serve.length > 500))
-        throw Error("Keep the start command under 500 characters.");
-      if (
-        x.model &&
-        (x.model.length > 100 ||
-          !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[1m\])?$/.test(x.model))
-      )
-        throw Error("Enter a valid model ID without spaces.");
+      if (j || !p) throw Error("Stop the pane first.");
       closeSession(i);
-      // OpenRouter and Ollama are endpoints for the Claude Code harness.
-      // OpenRouter and local servers run inside a harness: Claude Code or Codex.
-      if (["openrouter", "local"].includes(x.provider)) {
-        const harness = x.harness === "codex" ? "codex" : "claude";
-        if (!binary(harness))
-          throw Error("Install " + (harness === "codex" ? "Codex" : "Claude Code") + " to use it as the harness.");
-        if (harness === "codex" && !x.model?.trim())
-          throw Error("Enter the model name your server serves.");
-      }
-      Object.assign(p, {
-        provider: ["openrouter", "local"].includes(x.provider)
-          ? x.harness === "codex"
-            ? "codex"
-            : "claude"
-          : x.provider,
-        model: x.model.trim().slice(0, 100),
-        effort: x.effort || "",
-      });
-      if (x.provider === "openrouter") p.endpoint = { kind: "openrouter" };
-      else if (x.provider === "local")
-        p.endpoint = {
-          kind: "local",
-          preset: ["llamacpp", "strata", "basalt", "ollama"].includes(x.preset) ? x.preset : "other",
-          url: (x.url || "http://127.0.0.1:8080").replace(/\/$/, ""),
-          ...(x.serve?.trim() ? { serve: x.serve.trim() } : {}),
-        };
-      else delete p.endpoint;
-      if (x.provider === "command") p.command = x.command.trim();
-      else delete p.command;
+      configurePane(p, x);
       break;
     case "setKey":
       if (x.name !== "openrouter" || typeof x.key !== "string" || x.key.length > 300)
@@ -2134,18 +2128,58 @@ async function handle(e, op, x = {}) {
         state.keys.openrouter = safeStorage.encryptString(x.key.trim()).toString("base64");
       else delete state.keys.openrouter;
       break;
-    case "addAgent":
+    // A new agent exists only once its form is complete: everything is validated first,
+    // then it joins the workspace in one step. A cancelled form leaves nothing behind.
+    case "addAgent": {
       if (state.panes.filter((q) => !q.removed).length >= 12)
-        throw Error("Twelve agents at most.");
-      state.panes.push({
-        provider: binary("claude") ? "claude" : binary("codex") ? "codex" : "shell",
+        throw Error("Twelve open agents at most. Close one first.");
+      const fresh = {
         id: agents.newId(),
-        name: agents.suggest(state),
-        roles: [],
+        name: agents.validName(state, x.name),
+        roles: Array.isArray(x.roles)
+          ? [...new Set(x.roles.map(agents.validRole))]
+              .filter((r) => fs.existsSync(agents.rolePath(state.brainRoot, r)))
+              .slice(0, 6)
+          : [],
         enabled: [],
         model: "",
-      });
+        cwd: "",
+        ...([1, 2, 3].includes(x.tier) ? { tier: x.tier } : {}),
+      };
+      configurePane(fresh, x);
+      state.panes.push(fresh);
+      agents.reindex(state);
+      agents.seedBriefs(state);
       break;
+    }
+    case "suggestNew":
+      return agents.suggest(state);
+    // Closed agents wait on the shelf with their name, roles, settings, chats and mail.
+    case "reopenAgent": {
+      const k = (state.shelf || []).findIndex((q) => q.id === x.id);
+      if (k < 0) throw Error("That agent is gone.");
+      if (state.panes.filter((q) => !q.removed).length >= 12)
+        throw Error("Twelve open agents at most. Close one first.");
+      const [back] = state.shelf.splice(k, 1);
+      delete back.closedAt;
+      state.panes.push(back);
+      agents.reindex(state);
+      break;
+    }
+    case "forgetAgent": {
+      const k = (state.shelf || []).findIndex((q) => q.id === x.id);
+      if (k < 0) return;
+      const [gone] = state.shelf.splice(k, 1);
+      const brief = agents.briefPath(state.brainRoot, gone.name);
+      try {
+        if (fs.existsSync(brief)) {
+          const dir = path.join(state.brainRoot, "Briefs", "Removed");
+          fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+          fs.renameSync(brief, path.join(dir, path.basename(brief, ".md") + " " + Date.now() + ".md"));
+        }
+      } catch {}
+      break;
+    }
     case "removeAgent": {
       const k = Number.isInteger(x?.i) ? x.i : state.panes.length - 1;
       removeAgent(k);

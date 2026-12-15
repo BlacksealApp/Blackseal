@@ -20,10 +20,19 @@ const MAX_ROLE = 1500; // characters of a role file put in the agent's instructi
 const newId = () => "a" + crypto.randomBytes(4).toString("hex");
 const key = (s) => String(s || "").trim().toLowerCase();
 
+// Names stay unique across open and closed agents, so reopening never clashes.
 function taken(state, except) {
   return new Set(
-    state.panes.filter((p) => p.id !== except && !p.removed).map((p) => key(p.name)),
+    [...state.panes, ...(state.shelf || [])]
+      .filter((p) => p.id !== except && !p.removed)
+      .map((p) => key(p.name)),
   );
+}
+// A closed agent keeps everything but its panel; newest first, the last 40.
+function shelve(state, p) {
+  delete p.removed;
+  p.closedAt = Date.now();
+  state.shelf = [p, ...(state.shelf || []).filter((q) => q.id !== p.id)].slice(0, 40);
 }
 // A free name from the pool, in a random order so new installs don't all start at Vega.
 function suggest(state, except) {
@@ -54,11 +63,12 @@ const validRole = (r) => {
 // derived from the model), mail pointing at ids, briefs named after agents.
 function migrate(state) {
   let changed = false;
-  // Removed agents are compacted while nothing runs, which is always true at launch.
-  if (state.panes.some((p) => p.removed)) {
-    state.panes = state.panes.filter((p) => !p.removed);
+  // Closed agents are compacted while nothing runs, which is always true at launch.
+  for (const p of state.panes.filter((p) => p.removed)) {
+    shelve(state, p);
     changed = true;
   }
+  state.panes = state.panes.filter((p) => !p.removed);
   for (const p of state.panes)
     if (!p.id) {
       p.id = newId();
@@ -259,4 +269,5 @@ module.exports = {
   moveBrief,
   migrateBriefs,
   seedBriefs,
+  shelve,
 };

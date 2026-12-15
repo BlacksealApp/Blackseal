@@ -1130,3 +1130,12 @@ button.chip.on {
   color: var(--text);
   outline: none;
 }
+
+/* + → Open agent: recent agents, each with a quiet forget button. */
+.recent {
+  gap: 4px;
+}
+.recent .command {
+  flex: 1;
+  gap: 8px;
+}

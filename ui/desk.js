@@ -54,6 +54,8 @@ const kindOf = (p) => p.endpoint?.kind || p.provider;
 const LEVEL = { 3: "Top", 2: "Mid", 1: "Bottom" };
 const units = (n) => Number(n || 0).toLocaleString();
 const slots = [];
+// The agent being set up from + → New agent; it exists only in this form until Create.
+let draft = null;
 let state,
   page = "",
   focus = -1,
@@ -100,7 +102,7 @@ function agentList() {
     )
     .join("") +
     (liveCount() < 12
-      ? '<button class="add" data-act="addAgent">' + icon("plus") + "<span>Add agent</span></button>"
+      ? '<button class="add" data-act="addAgent">' + icon("plus") + "<span>Open agent</span></button>"
       : "");
   $("#agents").oncontextmenu = (e) => {
     const row = e.target.closest("button");
@@ -281,6 +283,14 @@ function reshape() {
   selected = Math.min(selected, n - 1);
   display(grid.hidden ? null : focus >= from || state.panes[focus]?.removed ? -1 : focus);
   return true;
+}
+// After an agent joins the workspace: show every panel, the new one autofit among them.
+async function showNewPanel() {
+  for (let t = 0; t < 100 && slots.length < state.panes.length; t++)
+    await new Promise((r) => setTimeout(r, 20));
+  close();
+  display(-1);
+  focusInput(state.panes.length - 1);
 }
 function build() {
   agentList();
@@ -839,15 +849,53 @@ function openPage(key) {
   }
   page = key;
   const [name, id] = key.split(":"),
-    i = Number(id),
-    p = state.panes[i];
+    isNew = name === "edit" && id === "new",
+    i = isNew ? "new" : Number(id),
+    p = isNew ? draft : state.panes[i];
+  if (isNew && !draft) return close();
+  if (name === "open") {
+    const shelf = state.shelf || [];
+    return sheet(
+      "Open agent",
+      "plus",
+      '<button class="command" data-act="newAgent">' +
+        icon("plus") +
+        "New agent" +
+        '<span class="space"></span>' +
+        icon("chevron-right") +
+        "</button>" +
+        (shelf.length
+          ? '<div class="section"><h3>Recent</h3></div>' +
+            shelf
+              .map(
+                (q) =>
+                  '<div class="row recent"><button class="command" data-act="reopen:' +
+                  q.id +
+                  '"><span>' +
+                  esc(q.name) +
+                  '</span><small class="run">' +
+                  esc(
+                    [q.model || label[kindOf(q)] || q.provider, ...(q.roles || [])].join(" · "),
+                  ) +
+                  '</small><span class="space"></span><span class="micro">' +
+                  ago(q.closedAt || 0) +
+                  "</span></button>" +
+                  btn("forget:" + q.id, "Forget " + q.name, "trash-2") +
+                  "</div>",
+              )
+              .join("")
+          : '<p class="micro">Agents you close wait here with their chats and mail, ready to reopen.</p>'),
+    );
+  }
   if (name === "edit") {
     sheet(
-      p.name + " · Settings",
+      isNew ? "New agent" : p.name + " · Settings",
       "sliders-horizontal",
-      '<div class="card"><strong>Name</strong><p class="micro">Teammates address it by this name. Runs ' +
-        esc(state.labels?.[i] || label[p.provider] || "") +
-        '.</p><div class="row nameRow"><input id="agentName" maxlength="24" value="' +
+      '<div class="card"><strong>Name</strong><p class="micro">' +
+        (isNew
+          ? "Teammates will address it by this name. Nothing is created until you press Create agent."
+          : "Teammates address it by this name. Runs " + esc(state.labels?.[i] || label[p.provider] || "") + ".") +
+        '</p><div class="row nameRow"><input id="agentName" maxlength="24" value="' +
         esc(p.name) +
         '" aria-label="Agent name"><button class="outline" data-act="shuffleName:' +
         i +
@@ -876,7 +924,7 @@ function openPage(key) {
         '">' +
         icon("plus") +
         "New</button></div>" +
-        (p.roles?.length
+        (p.roles?.length && !isNew
           ? '<p class="micro">Edit: ' +
             p.roles
               .map((r) => '<a href="#" data-act="roleFile:' + r + '">' + esc(r) + "</a>")
@@ -884,19 +932,21 @@ function openPage(key) {
             "</p>"
           : "") +
         "</div>" +
-        '<div class="card"><strong>Working folder</strong><p>' +
-        esc(state.agentProjects?.[i] || state.cwd) +
-        '</p><button data-act="agentProject:' +
-        i +
-        '">Choose folder…</button><button data-act="agentShared:' +
-        i +
-        '">Use shared folder</button></div>' +
+        (isNew
+          ? ""
+          : '<div class="card"><strong>Working folder</strong><p>' +
+            esc(state.agentProjects?.[i] || state.cwd) +
+            '</p><button data-act="agentProject:' +
+            i +
+            '">Choose folder…</button><button data-act="agentShared:' +
+            i +
+            '">Use shared folder</button></div>') +
         '<label>Provider</label><select id="provider">' +
         choose(kindOf(p), Object.entries(label)) +
         '</select><div id="extra"></div><div id="inference"><label for="model">Model</label><select id="model"></select><input id="customModel" aria-label="Custom model ID" placeholder="Model ID" hidden><button id="refreshModels" class="outline full">Refresh model list</button><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p>' +
-        '<div class="card" id="wtCard"><strong>Own worktree</strong><p class="micro">Checking…</p></div>' +
+        (isNew ? "" : '<div class="card" id="wtCard"><strong>Own worktree</strong><p class="micro">Checking…</p></div>') +
         '<div class="card"><strong>Level</strong><p class="micro">Where it sits in the team. It may always hand work to a level below; to its own level or above only if allowed in Settings → Delegation.</p><select id="tier"><option value="">Auto (' +
-        (LEVEL[state.tiers?.[i]] ?? "?") +
+        (isNew ? "from model" : LEVEL[state.tiers?.[i]] ?? "?") +
         ")</option>" +
         [3, 2, 1]
           .map(
@@ -915,14 +965,20 @@ function openPage(key) {
         i +
         '" ' +
         (state.running.includes(i) ? "disabled" : "") +
-        '>Save agent</button><button class="outline full" data-act="servers">Manage MCP servers</button>',
+        ">" +
+        (isNew ? "Create agent" : "Save agent") +
+        "</button>" +
+        (isNew ? "" : '<button class="outline full" data-act="servers">Manage MCP servers</button>'),
     );
     $("#tier").onchange = () =>
-      act("tier", { i, tier: Number($("#tier").value) || null });
+      isNew
+        ? (draft.tier = Number($("#tier").value) || undefined)
+        : act("tier", { i, tier: Number($("#tier").value) || null });
     // Renames apply on Enter or leaving the field; a refused name snaps back.
     const nameBox = $("#agentName");
     nameBox.onkeydown = (e) => e.key === "Enter" && nameBox.blur();
     nameBox.onchange = async () => {
+      if (isNew) return (draft.name = nameBox.value.trim());
       try {
         await act("rename", { i, name: nameBox.value });
         $(".sheetTitle span, #drawer h2 span")?.replaceChildren?.(state.panes[i].name + " · Settings");
@@ -930,7 +986,7 @@ function openPage(key) {
         nameBox.value = state.panes[i].name;
       }
     };
-    worktreeCard(i);
+    if (!isNew) worktreeCard(i);
     const provider = $("#provider"),
       model = $("#model"),
       effort = $("#effort");
@@ -1501,7 +1557,7 @@ function openPage(key) {
           ...(live
             ? [["stop:" + i, slot.writing ? "Stop reply" : "End session"]]
             : []),
-          ...(liveCount() > 1 ? [["removeAgent:" + i, "Remove agent"]] : []),
+          ...(liveCount() > 1 ? [["removeAgent:" + i, "Close panel"]] : []),
         ]
       : name === "agents"
         ? state.panes.flatMap((q, k) => (q.removed ? [] : [["pane:" + k, q.name, sigil(k)]]))
@@ -1554,30 +1610,44 @@ async function dispatch(key) {
     i = Number(id),
     s = state.servers[i];
   switch (o) {
+    // + opens a picker: reopen a recent agent, or start a draft. Nothing changes until a
+    // choice is completed.
     case "addAgent":
+      return openPage("open");
+    case "newAgent":
+      draft = {
+        name: await act("suggestNew"),
+        provider: state.installed.claude ? "claude" : state.installed.codex ? "codex" : "shell",
+        model: "",
+        roles: [],
+        enabled: [],
+      };
+      return openPage("edit:new");
+    case "reopen":
+      await act("reopenAgent", { id });
+      return showNewPanel();
+    case "forget": {
+      const q = (state.shelf || []).find((x) => x.id === id);
+      if (q && confirm("Forget " + q.name + "? Its brief is archived; its chats stay on disk."))
+        await act("forgetAgent", { id });
+      return openPage("open");
+    }
     case "removeAgent": {
-      const k = o === "removeAgent" ? i : null;
+      const n = state.panes[i]?.name;
       if (
-        o === "removeAgent" &&
         !confirm(
-          "Remove " + state.panes[k].name + "?" +
-            (state.running.includes(k) ? " It's working; removing stops it." : "") +
-            " Its chats stay on disk.",
+          "Close " + n + "?" +
+            (state.running.includes(i) ? " It's working; closing stops it." : "") +
+            " It moves to Recent under +, with its chats and mail.",
         )
       )
         return;
       try {
-        await api.action(o, o === "removeAgent" ? { i: k } : undefined);
+        await api.action(o, { i });
       } catch (e) {
         return toast(String(e.message || e).replace(/^.*?Error: /, ""));
       }
-      if (o === "addAgent") {
-        // Wait for the new pane, then open its settings to pick the kind of agent.
-        for (let t = 0; t < 100 && slots.length < state.panes.length; t++)
-          await new Promise((r) => setTimeout(r, 20));
-        return openPage("edit:" + (state.panes.length - 1));
-      }
-      return toast("Removed. " + liveCount() + " agent" + (liveCount() > 1 ? "s" : "") + " left.");
+      return toast("Closed " + n + ". Reopen it from +.");
     }
     case "openFile":
       return act("openFile", { id, n: Number(k) });
@@ -1623,10 +1693,18 @@ async function dispatch(key) {
     case "shuffleName": {
       const box = $("#agentName");
       if (!box) return;
-      box.value = await act("suggestName", { i });
+      box.value = await act(id === "new" ? "suggestNew" : "suggestName", { i });
       return box.onchange();
     }
     case "role": {
+      if (id === "new") {
+        // A draft's tags change in place, so the rest of the form keeps what was typed.
+        draft.roles = draft.roles.includes(k) ? draft.roles.filter((r) => r !== k) : [...draft.roles, k];
+        const chip = document.querySelector('[data-act="role:new:' + k + '"]');
+        chip?.classList.toggle("on", draft.roles.includes(k));
+        chip?.setAttribute("aria-pressed", draft.roles.includes(k));
+        return;
+      }
       const now = state.panes[i].roles || [];
       await act("roles", { i, roles: now.includes(k) ? now.filter((r) => r !== k) : [...now, k] });
       return openPage("edit:" + i);
@@ -1647,12 +1725,21 @@ async function dispatch(key) {
       box.onkeydown = async (e) => {
         if (e.key === "Escape") {
           e.stopPropagation();
-          return openPage("edit:" + i);
+          return id === "new" ? box.replaceWith(chip) : openPage("edit:" + i);
         }
         if (e.key !== "Enter" || busy || !box.value.trim()) return;
         busy = true;
         try {
           const r = await act("createRole", { role: box.value });
+          if (id === "new") {
+            draft.roles = [...new Set([...draft.roles, r])];
+            const chip = document.createElement("button");
+            chip.className = "chip on";
+            chip.dataset.act = "role:new:" + r;
+            chip.textContent = r;
+            box.replaceWith(chip);
+            return toast("Created " + r + ". Describe it later in Brain → Roles/" + r + ".");
+          }
           await act("roles", { i, roles: [...new Set([...(state.panes[i].roles || []), r])] });
           openPage("note:Roles/" + r);
         } catch {
@@ -1660,7 +1747,13 @@ async function dispatch(key) {
           box.focus();
         }
       };
-      box.onblur = () => !busy && setTimeout(() => page === "edit:" + i && openPage("edit:" + i), 150);
+      box.onblur = () =>
+        !busy &&
+        setTimeout(() => {
+          if (page !== "edit:" + id || !box.isConnected) return;
+          if (id === "new") box.replaceWith(chip);
+          else openPage("edit:" + i);
+        }, 150);
       return;
     }
     case "roleFile":
@@ -1791,6 +1884,27 @@ async function dispatch(key) {
       ) {
         toast("Enter a model ID before saving.");
         return;
+      }
+      if (id === "new") {
+        // The draft becomes an agent only here, in one step; a refusal keeps the form open.
+        if ($("#orKey")?.value.trim())
+          await act("setKey", { name: "openrouter", key: $("#orKey").value });
+        await act("addAgent", {
+          name: $("#agentName").value.trim(),
+          roles: draft.roles,
+          tier: draft.tier,
+          model:
+            $("#model").value === "__custom__" ? $("#customModel").value.trim() : $("#model").value,
+          effort: $("#effort").dataset.level,
+          provider: $("#provider").value,
+          url: $("#olUrl")?.value.trim(),
+          preset: $("#olPreset")?.value,
+          harness: $("#harness")?.value,
+          serve: $("#olServe")?.value,
+          command: $("#cmdLine")?.value,
+        });
+        draft = null;
+        return showNewPanel();
       }
       await act("configure", {
         i,
@@ -2007,7 +2121,8 @@ document.addEventListener("click", (e) => {
 act("read").then((v) => {
   state = v;
   build();
-  render();
+  // Blackseal opens straight into the workspace; ⌘0 still shows the agent list.
+  display(-1);
   document.fonts.ready.then(() => {
     slots.forEach((_, i) => fit(i));
     // Launch: the wordmark sweeps in once the display font is ready.

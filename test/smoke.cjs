@@ -49,10 +49,20 @@ app
     assert.equal(await js("document.querySelectorAll('section').length"), 4);
     assert.equal(
       await js(
-        "!$('#start').hidden && $('#grid').hidden && !state.running.length",
+        "$('#start').hidden && !$('#grid').hidden && !state.running.length",
       ),
       true,
     );
+    // + opens a picker and a draft; nothing joins the workspace until Create.
+    await js("$('#add').click()");
+    await delay(150);
+    assert.equal(await js("page"), "open");
+    await js("dispatch('newAgent')");
+    await delay(200);
+    assert.equal(await js("page === 'edit:new' && !!$('#agentName').value"), true);
+    await js("close()");
+    assert.equal(await js("state.panes.length"), 4);
+    await js("display(null)");
     assert.equal(
       await js("document.querySelectorAll('#agents .sigil').length"),
       4,
