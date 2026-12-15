@@ -49,12 +49,15 @@ function binary(name) {
 }
 let state = {
   cwd: home,
-  panes: ["codex", "claude", "codex", "claude"].map((provider, i) => ({
-    provider,
-    name: ["Atlas", "Vesper", "Orion", "Lyra"][i],
-    enabled: [],
-    model: "",
-  })),
+  // A new setup starts with one agent; ⌘K → Add agent adds more.
+  panes: [
+    {
+      provider: binary("claude") ? "claude" : binary("codex") ? "codex" : "shell",
+      name: "Agent 1",
+      enabled: [],
+      model: "",
+    },
+  ],
   servers: [],
   mail: [],
 };
@@ -71,9 +74,9 @@ fs.mkdirSync(organization, { recursive: true });
 if (!state.cwd || state.cwd === home) state.cwd = organization;
 state.organization = organization;
 for (const p of state.panes) p.cwd ??= "";
+const agents = require("./agents.cjs");
 workspace.initialize(state, organization);
 const naming = require("./names.cjs");
-naming.apply(state.panes);
 
 function remember() {
   if (state.cwd !== home && state.cwd !== organization)
@@ -112,6 +115,15 @@ state.mail = (() => {
   const ids = new Set(kept.map((m) => m.id));
   return [...kept, ...(state.mail || []).filter((m) => !ids.has(m.id))];
 })();
+// Identity: ids for agents, and mail pointing at them (core/agents.cjs).
+agents.migrate(state);
+// Briefs and role files are seeded only in the app's own Brain, never a chosen folder.
+const ownBrain = path.join(organization, "Brain");
+if (fs.existsSync(ownBrain) && state.brainRoot === fs.realpathSync(ownBrain)) {
+  agents.migrateBriefs(state);
+  agents.seedBriefs(state);
+  agents.seedRoles(state.brainRoot);
+}
 function save() {
   fs.writeFileSync(
     conf + ".tmp",
@@ -237,9 +249,114 @@ for (const n of fs.readdirSync(launchDir))
   try {
     const f = path.join(launchDir, n);
     if (inUse.has(f)) continue;
-    if (Date.now() - fs.statSync(f).mtimeMs > 7 * 86400000) fs.rmSync(f);
+    if (Date.now() - fs.statSync(f).mtimeMs > 7 * 86400000) fs.rmSync(f, { recursive: true });
   } catch {}
 // Session tickets hold this run's bridge key, so they stay in the temp folder.
+// Claude Code can run against any Anthropic-compatible endpoint: OpenRouter (any model it
+// hosts) or a local Ollama server. The agent keeps chat, tools, wakes and team mail.
+const AGENTS = ["claude", "codex"]; // providers with chat, MCP and team tools
+// Endpoint agents: an OpenRouter or local model doing the thinking inside an agent
+// harness, Claude Code or Codex, which supplies the tools and the loop. Only model requests
+// go to the endpoint; the harness's telemetry, error reports and update checks are off.
+function endpointTarget(e) {
+  if (e.kind === "openrouter") {
+    const k = state.keys?.openrouter;
+    if (!k) throw Error("Add an OpenRouter API key in this agent's settings.");
+    return {
+      url: "https://openrouter.ai/api",
+      key: safeStorage.decryptString(Buffer.from(k, "base64")),
+    };
+  }
+  return { url: e.url || "http://127.0.0.1:8080", key: "local" }; // local servers don't check keys
+}
+function endpointEnv(p) {
+  const e = p.endpoint;
+  if (!e) return {};
+  const t = endpointTarget(e);
+  if (p.provider === "codex") return { BLACKSEAL_ENDPOINT_KEY: t.key };
+  if (p.provider !== "claude") return {};
+  const pin = p.model
+    ? {
+        ANTHROPIC_MODEL: p.model,
+        ANTHROPIC_DEFAULT_OPUS_MODEL: p.model,
+        ANTHROPIC_DEFAULT_SONNET_MODEL: p.model,
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: p.model,
+        CLAUDE_CODE_SUBAGENT_MODEL: p.model,
+      }
+    : {};
+  return {
+    ANTHROPIC_BASE_URL: t.url,
+    ANTHROPIC_AUTH_TOKEN: t.key,
+    ANTHROPIC_API_KEY: "",
+    ...pin,
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    DISABLE_TELEMETRY: "1",
+    DISABLE_ERROR_REPORTING: "1",
+  };
+}
+// Codex reaches an endpoint as a custom model provider over the Responses API. Its own
+// analytics and web search (an OpenAI-hosted tool) are off, and approvals come to the user
+// rather than Codex's reviewer model, which would call OpenAI.
+function endpointArgs(p, args) {
+  const e = p.endpoint;
+  if (!e || p.provider !== "codex") return;
+  const t = endpointTarget(e);
+  args.push(
+    "-c",
+    'model_provider="blackseal"',
+    "-c",
+    "model_providers.blackseal=" +
+      require("./providers.cjs").inline({
+        name: e.kind === "openrouter" ? "OpenRouter" : "Local model server",
+        base_url: t.url.replace(/\/$/, "") + "/v1",
+        wire_api: "responses",
+        env_key: "BLACKSEAL_ENDPOINT_KEY",
+      }),
+    "-c",
+    "analytics.enabled=false",
+    "-c",
+    'web_search="disabled"',
+    "-c",
+    'approval_policy="on-request"',
+  );
+}
+// Local model servers (llama.cpp's llama-server, Strata, Basalt, Ollama…) all serve the
+// Anthropic Messages API. If the agent's server isn't answering and it has a start
+// command, Blackseal starts it and waits for it. Started servers stop when Blackseal quits.
+const servers = new Map(); // url → child process
+async function reachable(url) {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(1500) });
+    return true; // any HTTP answer means something is listening
+  } catch {
+    return false;
+  }
+}
+async function ensureServer(p) {
+  const e = p.endpoint;
+  if (e?.kind !== "local") return;
+  const url = e.url || "http://127.0.0.1:8080";
+  if (await reachable(url)) return;
+  if (!e.serve)
+    throw Error(
+      "Nothing is answering at " + url + ". Start your model server, or add its start command in this agent's settings.",
+    );
+  if (!servers.has(url)) {
+    const child = cp.spawn("/bin/zsh", ["-lc", e.serve], {
+      cwd: home,
+      env: cliEnv(),
+      stdio: "ignore",
+    });
+    child.on("exit", () => servers.get(url) === child && servers.delete(url));
+    servers.set(url, child);
+  }
+  for (let t = 0; t < 120; t++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    if (await reachable(url)) return;
+    if (!servers.has(url)) break;
+  }
+  throw Error("The model server didn't come up at " + url + ". Check its start command.");
+}
 function launchFiles() {
   const key = crypto.randomBytes(32).toString("hex"),
     name = key.slice(0, 12);
@@ -285,8 +402,13 @@ function snapshot() {
     installed: {
       codex: !!binary("codex"),
       claude: !!binary("claude"),
+      gemini: !!binary("gemini"),
+      openrouter: !!binary("claude"),
+      local: !!binary("claude"),
+      command: true,
       shell: true,
     },
+    keys: Object.fromEntries(Object.keys(state.keys || {}).map((k) => [k, true])),
     running: [...jobs].filter(([, j]) => !j.advisor).map(([i]) => i),
     advising: [...jobs].filter(([, j]) => j.advisor).map(([i]) => i),
     chatting: [...jobs].filter(([, j]) => j.chat).map(([i]) => i),
@@ -300,6 +422,8 @@ function snapshot() {
     update: updating,
     effective: naming.effective(state.panes),
     tiers: state.panes.map((p) => require("./team.cjs").tier(p)),
+    labels: naming.labels(state.panes),
+    roleTags: agents.roles(state.brainRoot),
     build: installedBuild && {
       commit: installedBuild.commit,
       builtAt: installedBuild.builtAt,
@@ -397,7 +521,7 @@ async function request({ token, name, args }) {
       ...args,
       name:
         args?.name ||
-        (args?.action === "brief" ? "Briefs/Agent " + (i + 1) : undefined),
+        (args?.action === "brief" ? "Briefs/" + state.panes[i].name : undefined),
     });
   if (name === "team" && args?.action === "consult") {
     return require("./consult.cjs").consult({
@@ -473,10 +597,17 @@ async function request({ token, name, args }) {
     typeof args.summary !== "string"
   )
     throw Error("Invalid delivery");
+  // Any regular file on the Mac may be attached; mail stays local and openFile never
+  // runs scripts. Credential stores are refused so a confused agent can't surface them.
+  const home = require("os").homedir();
+  const secret = [".ssh", ".gnupg", ".aws", ".config/gh", "Library/Keychains"].map(
+    (d) => path.join(home, d) + path.sep,
+  );
   const files = (args.files || []).slice(0, 12).map((f) => {
     const full = fs.realpathSync(path.resolve(j.cwd, f));
-    if (!full.startsWith(j.cwd + path.sep) || !fs.statSync(full).isFile())
-      throw Error("Choose a regular file inside the project.");
+    if (!fs.statSync(full).isFile()) throw Error("Choose a regular file: " + f);
+    if (secret.some((d) => full.startsWith(d)) || /(^|\/)\.env(\.|$)/.test(full))
+      throw Error("Blackseal won't attach credential files: " + f);
     return full;
   });
   mail(state.panes[i].name, args.title, args.summary, files, j.cwd);
@@ -611,16 +742,16 @@ function own(i, provider, id, cwd) {
   const p = state.panes[i];
   if (!p || typeof id !== "string") return;
   state.sessions ??= {};
-  state.lastSession ??= {};
-  if (state.lastSession[i]?.id === id && state.sessions[id]?.number === i + 1)
+  state.lastSessionById ??= {};
+  if (state.lastSessionById[p.id]?.id === id && state.sessions[id]?.agentId === p.id)
     return;
-  state.sessions[id] = { agent: p.name, number: i + 1, provider };
-  state.lastSession[i] = { id, provider, cwd };
+  state.sessions[id] = { agent: p.name, agentId: p.id, number: i + 1, provider };
+  state.lastSessionById[p.id] = { id, provider, cwd };
   save();
 }
 function chatHistory(i) {
   const p = state.panes[i];
-  if (!p || p.provider === "shell") return null;
+  if (!p || !AGENTS.includes(p.provider)) return null;
   const cwd = workspace.workingDirectory(state, p);
   const found = replay.load({
     state,
@@ -643,7 +774,7 @@ function chatHistory(i) {
   // A session the agent ran in its terminal comes back as one more chat.
   if (
     found &&
-    found.id === state.lastSession?.[i]?.id &&
+    found.id === state.lastSessionById?.[p.id]?.id &&
     !threads.some((t) => t.id === found.id)
   )
     threads.push(found);
@@ -655,7 +786,7 @@ function chatHistory(i) {
 }
 // Each agent's chat list, as session ids by position, keyed like the chat desk.
 const threadKey = (i, cwd, p) =>
-  JSON.stringify([i, cwd, p.provider, p.model || ""]);
+  JSON.stringify([p.id, cwd, p.provider, p.model || ""]);
 function saveThread(key, n, id) {
   if (!Number.isInteger(n) || n < 0 || n >= 100) return;
   state.threads ??= {};
@@ -684,9 +815,7 @@ const starting = new Map(); // agent → wake the renderer is starting
 const wakeDays = {};
 const budgetOf = (m) => (m.user ? null : BUDGET[m.kind] || BUDGET.message);
 function wakeText(m) {
-  const from =
-    m.from +
-    (Number.isInteger(m.fromAgent) ? " (agent " + (m.fromAgent + 1) + ")" : "");
+  const from = m.from;
   const b = budgetOf(m);
   const limits = b
     ? " This turn has a budget of about " +
@@ -705,9 +834,9 @@ function wakeText(m) {
   }[m.kind || "message"];
   const ask = {
     task:
-      "Do this task. When done, send the result with team send to agent " +
-      (m.fromAgent + 1) +
-      ' and reply_to "' +
+      'Do this task. When done, send the result with team send to "' +
+      m.from +
+      '" and reply_to "' +
       m.id +
       '" (deliver files to the mailroom if useful). If you are blocked, use team ask.',
     result: "Continue the work this result was for.",
@@ -749,7 +878,7 @@ function pumpWakes() {
     starting.size + [...jobs.values()].filter((j) => j.waking).length;
   for (let n = 0; n < wakeQueue.length; ) {
     const m = state.mail.find((x) => x.id === wakeQueue[n]);
-    if (!m || m.agentRead) {
+    if (!m || m.agentRead || !Number.isInteger(m.to)) {
       wakeQueue.splice(n, 1);
       continue;
     }
@@ -768,7 +897,7 @@ function pumpWakes() {
     if (!m.user) {
       // Blackseal records Claude's plan window; Codex wakes rely on the other caps.
       const used =
-        state.panes[i]?.provider === "claude"
+        state.panes[i]?.provider === "claude" && !state.panes[i].endpoint
           ? readClaudeLimits()?.primary?.used_percent
           : undefined;
       if (used >= WAKE.plan) {
@@ -809,11 +938,30 @@ function claimWake(i, id, steered) {
   j.waking.timer = setTimeout(() => overBudget(i, "time"), b.ms);
   j.waking.timer.unref?.();
 }
+// Every automatic turn's real spend, kept for a week, so the budgets can be tuned from
+// what turns actually use (Settings → Team wakes).
+function logWake(i, w) {
+  if (w.logged) return;
+  w.logged = true;
+  const m = state.mail.find((x) => x.id === w.id);
+  const week = Date.now() - 7 * 864e5;
+  state.wakeLog = (state.wakeLog || []).filter((e) => e.at > week).slice(-500);
+  state.wakeLog.push({
+    at: Date.now(),
+    agent: state.panes[i]?.name,
+    kind: Object.keys(BUDGET).find((k) => BUDGET[k] === w.budget) || "message",
+    fresh: w.fresh,
+    calls: w.calls,
+    budget: w.budget.tokens,
+    stopped: w.stopped || null,
+  });
+}
 function overBudget(i, why) {
   const j = jobs.get(i),
     w = j?.waking;
   if (!w || w.stopped) return;
-  w.stopped = true;
+  w.stopped = why;
+  logWake(i, w);
   const m = state.mail.find((x) => x.id === w.id);
   if (m) m.needsTurn = true;
   j.term.kill();
@@ -832,6 +980,8 @@ function wakeUsage(i, u) {
   if (!w || w.stopped) return;
   w.fresh += u.fresh || 0;
   w.calls++;
+  const m = state.mail.find((x) => x.id === w.id);
+  if (m) m.spent = { fresh: w.fresh, calls: w.calls, of: w.budget.tokens };
   if (w.fresh > w.budget.tokens) overBudget(i, "token");
   else if (w.calls > w.budget.calls) overBudget(i, "call");
 }
@@ -844,6 +994,8 @@ function fromUser(to, kind, title, body, extra = {}) {
     from: "You",
     fromAgent: null,
     to,
+    toId: state.panes[to]?.id,
+    toName: state.panes[to]?.name,
     title,
     body: String(body).slice(0, 12000),
     depth: 0,
@@ -858,6 +1010,58 @@ function fromUser(to, kind, title, body, extra = {}) {
   state.mail.unshift(m);
   m.delivery = teamWake(m);
   return m;
+}
+// Remove agent k: a soft delete. It is stopped if running and hidden at once; other
+// agents keep working, whatever they're doing. Running processes are tracked by grid
+// position, so the pane itself is dropped (compacted) once every agent after it is
+// between turns. Stored data points at agent ids, so nothing else moves.
+function removeAgent(k) {
+  const p = state.panes[k];
+  if (!p || p.removed) throw Error("Unknown agent");
+  if (state.panes.filter((q) => !q.removed).length <= 1)
+    throw Error("Keep at least one agent.");
+  if (k === 0) stopAdvisors();
+  stopFollow(k);
+  if (jobs.has(k)) {
+    if (access?.scope !== "organization" && access?.index === k) revoke();
+    jobs.get(k).term.kill();
+  }
+  closeSession(k, true);
+  previews.get(k)?.close();
+  previews.delete(k);
+  p.removed = true;
+  planning.delete(p.id);
+  agents.reindex(state);
+  // Its open questions close; its brief is archived, not deleted.
+  for (const m of state.mail)
+    if (m.kind === "question" && m.fromId === p.id && !m.answer)
+      m.answer = "(" + p.name + " was removed)";
+  const brief = agents.briefPath(state.brainRoot, p.name);
+  try {
+    if (fs.existsSync(brief)) {
+      const dir = path.join(state.brainRoot, "Briefs", "Removed");
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.renameSync(brief, path.join(dir, path.basename(brief, ".md") + " " + Date.now() + ".md"));
+    }
+  } catch {}
+  compact();
+}
+// Drop removed panes once nothing from the first of them on is running. Returns true if
+// the grid changed. Called after removals, turn ends and terminal exits.
+function compact() {
+  const first = state.panes.findIndex((p) => p.removed);
+  if (first < 0) return false;
+  for (let i = first; i < state.panes.length; i++)
+    if (jobs.has(i) || follows.has(i) || starting.has(i)) return false;
+  for (let i = first; i < state.panes.length; i++) {
+    closeSession(i);
+    previews.get(i)?.close();
+    previews.delete(i);
+  }
+  for (let i = state.panes.length - 1; i >= first; i--)
+    if (state.panes[i].removed) state.panes.splice(i, 1);
+  agents.reindex(state);
+  return true;
 }
 function answer(id, text) {
   const q = state.mail.find((m) => m.id === id && m.kind === "question");
@@ -882,7 +1086,7 @@ async function route(text, chosen) {
   const team = require("./team.cjs");
   const agents = state.panes
     .map((p, i) => ({ p, i }))
-    .filter(({ p }) => ["claude", "codex"].includes(p.provider));
+    .filter(({ p }) => !p.removed && ["claude", "codex"].includes(p.provider));
   if (!agents.length) throw Error("Configure a Claude or Codex agent first.");
   let to = Number.isInteger(chosen) ? chosen : null,
     reason = to === null ? "" : "Chosen by you";
@@ -1117,8 +1321,10 @@ async function chat(i, x) {
   const j = jobs.get(i);
   if (j && !j.chat) throw Error("End the terminal session to chat.");
   const cwd = workspace.workingDirectory(state, p);
-  const identity = JSON.stringify([i, cwd, p.provider, p.model, x.thread]);
+  const identity = JSON.stringify([p.id, cwd, p.provider, p.model, x.thread]);
   const launchKey = JSON.stringify([
+    p.name,
+    p.roles || [],
     p.effort || "",
     x.fast === true,
     p.enabled,
@@ -1149,8 +1355,10 @@ async function chat(i, x) {
     if (owner) await background.stop(binary("claude"), owner.id, cliEnv());
     if (sessions.get(i)?.identity === identity) c = sessions.get(i);
   }
-  if (!c)
-    c = openSession(i, p, cwd, identity, launchKey, x.fast === true, x.thread);
+  if (!c) {
+    await ensureServer(p);
+    c = openSession(i, p, cwd, identity, launchKey, x.fast === true, x.thread, x.text);
+  }
   clearTimeout(c.idle);
   const result = c.session.send({ text: x.text, images: x.images });
   if (!result.steered && !jobs.has(i))
@@ -1168,7 +1376,63 @@ async function chat(i, x) {
   sync();
   return result;
 }
-function openSession(i, p, cwd, identity, launchKey, fast, thread) {
+// Titles a Codex thread from outside its process: a short app-server call, no model turn.
+function nameCodexThread(threadId, name) {
+  const exe = binary("codex");
+  if (!exe) return;
+  const child = require("node:child_process").spawn(exe, ["app-server"], {
+    env: cliEnv(),
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  const done = () => child.kill();
+  const timer = setTimeout(done, 20000);
+  timer.unref?.();
+  let buf = "";
+  child.stdout.on("data", (d) => {
+    buf += d;
+    for (let n; (n = buf.indexOf("\n")) >= 0; buf = buf.slice(n + 1)) {
+      let m;
+      try {
+        m = JSON.parse(buf.slice(0, n));
+      } catch {
+        continue;
+      }
+      if (m.id === 1) {
+        child.stdin.write(JSON.stringify({ method: "initialized", params: {} }) + "\n");
+        child.stdin.write(
+          JSON.stringify({ id: 2, method: "thread/name/set", params: { threadId, name } }) + "\n",
+        );
+      } else if (m.id === 2) {
+        clearTimeout(timer);
+        done();
+      }
+    }
+  });
+  child.on("error", () => clearTimeout(timer));
+  child.stdin.write(
+    JSON.stringify({
+      id: 1,
+      method: "initialize",
+      params: { clientInfo: { name: "blackseal", title: "Blackseal", version: "0.4.0" } },
+    }) + "\n",
+  );
+}
+const chatTitle = (p, first) =>
+  "[Blackseal] " +
+  p.name +
+  (first ? " · " + String(first).replace(/\s+/g, " ").trim().slice(0, 50) : "");
+// The agent's name and role files, added to the CLI's own instructions: Claude Code's
+// appended system prompt, Codex's developer instructions.
+function instruct(p, args) {
+  const text = agents.instructions(state, p);
+  if (p.provider === "claude") {
+    const at = args.indexOf("--append-system-prompt");
+    if (at >= 0) args[at + 1] += "\n\n" + text;
+    else args.push("--append-system-prompt", text);
+  } else if (p.provider === "codex")
+    args.push("-c", "developer_instructions=" + JSON.stringify(text));
+}
+function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
   const exe = binary(p.provider);
   if (!exe) throw Error("Install " + p.provider + " and sign in first.");
   const { key, cfg, ticket } = launchFiles();
@@ -1199,6 +1463,8 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
     cfg,
     p.effort,
   );
+  instruct(p, args);
+  endpointArgs(p, args);
   const dirs = agentDirs(cwd);
   if (dirs.length) {
     if (p.provider === "claude")
@@ -1227,6 +1493,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
     "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
   ])
     delete childEnv[k];
+  Object.assign(childEnv, endpointEnv(p));
   const c = { identity, launchKey, key, cfg, ticket, env: childEnv };
   const fallback = naming.defaults()[p.provider] || {};
   c.session = require("./chat.cjs").open({
@@ -1236,6 +1503,9 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
     cwd,
     env: childEnv,
     session: chats.get(identity),
+    // New chats are titled "[Blackseal] Vega · first words", so IDE and /resume lists
+    // show where they came from.
+    title: chatTitle(p, first),
     model: p.model || fallback.model,
     effort: p.effort,
     fast,
@@ -1251,7 +1521,10 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
       if (kind === "usage" && jobs.get(i)?.session === c) wakeUsage(i, value);
       if (kind === "done") {
         const w = jobs.get(i)?.session === c && jobs.get(i).waking;
-        if (w) clearTimeout(w.timer);
+        if (w) {
+          clearTimeout(w.timer);
+          logWake(i, w);
+        }
         if (jobs.get(i)?.session === c) jobs.delete(i);
         setImmediate(pumpWakes);
         if (i === 0) stopAdvisors();
@@ -1259,6 +1532,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
         c.idle = setTimeout(() => closeSession(i), IDLE_MS);
         c.idle.unref?.();
         emit("chat", { i, kind: "done", value });
+        if (compact()) save();
         // A grant belongs to the pane; it lasts until expiry or revocation across replies.
         return sync();
       }
@@ -1274,7 +1548,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread) {
     },
   });
   sessions.set(i, c);
-  if (planning.has(i)) c.session.setPlan?.(true);
+  if (planning.has(p.id)) c.session.setPlan?.(true);
   return c;
 }
 function start(i, cols, rows) {
@@ -1286,8 +1560,17 @@ function start(i, cols, rows) {
   const exe =
     p.provider === "shell"
       ? process.env.SHELL || "/bin/zsh"
-      : binary(p.provider);
-  if (!exe) throw Error("Install " + p.provider + " and sign in first.");
+      : p.provider === "command"
+        ? "/bin/zsh"
+        : binary(p.provider);
+  if (!exe)
+    throw Error(
+      p.provider === "gemini"
+        ? "Install the Gemini CLI first: npm i -g @google/gemini-cli, then run gemini once to sign in."
+        : "Install " + p.provider + " and sign in first.",
+    );
+  if (p.provider === "command" && !p.command)
+    throw Error("Set this agent's command in its settings.");
   const { key, cfg, ticket } = launchFiles();
   fs.writeFileSync(ticket, JSON.stringify({ key, socket }), { mode: 0o600 });
   const bridge = {
@@ -1317,7 +1600,20 @@ function start(i, cols, rows) {
     p.effort,
     p.provider === "claude" ? claudeStatusLine() : undefined,
   );
-  if (p.provider !== "shell")
+  if (["claude", "codex"].includes(p.provider)) instruct(p, args);
+  endpointArgs(p, args);
+  if (p.provider === "claude") args.push("-n", chatTitle(p));
+  if (p.provider === "command") args.push("-lc", p.command);
+  else if (p.provider === "gemini") {
+    // Gemini CLI has no system-prompt option. Its name and role text go in a GEMINI.md in
+    // a launch-scoped folder that Gemini loads as context (no model turn).
+    const ctx = cfg.replace(/\.json$/, "") + ".context";
+    fs.mkdirSync(ctx, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(ctx, "GEMINI.md"), agents.instructions(state, p) + "\n", {
+      mode: 0o600,
+    });
+    args.push("--include-directories", [...agentDirs(cwd, true), ctx].join(","));
+  } else if (p.provider !== "shell")
     args.push(...agentDirs(cwd, true).flatMap((d) => ["--add-dir", d]));
   const childEnv = {
     ...process.env,
@@ -1337,6 +1633,9 @@ function start(i, cols, rows) {
     "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
   ])
     delete childEnv[k];
+  Object.assign(childEnv, endpointEnv(p));
+  // Codex records which client started a thread; IDEs show it, as with Orgtree's.
+  if (p.provider === "codex") childEnv.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = "blackseal";
   const term = pty.spawn(exe, args, {
     name: "xterm-256color",
     cols,
@@ -1346,12 +1645,17 @@ function start(i, cols, rows) {
   });
   const job = { term, key, cfg, cwd, provider: p.provider };
   jobs.set(i, job);
-  if (p.provider !== "shell") {
+  if (AGENTS.includes(p.provider)) {
     // Note which session the terminal runs, so the agent's chat can show it later.
     const look = () => {
       if (jobs.get(i) !== job) return clearInterval(job.watch);
       const s = history.liveSession(job, history.dirs());
       if (s) own(i, s.provider, s.id, cwd);
+      // The Codex TUI has no title option; name its thread once Blackseal sees it.
+      if (s?.provider === "codex" && !job.titled) {
+        job.titled = true;
+        nameCodexThread(s.id, chatTitle(state.panes[i] || p));
+      }
     };
     job.first = setTimeout(look, 6000);
     job.watch = setInterval(look, 60000);
@@ -1368,6 +1672,7 @@ function start(i, cols, rows) {
     jobs.delete(i);
     if (access?.scope !== "organization" && access?.index === i) revoke();
     emit("exit", { i, exitCode });
+    if (compact()) save();
     sync();
   });
   sync();
@@ -1463,7 +1768,7 @@ async function handle(e, op, x = {}) {
       if (!p) throw Error("Choose an agent.");
       return brain.tool(state.brainRoot, {
         action: "brief",
-        name: "Briefs/Agent " + (i + 1),
+        name: "Briefs/" + p.name,
       });
     case "notes":
       return brain.load(state.brainRoot);
@@ -1608,10 +1913,10 @@ async function handle(e, op, x = {}) {
     }
     case "chatPlan":
       if (!p) return;
-      if (x.on === true) planning.add(i);
-      else planning.delete(i);
+      if (x.on === true) planning.add(p.id);
+      else planning.delete(p.id);
       sessions.get(i)?.session.setPlan?.(x.on === true);
-      return { plan: planning.has(i) };
+      return { plan: planning.has(p.id) };
     case "escStops":
       state.escStops = x.enabled === true;
       break;
@@ -1667,6 +1972,25 @@ async function handle(e, op, x = {}) {
       if ("same" in x) state.delegateSame = x.same === true;
       if ("up" in x) state.delegateUp = x.up === true;
       break;
+    case "rename": {
+      if (!p) return;
+      const name = agents.validName(state, x.name, p.id);
+      if (name === p.name) return;
+      agents.moveBrief(state.brainRoot, p.name, name);
+      for (const m of state.mail) if (m.toId === p.id) m.toName = name;
+      p.name = name;
+      break;
+    }
+    case "suggestName":
+      return agents.suggest(state, p?.id);
+    case "roles":
+      if (!p || !Array.isArray(x.roles) || x.roles.length > 6) throw Error("Up to six roles.");
+      p.roles = [...new Set(x.roles.map(agents.validRole))].filter((r) =>
+        fs.existsSync(agents.rolePath(state.brainRoot, r)),
+      );
+      break;
+    case "createRole":
+      return agents.createRole(state.brainRoot, x.role);
     case "tier":
       if (!p) return;
       if ([1, 2, 3].includes(x.tier)) p.tier = x.tier;
@@ -1686,7 +2010,7 @@ async function handle(e, op, x = {}) {
         !Number.isInteger(i) ||
         !Number.isSafeInteger(x.thread) ||
         !p ||
-        p.provider === "shell" ||
+        !AGENTS.includes(p.provider) ||
         typeof x.text !== "string" ||
         !x.text.trim() ||
         x.text.length > 100000
@@ -1742,6 +2066,7 @@ async function handle(e, op, x = {}) {
     case "start":
       stopFollow(i);
       closeSession(i);
+      if (p) await ensureServer(p);
       start(i, x.cols, x.rows);
       return;
     case "stop":
@@ -1752,8 +2077,18 @@ async function handle(e, op, x = {}) {
       }
       return;
     case "configure":
-      if (j || !p || !["codex", "claude", "shell"].includes(x.provider))
+      if (
+        j ||
+        !p ||
+        !["codex", "claude", "shell", "gemini", "openrouter", "local", "command"].includes(x.provider)
+      )
         throw Error("Stop the pane first.");
+      if (x.provider === "command" && (typeof x.command !== "string" || !x.command.trim() || x.command.length > 500))
+        throw Error("Enter the command that starts this agent.");
+      if (x.provider === "local" && x.url && !/^https?:\/\/[\w.-]+(:\d+)?\/?$/.test(x.url))
+        throw Error("Enter a server address like http://127.0.0.1:8080, without /v1.");
+      if (x.provider === "local" && x.serve && (typeof x.serve !== "string" || x.serve.length > 500))
+        throw Error("Keep the start command under 500 characters.");
       if (
         x.model &&
         (x.model.length > 100 ||
@@ -1761,12 +2096,61 @@ async function handle(e, op, x = {}) {
       )
         throw Error("Enter a valid model ID without spaces.");
       closeSession(i);
+      // OpenRouter and Ollama are endpoints for the Claude Code harness.
+      // OpenRouter and local servers run inside a harness: Claude Code or Codex.
+      if (["openrouter", "local"].includes(x.provider)) {
+        const harness = x.harness === "codex" ? "codex" : "claude";
+        if (!binary(harness))
+          throw Error("Install " + (harness === "codex" ? "Codex" : "Claude Code") + " to use it as the harness.");
+        if (harness === "codex" && !x.model?.trim())
+          throw Error("Enter the model name your server serves.");
+      }
       Object.assign(p, {
-        provider: x.provider,
+        provider: ["openrouter", "local"].includes(x.provider)
+          ? x.harness === "codex"
+            ? "codex"
+            : "claude"
+          : x.provider,
         model: x.model.trim().slice(0, 100),
         effort: x.effort || "",
       });
+      if (x.provider === "openrouter") p.endpoint = { kind: "openrouter" };
+      else if (x.provider === "local")
+        p.endpoint = {
+          kind: "local",
+          preset: ["llamacpp", "strata", "basalt", "ollama"].includes(x.preset) ? x.preset : "other",
+          url: (x.url || "http://127.0.0.1:8080").replace(/\/$/, ""),
+          ...(x.serve?.trim() ? { serve: x.serve.trim() } : {}),
+        };
+      else delete p.endpoint;
+      if (x.provider === "command") p.command = x.command.trim();
+      else delete p.command;
       break;
+    case "setKey":
+      if (x.name !== "openrouter" || typeof x.key !== "string" || x.key.length > 300)
+        throw Error("Paste the API key.");
+      state.keys ??= {};
+      if (x.key.trim())
+        state.keys.openrouter = safeStorage.encryptString(x.key.trim()).toString("base64");
+      else delete state.keys.openrouter;
+      break;
+    case "addAgent":
+      if (state.panes.filter((q) => !q.removed).length >= 12)
+        throw Error("Twelve agents at most.");
+      state.panes.push({
+        provider: binary("claude") ? "claude" : binary("codex") ? "codex" : "shell",
+        id: agents.newId(),
+        name: agents.suggest(state),
+        roles: [],
+        enabled: [],
+        model: "",
+      });
+      break;
+    case "removeAgent": {
+      const k = Number.isInteger(x?.i) ? x.i : state.panes.length - 1;
+      removeAgent(k);
+      break;
+    }
     case "server":
       configureServer(x);
       break;
@@ -1852,7 +2236,6 @@ async function handle(e, op, x = {}) {
     default:
       throw Error("Unknown operation");
   }
-  naming.apply(state.panes);
   remember();
   save();
   sync();
@@ -2122,6 +2505,7 @@ app.on("before-quit", () => {
   revoke();
   for (const i of [...sessions.keys()]) closeSession(i, true);
   for (const j of jobs.values()) j.term.kill();
+  for (const s of servers.values()) s.kill();
   broker?.close();
   fs.rmSync(temp, { recursive: true, force: true });
 });

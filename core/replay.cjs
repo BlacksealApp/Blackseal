@@ -330,12 +330,13 @@ function find({ state, jobs, i, provider, cwd, d = history.dirs() }) {
   const list = history
     .candidates([cwd], d)
     .filter((c) => c.provider === provider && !busy.has(c.id));
-  const owner = (id) => state.sessions?.[id]?.number;
-  const last = state.lastSession?.[i];
+  const me = state.panes[i]?.id;
+  const owner = (id) => state.sessions?.[id]?.agentId;
+  const last = state.lastSessionById?.[me];
   const out = [];
   if (last?.provider === provider)
     out.push(...list.filter((c) => c.id === last.id));
-  out.push(...list.filter((c) => owner(c.id) === i + 1));
+  out.push(...list.filter((c) => owner(c.id) === me));
   const shared = state.panes.some(
     (p, n) =>
       n !== i &&

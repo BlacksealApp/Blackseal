@@ -325,6 +325,15 @@ h1 {
   grid-template-columns: calc(var(--x) - 0.5px) 1fr;
   grid-template-rows: calc(var(--y) - 0.5px) 1fr;
 }
+/* Any count other than four: even tiles, no split handles. */
+#grid.many {
+  grid-template-columns: repeat(var(--cols), 1fr);
+  grid-template-rows: repeat(var(--rows), 1fr);
+}
+#grid.many > #splitX,
+#grid.many > #splitY {
+  display: none;
+}
 #splitX,
 #splitY {
   position: absolute;
@@ -987,4 +996,127 @@ header .paneHead .status {
   width: 1em;
   height: 1em;
   vertical-align: -0.14em;
+}
+
+/* Questions: the ? beside each agent's name. */
+.paneHead .ask {
+  position: relative;
+  padding: 0 6px;
+}
+.paneHead .ask svg {
+  width: 16px;
+  height: 16px;
+}
+.paneHead .ask.unread {
+  color: var(--text);
+}
+.paneHead .ask.unread::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--attention);
+}
+.paneHead .ask.mine {
+  color: var(--attention);
+}
+
+/* Add agent: the last row of the home list, quieter than the agents. */
+#agents button.add {
+  color: var(--muted);
+  font-size: 15px;
+}
+#agents button.add .lucide {
+  order: -1;
+  margin: 0 2.5px;
+  width: 16px;
+  height: 16px;
+  opacity: 1;
+  transform: none;
+}
+#agents button.add:hover {
+  color: var(--text);
+}
+
+/* Team wakes: what automatic turns spent. */
+table.stats {
+  width: 100%;
+  margin: 8px 0 12px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+table.stats :is(th, td) {
+  padding: 4px 6px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+table.stats :is(th, td):first-child {
+  text-align: left;
+}
+table.stats th {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Worktree merge conflicts. */
+.conflict {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--attention);
+  border-radius: 8px;
+}
+.conflict ul {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+  font-family: Plex, monospace;
+  font-size: 12px;
+}
+.micro.warn {
+  color: var(--attention);
+}
+
+/* What an agent runs, quietly beside its name. */
+.run {
+  color: var(--muted);
+  font-size: 0.72em;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.identity .run {
+  margin-left: 6px;
+}
+/* Agent name and role tags. */
+.nameRow {
+  gap: 6px;
+}
+.nameRow input {
+  flex: 1;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.chip {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 4px;
+}
+button.chip.on {
+  color: var(--bg, #111);
+  background: var(--text);
+  border-color: var(--text);
+}
+.chip.add svg {
+  width: 13px;
+  height: 13px;
 }

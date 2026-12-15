@@ -56,7 +56,23 @@ async function status(w) {
     git(w.path, "status", "--porcelain"),
   ]);
   const [behind, ahead] = counts.split(/\s+/).map(Number);
-  return { behind, ahead, dirty: dirty ? dirty.split("\n").length : 0 };
+  return {
+    behind,
+    ahead,
+    dirty: dirty ? dirty.split("\n").length : 0,
+    overlap: ahead && behind ? await overlap(w) : [],
+  };
+}
+// Files changed both on the agent's branch and on the base since they split: where a
+// merge can conflict. Shown before merging, so it's no surprise.
+async function overlap(w) {
+  const mb = await git(w.path, "merge-base", w.base, "HEAD");
+  const [ours, theirs] = await Promise.all([
+    git(w.path, "diff", "--name-only", mb, "HEAD"),
+    git(w.path, "diff", "--name-only", mb, w.base),
+  ]);
+  const base = new Set(theirs.split("\n").filter(Boolean));
+  return ours.split("\n").filter((f) => f && base.has(f)).slice(0, 30);
 }
 
 async function merge(w, check) {
@@ -67,14 +83,18 @@ async function merge(w, check) {
   try {
     await git(w.path, "rebase", w.base);
   } catch {
+    // Name the conflicted files, then put the branch back exactly as it was.
+    let files = [];
+    try {
+      files = (await git(w.path, "diff", "--name-only", "--diff-filter=U"))
+        .split("\n")
+        .filter(Boolean)
+        .slice(0, 30);
+    } catch {}
     try {
       await git(w.path, "rebase", "--abort");
     } catch {}
-    throw Error(
-      "Rebasing onto " +
-        w.base +
-        " conflicts. Ask the agent to rebase its branch and resolve the conflicts.",
-    );
+    return { conflict: true, base: w.base, branch: w.branch, files };
   }
   if (check)
     try {

@@ -112,7 +112,7 @@ shows the previous render.
 
 - Should the Site view be allowed to load `https://` dev servers with self-signed certs?
   (Default: no.)
-- Screenshots: save into the project (`preview-shots/`) or Blackseal's data folder?
+- ~~Screenshots location~~ **Decided (Dash, 2026-12-14):** save to `<data>/live-preview/<project-hash>/`, never into the project. Delete files older than 48 h on launch and hourly. Exception: the "before" shot of a task that's still open is kept until the task closes, so before/after still works on long tasks.
 
 ---
 

@@ -24,7 +24,32 @@ const btn = (id, label, symbol, cls = "") =>
   '">' +
   icon(symbol) +
   "</button>";
-const label = { codex: "Codex", claude: "Claude Code", shell: "Shell" };
+const label = {
+  claude: "Claude Code",
+  codex: "Codex",
+  gemini: "Gemini CLI",
+  openrouter: "OpenRouter (any hosted model)",
+  local: "Local model: llama.cpp, Strata, Basalt, Ollama",
+  command: "Command (any terminal agent)",
+  shell: "Shell",
+};
+// Local model servers, how each usually starts, and how well it serves Codex's Responses
+// API (all of them serve the Anthropic Messages API Claude Code uses).
+const LOCAL = {
+  llamacpp: { name: "llama.cpp (llama-server)", url: "http://127.0.0.1:8080", serve: "llama-server -m ~/models/model.gguf --port 8080 --jinja", codex: "partial" },
+  strata: { name: "Strata", url: "http://127.0.0.1:8080", serve: "strata serve", codex: "yes" },
+  basalt: { name: "Basalt", url: "http://127.0.0.1:8080", serve: "basalt serve --rest", codex: "yes" },
+  ollama: { name: "Ollama", url: "http://127.0.0.1:11434", serve: "ollama serve", codex: "yes" },
+  other: { name: "Other", url: "http://127.0.0.1:8080", serve: "", codex: "unknown" },
+};
+const HARNESS_NOTE =
+  "The harness is the agent program that gives your model tools, file access and chat. Your model does all the thinking; only model requests go to your server, and the harness's telemetry and error reports are off.";
+// Removed agents stay hidden in place until Blackseal compacts the grid (core/main.cjs).
+const liveCount = () => state.panes.filter((p) => !p.removed).length;
+// Chat, team mail and wakes need Claude Code or Codex; the rest run in a terminal.
+const chatty = (p) => ["claude", "codex"].includes(p?.provider);
+// The picker's choice for an agent: OpenRouter and Ollama are Claude Code endpoints.
+const kindOf = (p) => p.endpoint?.kind || p.provider;
 const units = (n) => Number(n || 0).toLocaleString();
 const slots = [];
 let state,
@@ -57,22 +82,27 @@ function shellQuote(path) {
     "'" + path.replaceAll("'", "'\\''").replace(/[\x00-\x1f\x7f]/g, "") + "'"
   );
 }
-function build() {
+function agentList() {
   $("#agents").innerHTML = state.panes
     .map(
       (_, i) =>
         '<button data-act="enter:' +
         i +
-        '">' +
+        '"' +
+        (_.removed ? " hidden" : "") +
+        ">" +
         sigil(i) +
-        "<span></span>" +
+        '<span></span><small class="run"></small>' +
         icon("arrow-up-right") +
         "</button>",
     )
-    .join("");
+    .join("") +
+    (liveCount() < 12
+      ? '<button class="add" data-act="addAgent">' + icon("plus") + "<span>Add agent</span></button>"
+      : "");
   $("#agents").oncontextmenu = (e) => {
     const row = e.target.closest("button");
-    if (!row) return;
+    if (!row?.dataset.act.startsWith("enter:")) return;
     e.preventDefault();
     openPage("pane:" + row.dataset.act.split(":")[1]);
   };
@@ -84,7 +114,18 @@ function build() {
       : e.target.nextElementSibling || e.currentTarget.firstElementChild
     ).focus();
   };
-  for (let i = 0; i < 4; i++) {
+}
+// The desk lays itself out: one agent fills it, two or three sit side by side, more
+// form a near-square grid. Exactly four keep the resizable 2×2 split.
+function layout() {
+  const n = liveCount(),
+    cols = n <= 3 ? n : Math.ceil(Math.sqrt(n));
+  grid.classList.toggle("many", n !== 4 || n !== state.panes.length);
+  grid.style.setProperty("--cols", cols);
+  grid.style.setProperty("--rows", Math.ceil(n / cols));
+}
+function addSlot(i) {
+  {
     const el = document.createElement("section");
     el.innerHTML =
       '<div class="paneHead"></div><div class="empty"></div><div class="term" hidden></div>';
@@ -94,6 +135,8 @@ function build() {
     });
     const host = el.querySelector(".term");
     const slot = {
+      id: state.panes[i].id,
+      removed: !!state.panes[i].removed,
       el,
       host,
       empty: el.querySelector(".empty"),
@@ -105,9 +148,11 @@ function build() {
       i +
       '">' +
       sigil(i) +
-      "<span></span>" +
+      '<span></span><small class="run"></small>' +
       icon("chevron-down") +
-      '</button><div class="space"></div><button class="status" hidden></button>' +
+      "</button>" +
+      btn("questions", "Questions", "circle-help", "ask") +
+      '<div class="space"></div><button class="status" hidden></button>' +
       btn("mic:" + i, "Dictate · ⌘⇧D", "mic", "mic") +
       btn("zoom:" + i, "Focus · ⌘" + (i + 1), "maximize-2", "expand");
     slot.head.querySelector(".status").onclick = () => slot.term?.focus();
@@ -172,12 +217,47 @@ function build() {
         if (n) toast(state.panes[i].name + " replied · ⌘" + (i + 1));
       },
     });
-    new ResizeObserver(() => fit(i)).observe(host);
+    slot.resize = new ResizeObserver(() => fit(i));
+    slot.resize.observe(host);
     el.addEventListener("pointerdown", () => (selected = i));
     slot.head.addEventListener("dblclick", (e) => {
       if (!e.target.closest("button")) zoom(i);
     });
   }
+}
+// Agents are added and removed in place. A removed agent hides at once; when the grid is
+// compacted, panes from the first changed id on are rebuilt (chats reload from disk).
+function reshape() {
+  const n = state.panes.length;
+  let from = 0;
+  while (from < Math.min(n, slots.length) && slots[from].id === state.panes[from].id) from++;
+  const hide = state.panes.some((p, k) => p.removed && slots[k] && !slots[k].removed);
+  if (from === slots.length && n === slots.length) {
+    if (!hide) return false;
+    state.panes.forEach((p, k) => p.removed && slots[k] && (slots[k].removed = true));
+    agentList();
+    layout();
+    display(grid.hidden ? null : state.panes[focus]?.removed ? -1 : focus);
+    return true;
+  }
+  for (const s of slots.splice(from)) {
+    s.resize.disconnect();
+    s.term?.dispose();
+    s.voice.cancel();
+    s.head.remove();
+    s.el.remove();
+  }
+  for (let i = slots.length; i < n; i++) addSlot(i);
+  agentList();
+  layout();
+  selected = Math.min(selected, n - 1);
+  display(grid.hidden ? null : focus >= from || state.panes[focus]?.removed ? -1 : focus);
+  return true;
+}
+function build() {
+  agentList();
+  state.panes.forEach((_, i) => addSlot(i));
+  layout();
   for (const axis of ["X", "Y"]) {
     const handle = $("#split" + axis);
     handle.onpointerdown = (e) => handle.setPointerCapture(e.pointerId);
@@ -273,7 +353,7 @@ function terminal(i) {
   t.onData((data) => api.write(i, data));
   t.attachCustomKeyEventHandler(
     (e) =>
-      !(e.metaKey && ["0", "1", "2", "3", "4", "k", "i", "g"].includes(e.key)),
+      !(e.metaKey && /^[0-9kig]$/.test(e.key)),
   );
   t.focus();
   return t;
@@ -326,7 +406,7 @@ function display(index) {
   grid.hidden = home;
   grid.classList.toggle("focus", focus >= 0);
   slots.forEach((s, n) => {
-    s.el.hidden = !home && focus >= 0 && n !== focus;
+    s.el.hidden = (!home && focus >= 0 && n !== focus) || !!state.panes[n]?.removed;
     if (home || s.el.hidden) s.voice.cancel();
     if (s.term) s.term.options.fontSize = n === focus ? 14 : 12.5;
   });
@@ -351,7 +431,7 @@ async function enter(i) {
   display(i);
   const s = slots[i];
   if (s.writing || state.running.includes(i)) return;
-  if (state.panes[i].provider === "shell") return launch(i);
+  if (!chatty(state.panes[i])) return launch(i);
   s.writing = true;
   render();
   focusInput(i);
@@ -391,6 +471,8 @@ function fillThumbs() {
 }
 // Agents sharing a repo each work on their own branch and folder; merging rebases,
 // runs the project's check, and fast-forwards the base (core/worktree.cjs).
+// The last merge that stopped on conflicts, per agent, until a merge succeeds.
+const conflicts = {};
 async function worktreeCard(i) {
   const p = state.panes[i],
     w = p.worktree,
@@ -407,7 +489,28 @@ async function worktreeCard(i) {
       (st && !st.error
         ? " · " + st.ahead + " ahead · " + st.behind + " behind" + (st.dirty ? " · " + st.dirty + " uncommitted" : "")
         : "") +
-      '</p><label for="wtCheck">Check before merging</label><input id="wtCheck" placeholder="npm test" value="' +
+      "</p>" +
+      (conflicts[i]
+        ? '<div class="conflict"><strong>Merge stopped: ' +
+          conflicts[i].files.length +
+          " conflicting file" +
+          (conflicts[i].files.length === 1 ? "" : "s") +
+          "</strong><p class=\"micro\">Nothing changed; the branch is as it was.</p><ul>" +
+          conflicts[i].files.map((f) => "<li>" + esc(f) + "</li>").join("") +
+          '</ul><button class="primary" data-act="resolve:' +
+          i +
+          '">Ask ' +
+          esc(p.name) +
+          " to resolve</button></div>"
+        : st?.overlap?.length
+          ? '<p class="micro warn">Also changed on ' +
+            esc(w.base) +
+            ": " +
+            st.overlap.slice(0, 6).map(esc).join(", ") +
+            (st.overlap.length > 6 ? " +" + (st.overlap.length - 6) : "") +
+            ". Merging may conflict.</p>"
+          : "") +
+      '<label for="wtCheck">Check before merging</label><input id="wtCheck" placeholder="npm test" value="' +
       esc(state.checks?.[w.repo] || "") +
       '"><button class="primary" data-act="worktreeMerge:' +
       i +
@@ -428,7 +531,7 @@ async function worktreeCard(i) {
     check.onchange = () => act("worktreeCheck", { i, command: check.value });
 }
 function showRouted(r) {
-  const name = state.panes[r.to]?.name || "Agent " + (r.to + 1);
+  const name = state.panes[r.to]?.name || "the agent";
   $("#routed").innerHTML =
     '<div class="card"><p>Sent to <b>' +
     esc(name) +
@@ -438,7 +541,7 @@ function showRouted(r) {
     '</p><div class="tabs">' +
     state.panes
       .map((q, k) =>
-        k !== r.to && ["claude", "codex"].includes(q.provider)
+        k !== r.to && !q.removed && ["claude", "codex"].includes(q.provider)
           ? '<button class="outline" data-act="reassign:' +
             r.id +
             ":" +
@@ -483,7 +586,34 @@ function stopPreview() {
 }
 const openQuestions = () =>
   state.mail.filter((m) => m.kind === "question" && !m.answer);
+// "12.4k" style token counts.
+const kTokens = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n || 0));
+// What automatic turns actually spent this week, per kind, against their budgets.
+function wakeStats() {
+  const log = state.wakeLog || [];
+  if (!log.length) return "No automatic turns yet this week.";
+  const kinds = ["message", "result", "task"]
+    .map((k) => {
+      const e = log.filter((x) => x.kind === k);
+      if (!e.length) return "";
+      const avg = Math.round(e.reduce((a, x) => a + x.fresh, 0) / e.length),
+        top = Math.max(...e.map((x) => x.fresh)),
+        cut = e.filter((x) => x.stopped).length;
+      return (
+        "<tr><td>" + k + "s</td><td>" + e.length + "</td><td>" + kTokens(avg) +
+        "</td><td>" + kTokens(top) + "</td><td>" + kTokens(e[0].budget) +
+        "</td><td>" + cut + "</td></tr>"
+      );
+    })
+    .join("");
+  return (
+    '<table class="stats"><tr><th>This week</th><th>Turns</th><th>Avg</th><th>Most</th><th>Budget</th><th>Stopped</th></tr>' +
+    kinds +
+    "</table>"
+  );
+}
 function teamStatus(m) {
+  if (m.to === "removed") return "Agent removed";
   if (m.needsTurn) return "Needs a full turn";
   if (m.kind === "task")
     return m.reassigned
@@ -519,6 +649,7 @@ function render() {
     "aria-label",
     "Inbox" + (unread ? ", " + unread + " unread" : ""),
   );
+  $("#add").hidden = liveCount() >= 12;
   $("#activeControl").hidden = !state.access;
   if (state.access)
     $("#activeControl").textContent =
@@ -540,9 +671,15 @@ function render() {
   state.panes.forEach((p, i) => {
     const s = slots[i],
       live = state.running.includes(i);
+    if (!s) return;
+    if (p.removed) {
+      s.el.hidden = true;
+      if (s.head.parentNode !== s.el) s.el.prepend(s.head);
+      return;
+    }
     const project = state.agentProjects?.[i] || state.cwd;
     const terminalOpen = s.starting || (live && !state.chatting?.includes(i));
-    if (p.provider === "shell" && s.writing) {
+    if (!chatty(p) && s.writing) {
       s.voice.cancel();
       s.writing = false;
     }
@@ -569,11 +706,13 @@ function render() {
     const row = $("#agents").children[i];
     const detail = [p.name, p.model || label[p.provider], project].join(" · ");
     row.querySelector("span").textContent = p.name;
+    row.querySelector(".run").textContent = state.labels?.[i] || "";
     row.title = detail + " · ⌘" + (i + 1);
     row.classList.toggle("live", live);
     row.classList.toggle("unread", !!s.unread || !!s.ask);
     const id = s.head.querySelector(".identity");
     glyph.set(id.querySelector("span"), p.name);
+    id.querySelector(".run").textContent = state.labels?.[i] || "";
     id.title = detail + " · Options";
     const status = s.head.querySelector(".status");
     status.hidden = !live || !s.ask;
@@ -582,7 +721,16 @@ function render() {
     s.el.classList.toggle("asking", live && !!s.ask);
     s.empty.querySelector("span").textContent = p.name;
     s.empty.querySelector("button").title =
-      (p.provider === "shell" ? "Start " : "Chat with ") + detail;
+      (chatty(p) ? "Chat with " : "Start ") + detail;
+    // The ? beside each agent's name: lit while any question waits, ringed when it's this agent's.
+    const ask = s.head.querySelector(".ask"),
+      open = openQuestions(),
+      mine = open.filter((m) => m.fromAgent === i).length;
+    ask.classList.toggle("unread", !!open.length);
+    ask.classList.toggle("mine", !!mine);
+    ask.title = ask.ariaLabel = open.length
+      ? "Questions · " + open.length + " open" + (mine ? ", " + mine + " from " + p.name : "")
+      : "Questions";
     s.head.querySelector(".expand").hidden = focus === i;
     s.head.querySelector(".mic").hidden = writing;
   });
@@ -651,9 +799,9 @@ function openPage(key) {
     page = key;
     return projectPanel();
   }
-  if (key === "brain") {
-    page = key;
-    return brainPanel();
+  if (key === "brain" || key.startsWith("note:")) {
+    page = "brain";
+    return brainPanel(key.slice(5) || undefined);
   }
   page = key;
   const [name, id] = key.split(":"),
@@ -663,13 +811,55 @@ function openPage(key) {
     sheet(
       p.name + " · Settings",
       "sliders-horizontal",
-      '<div class="card"><strong>Working folder</strong><p>' +
+      '<div class="card"><strong>Name</strong><p class="micro">Teammates address it by this name. Runs ' +
+        esc(state.labels?.[i] || label[p.provider] || "") +
+        '.</p><div class="row nameRow"><input id="agentName" maxlength="24" value="' +
+        esc(p.name) +
+        '" aria-label="Agent name"><button class="outline" data-act="shuffleName:' +
+        i +
+        '" title="Suggest a name" aria-label="Suggest a name">' +
+        icon("shuffle") +
+        "</button></div></div>" +
+        '<div class="card"><strong>Roles</strong><p class="micro">Tag what this agent does. Each tag adds its file from Brain/Roles (a few lines) to the agent\'s instructions, and teammates can send work to the tag.</p><div class="chips">' +
+        (state.roleTags || [])
+          .map(
+            (r) =>
+              '<button class="chip' +
+              (p.roles?.includes(r) ? " on" : "") +
+              '" data-act="role:' +
+              i +
+              ":" +
+              r +
+              '" aria-pressed="' +
+              !!p.roles?.includes(r) +
+              '">' +
+              esc(r) +
+              "</button>",
+          )
+          .join("") +
+        '<button class="chip add" data-act="newRole:' +
+        i +
+        '">' +
+        icon("plus") +
+        "New</button></div>" +
+        (p.roles?.length
+          ? '<p class="micro">Edit: ' +
+            p.roles
+              .map((r) => '<a href="#" data-act="roleFile:' + r + '">' + esc(r) + "</a>")
+              .join(" · ") +
+            "</p>"
+          : "") +
+        "</div>" +
+        '<div class="card"><strong>Working folder</strong><p>' +
         esc(state.agentProjects?.[i] || state.cwd) +
         '</p><button data-act="agentProject:' +
         i +
         '">Choose folder…</button><button data-act="agentShared:' +
         i +
         '">Use shared folder</button></div>' +
+        '<label>Provider</label><select id="provider">' +
+        choose(kindOf(p), Object.entries(label)) +
+        '</select><div id="extra"></div><div id="inference"><label for="model">Model</label><select id="model"></select><input id="customModel" aria-label="Custom model ID" placeholder="Model ID" hidden><button id="refreshModels" class="outline full">Refresh model list</button><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p>' +
         '<div class="card" id="wtCard"><strong>Own worktree</strong><p class="micro">Checking…</p></div>' +
         '<div class="card"><strong>Tier</strong><p class="micro">Who it may delegate to: lower tiers always, same or higher only if allowed in Settings.</p><select id="tier"><option value="">Auto (' +
         (state.tiers?.[i] ?? "?") +
@@ -688,11 +878,8 @@ function openPage(key) {
               "</option>",
           )
           .join("") +
-        '</select></div><input id="alias" type="hidden" value="' +
-        esc(p.name) +
-        '"><label>Provider</label><select id="provider">' +
-        choose(p.provider, Object.entries(label)) +
-        '</select><div id="inference"><label for="model">Model</label><select id="model"></select><input id="customModel" aria-label="Custom model ID" placeholder="Model ID" hidden><button id="refreshModels" class="outline full">Refresh model list</button><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p><button class="primary full" data-act="save:' +
+        '</select></div>' +
+        '<button class="primary full" data-act="save:' +
         i +
         '" ' +
         (state.running.includes(i) ? "disabled" : "") +
@@ -700,12 +887,23 @@ function openPage(key) {
     );
     $("#tier").onchange = () =>
       act("tier", { i, tier: Number($("#tier").value) || null });
+    // Renames apply on Enter or leaving the field; a refused name snaps back.
+    const nameBox = $("#agentName");
+    nameBox.onkeydown = (e) => e.key === "Enter" && nameBox.blur();
+    nameBox.onchange = async () => {
+      try {
+        await act("rename", { i, name: nameBox.value });
+        $(".sheetTitle span, #drawer h2 span")?.replaceChildren?.(state.panes[i].name + " · Settings");
+      } catch {
+        nameBox.value = state.panes[i].name;
+      }
+    };
     worktreeCard(i);
     const provider = $("#provider"),
       model = $("#model"),
       effort = $("#effort");
     function updateLevels() {
-      const choice = state.models[provider.value].find(
+      const choice = (state.models[provider.value] || []).find(
         (m) => m.id === model.value,
       );
       $("#customModel").hidden = model.value !== "__custom__";
@@ -723,8 +921,43 @@ function openPage(key) {
     }
     function populate() {
       const key = provider.value,
-        saved = key === p.provider ? p.model : "";
-      const options = state.models[key].map((m) => [m.id, m.label]);
+        saved = key === kindOf(p) ? p.model : "";
+      const options = (state.models[key] || []).map((m) => [m.id, m.label]);
+      const harness =
+        ["openrouter", "local"].includes(key)
+          ? '<label for="harness">Harness</label><select id="harness">' +
+            choose(
+              p.endpoint && kindOf(p) === key ? p.provider : state.installed.claude ? "claude" : "codex",
+              [
+                ["claude", "Claude Code" + (state.installed.claude ? "" : " (not installed)")],
+                ["codex", "Codex" + (state.installed.codex ? "" : " (not installed)")],
+              ],
+            ) +
+            '</select><p class="micro" id="harnessNote"></p>'
+          : "";
+      $("#extra").innerHTML =
+        harness +
+        (key === "openrouter"
+          ? '<label for="orKey">OpenRouter API key</label><input id="orKey" type="password" placeholder="' +
+            (state.keys?.openrouter ? "Saved in Keychain · paste to replace" : "sk-or-…") +
+            '"><p class="micro">Stored encrypted with macOS Keychain. Pick any OpenRouter model ID below with Other model…, for example moonshotai/kimi-k2.</p>'
+          : key === "local"
+            ? '<label for="olPreset">Server</label><select id="olPreset">' +
+              choose(p.endpoint?.preset || "llamacpp", Object.entries(LOCAL).map(([k, v]) => [k, v.name])) +
+              '</select><label for="olUrl">Address</label><input id="olUrl" value="' +
+              esc(p.endpoint?.url || LOCAL.llamacpp.url) +
+              '"><label for="olServe">Start command (optional)</label><input id="olServe" value="' +
+              esc(p.endpoint?.serve || "") +
+              '" placeholder="' +
+              esc(LOCAL[p.endpoint?.preset || "llamacpp"].serve) +
+              '"><p class="micro">If nothing answers at the address, Blackseal runs the start command and waits. Pick a model that supports tool calling, and enter the name the server serves with Other model….</p>'
+            : key === "command"
+              ? '<label for="cmdLine">Command</label><input id="cmdLine" placeholder="aider --model ollama/qwen3-coder" value="' +
+                esc(p.command || "") +
+                '"><p class="micro">Runs in this agent\'s folder in a terminal, through your login shell. No chat or team tools.</p>'
+              : key === "gemini"
+                ? '<p class="micro">Runs in a terminal with Blackseal\'s tools. Install with npm i -g @google/gemini-cli and sign in once.</p>'
+                : "");
       if (saved && !options.some((o) => o[0] === saved))
         options.push([saved, saved + " (saved)"]);
       model.innerHTML = choose(saved, [
@@ -732,7 +965,31 @@ function openPage(key) {
         ...options,
         ["__custom__", "Other model…"],
       ]);
-      $("#inference").hidden = key === "shell";
+      $("#inference").hidden = key === "shell" || key === "command";
+      // What the chosen harness and server mean together.
+      const note = () => {
+        if (!$("#harnessNote")) return;
+        const h = $("#harness").value,
+          server = LOCAL[$("#olPreset")?.value];
+        $("#harnessNote").textContent =
+          HARNESS_NOTE +
+          (h === "codex" && server?.codex === "partial"
+            ? " " + server.name + "'s Responses API, which Codex needs, is still partial; Claude Code is the safer harness here."
+            : h === "codex" && server?.codex === "unknown"
+              ? " Codex needs the server's /v1/responses endpoint."
+              : h === "codex" && key === "openrouter"
+                ? " Codex uses OpenRouter's Responses API (beta)."
+                : "");
+      };
+      if ($("#harness")) $("#harness").onchange = note;
+      if ($("#olPreset"))
+        $("#olPreset").onchange = () => {
+          const v = LOCAL[$("#olPreset").value];
+          $("#olUrl").value = v.url;
+          $("#olServe").placeholder = v.serve;
+          note();
+        };
+      note();
       $("#hint").textContent = state.running.includes(i)
         ? "End this session to change settings."
         : !state.installed[key]
@@ -785,7 +1042,7 @@ function openPage(key) {
               state.panes
                 .map(
                   (q, k) =>
-                    '<button data-act="toggle:' +
+                    q.removed ? "" : '<button data-act="toggle:' +
                     n +
                     ":" +
                     k +
@@ -841,14 +1098,16 @@ function openPage(key) {
     const teamInbox = name === "team";
     // Deliveries have no recipient; team mail goes to an agent; questions to the user.
     const list = state.mail.filter((m) =>
-      teamInbox ? Number.isInteger(m.to) : m.to == null,
+      teamInbox ? Number.isInteger(m.to) || m.to === "removed" : m.to == null,
     );
     const open = openQuestions().length;
     const route = (m) =>
       m.from +
       (Number.isInteger(m.to)
-        ? " → " + (state.panes[m.to]?.name || "Agent " + (m.to + 1))
-        : "");
+        ? " → " + (state.panes[m.to]?.name || m.toName)
+        : m.to === "removed"
+          ? " → " + (m.toName || "removed agent") + " (removed)"
+          : "");
     sheet(
       teamInbox ? "Team Inbox" : "Mailroom",
       teamInbox ? "messages-square" : "inbox",
@@ -899,6 +1158,7 @@ function openPage(key) {
               esc(route(m)) +
               (m.files.length > 1 ? " · " + m.files.length + " files" : "") +
               (teamInbox ? " · " + esc(teamStatus(m)) : "") +
+              (teamInbox && m.spent ? " · " + kTokens(m.spent.fresh) + "/" + kTokens(m.spent.of) + " tokens" : "") +
               "</span></span></button>",
           )
           .join("") ||
@@ -915,7 +1175,7 @@ function openPage(key) {
   } else if (name === "letter") {
     const m = state.mail.find((m) => m.id === id);
     if (!m) return openPage("mail");
-    const teamMessage = Number.isInteger(m.to);
+    const teamMessage = Number.isInteger(m.to) || m.to === "removed";
     sheet(
       teamMessage ? "Team Message" : "Delivery",
       "mail-open",
@@ -929,7 +1189,7 @@ function openPage(key) {
         esc(m.from) +
         (teamMessage
           ? " → " +
-            esc(state.panes[m.to]?.name || "Agent " + (m.to + 1)) +
+            esc(state.panes[m.to]?.name || (m.toName || "removed agent") + " (removed)") +
             " · " +
             esc(teamStatus(m))
           : "") +
@@ -949,7 +1209,7 @@ function openPage(key) {
             m.files
               .map(
                 (f, n) =>
-                  '<div class="deliverable"><button class="thumbOpen" title="Open" data-act="open:' +
+                  '<div class="deliverable"><button class="thumbOpen" title="Open" data-act="openFile:' +
                   id +
                   ":" +
                   n +
@@ -1032,7 +1292,7 @@ function openPage(key) {
       '<textarea id="taskText" rows="6" placeholder="Describe the work. Blackseal picks the agent."></textarea><div class="row"><select id="taskTo"><option value="">Pick for me</option>' +
         state.panes
           .map((q, k) =>
-            ["claude", "codex"].includes(q.provider)
+            !q.removed && ["claude", "codex"].includes(q.provider)
               ? '<option value="' + k + '">' + esc(q.name) + "</option>"
               : "",
           )
@@ -1048,7 +1308,7 @@ function openPage(key) {
         state.panes
           .map(
             (q, k) =>
-              '<button class="' +
+              q.removed ? "" : '<button class="' +
               (k === i ? "primary" : "outline") +
               '" data-act="preview:' +
               k +
@@ -1136,7 +1396,7 @@ function openPage(key) {
         state.panes
           .map(
             (q, k) =>
-              '<div class="card row"><strong>' +
+              q.removed ? "" : '<div class="card row"><strong>' +
               esc(q.name) +
               '</strong><div class="space"></div>' +
               (state.access?.scope === "organization" ||
@@ -1157,9 +1417,9 @@ function openPage(key) {
       "Workspace settings",
       "settings-2",
       `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
-        `<div class="card"><h3>Delegation</h3><p>Agents may always hand work to a lower tier. Allow handing work to the same tier or a higher one here. Tiers: ${state.panes.map((q, k) => esc(q.name) + " " + (state.tiers?.[k] ?? "?")).join(" · ")}. Change an agent's tier in its settings.</p><button data-act="delegateSame">${state.delegateSame ? "Stop same-tier delegation" : "Allow same-tier delegation"}</button><button data-act="delegateUp">${state.delegateUp ? "Stop delegating upward" : "Allow delegating upward"}</button></div>` +
+        `<div class="card"><h3>Delegation</h3><p>Agents may always hand work to a lower tier. Allow handing work to the same tier or a higher one here. Tiers: ${state.panes.map((q, k) => q.removed ? "" : esc(q.name) + " " + (state.tiers?.[k] ?? "?")).filter(Boolean).join(" · ")}. Change an agent's tier in its settings.</p><button data-act="delegateSame">${state.delegateSame ? "Stop same-tier delegation" : "Allow same-tier delegation"}</button><button data-act="delegateUp">${state.delegateUp ? "Stop delegating upward" : "Allow delegating upward"}</button></div>` +
         `<div class="card"><h3>Esc key</h3><p>Esc closes menus, sheets and expanded panes. It can also stop the agent's reply, as in the CLI.</p><button data-act="escStops">${state.escStops ? "Esc closes only" : "Esc also stops replies"}</button></div>` +
-        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude or Codex agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone.</p><button data-act="autoWake">${state.autoWake === false ? "Enable team wakes" : "Disable team wakes"}</button></div>` +
+        `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude or Codex agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone. New tokens exclude cached context.</p>${wakeStats()}<button data-act="autoWake">${state.autoWake === false ? "Enable team wakes" : "Disable team wakes"}</button></div>` +
         `<div class="card"><h3>Consultations</h3><p>Agent 1 can ask agents 2 and 3 for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
         '<div class="card"><h3>Local workspace · No Blackseal telemetry</h3><p>New mail stays in memory. Preferences and encrypted MCP settings stay on this Mac. Connected CLIs and servers may send and retain your prompts, files, and approved app data.</p></div><h3>Project folder</h3><p>' +
         esc(state.cwd) +
@@ -1178,7 +1438,7 @@ function openPage(key) {
         state.panes
           .map(
             (q, k) =>
-              '<button class="command" data-act="edit:' +
+              q.removed ? "" : '<button class="command" data-act="edit:' +
               k +
               '">' +
               icon("terminal") +
@@ -1198,7 +1458,7 @@ function openPage(key) {
             ? [["show:" + i, "Return to " + p.name]]
             : []),
           ...(!live ? [["start:" + i, "Open terminal"]] : []),
-          ...(!live && p.provider !== "shell" && !slot.writing
+          ...(!live && chatty(p) && !slot.writing
             ? [["chat:" + i, "Open chat"]]
             : []),
           ...(live && !slot.host.hidden
@@ -1209,9 +1469,10 @@ function openPage(key) {
           ...(live
             ? [["stop:" + i, slot.writing ? "Stop reply" : "End session"]]
             : []),
+          ...(liveCount() > 1 ? [["removeAgent:" + i, "Remove agent"]] : []),
         ]
       : name === "agents"
-        ? state.panes.map((q, k) => ["pane:" + k, q.name, sigil(k)])
+        ? state.panes.flatMap((q, k) => (q.removed ? [] : [["pane:" + k, q.name, sigil(k)]]))
         : [
             ...(!grid.hidden ? [["home", "Switch agent", "⌘0"]] : []),
             ["grid", "All panes", "⌘G"],
@@ -1225,6 +1486,7 @@ function openPage(key) {
                 .length + " unread",
             ],
             ["task", "New task", "auto-delegate"],
+            ["addAgent", "Add agent"],
             [
               "questions",
               "Questions",
@@ -1260,7 +1522,32 @@ async function dispatch(key) {
     i = Number(id),
     s = state.servers[i];
   switch (o) {
-    case "open":
+    case "addAgent":
+    case "removeAgent": {
+      const k = o === "removeAgent" ? i : null;
+      if (
+        o === "removeAgent" &&
+        !confirm(
+          "Remove " + state.panes[k].name + "?" +
+            (state.running.includes(k) ? " It's working; removing stops it." : "") +
+            " Its chats stay on disk.",
+        )
+      )
+        return;
+      try {
+        await api.action(o, o === "removeAgent" ? { i: k } : undefined);
+      } catch (e) {
+        return toast(String(e.message || e).replace(/^.*?Error: /, ""));
+      }
+      if (o === "addAgent") {
+        // Wait for the new pane, then open its settings to pick the kind of agent.
+        for (let t = 0; t < 100 && slots.length < state.panes.length; t++)
+          await new Promise((r) => setTimeout(r, 20));
+        return openPage("edit:" + (state.panes.length - 1));
+      }
+      return toast("Removed. " + liveCount() + " agent" + (liveCount() > 1 ? "s" : "") + " left.");
+    }
+    case "openFile":
       return act("openFile", { id, n: Number(k) });
     case "answer": {
       const q = state.mail.find((m) => m.id === id);
@@ -1301,13 +1588,50 @@ async function dispatch(key) {
     case "delegateUp":
       await act("delegation", { up: !state.delegateUp });
       return openPage("settings");
+    case "shuffleName": {
+      const box = $("#agentName");
+      if (!box) return;
+      box.value = await act("suggestName", { i });
+      return box.onchange();
+    }
+    case "role": {
+      const now = state.panes[i].roles || [];
+      await act("roles", { i, roles: now.includes(k) ? now.filter((r) => r !== k) : [...now, k] });
+      return openPage("edit:" + i);
+    }
+    case "newRole": {
+      const tag = prompt("Role tag (e.g. designer, reviewer):");
+      if (!tag?.trim()) return;
+      const r = await act("createRole", { role: tag });
+      await act("roles", { i, roles: [...new Set([...(state.panes[i].roles || []), r])] });
+      return openPage("note:Roles/" + r);
+    }
+    case "roleFile":
+      return openPage("note:Roles/" + id);
+    case "resolve": {
+      const c = conflicts[i];
+      if (!c) return;
+      await act("route", {
+        to: i,
+        text:
+          "Rebase your branch " + c.branch + " onto " + c.base +
+          " and resolve the conflicts in: " + c.files.join(", ") +
+          ". Keep both sides' intent, run the project's checks, commit, then tell me it's ready to merge.",
+      });
+      delete conflicts[i];
+      toast("Sent to " + state.panes[i].name);
+      return openPage("edit:" + i);
+    }
     case "worktreeOn":
     case "worktreeOff":
     case "worktreeMerge": {
       try {
         const r = await api.action(o, { i });
-        if (o === "worktreeMerge")
+        if (o === "worktreeMerge" && r?.conflict) conflicts[i] = r;
+        else if (o === "worktreeMerge") {
+          delete conflicts[i];
           toast("Merged into " + r.base + " at " + r.commit);
+        }
       } catch (e) {
         toast(String(e.message || e).replace(/^.*?Error: /, ""));
       }
@@ -1359,7 +1683,7 @@ async function dispatch(key) {
       return;
     }
     case "open":
-      if (state.panes[i].provider === "shell") return launch(i);
+      if (!chatty(state.panes[i])) return launch(i);
       slots[i].writing = true;
       render();
       return focusInput(i);
@@ -1413,14 +1737,20 @@ async function dispatch(key) {
       }
       await act("configure", {
         i,
-        name: $("#alias").value,
         model:
           $("#model").value === "__custom__"
             ? $("#customModel").value.trim()
             : $("#model").value,
         effort: $("#effort").dataset.level,
         provider: $("#provider").value,
+        url: $("#olUrl")?.value.trim(),
+        preset: $("#olPreset")?.value,
+        harness: $("#harness")?.value,
+        serve: $("#olServe")?.value,
+        command: $("#cmdLine")?.value,
       });
+      if ($("#orKey")?.value.trim())
+        await act("setKey", { name: "openrouter", key: $("#orKey").value });
       return close();
     case "create": {
       let name = $("#serverName").value.trim(),
@@ -1539,10 +1869,13 @@ document.addEventListener(
       g: "grid",
       k: "commands",
       i: "mail",
-      1: "zoom:0",
-      2: "zoom:1",
-      3: "zoom:2",
-      4: "zoom:3",
+      ...Object.fromEntries(
+        state.panes
+          .map((q, k) => [q, k])
+          .filter(([q]) => !q.removed)
+          .slice(0, 9)
+          .map(([, k], n) => [n + 1, "zoom:" + k]),
+      ),
     }[e.key];
     if (cmd) {
       e.preventDefault();
@@ -1562,7 +1895,7 @@ api.listen((kind, v) => {
     const terminal =
       s.starting ||
       (state.running.includes(v.i) && !state.chatting?.includes(v.i));
-    if (!terminal && state.panes[v.i]?.provider !== "shell") {
+    if (!terminal && chatty(state.panes[v.i])) {
       if (!s.writing) {
         s.writing = true;
         render();
@@ -1598,7 +1931,7 @@ api.listen((kind, v) => {
       toast(fresh[0].from + " has a question · ⌘K → Questions");
     if (fresh.length && page === "questions" && !document.activeElement?.matches?.("input,textarea"))
       openPage("questions");
-    render();
+    if (!reshape()) render();
     if (page === "team" || page === "mail") $("#query")?.oninput?.();
     if (page === "control") openPage(page);
   }

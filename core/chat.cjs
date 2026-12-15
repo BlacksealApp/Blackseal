@@ -154,7 +154,7 @@ const contextWindow = (model) =>
   /\[1m\]|-1m\b/i.test(model || "") ? 1000000 : 200000;
 
 // ---------------------------------------------------------------- Claude Code
-function claudeArgs(base, { session, fast } = {}) {
+function claudeArgs(base, { session, fast, title } = {}) {
   return [
     ...base,
     "-p",
@@ -175,6 +175,8 @@ function claudeArgs(base, { session, fast } = {}) {
       : ["--permission-mode", "auto"]),
     ...(fast ? ["--settings", JSON.stringify({ fastMode: true })] : []),
     ...(session ? ["--resume", session] : []),
+    // Only new chats get a title; a resumed one keeps whatever it was named.
+    ...(!session && title ? ["-n", title] : []),
   ];
 }
 
@@ -414,7 +416,7 @@ function claudeContent(text, images = []) {
 function openClaude(o, launch) {
   const child = launch(
     o.exe,
-    claudeArgs(o.args, { session: o.session, fast: o.fast }),
+    claudeArgs(o.args, { session: o.session, fast: o.fast, title: o.title }),
     { cwd: o.cwd, env: o.env, stdio: "pipe" },
   );
   const s = base(o, child);
@@ -895,6 +897,8 @@ function openCodex(o, launch) {
       ? await call("thread/resume", { threadId: o.session, ...params })
       : await call("thread/start", params);
     thread = r.thread?.id;
+    if (thread && !o.session && o.title)
+      call("thread/name/set", { threadId: thread, name: o.title }).catch(() => {});
     if (thread) s.emit("session", thread);
     if (r.model) {
       actual = r.model;

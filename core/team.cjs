@@ -1,4 +1,5 @@
-const crypto = require("node:crypto");
+const crypto = require("node:crypto"),
+  agents = require("./agents.cjs");
 
 // Tiers order who may hand work to whom: 1 small, 2 mid, 3 large. Set per agent in its
 // settings, or read from the model name.
@@ -32,10 +33,10 @@ function where(state, jobs, i) {
 function team(state, jobs, sender, args, notify, onSend) {
   if (args.action === "list")
     return {
-      you: sender + 1,
-      agents: state.panes.map((p, i) => ({
-        agent: i + 1,
+      you: state.panes[sender].name,
+      agents: state.panes.flatMap((p, i) => p.removed ? [] : [{
         name: p.name,
+        ...(p.roles?.length ? { roles: p.roles } : {}),
         provider: p.provider,
         model: p.model || "default",
         tier: tier(p),
@@ -48,7 +49,7 @@ function team(state, jobs, sender, args, notify, onSend) {
           state.cwd,
         ...(p.worktree ? { branch: p.worktree.branch } : {}),
         running: jobs.has(i),
-      })),
+      }]),
     };
   if (args.action === "inbox") {
     const messages = state.mail.filter((m) => m.to === sender).slice(0, 30);
@@ -86,6 +87,7 @@ function team(state, jobs, sender, args, notify, onSend) {
       kind: "question",
       from: state.panes[sender].name,
       fromAgent: sender,
+      fromId: state.panes[sender].id,
       to: "user",
       title: "Question from " + state.panes[sender].name,
       body: args.message,
@@ -108,18 +110,16 @@ function team(state, jobs, sender, args, notify, onSend) {
   }
   if (
     !["send", "delegate"].includes(args.action) ||
-    !Number.isInteger(args.to) ||
-    args.to < 1 ||
-    args.to > state.panes.length ||
-    args.to === sender + 1 ||
+    (typeof args.to !== "string" && !Number.isInteger(args.to)) ||
     typeof args.message !== "string" ||
     !args.message.trim() ||
     args.message.length > 12000
   )
     throw Error(
-      "Choose another agent numbered 1–4 and a message up to 12,000 characters.",
+      "Choose another agent by name or role tag (team list) and a message up to 12,000 characters.",
     );
-  const to = args.to - 1;
+  // A name, a role tag ("reviewer" picks a free agent with that tag), or a grid number.
+  const to = agents.resolve(state, jobs, String(args.to), sender);
   const task = args.action === "delegate";
   const depth = (current?.depth || 0) + (task ? 1 : 0);
   if (task && !mayDelegate(state, sender, to))
@@ -152,7 +152,10 @@ function team(state, jobs, sender, args, notify, onSend) {
     kind: task ? "task" : result ? "result" : "message",
     from: state.panes[sender].name,
     fromAgent: sender,
+    fromId: state.panes[sender].id,
     to,
+    toId: state.panes[to].id,
+    toName: state.panes[to].name,
     title: task
       ? "Task for " + state.panes[to].name
       : reply

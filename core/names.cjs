@@ -64,11 +64,11 @@ function modelWord(model, provider) {
     .replace(/\[1m\]$/i, "")
     .toLowerCase();
   if (!id)
-    return provider === "codex"
-      ? "Codex"
-      : provider === "claude"
-        ? "Claude"
-        : "Shell";
+    return (
+      { codex: "Codex", claude: "Claude", gemini: "Gemini", openrouter: "OpenRouter", local: "Local" }[
+        provider
+      ] || "Shell"
+    );
   const claude = /(?:^|-)(fable|opus|sonnet|haiku)(?:-|$)/.exec(id);
   if (claude) return cap(claude[1]);
   const words = id
@@ -86,8 +86,9 @@ function levelLetter(effort) {
 // The model and level each agent actually runs with, after the CLI's own defaults.
 function effective(panes, fallback = defaults()) {
   return panes.map((p) => {
-    if (p.provider === "shell") return { model: "", effort: "" };
-    const d = fallback[p.provider] || {};
+    if (["shell", "command"].includes(p.provider)) return { model: "", effort: "" };
+    // An endpoint agent runs its own model, not the Claude account's defaults.
+    const d = p.endpoint ? {} : fallback[p.provider] || {};
     const model = p.model || d.model || "";
     let effort = p.effort || "";
     if (!effort && d.perModel) {
@@ -108,7 +109,11 @@ function effective(panes, fallback = defaults()) {
 function names(panes, fallback = defaults()) {
   const runs = effective(panes, fallback);
   const words = panes.map((p, i) =>
-    p.provider === "shell" ? "Shell" : modelWord(runs[i].model, p.provider),
+    p.provider === "shell"
+      ? "Shell"
+      : p.provider === "command"
+        ? cap(path.basename(String(p.command || "command").trim().split(/\s+/)[0]))
+        : modelWord(runs[i].model, p.endpoint?.kind || p.provider),
   );
   const total = new Map(),
     seen = new Map();
@@ -119,8 +124,24 @@ function names(panes, fallback = defaults()) {
       total.get(w) > 1
         ? (seen.set(w, (seen.get(w) || 0) + 1), seen.get(w))
         : "";
-    const level = p.provider === "shell" ? "" : levelLetter(runs[i].effort);
+    const level = ["shell", "command"].includes(p.provider)
+      ? ""
+      : levelLetter(runs[i].effort);
     return level ? w + " - " + level + n : w + (n ? " " + n : "");
+  });
+}
+
+// What each agent runs, shown beside its name: "Opus H", "Astra M", "Shell".
+function labels(panes, fallback = defaults()) {
+  const runs = effective(panes, fallback);
+  return panes.map((p, i) => {
+    if (p.provider === "shell") return "Shell";
+    if (p.provider === "command")
+      return cap(path.basename(String(p.command || "command").trim().split(/\s+/)[0]));
+    // A local or OpenRouter model shows its own id ("qwen3-coder", "kimi-k2"), not one word.
+    if (p.endpoint && runs[i].model) return runs[i].model.split("/").pop().slice(0, 28);
+    const level = levelLetter(runs[i].effort);
+    return modelWord(runs[i].model, p.endpoint?.kind || p.provider) + (level ? " " + level : "");
   });
 }
 
@@ -139,6 +160,7 @@ function apply(panes, fallback) {
 
 module.exports = {
   names,
+  labels,
   apply,
   defaults,
   effective,

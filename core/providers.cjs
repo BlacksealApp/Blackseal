@@ -98,6 +98,7 @@ function launch(
   const args = [],
     env = {};
   if (provider === "shell") return { args: ["-l"], env };
+  if (provider === "command") return { args: [], env }; // main runs the user's command
   const selected = { blackseal: bridge };
   const native = discover();
   for (const s of servers)
@@ -110,6 +111,25 @@ function launch(
       if (!config) throw Error("Missing MCP configuration for " + s.name);
       selected[s.name] = valid(config);
     }
+  // Gemini CLI reads MCP servers from settings files only. Blackseal points it at a
+  // launch-scoped settings file through the system-settings override.
+  if (provider === "gemini") {
+    const mcpServers = {};
+    for (const [name, c] of Object.entries(selected))
+      mcpServers[name] = c.url
+        ? { httpUrl: c.url, headers: c.headers || c.http_headers }
+        : { command: c.command, args: c.args || [], env: c.env || {} };
+    const file = configFile.replace(/\.json$/, "") + ".gemini.json";
+    // Load GEMINI.md from included folders too, where Blackseal puts the agent's role text.
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ mcpServers, context: { loadMemoryFromIncludeDirectories: true } }),
+      { mode: 0o600 },
+    );
+    env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = file;
+    if (model) args.push("--model", model);
+    return { args, env };
+  }
   if (effort) {
     if (provider === "claude") args.push("--effort", effort);
     else args.push("-c", "model_reasoning_effort=" + JSON.stringify(effort));

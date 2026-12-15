@@ -185,11 +185,11 @@ function drawBrain(notes, selected, onSelect) {
   requestAnimationFrame(frame);
 }
 let dirtyNote = false;
-async function brainPanel() {
+async function brainPanel(open) {
   sheet("Brain", "brain-circuit", "<p>Loading local notes…</p>");
   let notes = await act("notes");
   if (page !== "brain") return;
-  let active = notes[0];
+  let active = notes.find((n) => n.name === open) || notes[0];
   function show(note) {
     if (dirtyNote && !confirm("Discard unsaved changes?")) return;
     dirtyNote = false;
