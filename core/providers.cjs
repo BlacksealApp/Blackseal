@@ -119,8 +119,15 @@ function launch(
         : { name, command: c.command, args: c.args || [], env: c.env || {} },
     );
     // "Default" means Neon High when the plan has it; otherwise agy picks.
-    const neon = "gemini-4-neon-high";
-    if (!model && require("./models.cjs").models().antigravity.some((m) => m.id === neon)) model = neon;
+    const ids = require("./models.cjs").models().antigravity.map((m) => m.id);
+    if (!model && ids.includes("gemini-4-neon-high")) model = "gemini-4-neon-high";
+    // agy model ids carry a level ("gemini-4-neon-high") and refuse a second one from
+    // --effort, so the slider swaps the level when that model offers it.
+    if (model && effort) {
+      const base = model.replace(/-(low|medium|high|xhigh|max)$/, "");
+      if (!ids.length || ids.includes(base + "-" + effort)) model = base;
+      else effort = "";
+    }
     if (model) args.push("--model", model);
     if (effort) args.push("--effort", effort);
     return { args, env, mcp };

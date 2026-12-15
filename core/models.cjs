@@ -10,7 +10,9 @@ function load(file) {
 }
 // Antigravity lists the models your Google plan allows with `agy models`. It's slow and
 // needs the network, so it runs in the background and the last list is used meanwhile.
-let agyModels = [],
+// The last list is kept on disk so agents restored at launch see it straight away.
+const agyCache = path.join(home, ".gemini/config/blackseal-models.json");
+let agyModels = Array.isArray(load(agyCache)) ? load(agyCache) : [],
   agyAt = 0;
 function refreshAntigravity() {
   const exe = [path.join(home, ".local/bin/agy"), "/opt/homebrew/bin/agy", "/usr/local/bin/agy"].find((f) =>
@@ -25,7 +27,11 @@ function refreshAntigravity() {
       .map((l) => l.split("\t"))
       .filter(([id, label]) => /^[a-z0-9][a-z0-9.-]+$/.test(id || "") && label)
       .map(([id, label]) => ({ id, label: label.trim(), levels: [] }));
-    if (list.length) agyModels = list;
+    if (!list.length) return;
+    agyModels = list;
+    try {
+      fs.writeFileSync(agyCache, JSON.stringify(list));
+    } catch {}
   });
 }
 function models() {
