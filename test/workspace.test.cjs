@@ -107,7 +107,13 @@ test("agents exchange messages across projects without starting recipients", () 
   };
   const jobs = new Map([[0, { cwd: "/project-a" }]]);
   const notify = () => {};
-  assert.equal(team(state, jobs, 0, { action: "list" }, notify).you, 1);
+  // Agents know themselves and each other by name; numbers still work as a shortcut.
+  assert.equal(team(state, jobs, 0, { action: "list" }, notify).you, "Builder");
+  assert.equal(
+    team(state, jobs, 1, { action: "send", to: "builder", message: "Ready?", wake: false }, notify).to,
+    "Builder",
+  );
+  state.mail = [];
   assert.equal(
     team(
       state,

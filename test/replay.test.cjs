@@ -338,7 +338,10 @@ test("an agent gets back its own session, never another agent's", () => {
     );
     // What Blackseal last saw the agent run wins.
     assert.equal(
-      load(0, { lastSession: { 0: { id: stray, provider: "claude" } } }).id,
+      load(0, {
+        panes: state.panes.map((p, k) => ({ ...p, id: "p" + k })),
+        lastSessionById: { p0: { id: stray, provider: "claude" } },
+      }).id,
       stray,
     );
   } finally {

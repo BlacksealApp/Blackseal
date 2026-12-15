@@ -17,9 +17,12 @@ test("all providers default to Brain, existing projects and instructions survive
     assert.equal(workspace.workingDirectory(state, { provider }), fs.realpathSync(path.join(org, "Brain")));
   assert.equal(workspace.workingDirectory(state, { cwd: project }), fs.realpathSync(project));
   assert.equal(fs.readFileSync(path.join(org, "Brain/AGENTS.md"), "utf8"), "User instructions");
-  assert.ok(brain.load(state.brainRoot).some((n) => n.name === "Briefs/Agent 3"));
+  // Briefs are seeded per agent, by name (core/agents.cjs).
+  state.panes = [{ id: "a1", name: "Vega" }];
+  require("../core/agents.cjs").seedBriefs(state);
+  assert.ok(brain.load(state.brainRoot).some((n) => n.name === "Briefs/Vega"));
   const index = brain.tool(state.brainRoot, { action: "list" });
-  assert.equal(index.notes.find((n) => n.name === "Briefs/Agent 3").kind, "fresh-chat brief");
+  assert.equal(index.notes.find((n) => n.name === "Briefs/Vega").kind, "fresh-chat brief");
   assert.equal(index.notes.find((n) => n.name === "AGENTS").kind, "instructions");
 });
 test("existing selected vault migrates without creating instructions in it", (t) => {
