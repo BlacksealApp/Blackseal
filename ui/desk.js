@@ -50,6 +50,8 @@ const liveCount = () => state.panes.filter((p) => !p.removed).length;
 const chatty = (p) => ["claude", "codex"].includes(p?.provider);
 // The picker's choice for an agent: OpenRouter and Ollama are Claude Code endpoints.
 const kindOf = (p) => p.endpoint?.kind || p.provider;
+// The team hierarchy, by tier number: 3 top, 2 mid, 1 bottom.
+const LEVEL = { 3: "Top", 2: "Mid", 1: "Bottom" };
 const units = (n) => Number(n || 0).toLocaleString();
 const slots = [];
 let state,
@@ -117,12 +119,38 @@ function agentList() {
 }
 // The desk lays itself out: one agent fills it, two or three sit side by side, more
 // form a near-square grid. Exactly four keep the resizable 2×2 split.
+// Best fit for n panes in a W×H desk: try every row count, spread panes across rows
+// (fuller rows on top), and keep the layout whose smallest pane is largest, measuring a
+// pane by min(width, height × 1.3) so panes stay comfortably wide for text.
+function bestFit(n, W, H) {
+  let best = null;
+  for (let r = 1; r <= n; r++) {
+    const base = Math.floor(n / r),
+      extra = n % r;
+    if (!base) break;
+    const rows = Array.from({ length: r }, (_, k) => base + (k < extra ? 1 : 0));
+    const size = Math.min(...rows.map((c) => Math.min(W / c, (H / r) * 1.3)));
+    if (!best || size > best.size + 1) best = { rows, size };
+  }
+  return best.rows;
+}
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 function layout() {
   const n = liveCount(),
-    cols = n <= 3 ? n : Math.ceil(Math.sqrt(n));
-  grid.classList.toggle("many", n !== 4 || n !== state.panes.length);
+    W = grid.clientWidth || innerWidth,
+    H = grid.clientHeight || innerHeight - 56;
+  const rows = bestFit(Math.max(1, n), W, H);
+  // Rows with different counts share one column grid: each pane spans its share of it.
+  const cols = rows.reduce((a, c) => (a * c) / gcd(a, c), 1);
+  const split = n === 4 && n === state.panes.length && rows.length === 2;
+  grid.classList.toggle("many", !split);
   grid.style.setProperty("--cols", cols);
-  grid.style.setProperty("--rows", Math.ceil(n / cols));
+  grid.style.setProperty("--rows", rows.length);
+  let k = 0;
+  const spans = rows.flatMap((c) => Array(c).fill(cols / c));
+  slots.forEach((s, i) => {
+    s.el.style.setProperty("--span", state.panes[i]?.removed ? 1 : spans[k++] || 1);
+  });
 }
 function addSlot(i) {
   {
@@ -258,6 +286,12 @@ function build() {
   agentList();
   state.panes.forEach((_, i) => addSlot(i));
   layout();
+  // The best fit depends on the window's shape, so it's redone as the window changes.
+  let pending = 0;
+  new ResizeObserver(() => {
+    cancelAnimationFrame(pending);
+    pending = requestAnimationFrame(layout);
+  }).observe(grid);
   for (const axis of ["X", "Y"]) {
     const handle = $("#split" + axis);
     handle.onpointerdown = (e) => handle.setPointerCapture(e.pointerId);
@@ -861,10 +895,10 @@ function openPage(key) {
         choose(kindOf(p), Object.entries(label)) +
         '</select><div id="extra"></div><div id="inference"><label for="model">Model</label><select id="model"></select><input id="customModel" aria-label="Custom model ID" placeholder="Model ID" hidden><button id="refreshModels" class="outline full">Refresh model list</button><div class="section"><strong>Reasoning effort</strong><span id="level" class="badge"></span></div><input id="effort" type="range" min="0" step="1" aria-label="Reasoning effort"></div><p id="hint"></p>' +
         '<div class="card" id="wtCard"><strong>Own worktree</strong><p class="micro">Checking…</p></div>' +
-        '<div class="card"><strong>Tier</strong><p class="micro">Who it may delegate to: lower tiers always, same or higher only if allowed in Settings.</p><select id="tier"><option value="">Auto (' +
-        (state.tiers?.[i] ?? "?") +
+        '<div class="card"><strong>Level</strong><p class="micro">Where it sits in the team. It may always hand work to a level below; to its own level or above only if allowed in Settings → Delegation.</p><select id="tier"><option value="">Auto (' +
+        (LEVEL[state.tiers?.[i]] ?? "?") +
         ")</option>" +
-        [1, 2, 3]
+        [3, 2, 1]
           .map(
             (t) =>
               '<option value="' +
@@ -872,9 +906,7 @@ function openPage(key) {
               '"' +
               (p.tier === t ? " selected" : "") +
               ">" +
-              t +
-              " · " +
-              ["small", "mid", "large"][t - 1] +
+              LEVEL[t] +
               "</option>",
           )
           .join("") +
@@ -1417,7 +1449,7 @@ function openPage(key) {
       "Workspace settings",
       "settings-2",
       `<div class="card"><h3>Updates</h3><p>${state.build?.commit ? "Installed build " + esc(state.build.commit.slice(0, 7)) + (state.build.builtAt ? " · " + esc(new Date(state.build.builtAt).toLocaleDateString()) : "") + ". " : ""}Pulls the Blackseal checkout from GitHub, builds and tests it in temporary storage, then replaces this app and reopens it. Brain and settings are kept. A failed build changes nothing.</p><button data-act="update" ${state.update ? "disabled" : ""}>${state.update ? esc(state.update.step) : "Check for updates"}</button></div>` +
-        `<div class="card"><h3>Delegation</h3><p>Agents may always hand work to a lower tier. Allow handing work to the same tier or a higher one here. Tiers: ${state.panes.map((q, k) => q.removed ? "" : esc(q.name) + " " + (state.tiers?.[k] ?? "?")).filter(Boolean).join(" · ")}. Change an agent's tier in its settings.</p><button data-act="delegateSame">${state.delegateSame ? "Stop same-tier delegation" : "Allow same-tier delegation"}</button><button data-act="delegateUp">${state.delegateUp ? "Stop delegating upward" : "Allow delegating upward"}</button></div>` +
+        `<div class="card"><h3>Delegation</h3><p>Agents may always hand work to a level below them. Allow handing work to the same level or above here. Levels: ${state.panes.map((q, k) => q.removed ? "" : esc(q.name) + " " + (LEVEL[state.tiers?.[k]] ?? "?")).filter(Boolean).join(" · ")}. Change an agent's level in its settings.</p><button data-act="delegateSame">${state.delegateSame ? "Stop same-level delegation" : "Allow same-level delegation"}</button><button data-act="delegateUp">${state.delegateUp ? "Stop delegating upward" : "Allow delegating upward"}</button></div>` +
         `<div class="card"><h3>Esc key</h3><p>Esc closes menus, sheets and expanded panes. It can also stop the agent's reply, as in the CLI.</p><button data-act="escStops">${state.escStops ? "Esc closes only" : "Esc also stops replies"}</button></div>` +
         `<div class="card"><h3>Team wakes</h3><p>A team message wakes an idle Claude or Codex agent for one short turn in its open chat: about 20k new tokens, 8 model calls, 3 minutes. Skipped above 70% of the five-hour plan window. Replies from those turns never wake anyone. New tokens exclude cached context.</p>${wakeStats()}<button data-act="autoWake">${state.autoWake === false ? "Enable team wakes" : "Disable team wakes"}</button></div>` +
         `<div class="card"><h3>Consultations</h3><p>Agent 1 can ask agents 2 and 3 for one short opinion each per turn. Each call uses provider quota. Only the question is passed along.</p><button data-act="consults">${state.consults === false ? "Enable consultations" : "Disable consultations"}</button></div>` +
@@ -1600,11 +1632,36 @@ async function dispatch(key) {
       return openPage("edit:" + i);
     }
     case "newRole": {
-      const tag = prompt("Role tag (e.g. designer, reviewer):");
-      if (!tag?.trim()) return;
-      const r = await act("createRole", { role: tag });
-      await act("roles", { i, roles: [...new Set([...(state.panes[i].roles || []), r])] });
-      return openPage("note:Roles/" + r);
+      // Electron has no prompt(); the chip turns into a field. Enter creates the tag,
+      // gives it to this agent and opens its file; Esc or leaving cancels.
+      const chip = document.querySelector('[data-act="newRole:' + i + '"]');
+      if (!chip) return;
+      const box = document.createElement("input");
+      box.className = "chip roleInput";
+      box.placeholder = "designer";
+      box.maxLength = 24;
+      box.setAttribute("aria-label", "New role tag");
+      chip.replaceWith(box);
+      box.focus();
+      let busy = false;
+      box.onkeydown = async (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          return openPage("edit:" + i);
+        }
+        if (e.key !== "Enter" || busy || !box.value.trim()) return;
+        busy = true;
+        try {
+          const r = await act("createRole", { role: box.value });
+          await act("roles", { i, roles: [...new Set([...(state.panes[i].roles || []), r])] });
+          openPage("note:Roles/" + r);
+        } catch {
+          busy = false;
+          box.focus();
+        }
+      };
+      box.onblur = () => !busy && setTimeout(() => page === "edit:" + i && openPage("edit:" + i), 150);
+      return;
     }
     case "roleFile":
       return openPage("note:Roles/" + id);

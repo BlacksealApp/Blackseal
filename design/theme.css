@@ -330,6 +330,9 @@ h1 {
   grid-template-columns: repeat(var(--cols), 1fr);
   grid-template-rows: repeat(var(--rows), 1fr);
 }
+#grid.many:not(.focus) > section {
+  grid-column: span var(--span, 1);
+}
 #grid.many > #splitX,
 #grid.many > #splitY {
   display: none;
@@ -1119,4 +1122,11 @@ button.chip.on {
 .chip.add svg {
   width: 13px;
   height: 13px;
+}
+
+.chip.roleInput {
+  width: 130px;
+  background: none;
+  color: var(--text);
+  outline: none;
 }

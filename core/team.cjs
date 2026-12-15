@@ -22,6 +22,7 @@ function mayDelegate(state, from, to) {
     (b > a && state.delegateUp === true)
   );
 }
+const LEVEL = { 3: "top", 2: "mid", 1: "bottom" };
 const MAX_DEPTH = 2; // a delegated agent may delegate once more, no further
 
 function where(state, jobs, i) {
@@ -39,7 +40,7 @@ function team(state, jobs, sender, args, notify, onSend) {
         ...(p.roles?.length ? { roles: p.roles } : {}),
         provider: p.provider,
         model: p.model || "default",
-        tier: tier(p),
+        level: LEVEL[tier(p)],
         ...(i !== sender ? { delegate: mayDelegate(state, sender, i) } : {}),
         project:
           (!jobs.get(i)?.advisor && jobs.get(i)?.cwd) ||
@@ -125,11 +126,11 @@ function team(state, jobs, sender, args, notify, onSend) {
   if (task && !mayDelegate(state, sender, to))
     throw Error(
       state.panes[to].name +
-        " is tier " +
-        tier(state.panes[to]) +
-        " and you are tier " +
-        tier(state.panes[sender]) +
-        ". Delegating to the same or a higher tier needs the user's permission (Settings → Delegation). Send a message instead, or ask the user.",
+        " is " +
+        LEVEL[tier(state.panes[to])] +
+        " level and you are " +
+        LEVEL[tier(state.panes[sender])] +
+        ". Delegating to the same level or above needs the user's permission (Settings → Delegation). Send a message instead, or ask the user.",
     );
   if (task && depth > MAX_DEPTH)
     throw Error("Delegation goes two levels deep at most. Do this yourself.");
