@@ -375,7 +375,10 @@
       if (done) return;
       t0 ||= now;
       const t = now - t0;
-      if (t >= DUR || !el.isConnected) return stop();
+      // Hidden or unmounted mid-sweep (a closed sheet): with no layout boxes left
+      // the rect collapses to the origin, so stop rather than draw there.
+      if (t >= DUR || !el.isConnected || !el.getClientRects().length)
+        return stop();
       frame(t);
       raf = requestAnimationFrame(tick);
     };
