@@ -41,9 +41,19 @@ test("counts cached input once and deduplicates repeated provider receipts", () 
       },
     },
   };
+  const gemini = {
+    timestamp: at,
+    kind: "gemini_usage",
+    provider: "gemini",
+    id: "agy:conv:1",
+    input: 800,
+    cached: 600,
+    output: 90,
+  };
   for (let i = 0; i < 2; i++) {
     m.ingest("codex", codex, cursor);
     m.ingest("claude", claude, {});
+    m.ingest("gemini", gemini, {});
   }
   assert.deepEqual(m.stats.codex, {
     calls: 1,
@@ -56,6 +66,12 @@ test("counts cached input once and deduplicates repeated provider receipts", () 
     input: 735,
     cached: 600,
     output: 17,
+  });
+  assert.deepEqual(m.stats.gemini, {
+    calls: 1,
+    input: 800,
+    cached: 600,
+    output: 90,
   });
 });
 test("per-pane selections produce a strict private Claude config and Codex overrides", () => {

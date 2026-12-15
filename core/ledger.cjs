@@ -17,7 +17,7 @@ function day(t) {
     String(t.getDate()).padStart(2, "0"),
   ].join("/");
 }
-function meter(deliver, notify) {
+function meter(deliver, notify, opts = {}) {
   const started = Date.now(),
     cursors = new Map(),
     ids = new Set();
@@ -25,6 +25,7 @@ function meter(deliver, notify) {
     since: started,
     codex: { input: 0, cached: 0, output: 0, calls: 0 },
     claude: { input: 0, cached: 0, output: 0, calls: 0 },
+    gemini: { input: 0, cached: 0, output: 0, calls: 0 },
   };
   function ingest(provider, d, c) {
     const ts = Date.parse(d.timestamp);
@@ -34,6 +35,7 @@ function meter(deliver, notify) {
     }
     if (!Number.isFinite(ts) || ts < started) return;
     const bucket = stats[provider];
+    if (!bucket) return;
     if (provider === "codex") {
       const p = d.payload || {};
       if (d.type !== "event_msg") return;
@@ -51,7 +53,7 @@ function meter(deliver, notify) {
       bucket.input += u.input_tokens || 0;
       bucket.cached += u.cached_input_tokens || 0;
       bucket.output += u.output_tokens || 0;
-    } else {
+    } else if (provider === "claude") {
       const m = d.message,
         u = m?.usage;
       if (d.type !== "assistant" || !u || !m.id || ids.has(m.id)) return;
@@ -62,6 +64,26 @@ function meter(deliver, notify) {
         (u.cache_creation_input_tokens || 0);
       bucket.cached += u.cache_read_input_tokens || 0;
       bucket.output += u.output_tokens || 0;
+    } else if (provider === "gemini") {
+      const id = d.id || null;
+      if (id && ids.has("g:" + id)) return;
+      let input = 0,
+        cached = 0,
+        output = 0;
+      if (d.type === "gemini" && d.tokens && typeof d.tokens === "object") {
+        input = Number(d.tokens.input) || 0;
+        cached = Number(d.tokens.cached) || 0;
+        output = (Number(d.tokens.output) || 0) + (Number(d.tokens.thoughts) || 0);
+      } else if (d.provider === "gemini" || d.kind === "gemini_usage") {
+        input = Number(d.input) || 0;
+        cached = Number(d.cached) || 0;
+        output = Number(d.output) || 0;
+      } else return;
+      if (!input && !output) return;
+      if (id) ids.add("g:" + id);
+      bucket.input += input;
+      bucket.cached += Math.min(cached, input);
+      bucket.output += output;
     }
     bucket.calls++;
   }
@@ -124,6 +146,20 @@ function meter(deliver, notify) {
           if (f.name.endsWith(".jsonl"))
             try {
               scan(path.join(root, f.name), "claude");
+            } catch {}
+      }
+    if (opts.geminiFile)
+      try {
+        scan(opts.geminiFile, "gemini");
+      } catch {}
+    const geminiTmp = path.join(home, ".gemini", "tmp");
+    for (const dir of files(geminiTmp))
+      if (dir.isDirectory()) {
+        const chats = path.join(geminiTmp, dir.name, "chats");
+        for (const f of files(chats))
+          if (f.name.endsWith(".jsonl"))
+            try {
+              scan(path.join(chats, f.name), "gemini");
             } catch {}
       }
     notify(stats);

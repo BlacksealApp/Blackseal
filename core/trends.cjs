@@ -1,6 +1,6 @@
 // Usage trends for the dither charts. Reads only timestamps and token counts
-// from local Claude Code / Codex logs (lines without usage data are skipped
-// before parsing), and keeps a small log of rate-limit samples over time.
+// from local Claude Code / Codex / Gemini logs (lines without usage data are
+// skipped before parsing), and keeps a small log of rate-limit samples over time.
 const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
@@ -8,14 +8,18 @@ const fs = require("node:fs"),
 
 const HOUR = 3600000,
   DAY = 24 * HOUR;
+const PROVIDERS = ["claude", "codex", "gemini"];
 
-function dirs(env = process.env, home = os.homedir()) {
+function dirs(env = process.env, home = os.homedir(), extra = {}) {
+  const gemini = [path.join(home, ".gemini", "tmp")];
+  if (extra.geminiUsage) gemini.unshift(extra.geminiUsage);
   return {
     claude: path.join(
       env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"),
       "projects",
     ),
     codex: path.join(env.CODEX_HOME || path.join(home, ".codex"), "sessions"),
+    gemini,
   };
 }
 function list(p) {
@@ -25,9 +29,20 @@ function list(p) {
     return [];
   }
 }
-// Every .jsonl under root (one or more levels deep) modified after `since`.
+// Every .jsonl under root (file, directory, or array of roots) modified after `since`.
 function logs(root, since, depth = 4) {
+  if (!root) return [];
+  if (Array.isArray(root)) return root.flatMap((r) => logs(r, since, depth));
   const out = [];
+  try {
+    const st = fs.statSync(root);
+    if (st.isFile()) {
+      if (root.endsWith(".jsonl") && st.mtimeMs >= since) out.push(root);
+      return out;
+    }
+  } catch {
+    return out;
+  }
   for (const e of list(root)) {
     const p = path.join(root, e.name);
     if (e.isDirectory() && depth > 0) out.push(...logs(p, since, depth - 1));
@@ -52,6 +67,22 @@ function tokens(provider, d, seen) {
       (u.output_tokens || 0)
     );
   }
+  if (provider === "gemini") {
+    const id = d.id || null;
+    if (id && seen.has(id)) return null;
+    let total = 0;
+    if (d.type === "gemini" && d.tokens && typeof d.tokens === "object")
+      total =
+        (Number(d.tokens.input) || 0) +
+        (Number(d.tokens.output) || 0) +
+        (Number(d.tokens.thoughts) || 0);
+    else if (d.provider === "gemini" || d.kind === "gemini_usage")
+      total = (Number(d.input) || 0) + (Number(d.output) || 0);
+    else return null;
+    if (!total) return null;
+    if (id) seen.add(id);
+    return total;
+  }
   const p = d.payload;
   if (d.type !== "event_msg" || p?.type !== "token_count") return null;
   const u = p.info?.last_token_usage,
@@ -60,26 +91,82 @@ function tokens(provider, d, seen) {
   seen.last = total;
   return (u.input_tokens || 0) + (u.output_tokens || 0);
 }
+// Parses `agy usage --json` output into the same { primary, secondary, at }
+// shape as Claude and Codex limits (5h primary, 7-day secondary).
+function parseGeminiLimits(payload, now = Date.now()) {
+  const groups = payload?.command?.data?.groups;
+  if (!Array.isArray(groups) || !groups.length) return null;
+  const group =
+    groups.find((g) => /gemini/i.test(String(g?.name || ""))) || groups[0];
+  const buckets = Array.isArray(group?.buckets) ? group.buckets : [];
+  const pick = (match, minutes) => {
+    const b = buckets.find((x) => match(x));
+    if (!b) return null;
+    const rem = Number(b.remaining_fraction);
+    if (!Number.isFinite(rem)) return null;
+    const clamped = Math.max(0, Math.min(1, rem));
+    let reset =
+      typeof b.reset_time === "string"
+        ? Date.parse(b.reset_time) / 1000
+        : Number(b.reset_time);
+    const hasReset = Number.isFinite(reset);
+    const fresh = hasReset && reset * 1000 < now;
+    return {
+      window_minutes: minutes,
+      used_percent: fresh ? 0 : Math.round((1 - clamped) * 1000) / 10,
+      resets_at: hasReset && !fresh ? reset : null,
+    };
+  };
+  const primary = pick(
+    (b) => b?.window === "5h" || /5h/i.test(String(b?.id || "")),
+    300,
+  );
+  const secondary = pick(
+    (b) =>
+      b?.window === "weekly" ||
+      b?.window === "7d" ||
+      /week/i.test(String(b?.id || "")),
+    10080,
+  );
+  return primary || secondary ? { primary, secondary, at: now } : null;
+}
 // Hourly token totals per provider for the last `days` days (local time),
-// as { start, hours: { claude: number[], codex: number[] } }.
+// as { start, hours: { claude: number[], codex: number[], gemini: number[] } }.
 async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
   const startDay = new Date(now);
   startDay.setHours(0, 0, 0, 0);
   const start = startDay.getTime() - (days - 1) * DAY,
     n = days * 24,
-    hours = { claude: new Array(n).fill(0), codex: new Array(n).fill(0) },
-    claudeIds = new Set();
-  const needle = { claude: '"usage"', codex: '"token_count"' };
-  for (const provider of ["claude", "codex"])
+    hours = {
+      claude: new Array(n).fill(0),
+      codex: new Array(n).fill(0),
+      gemini: new Array(n).fill(0),
+    },
+    claudeIds = new Set(),
+    geminiIds = new Set();
+  const match = {
+    claude: (line) => line.includes('"usage"'),
+    codex: (line) => line.includes('"token_count"'),
+    gemini: (line) =>
+      line.includes('"gemini_usage"') ||
+      line.includes('"tokens"') ||
+      line.includes('"provider":"gemini"'),
+  };
+  for (const provider of PROVIDERS)
     for (const file of logs(dir[provider], start)) {
-      const seen = provider === "claude" ? claudeIds : {};
+      const seen =
+        provider === "claude"
+          ? claudeIds
+          : provider === "gemini"
+            ? geminiIds
+            : {};
       const rl = readline.createInterface({
         input: fs.createReadStream(file, { encoding: "utf8" }),
         crlfDelay: Infinity,
       });
       try {
         for await (const line of rl) {
-          if (!line.includes(needle[provider])) continue;
+          if (!match[provider](line)) continue;
           let d;
           try {
             d = JSON.parse(line);
@@ -105,7 +192,7 @@ function limitLog(file, { keepDays = 14 } = {}) {
   } catch {}
   let dirty = false;
   function record(stats, now = Date.now()) {
-    for (const provider of ["claude", "codex"]) {
+    for (const provider of PROVIDERS) {
       const l = stats?.[provider]?.limits;
       for (const w of [l?.primary, l?.secondary]) {
         const used = Number(w?.used_percent),
@@ -146,7 +233,11 @@ function summarize(trend, samples = [], stats, now = Date.now()) {
     const row = [];
     for (let h = 0; h < 24; h++) {
       const i = d * 24 + h;
-      row.push(trend.hours.claude[i] + trend.hours.codex[i]);
+      row.push(
+        (trend.hours.claude?.[i] || 0) +
+          (trend.hours.codex?.[i] || 0) +
+          (trend.hours.gemini?.[i] || 0),
+      );
     }
     heatmap.push(row);
     daily.push(row.reduce((a, b) => a + b, 0));
@@ -158,7 +249,7 @@ function summarize(trend, samples = [], stats, now = Date.now()) {
     );
   }
   const limits = [];
-  for (const provider of ["claude", "codex"]) {
+  for (const provider of PROVIDERS) {
     const l = stats?.[provider]?.limits;
     for (const w of [l?.primary, l?.secondary]) {
       if (!w) continue;
@@ -180,4 +271,4 @@ function summarize(trend, samples = [], stats, now = Date.now()) {
   return { start: trend.start, heatmap, daily, labels, limits, at: now };
 }
 
-module.exports = { scan, limitLog, summarize, dirs, tokens };
+module.exports = { scan, limitLog, summarize, dirs, tokens, parseGeminiLimits };

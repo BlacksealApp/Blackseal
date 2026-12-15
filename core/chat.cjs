@@ -1026,6 +1026,30 @@ function agyLabel(name, params = {}, cwd) {
   if (params.Query || params.SearchPath) return oneLine(params.Query || params.SearchPath, 100);
   return describe(name, params, cwd);
 }
+function agyUsage(u, id) {
+  if (!u || typeof u !== "object") return null;
+  const rawIn = Number(u.input_tokens) || 0,
+    cached = Number(u.cache_read_tokens) || 0,
+    output = (Number(u.output_tokens) || 0) + (Number(u.thinking_tokens) || 0),
+    total = Number(u.total_tokens) || 0;
+  // Some builds report input_tokens excluding cache_read_tokens, others inclusive.
+  const includesCache =
+    total > 0 &&
+    cached > 0 &&
+    rawIn >= cached &&
+    Math.abs(total - (rawIn + output)) < Math.abs(total - (rawIn + cached + output));
+  const input = includesCache ? rawIn : rawIn + cached;
+  if (!input && !output) return null;
+  return {
+    id,
+    input,
+    cached: Math.min(cached, input),
+    output,
+    used: input,
+    fresh: Math.max(0, input - Math.min(cached, input)) + output,
+    window: null,
+  };
+}
 function openAntigravity(o, launch) {
   const args = [
     ...o.args,
@@ -1039,7 +1063,9 @@ function openAntigravity(o, launch) {
   const child = launch(o.exe, args, { cwd: o.cwd, env: o.env, stdio: "pipe" });
   const s = base(o, child);
   let pending = 0,
-    sessionSeen = false;
+    sessionSeen = false,
+    turnSeq = 0,
+    turnUsageSeen = false;
   const steps = new Map(),
     unlanded = []; // sent texts agy hasn't picked up yet
   // A message has reached the model once agy starts a step for it; the composer only
@@ -1072,12 +1098,13 @@ function openAntigravity(o, launch) {
       if (u.step_type === "agent_response") {
         if (u.thinking_delta) s.emit("think", { id: id + ":think", delta: u.thinking_delta });
         if (u.text_delta) s.emit("text", { id, delta: u.text_delta });
-        if (u.state === "DONE" && u.usage)
-          s.emit("usage", {
-            used: (u.usage.input_tokens || 0) + (u.usage.cache_read_tokens || 0),
-            fresh: (u.usage.input_tokens || 0) + (u.usage.output_tokens || 0),
-            window: null,
-          });
+        if (u.state === "DONE" && u.usage) {
+          const stats = agyUsage(u.usage, id);
+          if (stats) {
+            turnUsageSeen = true;
+            s.emit("usage", stats);
+          }
+        }
         return;
       }
       if (u.step_type === "tool") {
@@ -1101,6 +1128,14 @@ function openAntigravity(o, launch) {
     }
     if (e.event === "result") {
       const r = e.result || {};
+      if (!turnUsageSeen) {
+        const stats = agyUsage(
+          r.usage || e.usage,
+          "agy:" + (e.conversation_id || r.conversation_id || "turn") + ":r" + ++turnSeq,
+        );
+        if (stats) s.emit("usage", stats);
+      }
+      turnUsageSeen = false;
       pending = Math.max(0, pending - 1);
       if (r.status === "SUCCESS") land();
       if (pending) return;

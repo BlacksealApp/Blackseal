@@ -1469,19 +1469,22 @@ function openPage(key) {
         "chart-no-axes-combined",
         "<p>Preparing local usage history…</p>",
       );
+    const usageLabel = { codex: "Codex", claude: "Claude Code", gemini: "Gemini" };
     sheet(
       "Usage",
       "chart-no-axes-combined",
-      '<div id="trends"></div><p>Local activity since ' +
+      '<div id="trends"></div>' +
+        '<div id="orBudget" class="card"><div class="or-head"><h3>OpenRouter · Budget</h3><div class="space"></div><span class="micro">Loading…</span></div></div>' +
+        "<p>Local activity since " +
         new Date(t.since).toLocaleTimeString() +
         ". Includes sessions outside Blackseal. Cached reads count toward input; they are reused context, not newly generated text. This meter makes no model calls.</p>" +
-        ["codex", "claude"]
+        ["codex", "claude", "gemini"]
           .map((k) => {
-            const v = t[k],
+            const v = t[k] || { input: 0, cached: 0, output: 0, calls: 0 },
               pct = v.input ? Math.round((v.cached / v.input) * 100) : 0;
             return (
               '<div class="card"><div class="row"><h3>' +
-              label[k] +
+              usageLabel[k] +
               '</h3><div class="space"></div><span class="micro">' +
               units(v.calls) +
               ' records</span></div><div class="big">' +
@@ -1521,6 +1524,227 @@ function openPage(key) {
       })
       .catch(() => {
         target.textContent = "Trend history unavailable.";
+      });
+    const orHost = $("#orBudget");
+    const usd = (n) => {
+      const v = Number(n) || 0;
+      const abs = Math.abs(v);
+      const sign = v < 0 ? "-" : "";
+      if (abs > 0 && abs < 0.01) return sign + "$" + abs.toFixed(4);
+      return sign + "$" + abs.toFixed(2);
+    };
+    let orEditing = false;
+    function drawOpenRouter(d) {
+      if (!orHost.isConnected) return;
+      const b = d?.budget || { amount: null, period: "monthly" };
+      const st = d?.status,
+        sum = d?.summary;
+      const showForm = !d?.configured || orEditing;
+      let body = "";
+      if (d?.error)
+        body += '<p class="micro warn">' + esc(d.error) + "</p>";
+      if (d?.configured && st && sum) {
+        const hasCap = sum.cap != null && sum.cap > 0;
+        const headStat = hasCap
+          ? sum.over
+            ? usd(Math.abs(sum.remaining)) + " over"
+            : usd(sum.remaining) + " left"
+          : usd(sum.spent);
+        const badge = hasCap
+          ? '<span class="dz-badge ' +
+            (sum.low ? "low" : "") +
+            '">' +
+            (sum.over
+              ? "▲ Over budget"
+              : sum.low
+                ? "▼ " + sum.pctLeft + "% left"
+                : sum.pctLeft + "% left") +
+            "</span>"
+          : '<span class="dz-badge">' + esc(sum.label) + "</span>";
+        const sub = hasCap
+          ? usd(sum.spent) + " of " + usd(sum.cap) + " · " + sum.label
+          : "No budget cap set · configure a cap to track remaining";
+        const rows = [
+          ["Today", usd(st.usageDaily)],
+          ["This week", usd(st.usageWeekly)],
+          ["This month", usd(st.usageMonthly)],
+          ["Key total", usd(st.usage)],
+          ...(st.limit != null
+            ? [
+                [
+                  "OpenRouter key limit",
+                  usd(st.limitRemaining ?? Math.max(0, st.limit - st.usage)) +
+                    " left of " +
+                    usd(st.limit),
+                ],
+              ]
+            : []),
+          ...(st.credits
+            ? [
+                [
+                  "Account balance",
+                  usd(st.credits.remaining) + " of " + usd(st.credits.total),
+                ],
+              ]
+            : []),
+        ];
+        body +=
+          '<div class="dz-stat"><strong>' +
+          esc(headStat) +
+          "</strong>" +
+          badge +
+          '</div><div class="dz-small">' +
+          esc(sub) +
+          (st.label ? " · " + esc(st.label) : "") +
+          "</div>" +
+          (hasCap
+            ? '<canvas class="or-meter" aria-label="Remaining OpenRouter budget"></canvas>'
+            : "") +
+          rows
+            .map(
+              ([n, x]) =>
+                '<div class="section" style="margin:7px 0"><span>' +
+                esc(n) +
+                '</span><span class="micro">' +
+                esc(x) +
+                "</span></div>",
+            )
+            .join("") +
+          '<div class="dz-small">Updated ' +
+          new Date(st.at).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          }) +
+          "</div>";
+      } else if (!d?.configured) {
+        body +=
+          "<p>Connect your OpenRouter API key to track live daily, weekly and monthly spend against your credits or a custom USD budget.</p>";
+      }
+      if (showForm) {
+        body +=
+          '<div class="or-form">' +
+          '<label for="orBudgetKey">OpenRouter API key</label>' +
+          '<input id="orBudgetKey" type="password" placeholder="' +
+          (d?.configured ? "Saved · paste to replace" : "sk-or-…") +
+          '">' +
+          '<div class="or-grid">' +
+          '<div><label for="orBudgetAmount">Budget cap (USD)</label>' +
+          '<input id="orBudgetAmount" type="number" min="0" step="0.01" placeholder="Optional" value="' +
+          esc(b.amount != null ? String(b.amount) : "") +
+          '"></div>' +
+          '<div><label for="orBudgetPeriod">Period</label>' +
+          '<select id="orBudgetPeriod">' +
+          choose(b.period || "monthly", [
+            ["monthly", "Monthly"],
+            ["weekly", "Weekly"],
+            ["daily", "Daily"],
+            ["total", "Total"],
+          ]) +
+          "</select></div></div>" +
+          '<div class="row">' +
+          '<button class="primary" id="orBudgetSave">Save</button>' +
+          (d?.configured
+            ? '<button class="outline danger" id="orBudgetClear">Remove key</button>'
+            : "") +
+          "</div></div>";
+      }
+      orHost.innerHTML =
+        '<div class="or-head"><h3>OpenRouter · Budget</h3><div class="space"></div>' +
+        (d?.configured
+          ? '<button id="orBudgetRefresh" title="Refresh OpenRouter spend" aria-label="Refresh OpenRouter spend">' +
+            icon("refresh-cw") +
+            '</button><button id="orBudgetToggle">' +
+            (orEditing ? "Done" : "Budget") +
+            "</button>"
+          : "") +
+        "</div>" +
+        body;
+      paint();
+      const meterEl = orHost.querySelector(".or-meter");
+      if (meterEl && sum && sum.cap > 0 && window.dither) {
+        const styles = getComputedStyle(document.documentElement);
+        const ink = sum.low
+          ? styles.getPropertyValue("--dither-warn").trim() || "#ff7063"
+          : styles.getPropertyValue("--dither-cream").trim() || "#b3ab9f";
+        const w = Math.max(
+          120,
+          orHost.clientWidth - 2 * parseFloat(getComputedStyle(orHost).paddingLeft || "16"),
+        );
+        dither.meter(meterEl, Math.max(0, Math.min(1, (sum.pctLeft || 0) / 100)), {
+          width: w,
+          height: 12,
+          color: ink,
+          animate: 350,
+        });
+      }
+      const refreshBtn = $("#orBudgetRefresh");
+      if (refreshBtn)
+        refreshBtn.onclick = () => {
+          refreshBtn.disabled = true;
+          api
+            .action("openrouterStatus", { force: true })
+            .then(drawOpenRouter)
+            .catch((e) => toast(String(e.message || e).replace(/^.*?Error: /, "")))
+            .finally(() => {
+              if (refreshBtn.isConnected) refreshBtn.disabled = false;
+            });
+        };
+      const toggleBtn = $("#orBudgetToggle");
+      if (toggleBtn)
+        toggleBtn.onclick = () => {
+          orEditing = !orEditing;
+          drawOpenRouter(d);
+        };
+      const saveBtn = $("#orBudgetSave");
+      if (saveBtn)
+        saveBtn.onclick = async () => {
+          saveBtn.disabled = true;
+          try {
+            const key = $("#orBudgetKey")?.value || "";
+            const amount = $("#orBudgetAmount")?.value ?? "";
+            const period = $("#orBudgetPeriod")?.value || "monthly";
+            if (!d?.configured && !key.trim()) {
+              toast("Paste your OpenRouter API key first.");
+              return;
+            }
+            const next = await act("openrouterBudget", {
+              ...(key.trim() ? { key: key.trim() } : {}),
+              amount: amount.trim() === "" ? null : Number(amount),
+              period,
+            });
+            orEditing = false;
+            drawOpenRouter(next);
+            toast("OpenRouter budget updated.");
+          } catch {
+          } finally {
+            if (saveBtn.isConnected) saveBtn.disabled = false;
+          }
+        };
+      const clearBtn = $("#orBudgetClear");
+      if (clearBtn)
+        clearBtn.onclick = async () => {
+          if (!confirm("Remove the saved OpenRouter API key?")) return;
+          clearBtn.disabled = true;
+          try {
+            const next = await act("openrouterBudget", { clearKey: true });
+            orEditing = false;
+            drawOpenRouter(next);
+            toast("OpenRouter API key removed.");
+          } catch {
+          } finally {
+            if (clearBtn.isConnected) clearBtn.disabled = false;
+          }
+        };
+    }
+    api
+      .action("openrouterStatus")
+      .then(drawOpenRouter)
+      .catch((e) => {
+        if (orHost.isConnected)
+          orHost.innerHTML =
+            '<div class="or-head"><h3>OpenRouter · Budget</h3></div><p class="micro warn">' +
+            esc(String(e.message || e).replace(/^.*?Error: /, "")) +
+            "</p>";
       });
   } else if (name === "control") {
     sheet(
@@ -1597,7 +1821,7 @@ function openPage(key) {
           .filter((k) => !state.installed[k])
           .map((k) => row("settings", label[k] + " isn't installed", "x", "", "cli provider"))
           .join("") +
-        row("usage", "Usage", "gauge", "", "limits tokens spend", true) +
+        row("usage", "Usage", "gauge", "", "limits tokens spend gemini openrouter budget", true) +
         row("brain", "Brain", "brain", "", "notes memory", true) +
         state.panes
           .map((q, k) =>

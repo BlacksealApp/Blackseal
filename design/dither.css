@@ -3,7 +3,9 @@
   --dither-faint: var(--seal-3);
   --dither-warn: #ff7063;
   --dither-violet: var(--model-1);
+  --dither-plum: var(--model-2);
   --dither-mint: var(--model-3);
+  --dither-cream: var(--model-4);
   --dither-activity: #93b8ff;
 }
 .dz {

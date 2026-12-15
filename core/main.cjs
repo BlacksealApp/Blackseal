@@ -730,7 +730,161 @@ function readClaudeLimits() {
 }
 const advisorDir = fs.mkdtempSync(path.join(temp, "advisor-"));
 const trends = require("./trends.cjs");
+const openrouter = require("./openrouter.cjs");
 const limitsLog = trends.limitLog(path.join(data, "limit-history.json"));
+const geminiLimitsFile = path.join(data, "gemini-limits.json");
+const geminiUsageFile = path.join(data, "gemini-usage.jsonl");
+const openrouterCacheFile = path.join(data, "openrouter-budget.json");
+let ledger = null,
+  geminiRefresh = null,
+  geminiAt = 0,
+  orRefresh = null,
+  orCache = null;
+
+function recordGeminiUsage(u) {
+  if (!u || typeof u !== "object") return;
+  const input = Number(u.input) || 0,
+    cached = Number(u.cached) || 0,
+    output = Number(u.output) || 0;
+  if (!input && !output) return;
+  try {
+    fs.appendFileSync(
+      geminiUsageFile,
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        kind: "gemini_usage",
+        provider: "gemini",
+        id: u.id || crypto.randomUUID(),
+        input,
+        cached: Math.min(cached, input),
+        output,
+      }) + "\n",
+      { mode: 0o600 },
+    );
+  } catch {}
+}
+function readGeminiLimits() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(geminiLimitsFile, "utf8"));
+    const now = Date.now();
+    const norm = (w) => {
+      if (!w || !Number.isFinite(Number(w.used_percent))) return null;
+      const reset = Number(w.resets_at);
+      const hasReset = Number.isFinite(reset);
+      const fresh = hasReset && reset * 1000 < now;
+      return {
+        window_minutes: Number(w.window_minutes),
+        used_percent: fresh ? 0 : Number(w.used_percent),
+        resets_at: hasReset && !fresh ? reset : null,
+      };
+    };
+    const primary = norm(saved.primary),
+      secondary = norm(saved.secondary);
+    return primary || secondary ? { primary, secondary, at: saved.at || now } : null;
+  } catch {
+    return null;
+  }
+}
+function refreshGeminiLimits(force = false) {
+  const exe = binary("agy");
+  if (!exe) return Promise.resolve(null);
+  if (geminiRefresh) return geminiRefresh;
+  if (!force && Date.now() - geminiAt < 120000)
+    return Promise.resolve(readGeminiLimits());
+  geminiAt = Date.now();
+  geminiRefresh = new Promise((resolve) => {
+    cp.execFile(
+      exe,
+      ["usage", "--json"],
+      { env: cliEnv(), timeout: 20000, maxBuffer: 1024 * 1024 },
+      (err, out) => {
+        geminiRefresh = null;
+        if (err) {
+          geminiAt = 0;
+          return resolve(null);
+        }
+        try {
+          const parsed = trends.parseGeminiLimits(JSON.parse(String(out)));
+          if (!parsed) return resolve(null);
+          fs.writeFileSync(
+            geminiLimitsFile + ".tmp",
+            JSON.stringify(parsed),
+            { mode: 0o600 },
+          );
+          fs.renameSync(geminiLimitsFile + ".tmp", geminiLimitsFile);
+          ledger?.tick();
+          return resolve(parsed);
+        } catch {
+          return resolve(null);
+        }
+      },
+    );
+  });
+  return geminiRefresh;
+}
+
+function readOpenRouterKey() {
+  const k = state.keys?.openrouter;
+  if (!k) return null;
+  try {
+    return safeStorage.decryptString(Buffer.from(k, "base64"));
+  } catch {
+    return null;
+  }
+}
+function readOpenRouterCache() {
+  if (orCache) return orCache;
+  try {
+    const c = JSON.parse(fs.readFileSync(openrouterCacheFile, "utf8"));
+    if (c && typeof c === "object" && Number.isFinite(c.at)) orCache = c;
+  } catch {}
+  return orCache;
+}
+async function openrouterStatus(force = false) {
+  const budget = state.openrouterBudget || null;
+  const key = readOpenRouterKey();
+  if (!key) {
+    return { configured: false, budget, status: null, summary: null, error: null };
+  }
+  const cached = readOpenRouterCache();
+  if (!force && cached && Date.now() - cached.at < 60000) {
+    return {
+      configured: true,
+      budget,
+      status: cached,
+      summary: openrouter.summarize(cached, budget),
+      error: null,
+    };
+  }
+  if (!orRefresh) {
+    orRefresh = openrouter
+      .fetchStatus(key)
+      .then((status) => {
+        orCache = status;
+        try {
+          fs.writeFileSync(
+            openrouterCacheFile + ".tmp",
+            JSON.stringify(status),
+            { mode: 0o600 },
+          );
+          fs.renameSync(openrouterCacheFile + ".tmp", openrouterCacheFile);
+        } catch {}
+        return { status, error: null };
+      })
+      .catch((err) => ({ status: readOpenRouterCache(), error: err.message }))
+      .finally(() => {
+        orRefresh = null;
+      });
+  }
+  const { status, error } = await orRefresh;
+  return {
+    configured: true,
+    budget,
+    status: status || null,
+    summary: status ? openrouter.summarize(status, budget) : null,
+    error,
+  };
+}
 let scan,
   scanned = 0;
 const chats = new Map();
@@ -1738,8 +1892,13 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
       }
       if (kind === "turn") return;
       if (kind === "limits") return saveClaudeLimits(value);
+      if (kind === "usage" && p.provider === "antigravity")
+        recordGeminiUsage(value);
       if (kind === "usage" && jobs.get(i)?.session === c) wakeUsage(i, value);
       if (kind === "done") {
+        if (p.provider === "antigravity") refreshGeminiLimits(true);
+        if (p.endpoint?.kind === "openrouter")
+          openrouterStatus(true).catch(() => {});
         const w = jobs.get(i)?.session === c && jobs.get(i).waking;
         if (w) {
           clearTimeout(w.timer);
@@ -1987,15 +2146,55 @@ async function handle(e, op, x = {}) {
       return dictation.stop(i);
     case "voiceCancel":
       return dictation.cancel(i);
-    case "trends":
+    case "trends": {
+      const pending = refreshGeminiLimits(
+        !readGeminiLimits() || Date.now() - geminiAt > 30000,
+      );
+      if (!readGeminiLimits()) {
+        await Promise.race([
+          pending,
+          new Promise((r) => setTimeout(r, 4000)),
+        ]);
+      }
       if (!scan || Date.now() - scanned > 300000) {
         scanned = Date.now();
-        scan = trends.scan({ days: 28 }).catch((error) => {
-          scan = null;
-          throw error;
-        });
+        scan = trends
+          .scan({
+            days: 28,
+            dir: trends.dirs(process.env, home, { geminiUsage: geminiUsageFile }),
+          })
+          .catch((error) => {
+            scan = null;
+            throw error;
+          });
       }
       return trends.summarize(await scan, limitsLog.rows(), stats);
+    }
+    case "openrouterStatus":
+      return openrouterStatus(x.force === true);
+    case "openrouterBudget": {
+      if (x.clearKey) {
+        if (state.keys) delete state.keys.openrouter;
+        orCache = null;
+        fs.rmSync(openrouterCacheFile, { force: true });
+      } else if (typeof x.key === "string" && x.key.trim()) {
+        if (x.key.length > 300) throw Error("Paste a valid OpenRouter API key.");
+        state.keys ??= {};
+        state.keys.openrouter = safeStorage
+          .encryptString(x.key.trim())
+          .toString("base64");
+        orCache = null;
+      }
+      if ("amount" in x || "period" in x) {
+        state.openrouterBudget = openrouter.validBudget({
+          amount: x.amount,
+          period: x.period,
+        });
+      }
+      save();
+      sync();
+      return openrouterStatus(true);
+    }
     case "read":
       return snapshot();
     case "brief":
@@ -2322,6 +2521,8 @@ async function handle(e, op, x = {}) {
       if (x.key.trim())
         state.keys.openrouter = safeStorage.encryptString(x.key.trim()).toString("base64");
       else delete state.keys.openrouter;
+      orCache = null;
+      fs.rmSync(openrouterCacheFile, { force: true });
       break;
     // A new agent exists only once its form is complete: everything is validated first,
     // then it joins the workspace in one step. A cancelled form leaves nothing behind.
@@ -2666,11 +2867,13 @@ else
       if (e.sender === win.webContents && c > 1 && r > 1)
         jobs.get(i)?.term.resize?.(c, r);
     });
-    const ledger = meter(
+    ledger = meter(
       () => {},
       (v) => {
         const limits = readClaudeLimits();
         if (limits) v.claude.limits = limits;
+        const gLimits = readGeminiLimits();
+        if (gLimits) v.gemini.limits = gLimits;
         stats = v;
         try {
           limitsLog.record(v);
@@ -2678,9 +2881,12 @@ else
         } catch {}
         emit("usage", stats);
       },
+      { geminiFile: geminiUsageFile },
     );
     ledger.tick();
+    refreshGeminiLimits(true);
     setInterval(() => ledger.tick(), 4500).unref();
+    setInterval(() => refreshGeminiLimits(false), 180000).unref();
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         {

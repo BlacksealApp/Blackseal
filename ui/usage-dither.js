@@ -19,7 +19,7 @@
       notation: "compact",
       maximumFractionDigits: 1,
     }).format(n || 0);
-  const names = { claude: "Claude", codex: "Codex" };
+  const names = { claude: "Claude", codex: "Codex", gemini: "Gemini" };
   const date = (t) =>
     new Date(t).toLocaleDateString("en", { month: "short", day: "numeric" });
   const time = (t) =>
@@ -137,7 +137,13 @@
         const l = s.limits[i],
           c = card.querySelector("canvas");
         const ink =
-          l.left <= 20 ? "warn" : l.provider === "codex" ? "mint" : "violet";
+          l.left <= 20
+            ? "warn"
+            : l.provider === "codex"
+              ? "mint"
+              : l.provider === "gemini"
+                ? "plum"
+                : "violet";
         const opts = {
           width: c.parentElement.clientWidth,
           animate,
@@ -178,6 +184,8 @@
         height: 132,
         animate,
         grid: true,
+        color: color("violet"),
+        shader: true,
         stroke: 1.6,
       });
       const label = (i) => date(day(s.labels[first + i]));
