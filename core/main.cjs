@@ -1907,7 +1907,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
       }
       if (kind === "turn") return;
       if (kind === "limits") return saveClaudeLimits(value);
-      if (kind === "usage" && p.provider === "antigravity")
+      if (kind === "usage" && p.provider === "antigravity" && (!value.repeat || value.fresh > 0))
         recordGeminiUsage(value);
       if (kind === "usage" && jobs.get(i)?.session === c) wakeUsage(i, value);
       if (kind === "done") {
