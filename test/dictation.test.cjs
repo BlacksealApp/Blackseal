@@ -29,6 +29,7 @@ function fixture() {
 test("only the requesting pane can finish capture and the final draft is delivered once", () => {
   const { events, children, voice } = fixture();
   assert.throws(() => voice.start(-1));
+  assert.throws(() => voice.start(12)); // 12 agents at most: indexes 0–11
   voice.start(0);
   const child = children[0];
   child.report("listening");

@@ -187,6 +187,7 @@ function claudeParser({ cwd, model, emit }) {
     counts: new Map(),
     finals: new Map(),
     tools: new Map(),
+    seen: new Map(), // message id → fresh tokens already reported
     streamed: false,
     window: contextWindow(model),
   };
@@ -302,16 +303,24 @@ function claudeParser({ cwd, model, emit }) {
         }
       }
       const u = m.usage;
-      if (u)
+      if (u) {
+        // Claude repeats the same message's usage on every content block (thinking, text,
+        // each tool_use). Report it once per message id: the first event counts as a model
+        // call, later ones only add any growth in tokens and are marked as repeats.
+        const fresh = (u.input_tokens || 0) + (u.output_tokens || 0);
+        const before = m.id ? st.seen.get(m.id) : undefined;
+        if (m.id) st.seen.set(m.id, Math.max(fresh, before || 0));
         emit("usage", {
           used:
             (u.input_tokens || 0) +
             (u.cache_read_input_tokens || 0) +
             (u.cache_creation_input_tokens || 0),
           // Uncached input plus output: what a turn adds beyond rereading cached context.
-          fresh: (u.input_tokens || 0) + (u.output_tokens || 0),
+          fresh: before === undefined ? fresh : Math.max(0, fresh - before),
+          ...(before !== undefined && { repeat: true }),
           window: st.window,
         });
+      }
       return;
     }
     if (e.type === "user") {

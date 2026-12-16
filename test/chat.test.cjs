@@ -245,6 +245,22 @@ test("claude stream becomes thinking, streamed text, tool rows with diffs, todos
   assert.equal(kinds.filter((k) => k === "text").length, 3);
 });
 
+test("claude usage repeated across one message's content blocks counts once", () => {
+  const got = [];
+  const parse = chat.claudeParser({ cwd: "/repo", model: "opus", emit: (k, v) => got.push([k, v]) });
+  const usage = { input_tokens: 40, output_tokens: 10, cache_read_input_tokens: 5000 };
+  // One model message streamed as thinking, text and a tool call: same id, same usage.
+  for (const content of [[{ type: "thinking", thinking: "hm" }], [{ type: "text", text: "ok" }], [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "/repo/a" } }]])
+    parse({ type: "assistant", message: { id: "msg_1", content, usage } });
+  // The same message reports more output later; only the growth is new.
+  parse({ type: "assistant", message: { id: "msg_1", content: [], usage: { ...usage, output_tokens: 25 } } });
+  // A second model call.
+  parse({ type: "assistant", message: { id: "msg_2", content: [{ type: "text", text: "done" }], usage } });
+  const u = got.filter(([k]) => k === "usage").map(([, v]) => v);
+  assert.equal(u.filter((x) => !x.repeat).length, 2, "two model calls");
+  assert.equal(u.reduce((a, x) => a + x.fresh, 0), 50 + 15 + 50, "fresh tokens counted once, plus growth");
+});
+
 test("claude interrupt ends the turn as stopped, not failed", () => {
   const got = [];
   const parse = chat.claudeParser({ emit: (k, v) => got.push([k, v]) });
