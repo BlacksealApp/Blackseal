@@ -181,6 +181,8 @@ function launch(
       mode: 0o600,
     });
     args.push(
+      // Timers inside the CLI die with its process; agents use Blackseal's team remind.
+      "--disallowedTools=ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger",
       "--strict-mcp-config",
       "--mcp-config",
       configFile,

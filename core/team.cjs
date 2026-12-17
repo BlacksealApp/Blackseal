@@ -31,7 +31,9 @@ function where(state, jobs, i) {
   );
 }
 
-function team(state, jobs, sender, args, notify, onSend) {
+const REMIND = { min: 1, max: 24 * 60, perAgent: 5 };
+
+function team(state, jobs, sender, args, notify, onSend, schedule) {
   if (args.action === "list")
     return {
       you: state.panes[sender].name,
@@ -70,6 +72,26 @@ function team(state, jobs, sender, args, notify, onSend) {
     }));
   }
   const current = jobs.get(sender)?.waking; // set while this turn is an automatic one
+  // A reminder: Blackseal wakes this agent later with the message, even after its chat
+  // has closed. The only way an agent can come back to something later.
+  if (args.action === "remind") {
+    const minutes = Number(args.minutes);
+    if (!Number.isFinite(minutes) || minutes < REMIND.min || minutes > REMIND.max)
+      throw Error("Set minutes from 1 to 1440.");
+    if (typeof args.message !== "string" || !args.message.trim() || args.message.length > 4000)
+      throw Error("Say what to do when the reminder fires, up to 4,000 characters.");
+    const id = state.panes[sender].id;
+    const pending = (state.timers || []).filter((t) => t.kind === "remind" && t.toId === id);
+    if (pending.length >= REMIND.perAgent)
+      throw Error("You already have " + REMIND.perAgent + " reminders waiting. Let one fire first.");
+    const at = Date.now() + Math.round(minutes * 60e3);
+    schedule({ kind: "remind", toId: id, at, body: args.message.trim(), depth: current?.depth || 0 });
+    return {
+      scheduled: true,
+      at: new Date(at).toISOString(),
+      delivery: "Blackseal will wake you with this message in " + Math.round(minutes) + " min, even if this chat has closed. End your turn now if there is nothing else to do.",
+    };
+  }
   if (args.action === "ask") {
     const options = Array.isArray(args.options)
       ? args.options

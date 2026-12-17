@@ -658,6 +658,12 @@
             repaint(t, e);
           }
         // Messages that never reached the model go back into the composer, as in the CLI.
+        // Team messages are re-sent by Blackseal itself, so only the user's own text returns.
+        const dropped = t.items.filter((e) => e.type === "user" && e.pending && e.wake);
+        if (dropped.length) {
+          t.items = t.items.filter((e) => !dropped.includes(e));
+          for (const e of dropped) e.el?.remove();
+        }
         const lost = t.items.filter((e) => e.type === "user" && e.pending);
         if (lost.length) {
           t.items = t.items.filter((e) => !lost.includes(e));
@@ -863,6 +869,7 @@
         sent: body,
         pending: true,
         steer,
+        ...(given?.wake ? { wake: given.wake } : {}),
       });
       if (!given) {
         input.replaceChildren();

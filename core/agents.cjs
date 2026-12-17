@@ -173,6 +173,7 @@ function roles(brain) {
 function instructions(state, p) {
   const lines = [
     "You are " + p.name + ", an agent in Blackseal. Address teammates by name (team list).",
+    "You only run when a message arrives. Nothing wakes you on its own: background sleeps and timers stop when your turn ends. To come back to something later, use team remind; to wait on a teammate, end your turn and their reply wakes you. Never promise to check back unless you set a reminder.",
   ];
   for (const r of p.roles || []) {
     let text = "";

@@ -741,11 +741,11 @@ const openQuestions = () =>
   state.mail.filter((m) => m.kind === "question" && !m.answer);
 // "12.4k" style token counts.
 const kTokens = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n || 0));
-// What automatic turns actually spent this week, per kind, against their budgets.
+// What automatic turns actually spent this week, per kind. Spend is shown, never capped.
 function wakeStats() {
   const log = state.wakeLog || [];
   if (!log.length) return "No automatic turns yet this week.";
-  const kinds = ["message", "result", "task"]
+  const kinds = ["message", "result", "task", "remind", "continue"]
     .map((k) => {
       const e = log.filter((x) => x.kind === k);
       if (!e.length) return "";
@@ -754,20 +754,19 @@ function wakeStats() {
         cut = e.filter((x) => x.stopped).length;
       return (
         "<tr><td>" + k + "s</td><td>" + e.length + "</td><td>" + kTokens(avg) +
-        "</td><td>" + kTokens(top) + "</td><td>" + kTokens(e[0].budget) +
-        "</td><td>" + cut + "</td></tr>"
+        "</td><td>" + kTokens(top) + "</td><td>" + cut + "</td></tr>"
       );
     })
     .join("");
   return (
-    '<table class="stats"><tr><th>This week</th><th>Turns</th><th>Avg</th><th>Most</th><th>Budget</th><th>Stopped</th></tr>' +
+    '<table class="stats"><tr><th>This week</th><th>Turns</th><th>Avg</th><th>Most</th><th>Stopped</th></tr>' +
     kinds +
     "</table>"
   );
 }
 function teamStatus(m) {
   if (m.to === "removed") return "Agent removed";
-  if (m.needsTurn) return "Needs a full turn";
+  if (m.needsTurn) return "Needs you to continue";
   if (m.kind === "task")
     return m.reassigned
       ? "Task · reassigned"
@@ -1391,7 +1390,7 @@ function openPage(key) {
               esc(route(m)) +
               (m.files.length > 1 ? " · " + m.files.length + " files" : "") +
               (teamInbox ? " · " + esc(teamStatus(m)) : "") +
-              (teamInbox && m.spent ? " · " + kTokens(m.spent.fresh) + "/" + kTokens(m.spent.of) + " tokens" : "") +
+              (teamInbox && m.spent ? " · " + kTokens(m.spent.fresh) + " tokens" : "") +
               "</span></span></button>",
           )
           .join("") ||

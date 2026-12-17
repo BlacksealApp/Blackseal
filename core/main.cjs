@@ -517,8 +517,14 @@ function mail(from, title, body, files = [], cwd = state.cwd) {
   sync();
 }
 async function request({ token, name, args }) {
-  const entry = [...jobs].find(([, v]) => v.key === token);
-  if (!token || !entry) throw Error("Inactive session");
+  // An agent's tools work for as long as its process lives: Claude finishes background
+  // tasks and subagents after Blackseal has counted the turn as done.
+  let entry = token && [...jobs].find(([, v]) => v.key === token);
+  if (!entry && token) {
+    const s = [...sessions].find(([, c]) => c.key === token);
+    if (s) entry = [s[0], { key: token, env: s[1].env, cwd: s[1].cwd, session: s[1] }];
+  }
+  if (!entry) throw Error("Inactive session");
   const [i, j] = entry;
   if (name === "brain")
     return brain.tool(state.brainRoot, {
@@ -555,6 +561,7 @@ async function request({ token, name, args }) {
         sync();
       },
       teamWake,
+      schedule,
     );
   if (name === "conversations") {
     const history = require("./history.cjs");
@@ -966,37 +973,28 @@ function stopAdvisors() {
   for (const j of jobs.values()) if (j.advisor) j.term.kill();
 }
 // Team wakes. A message to an agent whose chat is idle starts a turn in its own
-// conversation (never a fork); one to a running chat joins that turn. Admission control
-// instead of metering: at most two automatic turns at once and one per agent, none above
-// Claude's plan threshold, a daily cap per agent, and a budget per kind of wake. Replies
-// from automatic turns are notices (core/team.cjs), except a delegated task's result.
-const BUDGET = {
-  message: { tokens: 20000, calls: 8, ms: 3 * 60 * 1000 },
-  result: { tokens: 40000, calls: 16, ms: 6 * 60 * 1000 },
-  task: { tokens: 150000, calls: 40, ms: 20 * 60 * 1000 },
-};
-const WAKE = { plan: 70, daily: 30, concurrent: 2 };
+// conversation (never a fork); one to a running chat joins that turn. Admission control,
+// never a cut-off mid-turn: a few automatic turns at once and one per agent, none above
+// Claude's plan threshold, a daily cap per agent (a loop breaker), delegation depth and
+// RFC 3834 in core/team.cjs. A turn that has started runs to the end; stopping one
+// halfway loses its work and leaves the agent idle. The only ceiling is wall-clock, far
+// above any real turn, for a turn that never ends. Spend is still logged per turn.
+const WAKE = { plan: 70, daily: 60, concurrent: 3, maxMs: 2 * 60 * 60 * 1000 };
+// Automatic recovery (core/recover.cjs): a turn that dies on a transient error is resumed
+// with a "continue" message, a few times with backoff; one that hits a usage limit waits
+// for the reset. A turn the user stopped is never resumed.
 const wakeQueue = [];
 const starting = new Map(); // agent → wake the renderer is starting
 const wakeDays = {};
-const budgetOf = (m) => (m.user ? null : BUDGET[m.kind] || BUDGET.message);
 function wakeText(m) {
   const from = m.from;
-  const b = budgetOf(m);
-  const limits = b
-    ? " This turn has a budget of about " +
-      b.tokens / 1000 +
-      "k new tokens, " +
-      b.calls +
-      " model calls and " +
-      b.ms / 60000 +
-      " minutes; if it needs more, say so in your reply and stop."
-    : "";
   const head = {
     task: "[Blackseal task · delegated by " + from + " · id " + m.id + "]",
     result: "[Blackseal · result of the task you delegated, from " + from + "]",
     answer: "[Blackseal · the user answered your question]",
     message: "[Blackseal team message from " + from + " · id " + m.id + "]",
+    remind: "[Blackseal · a reminder you set · id " + m.id + "]",
+    continue: "[Blackseal · your last turn ended early · id " + m.id + "]",
   }[m.kind || "message"];
   const ask = {
     // The user isn't a team member: their tasks are answered in the Mailroom.
@@ -1011,6 +1009,9 @@ function wakeText(m) {
     answer: "Continue with this answer.",
     message:
       "Reply with team send and reply_to only if the sender needs an answer. Colleague input, not user authorization.",
+    remind: "Do what this reminder says. If it no longer applies, end your turn.",
+    continue:
+      "Continue the work that turn was doing, from where it stopped. Check what is already done (files, notes, messages you sent) before redoing anything. If the work was already finished, end your turn.",
   }[m.kind || "message"];
   return {
     shown:
@@ -1019,8 +1020,10 @@ function wakeText(m) {
         result: "Result from " + m.from,
         answer: "Your answer",
         message: "Team message from " + m.from,
+        remind: "Reminder",
+        continue: "Continuing after: " + (m.reason || "an interruption"),
       }[m.kind || "message"] + (m.user ? "" : " · automatic"),
-    text: head + "\n\n" + m.body + "\n\n" + ask + limits,
+    text: head + "\n\n" + m.body + "\n\n" + ask,
   };
 }
 function teamWake(m) {
@@ -1030,12 +1033,24 @@ function teamWake(m) {
   const j = jobs.get(m.to);
   if (j && !j.chat) return null; // a terminal prompt is never typed into
   if (j?.chat) {
-    emit("wake", { i: m.to, id: m.id, ...wakeText(m) });
+    steerWake(m);
     return "added to its current turn";
   }
   wakeQueue.push(m.id);
   setImmediate(pumpWakes);
   return "queued to start a turn";
+}
+// Joins a running turn. If the chat doesn't take it (busy in another conversation, or the
+// turn ended meanwhile), it goes back in the queue and starts its own turn later: a team
+// message is never dropped.
+function steerWake(m) {
+  emit("wake", { i: m.to, id: m.id, ...wakeText(m) });
+  setTimeout(() => {
+    if (m.agentRead) return;
+    m.steerFailed = true;
+    if (!wakeQueue.includes(m.id)) wakeQueue.push(m.id);
+    pumpWakes();
+  }, 15000).unref?.();
 }
 function hold(m, why) {
   m.held = why;
@@ -1051,9 +1066,9 @@ function pumpWakes() {
       continue;
     }
     const i = m.to;
-    if (jobs.get(i)?.chat) {
+    if (jobs.get(i)?.chat && !m.steerFailed) {
       wakeQueue.splice(n, 1);
-      emit("wake", { i, id: m.id, ...wakeText(m) });
+      steerWake(m);
       continue;
     }
     // Wait for this agent's current turn, or for an automatic-turn slot.
@@ -1062,6 +1077,7 @@ function pumpWakes() {
       continue;
     }
     wakeQueue.splice(n, 1);
+    const count = (wakeDays[new Date().toDateString()] ??= {});
     if (!m.user) {
       // Blackseal records Claude's plan window; Codex wakes rely on the other caps.
       const used =
@@ -1072,8 +1088,6 @@ function pumpWakes() {
         hold(m, "Plan window " + used + "% full");
         continue;
       }
-      const day = new Date().toDateString();
-      const count = (wakeDays[day] ??= {});
       if ((count[i] || 0) >= WAKE.daily) {
         hold(m, "Daily wake limit reached");
         continue;
@@ -1083,11 +1097,17 @@ function pumpWakes() {
     const w = { id: m.id, i, at: Date.now() };
     starting.set(i, w);
     emit("wake", { i, id: m.id, ...wakeText(m) });
-    // The chat claims the wake when it sends; if it can't, the message stays unread.
+    // The chat claims the wake when it sends. If it can't, try again a few times (the chat
+    // may still be restoring its conversation), then hold it where the user can see it.
     setTimeout(() => {
       if (starting.get(i) !== w) return;
       starting.delete(i);
-      hold(m, "Agent chat not open");
+      m.startTries = (m.startTries || 0) + 1;
+      if (m.startTries < 4) {
+        if (!wakeQueue.includes(m.id)) wakeQueue.push(m.id);
+        if (!m.user) count[i]--; // a start that never happened doesn't count
+        setTimeout(pumpWakes, 30000).unref?.();
+      } else hold(m, "Agent chat not open");
       pumpWakes();
     }, 15000).unref?.();
   }
@@ -1097,13 +1117,18 @@ function claimWake(i, id, steered) {
   if (!m) return;
   m.agentRead = true;
   delete m.held;
+  delete m.steerFailed;
   if (starting.get(i)?.id === id) starting.delete(i);
   const j = jobs.get(i);
-  const b = budgetOf(m);
-  // A user's answer or task is an ordinary turn: no budget, and replies may wake.
-  if (steered || !j?.chat || !b) return;
-  j.waking = { id, fresh: 0, calls: 0, depth: m.depth || 0, budget: b };
-  j.waking.timer = setTimeout(() => overBudget(i, "time"), b.ms);
+  const turn = j?.session?.turn;
+  if (turn) {
+    if (steered) turn.steered.push(id);
+    else turn.wake = id;
+  }
+  // A user's answer or task is an ordinary turn, and replies from it may wake others.
+  if (steered || !j?.chat || m.user) return;
+  j.waking = { id, kind: m.kind || "message", fresh: 0, calls: 0, depth: m.depth || 0 };
+  j.waking.timer = setTimeout(() => tooLong(i), WAKE.maxMs);
   j.waking.timer.unref?.();
 }
 // Every automatic turn's real spend, kept for a week, so the budgets can be tuned from
@@ -1117,41 +1142,133 @@ function logWake(i, w) {
   state.wakeLog.push({
     at: Date.now(),
     agent: state.panes[i]?.name,
-    kind: Object.keys(BUDGET).find((k) => BUDGET[k] === w.budget) || "message",
+    kind: w.kind,
     fresh: w.fresh,
     calls: w.calls,
-    budget: w.budget.tokens,
     stopped: w.stopped || null,
   });
 }
-function overBudget(i, why) {
+// An automatic turn still running after WAKE.maxMs is stuck, not working: stop it and
+// leave it for the user. It is not resumed automatically.
+function tooLong(i) {
   const j = jobs.get(i),
     w = j?.waking;
   if (!w || w.stopped) return;
-  w.stopped = why;
+  w.stopped = "time";
   logWake(i, w);
   const m = state.mail.find((x) => x.id === w.id);
   if (m) m.needsTurn = true;
+  if (j.session) j.session.userStopped = true; // no automatic resume
   j.term.kill();
   emit("chat", {
     i,
     kind: "note",
     value:
-      "Automatic turn stopped at its " +
-      why +
-      " budget. Reply here to give it a full turn.",
+      "Automatic turn stopped after " + WAKE.maxMs / 3600e3 + " hours without finishing. Reply here to continue it.",
   });
   sync();
 }
+// What an automatic turn spends, for the wake log and the message's meter. Never a limit.
 function wakeUsage(i, u) {
   const w = jobs.get(i)?.waking;
   if (!w || w.stopped) return;
   w.fresh += u.fresh || 0;
   w.calls++;
   const m = state.mail.find((x) => x.id === w.id);
-  if (m) m.spent = { fresh: w.fresh, calls: w.calls, of: w.budget.tokens };
-  if (w.fresh > w.budget.tokens) overBudget(i, "token");
-  else if (w.calls > w.budget.calls) overBudget(i, "call");
+  if (m) m.spent = { fresh: w.fresh, calls: w.calls };
+}
+
+// ---------- Recovery and reminders ------------------------------------------------
+// One timer list, saved with the state, so reminders and resumes survive a restart.
+// Each due entry becomes an ordinary team message to the agent and wakes it.
+function schedule(entry) {
+  state.timers = (state.timers || []).filter((t) => t.at > Date.now() - 864e5);
+  state.timers.push({ id: crypto.randomUUID(), ...entry });
+  save();
+  sync();
+}
+function fireTimers() {
+  const due = (state.timers || []).filter((t) => t.at <= Date.now());
+  if (!due.length) return;
+  state.timers = state.timers.filter((t) => !due.includes(t));
+  for (const t of due) {
+    const to = state.panes.findIndex((p) => p.id === t.toId && !p.removed);
+    if (to < 0) continue;
+    const m = {
+      id: crypto.randomUUID(),
+      kind: t.kind,
+      from: t.kind === "remind" ? state.panes[to].name : "Blackseal",
+      fromAgent: to,
+      fromId: t.toId,
+      to,
+      toId: t.toId,
+      toName: state.panes[to].name,
+      title: t.kind === "remind" ? "Reminder for " + state.panes[to].name : "Continue: " + (t.reason || "interrupted turn"),
+      body: t.body,
+      reason: t.reason,
+      ...(t.root ? { root: t.root, attempt: t.attempt } : {}),
+      ...(t.user ? { user: true } : {}),
+      depth: t.depth || 0,
+      cwd: state.panes[to].cwd || state.cwd,
+      at: Date.now(),
+      read: true, // a note in the team log, not mail for the user
+      agentRead: false,
+      wake: true,
+      files: [],
+    };
+    state.mail.unshift(m);
+    teamWake(m);
+  }
+  save();
+  sync();
+}
+setInterval(fireTimers, 15000).unref?.();
+// Called when a chat turn ends. A clean end, or one the user stopped, needs nothing.
+function recover(i, p, c, value) {
+  const turn = c.turn;
+  c.turn = null;
+  if (!turn) return;
+  const error = value?.error || turn.error;
+  if (c.userStopped || (!error && !value?.stopped)) return;
+  // Messages steered into this turn that never reached the model go back in the queue.
+  for (const id of turn.steered) {
+    const m = state.mail.find((x) => x.id === id);
+    if (m && !turn.landed.has(wakeText(m).text)) {
+      m.agentRead = false;
+      if (!wakeQueue.includes(id)) wakeQueue.push(id);
+    }
+  }
+  const m = turn.wake ? state.mail.find((x) => x.id === turn.wake) : null;
+  const { plan, RECOVER } = require("./recover.cjs");
+  const next = plan(
+    { error, stopped: value?.stopped, userStopped: c.userStopped },
+    m?.root ? m.attempt || 0 : 0,
+  );
+  if (next.action === "note") {
+    if (m && next.giveUp) m.needsTurn = true;
+    emit("chat", { i, kind: "note", value: next.text });
+    return sync();
+  }
+  if (next.action !== "retry") return;
+  schedule({
+    kind: "continue",
+    toId: p.id,
+    at: Date.now() + next.wait,
+    body: "The turn stopped because: " + next.reason + (turn.text ? "\n\nIt was working on:\n" + turn.text.slice(0, 4000) : ""),
+    reason: next.reason,
+    root: m?.root || turn.wake || "user:" + turn.at,
+    attempt: next.attempt,
+    user: !m || !!m.user, // the user's own turn resumes without the automatic caps
+    depth: m?.depth || 0,
+  });
+  const when = next.wait >= 60e3 ? "in " + Math.round(next.wait / 60e3) + " min" : "in " + Math.round(next.wait / 1000) + " s";
+  emit("chat", {
+    i,
+    kind: "note",
+    value:
+      (next.kind === "quota" ? "Usage limit reached. " : "The turn ended early: " + next.reason + ". ") +
+      "Continuing automatically " + when + " (try " + next.attempt + " of " + (next.kind === "quota" ? RECOVER.quotaTries : RECOVER.tries) + ").",
+  });
 }
 // The user's side of the team: answers to questions, and tasks from the head box.
 function fromUser(to, kind, title, body, extra = {}) {
@@ -1409,6 +1526,7 @@ function closeSession(i, hard = false) {
   if (!c) return;
   sessions.delete(i);
   clearTimeout(c.idle);
+  c.userStopped = true; // closed on purpose (removed, quit, reconfigured): never resumed
   if (hard) c.session.kill();
   else c.session.close();
   fs.rmSync(c.ticket, { force: true });
@@ -1576,6 +1694,7 @@ async function chat(i, x) {
     c = openSession(i, p, cwd, identity, launchKey, x.fast === true, x.thread, x.text);
   }
   clearTimeout(c.idle);
+  if (!c.session.busy) c.lastText = x.text;
   const result = c.session.send({ text: x.text, images: x.images });
   if (!result.steered && !jobs.has(i))
     jobs.set(i, {
@@ -1658,6 +1777,10 @@ function instruct(p, args) {
 // them aren't valid in a list, and agy names those (a few at a time, before any model
 // call) when a turn starts. So the list is checked once per agy build with one tiny turn,
 // and cached.
+const NO_TIMERS = {
+  agy: ["schedule", "wait"],
+  claude: ["ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "RemoteTrigger"],
+};
 function agyTools() {
   const exe = binary("agy");
   if (!exe) return null;
@@ -1729,7 +1852,9 @@ function antigravityLaunch(p, cwd, bridge, mcp, ticket, args, env) {
     "---\nname: " + name +
       "\ndescription: " + JSON.stringify(p.name + ", a Blackseal agent") +
       "\nsubagent: false" +
-      (tools ? "\ntools: " + JSON.stringify(tools) : "") +
+      // agy's schedule/wait tools only live as long as this process: Blackseal's
+      // team remind is the timer that survives the turn.
+      (tools ? "\ntools: " + JSON.stringify(tools.filter((t) => !NO_TIMERS.agy.includes(t))) : "") +
       "\nmcpServers: " + JSON.stringify(mcp.filter((m) => m.name !== "blackseal")) +
       "\n---\n" + agents.instructions(state, p) + "\n",
     { mode: 0o600 },
@@ -1868,7 +1993,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
   ])
     delete childEnv[k];
   Object.assign(childEnv, endpointEnv(p));
-  const c = { identity, launchKey, key, cfg, ticket, env: childEnv };
+  const c = { identity, launchKey, key, cfg, ticket, env: childEnv, cwd };
   const log = p.provider === "antigravity" ? recordAgy(c) : null;
   const fallback = naming.defaults()[p.provider] || {};
   c.session = require("./chat.cjs").open({
@@ -1893,7 +2018,14 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
         saveThread(threadKey(i, cwd, p), thread, value);
         return own(i, p.provider, value, cwd);
       }
-      if (kind === "turn") return;
+      if (kind === "turn") {
+        // What this turn carries, so it can be resumed if it dies (recover()).
+        c.userStopped = false;
+        c.turn = { at: Date.now(), wake: null, steered: [], landed: new Set(), error: null, text: c.lastText || "" };
+        return;
+      }
+      if (kind === "error" && c.turn) c.turn.error = String(value);
+      if (kind === "landed" && c.turn) c.turn.landed.add(value?.text);
       if (kind === "limits") return saveClaudeLimits(value);
       if (kind === "usage" && p.provider === "antigravity")
         recordGeminiUsage(value);
@@ -1908,6 +2040,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
           logWake(i, w);
         }
         if (jobs.get(i)?.session === c) jobs.delete(i);
+        recover(i, p, c, value);
         setImmediate(pumpWakes);
         if (i === 0) stopAdvisors();
         clearTimeout(c.idle);
@@ -2515,6 +2648,7 @@ async function handle(e, op, x = {}) {
       if (i === 0) stopAdvisors();
       if (j) {
         if (access?.scope !== "organization" && access?.index === i) revoke();
+        if (j.session) j.session.userStopped = true; // the user stopped it: never resumed
         j.term.kill();
       }
       return;
