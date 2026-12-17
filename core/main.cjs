@@ -1178,6 +1178,41 @@ function wakeUsage(i, u) {
   if (m) m.spent = { fresh: w.fresh, calls: w.calls };
 }
 
+// Gemini conversations: every model call re-sends the whole conversation, and once the
+// cache has gone cold (minutes) all of it counts again. A team member's conversation that
+// runs for days reaches hundreds of thousands of tokens, so each automatic wake cost that
+// much before the agent did anything. An automatic turn whose conversation has grown past
+// CONTEXT.roll starts a new one instead; the agent can read the old one with its
+// conversations tool. The user's own turns stay where they are, with a hint once.
+const CONTEXT = { roll: 150000, keep: 30 * 864e5 };
+function noteContext(conv, tokens) {
+  if (!conv || !tokens) return;
+  const all = (state.agyContext ||= {});
+  all[conv] = { ...all[conv], tokens, at: Date.now() };
+}
+function contextOf(conv) {
+  return (conv && state.agyContext?.[conv]?.tokens) || 0;
+}
+function rollover(p, x, conv) {
+  if (p.provider !== "antigravity" || typeof x.wake !== "string" || x.fresh) return x;
+  const m = state.mail.find((y) => y.id === x.wake);
+  const size = contextOf(conv);
+  if (!m || m.user || size < CONTEXT.roll) return x;
+  return {
+    ...x,
+    fresh: true,
+    text:
+      "[Blackseal · new conversation. Your previous one (id " + conv + ") had grown to " +
+      Math.round(size / 1000) + "K tokens, too costly to reload for every message. Read it " +
+      "with the conversations tool if you need something from it.]\n\n" + x.text,
+  };
+}
+function pruneContext() {
+  const all = state.agyContext;
+  if (!all) return;
+  for (const [k, v] of Object.entries(all)) if (v.at < Date.now() - CONTEXT.keep) delete all[k];
+}
+
 // ---------- Recovery and reminders ------------------------------------------------
 // One timer list, saved with the state, so reminders and resumes survive a restart.
 // Each due entry becomes an ordinary team message to the agent and wakes it.
@@ -1666,6 +1701,7 @@ async function chat(i, x) {
   let c = sessions.get(i);
   if (c?.session.busy && c.identity !== identity)
     throw Error("Stop the current reply before switching chats.");
+  if (!c?.session.busy) x = rollover(p, x, chats.get(identity) || x.resume);
   if (c && (c.identity !== identity || c.launchKey !== launchKey || x.fresh)) {
     closeSession(i);
     c = null;
@@ -2027,11 +2063,29 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
       if (kind === "error" && c.turn) c.turn.error = String(value);
       if (kind === "landed" && c.turn) c.turn.landed.add(value?.text);
       if (kind === "limits") return saveClaudeLimits(value);
-      if (kind === "usage" && p.provider === "antigravity")
+      if (kind === "usage" && p.provider === "antigravity") {
         recordGeminiUsage(value);
+        noteContext(c.conversation, value.input);
+      }
       if (kind === "usage" && jobs.get(i)?.session === c) wakeUsage(i, value);
       if (kind === "done") {
-        if (p.provider === "antigravity") refreshGeminiLimits(true);
+        if (p.provider === "antigravity") {
+          refreshGeminiLimits(true);
+          pruneContext();
+          const size = contextOf(c.conversation),
+            seen = state.agyContext?.[c.conversation];
+          if (size >= CONTEXT.roll && seen && !seen.warned) {
+            seen.warned = true;
+            emit("chat", {
+              i,
+              kind: "note",
+              value:
+                "This conversation is " + Math.round(size / 1000) + "K tokens. After a pause, every " +
+                "message reloads all of it. Start a new chat to keep Gemini cheap; team wakes already do.",
+            });
+          }
+          save();
+        }
         if (p.endpoint?.kind === "openrouter")
           openrouterStatus(true).catch(() => {});
         const w = jobs.get(i)?.session === c && jobs.get(i).waking;
