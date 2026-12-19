@@ -21,7 +21,6 @@ if (workflow) {
     assert.ok(options.properties.includes("openDirectory"));
     return { canceled: false, filePaths: [dir] };
   };
-
 }
 const existing = process.argv.includes("--existing-empty");
 if (existing) {
@@ -41,6 +40,13 @@ safeStorage.encryptString = (value) => {
   return handle;
 };
 safeStorage.decryptString = (handle) => vault.get(handle.toString("hex"));
+const voice = require("../core/dictation.cjs");
+const helper = require("./fakes.cjs").install(home, "fake-voice", `#!/bin/sh
+echo '{"kind":"partial","text":"Listening to fixture"}'
+read command
+[ "$command" = stop ] && echo '{"kind":"final","text":"Spoken fixture"}'
+`);
+require.cache[require.resolve("../core/dictation.cjs")].exports = (_, emit) => voice(helper, emit);
 require("../core/main.cjs");
 assert.equal(app.getPath("userData"), data);
 assert.equal(app.getPath("sessionData"), data);

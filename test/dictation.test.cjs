@@ -80,3 +80,13 @@ test("any string agent id works, including ids that are not small indexes", () =
   children[0].report("final", "Hello");
   assert.deepEqual(events, [{ id: "9f3c-agent_11", kind: "final", text: "Hello" }]);
 });
+
+test("idle stop is harmless and malformed helper messages do not end a recording", () => {
+  const { events, children, voice } = fixture();
+  voice.stop();
+  voice.start("task");
+  for (const value of ["null", "[]", "invalid", '{"kind":"final","text":false}'])
+    children[0].stdout.write(value + "\n");
+  children[0].report("final", "A task");
+  assert.deepEqual(events, [{ id: "task", kind: "final", text: "A task" }]);
+});

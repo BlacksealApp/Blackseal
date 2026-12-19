@@ -25,6 +25,14 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await click('.row--agent[data-agent="' + id + '"]');
   await js('window.events = []; window.off = desk.listen((kind, value) => events.push({kind, value})); void 0');
   await until('document.querySelector(".convo")?.convo?.t');
+  await type(".composer textarea", "Typed");
+  for (const finish of ["dictateCancel", "dictate"]) {
+    await click(".composer [data-act=dictate]");
+    await includes(".dict-text", "Listening to fixture");
+    await click(".dict-bar [data-act=" + finish + "]");
+    await until('!document.querySelector(".dict-bar")');
+    assert.equal(await js('document.querySelector(".composer textarea").value'), finish === "dictate" ? "Typed Spoken fixture" : "Typed");
+  }
   await click(".toolbar [data-go=workspace]");
   await until('document.querySelector(".tc-row textarea")');
   await type(".tc-row textarea", "A draft\nwith two lines");

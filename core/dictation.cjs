@@ -37,7 +37,7 @@ module.exports = function dictation(exe, emit, launch = spawn) {
       } catch {
         return;
       }
-      const { kind, text } = event;
+      const { kind, text } = event || {};
       if (typeof text !== "string") return;
       if (kind === "partial" || kind === "listening")
         emit("voice", { id, kind, text });
@@ -52,7 +52,7 @@ module.exports = function dictation(exe, emit, launch = spawn) {
     child.once("close", unavailable);
   }
   function stop(id) {
-    if (active?.id === id) active.child.stdin.write("stop\n");
+    if (active && active.id === id) active.child.stdin.write("stop\n");
   }
   return { start, stop, cancel };
 };
