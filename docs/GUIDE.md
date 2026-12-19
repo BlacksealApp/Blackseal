@@ -50,7 +50,7 @@ npm test
 npm start
 ```
 
-Run `node scripts/icons.mjs` then `node_modules/.bin/electron test/v2-smoke.cjs` for an isolated shell check. Add `--workflows` for scripted conversations or `--keys` for shortcuts. Run `npm run package` for a locally signed native-architecture app in a temporary folder (`--out DIR` to choose one, `--zip` for a ZIP to share). Each developer builds for their own architecture.
+For test builds only: run `node scripts/icons.mjs` then `node_modules/.bin/electron test/v2-smoke.cjs` for an isolated shell check. Add `--workflows` for scripted conversations or `--keys` for shortcuts. Run `npm run package` for a locally signed native-architecture app in a temporary folder (`--out DIR` to choose one, `--zip` for a ZIP to share). Each developer builds for their own architecture.
 
 ### Updating
 

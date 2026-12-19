@@ -17,8 +17,8 @@ Build in this order. Each phase is shippable alone.
   stays as is (no `file://` images; use data URLs).
 - Never run or open scripts/apps. Opening goes through `openFile` (documents and media only).
 - Review every UI change at DPR 2 (`--force-device-scale-factor=2` headless Chrome mock, or
-  the app). Run `node_modules/.bin/electron test/smoke.cjs` before handing off; skip the
-  backend unit suite (`npm run update` runs it once).
+  the app). Run only the tests that cover the change. Do not run smoke scripts unless Dash
+  asks (`npm run update` runs `npm test` once).
 - Auto-pick order: Site if a server is listening → Gallery if a previewable file changed in
   the last 2 minutes → Changes if code changed → Plan otherwise. A manual tab choice sticks
   until the sheet closes.
