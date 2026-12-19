@@ -60,12 +60,12 @@
   color: var(--label-2);
 }
 .md-code figcaption .btn { height: 22px; padding: 0 8px; font: var(--t-sub); }
-.md-code pre { margin: 0; padding: 11px 14px; overflow-x: auto; }
-.md-code code { padding: 0; border-radius: 0; background: none; font: var(--t-mono); white-space: pre; }
+.md-code pre { margin: 0; padding: 11px 14px; }
+.md-code code { padding: 0; border-radius: 0; background: none; font: var(--t-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .md-table { margin: 10px 0 14px; overflow-x: auto; border-radius: 10px; box-shadow: inset 0 0 0 0.5px var(--separator-strong); }
 .md-table table { width: 100%; border-collapse: collapse; font: var(--t-body); }
-.md-table :is(th, td) { padding: 7px 12px; text-align: left; vertical-align: top; }
+.md-table :is(th, td) { padding: 7px 12px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
 .md-table th { font-weight: 600; color: var(--label-2); background: var(--fill-4); }
 .md-table tbody tr { border-top: 0.5px solid var(--separator); }
 

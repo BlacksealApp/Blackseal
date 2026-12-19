@@ -123,7 +123,7 @@ document.addEventListener("input", (e) => {
 document.addEventListener(
   "scroll",
   (e) => {
-    if (e.target.matches?.(".page, .convo, .split-list, .split-detail, .side"))
+    if (e.target.matches?.(".page, .convo, .split-list, .split-detail"))
       $(".content").classList.toggle("scrolled", e.target.scrollTop > 4);
   },
   true,

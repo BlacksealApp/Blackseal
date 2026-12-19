@@ -114,7 +114,7 @@ test("a full plan window holds the turn and it starts once heldUntil passes", as
   f.wakes.wake(m);
   await tick();
   assert.equal(f.sent.length, 0);
-  assert.match(m.held, /Plan window 99% full/);
+  assert.match(m.held, /Plan has 1% left/);
   assert.equal(m.heldUntil, f.plan.resets);
   f.wakes.fireTimers();
   await tick();
@@ -216,6 +216,34 @@ test("a quota error is retried when the limit resets, not on the normal backoff"
   assert.ok(timer.at >= before + wait && timer.at <= Date.now() + wait, timer.at - before);
   assert.equal(timer.kind, "continue");
   assert.match(f.notes[0].text, /^Usage limit reached\. Continuing automatically in 126 min \(try 1 of 3\)/);
+});
+
+test("turning off resumes drops waiting retries, and cancelling one agent leaves the others", async (t) => {
+  const f = fixture(t, { agents: ["a1", "a2"] });
+  const limit = { error: "You've hit your usage limit. Resets in 2h", text: "work", at: 1, wake: null };
+  for (const id of ["a1", "a2"]) f.wakes.recover(f.desk.agent(id), {}, limit);
+  f.wakes.recover(f.desk.agent("a1"), {}, { ...limit, error: "Overloaded" });
+  f.wakes.schedule({ kind: "remind", toId: "a1", at: Date.now() + 1e6, body: "Resets in 2h" });
+  f.wakes.dropResumes("a1");
+  assert.deepEqual(f.state.timers.map((x) => [x.toId, f.wakes.forReset(x)]), [["a2", true], ["a1", false], ["a1", false]]);
+  f.wakes.setResumes(false);
+  assert.equal(f.state.timers.length, 2);
+  f.wakes.recover(f.desk.agent("a2"), {}, limit);
+  assert.equal(f.state.timers.length, 2);
+  assert.match(f.notes.at(-1).text, /Reply here to continue/);
+  f.plan.used = 100;
+  f.plan.resets = Date.now() - 1;
+  const m = f.letter("a2");
+  f.wakes.wake(m);
+  await tick();
+  assert.equal(m.heldUntil, undefined);
+  f.plan.used = 0;
+  f.wakes.fireTimers();
+  await tick();
+  assert.equal(f.sent.length, 0);
+  f.wakes.release(m.id);
+  await tick();
+  assert.equal(f.sent.length, 1);
 });
 
 test("a stop by the user, a clean turn and a sign-in error schedule nothing", (t) => {

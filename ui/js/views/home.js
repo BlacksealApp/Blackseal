@@ -63,7 +63,9 @@ async function start() {
   try {
     const r = await call("assign", { text: composeText(before).text, to });
     const name = agent(r.to)?.name;
-    toast("Sent to " + name + (r.why && !to ? ". " + r.why : ""), { icon: "send", action: { label: "Open", run: () => go("agent", r.to) } });
+    const here = ui.page === "home";
+    if (here) go("agent", r.to);
+    toast("Sent to " + name + (r.why && !to ? ". " + r.why : ""), { icon: "send", ...(!here && { action: { label: "Open", run: () => go("agent", r.to) } }) });
   } catch (e) {
     ui.task = before;
     if (field) field.value = text;

@@ -85,7 +85,7 @@ exports.check = async ({ js, until, click, type, shot, win }) => {
   await click("[data-go=usage]");
   await until('document.querySelectorAll(".ua-meter").length === 7');
   await shot("usage");
-  assert.deepEqual(await js('[...document.querySelectorAll(".ua-meter [role=progressbar]")].map(m=>Number(m.getAttribute("aria-valuenow")))'), [74,42,100,86,38,29,36]);
+  assert.deepEqual(await js('[...document.querySelectorAll(".ua-meter [role=progressbar]")].map(m=>Number(m.getAttribute("aria-valuenow")))'), [26,58,0,14,62,71,64]);
   assert.equal(await js('document.querySelectorAll(".ua-limit-pill").length'), 1);
   await click(".ua-filter[data-v=claude]");
   await until('document.querySelector(".u-big b").textContent === "406K" && document.querySelector(".u-leg-btn.active")?.dataset.v === "claude"');
@@ -118,4 +118,41 @@ exports.check = async ({ js, until, click, type, shot, win }) => {
     }
   }
   console.log("Populated Notes, Activity and Usage passed");
+  await click(".sidebar [data-go=usage]");
+  await until('document.querySelector(".toolbar [data-seg=usage] .thumb")?.style.width');
+  await click('.row--agent[data-agent="' + a + '"]');
+  await until('document.querySelector(".toolbar .cap-sep")');
+  assert.equal(await js('document.querySelector(".toolbar .cap-sep").offsetWidth'), 1);
+  assert.equal(await js('document.querySelector(".toolbar .cap-sep").getAttribute("style")'), null);
+  const long = "x".repeat(900);
+  const text = long + "\n\n`" + long + "`\n\n```js\nconst a = \"" + long + "\";\n```\n\n| A | B | C | D | E | F |\n|---|---|---|---|---|---|\n|" + "averyveryverylongunbrokentablecell|".repeat(6);
+  await js('import("./js/chats.js").then(async c=>{const s=await import("./js/store.js");const o=await c.openChat(' + JSON.stringify(a) + ');const push=(kind,value)=>s.emit("chat",{agent:o.agent,chat:o.chat.id,seq:c.chatOf(o.agent).seq+1,at:Date.now(),kind,value});push("start",{});push("text",{id:"wide",text:' + JSON.stringify(text) + '});push("tool",{id:"t",name:"Bash",label:' + JSON.stringify(long) + ',status:"done",output:' + JSON.stringify(long) + '});push("done",{})})');
+  await until('document.querySelector(".md-table") && document.querySelector("details.step")');
+  await js('document.querySelectorAll(".m-work, details.step").forEach(d=>d.open=true)');
+  const fits = (host) => js(`(() => {
+    const host = document.querySelector(${JSON.stringify(host)}), table = host.querySelector(".md-table");
+    const wide = [host, ...host.querySelectorAll("*")].filter(el => !el.closest(".md-table, svg") && getComputedStyle(el).display !== "inline" && el.scrollWidth > el.clientWidth + 1 && el.clientWidth);
+    table.scrollLeft = 50;
+    return { wide: wide.map(el => el.className || el.tagName), table: table.scrollWidth > table.clientWidth ? table.scrollLeft : "fits" };
+  })()`);
+  const inChat = await fits(".convo");
+  await shot("wide");
+  await js('import("./js/store.js").then(({desk,emit})=>{desk.timers=[{id:"r",kind:"continue",reset:true,toId:' + JSON.stringify(a) + ',at:Date.now()+3600000}];emit("change",{timers:true})})');
+  await until('document.querySelector("[data-act=cancelResume]")');
+  await shot("resume");
+  await js('import("./js/store.js").then(({desk,emit})=>{desk.timers=[];emit("change",{timers:true})})');
+  await click(".sidebar [data-go=workspace]");
+  await until('document.querySelector(".tile .md-table")');
+  await js('document.querySelectorAll(".m-work, details.step").forEach(d=>d.open=true)');
+  const inTile = await fits('.tile[data-tile="' + a + '"] .tile-body');
+  assert.equal(await js('getComputedStyle(document.querySelector(".toolbar"),"::before").display'), "none");
+  await shot("tiles");
+  assert.deepEqual([inChat.wide, inTile.wide], [[], []]);
+  assert.equal(inTile.table, 50);
+  await click('.tile[data-tile="' + a + '"] [data-act=newChat]');
+  await until('document.activeElement.matches("textarea[data-input=draft]")');
+  assert.equal(await js('document.querySelector(".toolbar h1").textContent'), "Workspace");
+  await action("setting", { resumeAfterReset: false });
+  await until('import("./js/store.js").then(({desk})=>desk.settings.resumeAfterReset === false)');
+  console.log("Toolbar change, wide chat text, resume notice and workspace button passed");
 };

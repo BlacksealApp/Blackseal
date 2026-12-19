@@ -198,6 +198,7 @@ module.exports = function operations(desk) {
     },
     assign: ({ text, to }) => assign(text, to),
     releaseMessage: ({ id }) => desk.wakes.release(id),
+    cancelResume: ({ id }) => desk.wakes.dropResumes(desk.agent(id).id),
     grant: (x) => desk.control.grant({ agent: x.id, all: x.all === true }),
     revoke: () => desk.control.revoke(),
   };
@@ -397,6 +398,7 @@ module.exports = function operations(desk) {
     },
     setting: (x) => {
       if ("autoWake" in x) desk.wakes.setAutomatic(x.autoWake === true);
+      if ("resumeAfterReset" in x) desk.wakes.setResumes(x.resumeAfterReset === true);
       if ("consults" in x) {
         state.consults = x.consults === true;
         if (!state.consults) for (const id of jobs.keys()) desk.stopAdvisorsOf(id);

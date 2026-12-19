@@ -37,7 +37,8 @@ function syncField(from, to) {
   if (from.value !== next) from.value = next;
 }
 const matches = (a, b) =>
-  a.nodeType === b.nodeType && a.nodeName === b.nodeName && keyOf(a) === keyOf(b);
+  a.nodeType === b.nodeType && a.nodeName === b.nodeName && keyOf(a) === keyOf(b) &&
+  (a.nodeType !== 1 || a.getAttribute("data-own") === b.getAttribute("data-own"));
 
 function patch(from, to) {
   if (from.nodeType !== 1) {

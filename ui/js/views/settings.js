@@ -108,6 +108,7 @@ const PAGES = {
             li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Currently fixed at ${Math.round(s.handoffTokens / 1000)}K tokens. Change this percentage to switch to model-based limits.` : "Automatic work continues in a new chat at this share of the model’s context. If the size is unknown, we assume 200K tokens.")
           : ""),
     ) +
+      group(toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset", "Work stopped by a usage limit starts again when the limit resets. When off, it waits for you.")) +
       group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.")) +
       group(
         desk.roles.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
@@ -338,6 +339,7 @@ const SET = {
   },
   escStops: () => setting("escStops"),
   autoWake: () => setting("autoWake"),
+  resumeAfterReset: () => setting("resumeAfterReset"),
   consults: () => setting("consults"),
   addRole: () => put({ role: true }),
   editRole: (t) => editRole(t.dataset.v),

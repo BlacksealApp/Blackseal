@@ -42,12 +42,11 @@ export function size(bytes) {
   if (bytes < 1000) return bytes + " B";
   return bytes < 1e6 ? Math.round(bytes / 1e3) + " KB" : (bytes / 1e6).toFixed(1) + " MB";
 }
+export const when = (at) =>
+  (at - Date.now() < DAY ? "" : new Date(at).toLocaleDateString(undefined, { weekday: "short" }) + " ") + clock(at);
 export function resets(seconds) {
   if (!seconds) return "";
-  const at = seconds * 1000,
-    when = new Date(at);
-  if (at - Date.now() < DAY) return "resets " + clock(at);
-  return "resets " + when.toLocaleDateString(undefined, { weekday: "short" }) + " " + clock(at);
+  return "resets " + when(seconds * 1000);
 }
 export function resetLabel(w, now = Date.now()) {
   if (w.resets_at * 1000 > now) return resets(w.resets_at);

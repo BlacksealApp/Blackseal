@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const agents = require("./agents.cjs"),
   wakeText = require("./wake-text.cjs"),
-  { plan, RECOVER } = require("./recover.cjs");
+  { plan, classify, RECOVER } = require("./recover.cjs");
 
 const LIMITS = { concurrent: 6, plan: 99 };
 const LONGEST_TURN_MS = 2 * 60 * 60 * 1000;
@@ -24,6 +24,19 @@ module.exports = function wakes(desk) {
 
   const limits = () => ({ concurrent: state.wakeLimits?.concurrent ?? LIMITS.concurrent, plan: state.wakeLimits?.plan ?? LIMITS.plan });
   const letter = (id) => state.mail.find((m) => m.id === id);
+  const resumes = () => state.resumeAfterReset !== false;
+  const forReset = (t) => t.kind === "continue" && classify(t.reason).kind === "quota";
+  function dropResumes(agentId) {
+    const hit = (id) => !agentId || id === agentId;
+    state.timers = (state.timers || []).filter((t) => !forReset(t) || !hit(t.toId));
+    for (const m of state.mail) if (m.heldUntil && hit(m.toId)) delete m.heldUntil;
+    save();
+    sync();
+  }
+  function setResumes(on) {
+    state.resumeAfterReset = on;
+    if (!on) dropResumes();
+  }
   function hold(m, why, until = null) {
     m.held = why;
     if (until) m.heldUntil = until;
@@ -58,7 +71,7 @@ module.exports = function wakes(desk) {
     const ceiling = limits().plan;
     const used = desk.usage.planUsed(p);
     if (used >= ceiling)
-      return { why: "Plan window " + used + "% full", until: desk.usage.planResets(p) };
+      return { why: "Plan has " + Math.max(0, 100 - used) + "% left", until: resumes() ? desk.usage.planResets(p) : null };
     if (desk.usage.overBudget(p)) return { why: "OpenRouter budget reached" };
     return null;
   }
@@ -238,6 +251,11 @@ module.exports = function wakes(desk) {
       return;
     }
     if (next.action !== "retry") return;
+    if (next.kind === "quota" && !resumes()) {
+      if (m) m.needsTurn = true;
+      desk.chats.note(p.id, "Usage limit reached. Continuing after a reset is off in Settings. Reply here to continue.");
+      return;
+    }
     const work = m?.work || (turn.text || "").slice(0, 4000);
     schedule({
       kind: "continue",
@@ -372,6 +390,10 @@ module.exports = function wakes(desk) {
     fromUser,
     toSelf,
     setAutomatic,
+    setResumes,
+    resumes,
+    forReset,
+    dropResumes,
     resumeWaiting,
     release,
     limits,

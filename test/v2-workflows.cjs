@@ -145,6 +145,8 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await type(".task-box textarea", "Review the brief");
   await click(".task-box .send");
   await includes(".toast", "Sent to Lumen");
+  await until('document.querySelector(".title-btn h1")?.textContent === "Lumen"');
+  await includes(".convo", "Review the brief");
   await click(".sidebar [data-go=activity]");
   await includes(".page", "Review the brief");
   await click(".act-row");
@@ -258,6 +260,13 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   assert.equal(arrivals.length, 2);
   assert.equal(new Set(arrivals).size, 2);
   console.log("Concurrent sends reached one provider exactly once each after reconnect");
+  await click(".sidebar [data-go=workspace]");
+  const tile = '.tile[data-tile="' + id + '"]';
+  await includes(tile + " .tile-body", "Received parallel-two");
+  await click(tile + " [data-act=newChat]");
+  await includes(tile + " .tile-body", "Nothing here yet");
+  assert.equal(await js('document.querySelector(".toolbar h1").textContent'), "Workspace");
+  console.log("New conversation started inside the workspace");
   if (captures.length) {
     const file = path.join(fs.mkdtempSync("/private/tmp/blackseal-evidence-"), "workflows.html");
     fs.writeFileSync(file, '<!doctype html><meta charset="utf-8"><title>Blackseal · Electron workflows</title><style>body{font:17px system-ui;background:#f5f5f7;color:#17181a;margin:4vw auto;max-width:1050px}figure{margin:36px 0}figcaption{font-weight:600;margin:12px 0}img{border-radius:14px;max-width:100%;box-shadow:0 5px 20px #0001}</style><h1>Blackseal · Electron workflows</h1><p>Captured from a private test profile using the real daemon, a scripted local provider and an in-memory Keychain.</p>' + captures.join(""), { mode: 0o600 });

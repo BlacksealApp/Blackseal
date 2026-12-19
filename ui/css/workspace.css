@@ -18,10 +18,7 @@
   scrollbar-width: none;
 }
 .side::-webkit-scrollbar { display: none; }
-.side.is-scrolled {
-  -webkit-mask: linear-gradient(transparent, #000 14px);
-  mask: linear-gradient(transparent, #000 14px);
-}
+.content:has(.side-wrap) .toolbar::before { display: none; }
 
 .ws-canvas {
   position: relative;

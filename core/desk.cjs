@@ -230,6 +230,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       roles: agents.roles(state.brainRoot),
       settings: {
         autoWake: state.autoWake !== false,
+        resumeAfterReset: desk.wakes.resumes(),
         wakeLimits: desk.wakes.limits(),
         handoffPercent: desk.chats.handoffPercent(),
         handoffTokens: state.handoffPercent ? null : state.handoffTokens,
@@ -245,7 +246,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       },
       prefs: state.prefs || {},
       control: desk.control.access(),
-      timers: (state.timers || []).map(({ id, kind, toId, at, body, reason }) => ({ id, kind, toId, at, body, reason })),
+      timers: (state.timers || []).map((t) => ({ id: t.id, kind: t.kind, toId: t.toId, at: t.at, body: t.body, reason: t.reason, reset: desk.wakes.forReset(t) })),
       wakeLog: state.wakeLog || [],
       spend: state.spend || {},
       build: desk.build ? { commit: desk.build.commit, builtAt: desk.build.builtAt, version } : { version },

@@ -103,9 +103,8 @@ document.addEventListener("pointerout", e => {
 });
 const meter = (label, w, color, kind) => {
   if (!w) return "";
-  const used = Math.min(100, Math.max(0, w.used_percent)),
-    full = used >= 90;
-  return `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${label}</span><span class="ua-m-val"><b>${used}%</b>${w.resets_at || kind === "claude" ? " · " + esc(resetLabel(w)) : ""}</span></div><div class="bar bar--slim" role="progressbar" aria-valuenow="${used}" aria-valuemin="0" aria-valuemax="100" aria-label="${label} limit"><i style="width:${Math.min(100, used)}%;--c:${full ? "var(--warn)" : color}"></i></div></div>`;
+  const left = Math.round(Math.min(100, Math.max(0, 100 - w.used_percent)) * 10) / 10;
+  return `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${label}</span><span class="ua-m-val"><b>${left}%</b> left${w.resets_at || kind === "claude" ? " · " + esc(resetLabel(w)) : ""}</span></div><div class="bar bar--slim" role="progressbar" aria-valuenow="${left}" aria-valuemin="0" aria-valuemax="100" aria-label="${label} limit left"><i style="width:${left}%;--c:${left <= 10 ? "var(--warn)" : color}"></i></div></div>`;
 };
 function accountCard(kind, body, badge) {
   const { name, icon: art, color } = PROVIDERS[kind];
@@ -127,11 +126,11 @@ function openrouter() {
   const { color } = PROVIDERS.openrouter,
     s = credit?.summary;
   if (!desk.settings.keys?.openrouter && !(trend?.hours.openrouter && s)) return "";
-  const share = s?.cap ? Math.max(0, Math.min(100, (s.spent / s.cap) * 100)) : 0;
+  const left = s?.cap ? Math.max(0, Math.min(100, (s.remaining / s.cap) * 100)) : 0;
   const body = credit?.error
     ? `<p class="ua-none">${esc(credit.error)}</p>`
     : s
-      ? `<div class="ua-meters"><div class="ua-or-bal"><b>${money(s.cap ? Math.max(0, s.remaining) : s.spent)}</b><span>${s.cap ? "left of " + money(s.cap) : "spent this month"}</span></div>${s.cap ? `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${esc(s.label)}</span><span class="ua-m-val"><b>${money(s.spent)}</b> (${Math.round(share)}%)</span></div><div class="bar bar--slim" role="progressbar" aria-label="OpenRouter budget spent" aria-valuenow="${Math.round(share)}"><i style="width:${share}%;--c:${share >= 90 ? "var(--warn)" : color}"></i></div></div>` : ""}</div>`
+      ? `<div class="ua-meters"><div class="ua-or-bal"><b>${money(s.cap ? Math.max(0, s.remaining) : s.spent)}</b><span>${s.cap ? "left of " + money(s.cap) : "spent this month"}</span></div>${s.cap ? `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${esc(s.label)}</span><span class="ua-m-val"><b>${Math.round(left)}%</b> left</span></div><div class="bar bar--slim" role="progressbar" aria-label="OpenRouter budget left" aria-valuenow="${Math.round(left)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${left}%;--c:${left <= 10 ? "var(--warn)" : color}"></i></div></div>` : ""}</div>`
       : `<p class="ua-none">Checking…</p>`;
   return accountCard("openrouter", body, s?.source === "credits" ? '<span class="ua-sub-pill">Credit</span>' : "");
 }

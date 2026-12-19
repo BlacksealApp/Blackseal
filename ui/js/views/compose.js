@@ -3,7 +3,7 @@ import { act, draw, go, placeThumb, run } from "../app.js";
 import { avatar } from "../avatar.js";
 import { chatOf, draftKey, draftOf, hasDraft, newChat, openChat, resume, send, setPlan, toBottom } from "../chats.js";
 import { convoAt } from "../convo.js";
-import { compact, extension, money, size } from "../format.js";
+import { compact, extension, money, size, when } from "../format.js";
 import { hint, kbd } from "../keys.js";
 import { attempt, copy, menu, popover, toast } from "../overlay.js";
 import { agent, agents, call, current, desk, on, pathFor, rememberDrafts, ui } from "../store.js";
@@ -39,6 +39,15 @@ function plan(id) {
   return `<div class="todo${ui.todosOpen ? " open" : ""}"><button type="button" class="todo-head" data-act="todos" aria-expanded="${ui.todosOpen}"><span class="todo-ring" style="--p:${(done / todos.length) * 100}"></span><b>${done} of ${todos.length} done</b><span class="todo-now">${esc(doing?.text || doing?.content || "")}</span>${icon("chevron-up", "todo-chev")}</button>
     <ol class="todo-list">${todos.map((x) => `<li class="${cls(x)}"><span class="todo-mark">${mark(x)}</span><span>${esc(x.text || x.content)}</span></li>`).join("")}</ol></div>`;
 }
+function resumeAt(id) {
+  const times = [
+    ...(desk.timers || []).filter((t) => t.reset && t.toId === id).map((t) => t.at),
+    ...desk.mail.filter((m) => m.held && m.heldUntil && m.toId === id).map((m) => m.heldUntil),
+  ];
+  return times.length ? Math.min(...times) : null;
+}
+const resuming = (a, at) =>
+  `<div class="stopped-bar" role="status">${icon("clock")}<span>Usage limit reached. Continues ${when(at)}.</span><button type="button" class="btn btn--pill" data-act="cancelResume" data-id="${a.id}">Don’t Continue</button></div>`;
 const stopped = (a) =>
   a.status === "stopped" && !isBusy(a)
     ? `<div class="stopped-bar" role="status">${icon("circle-pause")}<span>${esc(a.name)} stopped before finishing.</span><button type="button" class="btn btn--pill btn--primary" data-act="resume" data-id="${a.id}">Resume</button></div>`
@@ -58,6 +67,7 @@ const contextShare = (a) => {
 };
 const isBusy = (a) => !!(chatOf(a.id)?.t.busy ?? (a.status === "working"));
 export function composer(a) {
+  const waiting = resumeAt(a.id);
   const d = draftOf(a.id),
     busy = isBusy(a),
     ready = hasDraft(a.id),
@@ -66,7 +76,7 @@ export function composer(a) {
   const placeholder = busy ? `Add to what ${a.name} is doing` : `Message ${a.name}`;
   const modes = [planning && `<button type="button" class="mode-chip" data-act="modes" data-id="${a.id}">${icon("list-checks")}Plan First</button>`, fast && `<button type="button" class="mode-chip" data-act="modes" data-id="${a.id}">${icon("zap")}Fast</button>`];
   return `<form class="composer glass${busy ? " working" : ""}${ready ? " has-text" : ""}" data-form="sendMessage" data-id="${a.id}">
-    ${stopped(a)}${dictation(a.id)}${plan(a.id)}${chips(a.id)}
+    ${waiting ? resuming(a, waiting) : stopped(a)}${dictation(a.id)}${plan(a.id)}${chips(a.id)}
     <div class="c-row">
       <button type="button" class="ib" data-act="attachMenu" data-id="${a.id}" data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${icon("paperclip")}</button>
       <textarea rows="1" data-grow="220" data-input="draft" data-id="${a.id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(d.text)}</textarea>
@@ -223,6 +233,10 @@ export async function startNew(id) {
 act({
   attachMenu,
   resume: (t) => resume(t.dataset.id),
+  cancelResume: async (t) => {
+    await call("cancelResume", { id: t.dataset.id });
+    toast(agent(t.dataset.id)?.name + " won’t continue after the reset", { icon: "clock" });
+  },
   modelMenu: (t) => modelMenu(t, agent(t.dataset.id)),
   modes,
   effort: (t) => call("model", { id: t.dataset.id, effort: t.dataset.v }),
