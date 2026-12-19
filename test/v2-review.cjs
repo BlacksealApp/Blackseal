@@ -26,7 +26,7 @@ safeStorage.decryptString = id => vault.get(id.toString("hex"));
 Notification.isSupported = globalShortcut.register = () => false;
 const handle = ipcMain.handle.bind(ipcMain);
 const permitted = new Set(("hello snapshot brief notes chats usage openChat newChat renameChat removeChat send stop assign answer markRead archive removeMail " +
-  "saveNote renameNote removeNote restoreNote pref theme badge used controlReady reconnect preview previewFile role suggestName renameAgent look " +
+  "saveNote renameNote removeNote restoreNote pref theme glass badge used controlReady reconnect preview previewFile role suggestName renameAgent look " +
   "addAgent removeAgent configure model roles level assignRule createRole saveRole removeRole setting setKeybind resetKeybinds addServer removeServer toggleServer").split(" "));
 let seeded = false;
 ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
