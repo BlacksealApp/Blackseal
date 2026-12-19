@@ -340,7 +340,9 @@ module.exports = function chats(desk) {
     select(p, record);
   }
 
-  const contextOf = (session) => (session && state.agyContext?.[session]?.tokens) || 0;
+  const contextOf = (record) =>
+    Math.max(record.context || 0, (record.session && state.agyContext?.[record.session]?.tokens) || 0);
+  const sizeLimit = () => state.handoffTokens || CONTEXT.roll;
   function noteContext(session, tokens) {
     if (!session || !tokens) return;
     state.agyContext ??= {};
@@ -348,28 +350,40 @@ module.exports = function chats(desk) {
     for (const [k, v] of Object.entries(state.agyContext))
       if (v.at < Date.now() - CONTEXT.keep) delete state.agyContext[k];
   }
-  function warnAboutSize(id, record) {
-    const size = contextOf(record.session),
+  function warnAboutSize(id, p, record) {
+    const size = contextOf(record),
       seen = state.agyContext?.[record.session];
-    if (size < CONTEXT.roll || !seen || seen.warned) return;
-    seen.warned = true;
+    if (size < sizeLimit() || record.warned || seen?.warned) return;
+    record.warned = true;
     say(
       id,
       record,
       "note",
       "This conversation is " +
         Math.round(size / 1000) +
-        "K tokens. After a pause, every message reloads all of it. Start a new conversation to keep Gemini cheap.",
+        "K tokens, and every message reloads it. Ask " +
+        p.name +
+        " to hand off, or start a new conversation.",
     );
   }
-  function rollOver(p, record, message) {
-    const size = contextOf(record.session);
-    if (p.provider !== "antigravity" || !message.wake || message.wake.user || size < CONTEXT.roll)
-      return { record, message };
-    const next = addRecord(p, { title: plainTitle(message.wake.body) });
+  function freshFor(p, record, message) {
+    const next = addRecord(p, { title: plainTitle(message.wake.body), fromHandoff: message.wake.kind === "handoff" });
     select(p, next);
+    return next;
+  }
+  function rollOver(p, record, message) {
+    if (message.wake?.kind === "handoff") return { record: freshFor(p, record, message), message };
+    const size = contextOf(record);
+    if (
+      !message.wake ||
+      message.wake.user ||
+      message.wake.kind === "wrapup" ||
+      size < sizeLimit() ||
+      (p.provider !== "antigravity" && !record.asked)
+    )
+      return { record, message };
     return {
-      record: next,
+      record: freshFor(p, record, message),
       message: {
         ...message,
         text:
@@ -377,10 +391,68 @@ module.exports = function chats(desk) {
           record.session +
           ") had grown to " +
           Math.round(size / 1000) +
-          "K tokens, too costly to reload for every message. Read it with the conversations tool if you need something from it.]\n\n" +
+          "K tokens, too costly to reload for every message. Search it with the conversations tool if you need something from it.]\n\n" +
           message.text,
       },
     };
+  }
+
+  function handoff(id, args) {
+    const c = sessions.get(id);
+    if (!c?.session.busy) throw Error("Only a chat that is replying can hand off.");
+    const { record } = c;
+    if (record.fromHandoff && !record.turns)
+      throw Error("This conversation just started from a handoff. Do some of the work first.");
+    const part = (key, title, required) => {
+      const value = typeof args[key] === "string" ? args[key].trim() : "";
+      if (required && !value) throw Error("A handoff needs a goal and a next step.");
+      if (value.length > 4000) throw Error("Keep each part of the handoff under 4,000 characters.");
+      return value ? title + ":\n" + value : "";
+    };
+    record.handoff = [
+      part("goal", "Goal", true),
+      part("decisions", "Decisions", false),
+      part("done", "Done", false),
+      part("next", "Next", true),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    save();
+    return "Handoff saved. End your turn now. Blackseal continues in a new conversation.";
+  }
+  function owed(id) {
+    return state.mail
+      .filter((m) => m.toId === id && m.kind === "task" && !m.answered && !m.user)
+      .slice(0, 5)
+      .map((m) => "- " + m.from + ", reply_to " + m.id);
+  }
+  function afterTurn(p, record, ended, wake) {
+    const id = p.id,
+      body = record.handoff;
+    delete record.handoff;
+    if (ended !== "done") return;
+    record.turns = (record.turns || 0) + 1;
+    const extra = { user: !wake, depth: wake?.depth || 0 };
+    if (body) {
+      const tasks = owed(id);
+      say(id, record, "note", "Handing off to a new conversation.");
+      desk.wakes.toSelf(
+        id,
+        "handoff",
+        body +
+          (tasks.length ? "\n\nResults you still owe:\n" + tasks.join("\n") : "") +
+          (record.session ? "\n\nEarlier conversation id: " + record.session : ""),
+        extra,
+      );
+    } else if (wake && !record.asked && contextOf(record) >= sizeLimit()) {
+      record.asked = true;
+      desk.wakes.toSelf(
+        id,
+        "wrapup",
+        "This conversation is " + Math.round(contextOf(record) / 1000) + "K tokens.",
+        { depth: extra.depth },
+      );
+    } else warnAboutSize(id, p, record);
   }
 
   async function openSession(p, record, fast, first) {
@@ -440,6 +512,7 @@ module.exports = function chats(desk) {
         if (!value.repeat || value.fresh > 0) desk.usage.recordGemini(value);
         noteContext(record.session, value.input);
       }
+      if (value.used > 0) record.context = value.used;
       desk.usage.spend(p, value);
       desk.wakes.spend(id, value);
       return void say(id, record, "usage", {
@@ -491,12 +564,10 @@ module.exports = function chats(desk) {
       at: Date.now(),
       ended: value?.error || c.turn?.error ? "error" : value?.stopped ? "stopped" : "done",
     };
-    if (p.provider === "antigravity") {
-      desk.usage.refreshGemini(true);
-      warnAboutSize(id, record);
-    }
+    if (p.provider === "antigravity") desk.usage.refreshGemini(true);
     if (p.endpoint?.kind === "openrouter") desk.usage.openrouter(true).catch(() => {});
     if (wake) desk.wakes.finished(id, wake);
+    afterTurn(p, record, p.last.ended, wake);
     const turn = c.turn;
     c.turn = null;
     if (turn) desk.wakes.recover(p, record, { ...turn, error: value?.error || turn.error, stopped: value?.stopped, userStopped: stoppedByUser });
@@ -672,9 +743,25 @@ module.exports = function chats(desk) {
     }
     if (job && !job.chat) throw Error("End " + p.name + "'s terminal session to chat.");
 
-    let record = target(p, message),
-      c = sessions.get(id);
-    if (!c?.session.busy) ({ record, message } = rollOver(p, record, message));
+    const before = target(p, message);
+    if (sessions.get(id)?.session.busy) return post(p, before, message);
+    const rolled = rollOver(p, before, message);
+    try {
+      return await post(p, rolled.record, rolled.message);
+    } catch (error) {
+      if (rolled.record !== before) {
+        state.chats[id] = records(id).filter((r) => r !== rolled.record);
+        state.currentChat[id] = before.id;
+        save();
+        sync();
+      }
+      throw error;
+    }
+  }
+  async function post(p, record, message) {
+    const id = p.id,
+      job = jobs.get(id);
+    let c = sessions.get(id);
     const fast = message.fast === true;
     if (c && !c.session.busy && (c.record !== record || c.launchKey !== launchKey(p, fast))) {
       close(id);
@@ -799,6 +886,7 @@ module.exports = function chats(desk) {
     sessions,
     follows,
     planning,
+    handoff,
     list,
     open,
     start,

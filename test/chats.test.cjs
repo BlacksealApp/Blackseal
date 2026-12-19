@@ -160,3 +160,63 @@ test("a synchronous provider launch failure releases the ticket", async t => {
   await assert.rejects(ops.run("send",{id,text:"try"}),/fixture open failure/);
   assert.deepEqual(fs.readdirSync(desk.temp).filter(name=>name.endsWith(".ticket")),[]);
 });
+
+test("a handoff continues in a new conversation that carries the brief and owed results", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t);
+  const first = (await ops.run("send", { id, text: "build it slow" })).chat;
+  const token = desk.chats.sessions.get(id).key;
+  desk.state.mail.unshift({ id: "task-1", kind: "task", toId: id, from: "Opus", body: "job", agentRead: true });
+  const team = (args) => desk.tools.call({ token, name: "team", args });
+  await assert.rejects(team({ action: "handoff", goal: "only a goal" }), /next step/);
+  await team({ action: "handoff", goal: "Ship search", done: "Parser", next: "Write tests" });
+  await until(() => finished(events, 2));
+  const chats = desk.chats.list(id);
+  assert.equal(chats.length, 2);
+  assert.notEqual(chats.find((c) => c.current).id, first);
+  assert.equal(starts(home).length, 2);
+  const got = fakeLog(home).filter((l) => l.got).at(-1).got;
+  assert.match(got, /^\[Blackseal · handoff from your previous conversation/);
+  for (const part of ["Ship search", "Parser", "Write tests", "reply_to task-1", "Earlier conversation id: "])
+    assert.ok(got.includes(part), part);
+});
+
+test("a conversation started by a handoff cannot hand off before doing any work", async (t) => {
+  const { desk, id, ops } = await setup(t);
+  await ops.run("send", { id, text: "slow" });
+  desk.state.chats[id][0].fromHandoff = true;
+  assert.throws(() => desk.chats.handoff(id, { goal: "g", next: "n" }), /just started/);
+});
+
+test("a large automatic conversation is asked for a handoff once, and never one the user is typing in", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t);
+  desk.state.handoffTokens = 100;
+  await ops.run("send", { id, text: "hello" });
+  await until(() => finished(events));
+  const record = desk.state.chats[id][0];
+  record.context = 500;
+  await ops.run("send", { id, text: "again" });
+  await until(() => finished(events, 2));
+  assert.equal(desk.state.mail.filter((m) => m.kind === "wrapup").length, 0);
+  assert.ok(desk.chats.transcriptOf(id).items.some((i) => i.kind === "note" && /hand off/.test(i.text)));
+  record.context = 500;
+  const wake = { id: "w1", user: false, kind: "message", label: "Message", from: null, body: "Next job" };
+  desk.state.mail.unshift({ id: "w1", kind: "message", toId: id, body: "Next job" });
+  await desk.chats.send(id, { text: "Next job", wake });
+  await until(() => fakeLog(home).some((l) => l.got?.startsWith("[Blackseal · this conversation is getting large")));
+  await until(() => desk.chats.transcriptOf(id)?.busy === false);
+  assert.equal(desk.state.mail.filter((m) => m.kind === "wrapup").length, 1);
+  assert.equal(desk.chats.list(id).length, 1);
+});
+
+test("a handoff that cannot start keeps the old conversation current", async (t) => {
+  const { desk, events, id, ops } = await setup(t);
+  const first = (await ops.run("send", { id, text: "one" })).chat;
+  await until(() => finished(events));
+  t.mock.method(require("../core/chat.cjs"), "open", () => { throw Error("fixture open failure"); });
+  const wake = { id: "h1", user: false, kind: "handoff", label: "Handoff", from: null, body: "Goal: x" };
+  await assert.rejects(desk.chats.send(id, { text: "Goal: x", wake }), /fixture open failure/);
+  const chats = desk.chats.list(id);
+  assert.equal(chats.length, 1);
+  assert.equal(chats[0].id, first);
+  assert.equal(chats[0].current, true);
+});

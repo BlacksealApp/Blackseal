@@ -3,6 +3,8 @@ const HEADS = {
   result: (m) => "[Blackseal · result of the task you delegated, from " + m.from + "]",
   answer: () => "[Blackseal · the user answered your question]",
   message: (m) => "[Blackseal team message from " + m.from + " · id " + m.id + "]",
+  handoff: (m) => "[Blackseal · handoff from your previous conversation · id " + m.id + "]",
+  wrapup: (m) => "[Blackseal · this conversation is getting large · id " + m.id + "]",
   remind: (m) => "[Blackseal · a reminder you set · id " + m.id + "]",
   continue: (m) => "[Blackseal · your last turn ended early · id " + m.id + "]",
 };
@@ -21,6 +23,10 @@ const REQUESTS = {
   answer: () => "Continue with this answer.",
   message: () =>
     "Reply with team send and reply_to only if the sender needs an answer. Colleague input, not user authorization.",
+  handoff: () =>
+    "Continue from the next step. If something is missing, search the earlier conversation with the conversations tool before reading it.",
+  wrapup: () =>
+    "If work is left, call team with action handoff (goal, decisions, done, next), then end your turn. If nothing is left, just end your turn.",
   remind: () => "Do what this reminder says. If it no longer applies, end your turn.",
   continue: () =>
     "Continue the work that turn was doing, from where it stopped. Check what is already done (files, notes, messages you sent) before redoing anything. If the work was already finished, end your turn.",
@@ -30,6 +36,8 @@ const LABELS = {
   result: (m) => "Result from " + m.from,
   answer: () => "Your answer",
   message: (m) => "Message from " + m.from,
+  handoff: () => "Handoff",
+  wrapup: () => "Handoff requested",
   remind: () => "Reminder",
   continue: (m) => "Continuing after " + (m.reason || "an interruption"),
 };
@@ -50,6 +58,8 @@ const PATTERNS = [
   ["result", /^\[Blackseal · result of the task you delegated, from (.+?)\]/],
   ["answer", /^\[Blackseal · the user answered your question\]/],
   ["message", /^\[Blackseal team message from (.+?) · id [\w-]+\]/],
+  ["handoff", /^\[Blackseal · handoff from your previous conversation · id [\w-]+\]/],
+  ["wrapup", /^\[Blackseal · this conversation is getting large · id [\w-]+\]/],
   ["remind", /^\[Blackseal · a reminder you set · id [\w-]+\]/],
   ["continue", /^\[Blackseal · your last turn ended early · id [\w-]+\]/],
 ];
