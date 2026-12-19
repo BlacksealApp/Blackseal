@@ -11,7 +11,7 @@ delete process.env.CLAUDE_CONFIG_DIR;
 require("./fakes.cjs").modelFixtures(home);
 Object.assign(process.env, { HOME: home, SHELL: "/bin/sh", TMPDIR: home, BLACKSEAL_DATA: data });
 app.setPath("sessionData", data);
-const workflow = process.argv.includes("--workflows");
+const keys = process.argv.includes("--keys"), workflow = keys || process.argv.includes("--workflows");
 if (workflow) {
   const fake = fs.readFileSync(path.join(__dirname, "v2-provider.cjs"), "utf8");
   require("./fakes.cjs").install(home, "claude", fake);
@@ -109,7 +109,7 @@ async function exercise() {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   if (workflow) {
-    await require("./v2-workflows.cjs")({ js, until, click, type, home, wc, win, daemon });
+    await require(keys ? "./v2-keys.cjs" : "./v2-workflows.cjs")({ js, until, click, type, home, wc, win, daemon });
     assert.deepEqual(errors, []);
     return;
   }

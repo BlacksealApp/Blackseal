@@ -33,6 +33,7 @@ addEventListener(
     if (sheetOpen() || (layersOpen() && close)) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.repeat) return;
     run("key:" + (close ? "closePanel" : id), e.target, e);
   },
   true,

@@ -7,9 +7,18 @@ const DEFS = [
   { id: "settings", label: "Settings", hint: "Open Blackseal settings", default: "Cmd+,", scope: "app" },
   { id: "grid", label: "All panes", hint: "Show all open agent panels", default: "Cmd+G", scope: "app" },
   { id: "home", label: "Switch agent", hint: "Return to the agent directory", default: "Cmd+0", scope: "app" },
+  { id: "newAgent", label: "New agent", hint: "Create an agent", default: "Cmd+Shift+N", scope: "app" },
+  { id: "newNote", label: "New note", hint: "Create a shared note", default: "Cmd+Alt+N", scope: "app" },
+  { id: "sidebar", label: "Show or hide sidebar", hint: "Toggle the sidebar", default: "Cmd+Ctrl+S", scope: "app" },
   { id: "newChat", label: "New chat", hint: "Start a fresh chat in the active pane", default: "Cmd+N", scope: "chat" },
   { id: "chats", label: "All chats", hint: "Open the chat list for the active agent", default: "Cmd+J", scope: "chat" },
+  { id: "jump", label: "Jump to latest", hint: "Scroll to the newest message", default: "Cmd+Alt+ArrowDown", scope: "chat" },
+  { id: "stop", label: "Stop reply", hint: "Stop the open agent's current reply", default: "Cmd+.", scope: "chat" },
+  { id: "terminal", label: "Show or hide terminal", hint: "Switch between the conversation and its terminal", default: "Cmd+T", scope: "chat" },
+  { id: "inspector", label: "Agent info", hint: "Show or hide details for the open agent", default: "Cmd+Shift+I", scope: "chat" },
   { id: "dictate", label: "Dictate", hint: "Start or stop voice dictation", default: "Cmd+Shift+D", scope: "pane" },
+  { id: "attach", label: "Add files", hint: "Attach files to the message", default: "Cmd+O", scope: "composer" },
+  { id: "plan", label: "Plan first", hint: "Toggle planning before changes", default: "Cmd+Shift+P", scope: "composer" },
   { id: "fastMode", label: "Fast mode", hint: "Toggle fast mode in the chat composer", default: "Alt+F", scope: "composer" },
 ];
 
@@ -45,6 +54,7 @@ const RESERVED = new Set([
   "Cmd+Tab", "Cmd+Shift+Tab", "Cmd+Space", "Cmd+Alt+Space", "Ctrl+Space", "Cmd+Ctrl+Space",
   "Cmd+`", "Cmd+Shift+`", "Cmd+Ctrl+F", "Cmd+Alt+D",
   "Cmd+Shift+3", "Cmd+Shift+4", "Cmd+Shift+5", "Cmd+Shift+6",
+  "Cmd+-", "Cmd+=", "Cmd+Shift+=", "Cmd+Alt+0", "Cmd+Alt+Q", "Cmd+Alt+Shift+V",
   "Cmd+R", "Cmd+Shift+R", "Cmd+Alt+I", "Cmd+Alt+J", "Cmd+Alt+C",
   "Cmd+1", "Cmd+2", "Cmd+3", "Cmd+4", "Cmd+5", "Cmd+6", "Cmd+7", "Cmd+8", "Cmd+9",
 ]);
@@ -139,15 +149,24 @@ function format(combo) {
   return parts.map((p) => sym[p] || p).join("");
 }
 
+const allowed = (id, combo) => id === "settings" || combo !== DEFAULTS.settings;
+
 function resolve(overrides = {}) {
   const out = { ...DEFAULTS };
   if (!overrides || typeof overrides !== "object") return out;
+  const chosen = new Set(),
+    taken = new Set();
   for (const d of DEFS) {
     if (!(d.id in overrides)) continue;
     try {
-      out[d.id] = normalize(overrides[d.id]);
+      const combo = normalize(overrides[d.id]);
+      if (combo && (taken.has(combo) || !allowed(d.id, combo))) continue;
+      out[d.id] = combo;
+      chosen.add(d.id);
+      taken.add(combo);
     } catch {}
   }
+  for (const d of DEFS) if (!chosen.has(d.id) && taken.has(d.default)) out[d.id] = "";
   return out;
 }
 
@@ -156,6 +175,7 @@ function set(overrides, id, rawCombo) {
   const combo = normalize(rawCombo);
   const current = resolve(overrides);
   if (combo) {
+    if (!allowed(id, combo)) throw Error(format(combo) + " is reserved for Settings.");
     const conflict = DEFS.find((d) => d.id !== id && current[d.id] === combo);
     if (conflict)
       throw Error(format(combo) + " is already used by " + conflict.label + ".");
