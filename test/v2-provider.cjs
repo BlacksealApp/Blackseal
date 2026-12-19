@@ -39,6 +39,8 @@ async function turn({ message }) {
     fs.writeFileSync(path.join(home, "Review.txt"), "Sample notes");
     tool("deliver", { title: "Review notes", summary: "Ready to inspect", files: [path.join(home, "Review.txt")] });
   }
+  if (text.startsWith("[Blackseal · time to hand off"))
+    tool("team", { action: "handoff", goal: "Finish the review", done: "Read the notes", next: "Check the last screen" });
   const reply = "Received " + text.split("\n")[0].slice(0, 60);
   stream({ type: "message_start", message: { id } });
   stream({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });

@@ -97,7 +97,7 @@ module.exports = function chats(desk) {
       }[record.provider];
       const { title, messages } = parse(rows);
       const first = messages.find((m) => m.speaker === "user")?.text || "";
-      return plainTitle(wakeText.parse(first)?.body || title || first);
+      return plainTitle(wakeText.goal(wakeText.parse(first)?.body) || title || first);
     } catch {
       return "";
     } finally {
@@ -367,7 +367,8 @@ module.exports = function chats(desk) {
     );
   }
   function freshFor(p, record, message) {
-    const next = addRecord(p, { title: plainTitle(message.wake.body), fromHandoff: message.wake.kind === "handoff" });
+    const { body, kind } = message.wake;
+    const next = addRecord(p, { title: plainTitle(wakeText.goal(body)), fromHandoff: kind === "handoff" });
     select(p, next);
     return next;
   }
@@ -419,6 +420,12 @@ module.exports = function chats(desk) {
       .join("\n\n");
     save();
     return "Handoff saved. End your turn now. Blackseal continues in a new conversation.";
+  }
+  function askHandoff(id) {
+    const p = desk.agent(id);
+    if (jobs.has(id)) throw Error(p.name + " is busy. Try again when the reply is done.");
+    if (!current(id)?.session) throw Error("Nothing to hand off yet.");
+    desk.wakes.toSelf(id, "wrapup", "The user wants to continue this work in a new conversation.", { user: true });
   }
   function owed(id) {
     return state.mail
@@ -747,7 +754,9 @@ module.exports = function chats(desk) {
     if (sessions.get(id)?.session.busy) return post(p, before, message);
     const rolled = rollOver(p, before, message);
     try {
-      return await post(p, rolled.record, rolled.message);
+      const result = await post(p, rolled.record, rolled.message);
+      if (rolled.record !== before) emit("continued", { agent: id, from: before.id, to: rolled.record.id });
+      return result;
     } catch (error) {
       if (rolled.record !== before) {
         state.chats[id] = records(id).filter((r) => r !== rolled.record);
@@ -887,6 +896,8 @@ module.exports = function chats(desk) {
     follows,
     planning,
     handoff,
+    askHandoff,
+    sizeLimit,
     list,
     open,
     start,

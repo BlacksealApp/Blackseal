@@ -8,7 +8,7 @@ import { toolbarFor } from "./toolbar.js";
 const KINDS = ["claude", "codex", "gemini"];
 const DAY_MS = 86400000;
 const RANGES = { today: ["Today", 1], week: ["Last 7 Days", 7], month: ["Last 28 Days", 28] };
-const WAKES = { task: "Tasks", result: "Results", message: "Messages", answer: "Your answers", continue: "Continued turns", remind: "Reminders" };
+const WAKES = { task: "Tasks", result: "Results", message: "Messages", answer: "Your answers", continue: "Continued turns", remind: "Reminders", handoff: "Handoffs", wrapup: "Handoff requests" };
 let trend = null,
   credit = null,
   asked = 0;

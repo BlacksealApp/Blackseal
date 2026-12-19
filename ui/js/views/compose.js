@@ -204,6 +204,17 @@ const quoteOf = (t) => {
   const { text, id } = grabbed(t);
   if (text) attach(id, [quote(text)]);
 };
+export const canContinue = (a) => a.chatty && a.status !== "working" && !!chatOf(a.id)?.t.items.length;
+export const continueItem = (a) => ({
+  icon: "arrow-right",
+  label: "Continue in New Conversation",
+  sub: a.name + " writes a handoff first",
+  run: () => continueChat(a),
+});
+async function continueChat(a) {
+  await call("askHandoff", { id: a.id });
+  toast(a.name + " is writing a handoff", { icon: "arrow-right" });
+}
 export async function startNew(id) {
   await newChat(id);
   if (ui.page !== "workspace") go("agent", id);

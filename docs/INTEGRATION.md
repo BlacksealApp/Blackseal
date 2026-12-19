@@ -10,7 +10,7 @@ Through c211e23 boot, CRUD, terminal, navigation and reconnect passed. 0ab09fe r
 
 ### December 19 UI parity handoff, Opus - H1. Read this first
 
-Opus - H1 took over ui/ from Astra - M after its usage limit. Astra keeps core/mcp-private.cjs. Europa works in Blackseal-handoff on history, tools, bridge, team, chats, desk and wakes. Do not edit those files here.
+Opus - H1 took over ui/ from Astra - M after its usage limit. Astra keeps core/mcp-private.cjs. Europa's handoff branch is merged, so those core files are open again.
 
 Dash's 14 notes on review 185b6a5 are addressed in code. Source of truth for looks is Brain Deliveries/Redesign-V2/app. Compare screens side by side before calling one done. Capture rig in /private/tmp/h1: proto.cjs and port.cjs take screen names, write out/*.png, pair.py builds one comparison image. The striped pattern in glass.cjs is a test backdrop only, never in the app.
 
@@ -21,9 +21,11 @@ Done since ce807c2:
 
 Next, in order:
 1. The sidebar button was covered by the window drag region because it came first in the page. It is now last. Only a real mouse click proves it, scripted clicks skip drag regions.
-2. Settings panes are compared and fixed: flat background, themed number boxes, search field no longer hidden, shortcut names match the screens. Notes, Activity and Usage match in layout but were only captured nearly empty. Compare them with real content, and check the missing Share button in the Notes toolbar.
+2. Settings panes are compared and fixed: flat background, themed number boxes, search field no longer hidden, shortcut names match the screens. Notes, Activity and Usage match in layout but were only captured nearly empty. Compare them with real content.
 3. The packaged review build passes with build/glass.node signed and loading. Glass inside that build has not been seen on screen.
-4. Europa's 873becd on europa/handoff-search is ready to merge. It has no interface yet for "Continue in new chat".
+4. Europa's 873becd is merged. Continue in New Conversation is in the conversation title menu and the More menu. The window follows a handoff and keeps the draft. Team settings has Start Fresh After. Activity lists handoffs, so a held one can be released.
+5. ui/css/markdown.css styles code blocks, tables, checklists and quotes everywhere. They had no styles before. Notes has a Share button. The Share menu itself has not been opened. Account limit bars in Usage have not been compared with real values.
+6. Dash wants builds in hand quickly. Run only the test for what changed, never the full suite for a small edit.
 
 The background service renames itself "Blackseal agents", so a search for Electron misses it. Check that name after every run and match its open files to your own /private/tmp/bs-v2- profile before stopping it. It now starts through Electron Helper, which keeps it out of the Dock. closeProfile closes the client first so the window cannot start a replacement on exit.
 

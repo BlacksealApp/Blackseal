@@ -105,6 +105,10 @@ module.exports = function operations(desk) {
     brief: ({ id }) =>
       brain.tool(state.brainRoot, { action: "brief", name: "Briefs/" + desk.agent(id).name }),
     notes: () => brain.load(state.brainRoot),
+    noteFile: ({ name }) => {
+      if (!brain.load(state.brainRoot).some((n) => n.name === name)) throw Error("That note is gone.");
+      return path.join(state.brainRoot, name + ".md");
+    },
     chats: ({ id }) => desk.chats.list(id),
     usage: () => desk.usage.trend(),
     openrouter: ({ force }) => desk.usage.openrouter(force === true),
@@ -161,6 +165,7 @@ module.exports = function operations(desk) {
   const live = {
     openChat: ({ id, chat }) => desk.chats.open(id, chat),
     newChat: ({ id }) => desk.chats.start(id),
+    askHandoff: ({ id }) => desk.chats.askHandoff(id),
     renameChat: ({ id, chat, title }) => desk.chats.rename(id, chat, title),
     removeChat: ({ id, chat }) => desk.chats.remove(id, chat),
     send: ({ id, chat, text, shown, images, files: attached, fast, client }) => {
@@ -398,6 +403,8 @@ module.exports = function operations(desk) {
       }
       if ("delegateSame" in x) state.delegateSame = x.delegateSame === true;
       if ("delegateUp" in x) state.delegateUp = x.delegateUp === true;
+      if (Number.isFinite(x.handoffTokens))
+        state.handoffTokens = Math.max(50000, Math.min(900000, Math.round(x.handoffTokens)));
       if (x.wakeLimits) {
         const within = (v, low, high, now) =>
           Number.isFinite(v) ? Math.max(low, Math.min(high, Math.round(v))) : now;

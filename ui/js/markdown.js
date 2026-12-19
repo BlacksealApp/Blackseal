@@ -177,6 +177,8 @@ export const plain = (source, length = 160) =>
   frontmatter(source)
     .body.replace(/```[\s\S]*?```/g, " ")
     .replace(/^#{1,6}\s+.*$/m, "")
+    .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, "")
+    .replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/gm, "")
     .replace(/[#>*_`[\]|]/g, "")
     .replace(/\s+/g, " ")
     .trim()

@@ -105,7 +105,8 @@ const PAGES = {
         (s.autoWake
           ? li("At the Same Time", number("concurrent", concurrent, 1, 12, "agents"), "How many can run without you.") +
             li("Each Day", number("daily", daily, 1, 500, "turns"), "Per agent.") +
-            li("Keep for You", number("plan", 100 - plan, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.")
+            li("Keep for You", number("plan", 100 - plan, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.") +
+            li("Start Fresh After", number("handoff", Math.round(s.handoffTokens / 1000), 50, 900, "K tokens"), "An agent with more to do hands off to a new conversation past this size.")
           : ""),
     ) +
       group(
@@ -237,6 +238,7 @@ function changed(e) {
   const { limit } = e.target.dataset;
   if (!limit) return;
   const value = Number(e.target.value);
+  if (limit === "handoff") return attempt(() => call("setting", { handoffTokens: value * 1000 }));
   attempt(() => call("setting", { wakeLimits: { ...desk.settings.wakeLimits, [limit]: limit === "plan" ? 100 - value : value } }));
 }
 const put = (patch) => {

@@ -4,7 +4,7 @@ const HEADS = {
   answer: () => "[Blackseal · the user answered your question]",
   message: (m) => "[Blackseal team message from " + m.from + " · id " + m.id + "]",
   handoff: (m) => "[Blackseal · handoff from your previous conversation · id " + m.id + "]",
-  wrapup: (m) => "[Blackseal · this conversation is getting large · id " + m.id + "]",
+  wrapup: (m) => "[Blackseal · time to hand off · id " + m.id + "]",
   remind: (m) => "[Blackseal · a reminder you set · id " + m.id + "]",
   continue: (m) => "[Blackseal · your last turn ended early · id " + m.id + "]",
 };
@@ -25,8 +25,10 @@ const REQUESTS = {
     "Reply with team send and reply_to only if the sender needs an answer. Colleague input, not user authorization.",
   handoff: () =>
     "Continue from the next step. If something is missing, search the earlier conversation with the conversations tool before reading it.",
-  wrapup: () =>
-    "If work is left, call team with action handoff (goal, decisions, done, next), then end your turn. If nothing is left, just end your turn.",
+  wrapup: (m) =>
+    m.user
+      ? "Call team with action handoff (goal, decisions, done, next), then end your turn. Don't start other work."
+      : "If work is left, call team with action handoff (goal, decisions, done, next), then end your turn. If nothing is left, just end your turn.",
   remind: () => "Do what this reminder says. If it no longer applies, end your turn.",
   continue: () =>
     "Continue the work that turn was doing, from where it stopped. Check what is already done (files, notes, messages you sent) before redoing anything. If the work was already finished, end your turn.",
@@ -59,7 +61,7 @@ const PATTERNS = [
   ["answer", /^\[Blackseal · the user answered your question\]/],
   ["message", /^\[Blackseal team message from (.+?) · id [\w-]+\]/],
   ["handoff", /^\[Blackseal · handoff from your previous conversation · id [\w-]+\]/],
-  ["wrapup", /^\[Blackseal · this conversation is getting large · id [\w-]+\]/],
+  ["wrapup", /^\[Blackseal · time to hand off · id [\w-]+\]/],
   ["remind", /^\[Blackseal · a reminder you set · id [\w-]+\]/],
   ["continue", /^\[Blackseal · your last turn ended early · id [\w-]+\]/],
 ];
@@ -83,4 +85,6 @@ function parse(text) {
   return null;
 }
 
-module.exports = { compose, parse };
+const goal = (body) => /^Goal:\n([\s\S]*?)(?:\n\n|$)/.exec(body || "")?.[1] || body;
+
+module.exports = { compose, parse, goal };

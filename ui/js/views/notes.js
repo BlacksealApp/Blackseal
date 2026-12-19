@@ -284,7 +284,7 @@ function map() {
     light(q ? new Set(all.map((p) => p.name).filter((n) => n.toLowerCase().includes(q))) : null);
   });
 }
-toolbarFor("notes", () => `<div class="capsule glass"><button class="ib" data-act="noteMap" data-tip="Vault Map" aria-label="Vault Map">${icon("network")}</button><button class="ib" data-act="newNote" data-tip="New Note" aria-label="New Note"${hint("newNote")}>${icon("square-pen")}</button></div>`);
+toolbarFor("notes", () => `<div class="capsule glass"><button class="ib" data-act="noteMap" data-tip="Vault Map" aria-label="Vault Map">${icon("network")}</button><button class="ib" data-act="newNote" data-tip="New Note" aria-label="New Note"${hint("newNote")}>${icon("square-pen")}</button>${chosen() ? `<button class="ib" data-act="shareNote" data-tip="Share" aria-label="Share">${icon("share")}</button>` : ""}</div>`);
 const useFolder = async (folder) => {
   Object.assign(ui.notes, { folder, tag: null, search: "" });
   await select(listed()[0]?.name || null);
@@ -294,6 +294,11 @@ act({
   newNote,
   "key:newNote": newNote,
   noteMap: map,
+  shareNote: async () => {
+    await finishEditing();
+    draw();
+    await call("shareNote", { name: chosen().name });
+  },
   openNote: (t) => openNamed(t.dataset.name),
   openNoteNamed: (t) => openNamed(t.dataset.name),
   noteSearch: (t) => {

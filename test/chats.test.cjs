@@ -174,10 +174,34 @@ test("a handoff continues in a new conversation that carries the brief and owed 
   assert.equal(chats.length, 2);
   assert.notEqual(chats.find((c) => c.current).id, first);
   assert.equal(starts(home).length, 2);
+  assert.equal(chats.find((c) => c.current).title, "Ship search");
   const got = fakeLog(home).filter((l) => l.got).at(-1).got;
   assert.match(got, /^\[Blackseal · handoff from your previous conversation/);
   for (const part of ["Ship search", "Parser", "Write tests", "reply_to task-1", "Earlier conversation id: "])
     assert.ok(got.includes(part), part);
+});
+
+test("the user can ask an idle agent to continue in a new conversation", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t);
+  await assert.rejects(async () => ops.run("askHandoff", { id }), /Nothing to hand off/);
+  const first = (await ops.run("send", { id, text: "one slow" })).chat;
+  await assert.rejects(async () => ops.run("askHandoff", { id }), /is busy/);
+  await until(() => finished(events));
+  desk.wakes.setAutomatic(false);
+  const { claimed } = desk.wakes;
+  t.mock.method(desk.wakes, "claimed", (...args) => {
+    claimed(...args);
+    if (!desk.chats.sessions.get(id).record.fromHandoff)
+      desk.chats.handoff(id, { goal: "Ship search", next: "Write tests" });
+  });
+  await ops.run("askHandoff", { id });
+  await until(() => events.some((e) => e.event === "continued"));
+  const moved = events.find((e) => e.event === "continued").value;
+  assert.equal(moved.from, first);
+  assert.equal(desk.chats.list(id).find((c) => c.current).id, moved.to);
+  await until(() => finished(events, 3));
+  assert.match(fakeLog(home).filter((l) => l.got).at(-1).got, /Ship search/);
+  assert.ok(desk.state.mail.every((m) => !m.held));
 });
 
 test("a conversation started by a handoff cannot hand off before doing any work", async (t) => {
@@ -202,7 +226,7 @@ test("a large automatic conversation is asked for a handoff once, and never one 
   const wake = { id: "w1", user: false, kind: "message", label: "Message", from: null, body: "Next job" };
   desk.state.mail.unshift({ id: "w1", kind: "message", toId: id, body: "Next job" });
   await desk.chats.send(id, { text: "Next job", wake });
-  await until(() => fakeLog(home).some((l) => l.got?.startsWith("[Blackseal · this conversation is getting large")));
+  await until(() => fakeLog(home).some((l) => l.got?.startsWith("[Blackseal · time to hand off")));
   await until(() => desk.chats.transcriptOf(id)?.busy === false);
   assert.equal(desk.state.mail.filter((m) => m.kind === "wrapup").length, 1);
   assert.equal(desk.chats.list(id).length, 1);

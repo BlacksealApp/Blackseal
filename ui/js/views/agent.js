@@ -6,7 +6,7 @@ import { ago, baseName } from "../format.js";
 import { hint, kbd } from "../keys.js";
 import { confirm, menu, sheet, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, ui } from "../store.js";
-import { composer, effortName, showDraft } from "./compose.js";
+import { canContinue, composer, continueItem, effortName, showDraft } from "./compose.js";
 import { mountTerminal } from "./terminal.js";
 import { viewOf } from "./toolbar.js";
 
@@ -110,6 +110,7 @@ async function history(t) {
     "-",
     { icon: "square-pen", label: "New Conversation", kbd: kbd("newChat"), run: () => run("newChat", { dataset: { id: a.id } }) },
     { icon: "notebook", label: "New Conversation from " + a.name + "’s Brief", run: () => fromBrief(a.id) },
+    open && !open.readOnly && canContinue(a) && continueItem(a),
     open && list.length > 1 && "-",
     open && { icon: "pencil", label: "Rename Conversation…", run: () => renameChat(a.id, open) },
     open && { icon: "trash-2", label: "Remove Conversation…", danger: true, run: () => removeChat(a.id, open) },

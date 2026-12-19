@@ -209,6 +209,8 @@ const local = {
     if (!filePaths.length) throw Error("That file was moved or deleted.");
     new ShareMenu({ filePaths }).popup({ window: win });
   },
+  shareNote: async ({ name }) =>
+    new ShareMenu({ filePaths: [await client.call("noteFile", { name })] }).popup({ window: win }),
   openPreviewFile: x => openFile("previewFile", x),
   revealFolder: async ({ path: dir }) => {
     if (typeof dir !== "string" || !fs.statSync(dir).isDirectory()) throw Error("That folder is gone.");

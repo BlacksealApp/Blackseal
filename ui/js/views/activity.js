@@ -7,7 +7,8 @@ import { menu, toast } from "../overlay.js";
 import { agent, agents, call, desk, ui } from "../store.js";
 
 const ROWS = 120;
-const KINDS = { remind: "scheduled a reminder for", continue: "scheduled a retry for", task: "assigned", result: "sent a result to", message: "messaged", answer: "answered" };
+const KINDS = { remind: "scheduled a reminder for", continue: "scheduled a retry for", task: "assigned", result: "sent a result to", message: "messaged", answer: "answered", handoff: "continued in a new conversation", wrapup: "was asked to hand off" };
+const SELF = new Set(["handoff", "wrapup"]);
 const CHIPS = { waiting: "Waiting", working: "Working", done: "Done", moved: "Moved" };
 
 function build() {
@@ -19,13 +20,18 @@ function build() {
     if (m.kind === "result" && used.has(m.id)) return [];
     const result = m.kind === "task" ? results.get(m.id) : null;
     if (result) used.add(result.id);
-    const tracked = ["task", "remind", "continue"].includes(m.kind);
+    const tracked = ["task", "remind", "continue", "handoff", "wrapup"].includes(m.kind);
     const state = m.held ? "waiting" : !tracked || result ? "done" : m.reassigned ? "moved" :
       !m.agentRead ? "waiting" : agent(m.toId)?.status === "working" ? "working" : "done";
     return [{ m, result, state }];
   });
 }
 const who = (m) => (m.user ? "You" : agent(m.fromId)?.name || m.from);
+const heading = (m) => (m.kind === "handoff" && /^Goal:\n(.*)/.exec(m.body)?.[1]) || m.body;
+const line = (m, to) => {
+  const name = to?.name || m.toName || "an agent";
+  return SELF.has(m.kind) ? name + " " + KINDS[m.kind] : who(m) + " " + KINDS[m.kind] + " " + name;
+};
 function detail({ m, result, state }) {
   const to = agent(m.toId);
   const held = state === "waiting" && m.held;
@@ -40,8 +46,8 @@ function item(entry) {
     from = agent(m.fromId),
     to = agent(m.toId);
   return `<div class="act-item${open ? " open" : ""}" data-key="${esc(m.id)}"><button class="li link act-row" data-act="openActivity" data-id="${esc(m.id)}" aria-expanded="${open}">
-    <span class="avatar-stack">${from && !m.user ? avatar(from, "avatar--sm", { still: true }) : ""}${avatar(to, "avatar--sm", { still: true })}</span>
-    <span class="label"><b>${esc(plain(m.body, 110))}</b><small>${esc(who(m))} ${KINDS[m.kind]} ${esc(to?.name || m.toName || "an agent")}</small></span>
+    <span class="avatar-stack">${from && !m.user && from !== to ? avatar(from, "avatar--sm", { still: true }) : ""}${avatar(to, "avatar--sm", { still: true })}</span>
+    <span class="label"><b>${esc(plain(heading(m), 110))}</b><small>${esc(line(m, to))}</small></span>
     <span class="value"><span class="chip${state === "working" ? " chip--accent" : ""}">${state === "done" ? icon("check") : ""}${CHIPS[state]}</span><time>${ago(m.at)}</time>${icon("chevron-right", "act-chev")}</span></button>${open ? detail(entry) : ""}</div>`;
 }
 page("activity", {

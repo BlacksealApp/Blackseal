@@ -7,7 +7,7 @@ import { capital } from "../format.js";
 import { kbd } from "../keys.js";
 import { at, attempt, complain, confirm, menu, sheet, toast } from "../overlay.js";
 import { ENGINE, PROVIDERS, agent, agents, call, desk, questions, remember, ui } from "../store.js";
-import { effortName, levelsOf, startNew } from "./compose.js";
+import { canContinue, continueItem, effortName, levelsOf, startNew } from "./compose.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
 
 export const RULES = [
@@ -236,6 +236,7 @@ const contextMenu = (a, more) => {
     { icon: "layout-grid", label: open ? "Close in Workspace" : "Open in Workspace", run: () => (open ? closePanel(a.id) : openBeside(a.id)) },
     "-",
     a.chatty && { icon: "square-pen", label: "New Conversation", kbd: kbd("newChat"), run: () => startNew(a.id) },
+    canContinue(a) && !chatOf(a.id).chat.readOnly && continueItem(a),
     more && a.chatty && { icon: "clock", label: "Conversation History…", kbd: kbd("chats"), run: () => run("key:chats") },
     more && chatOf(a.id) && { icon: "trash-2", label: "Remove Conversation…", danger: true, run: () => run("removeConversation", { dataset: { id: a.id } }) },
     "-",

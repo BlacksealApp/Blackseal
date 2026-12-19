@@ -107,6 +107,17 @@ on("draft", ({ agent: id, chat, text, client }) => {
   if (key === draftKey(id)) emit("fields", id);
 });
 
+on("continued", ({ agent: id, from, to }) => {
+  const draft = ui.drafts[draftKey(id, from)];
+  if (chatOf(id)?.chat.id !== from) return;
+  if (draft) {
+    ui.drafts[draftKey(id, to)] = draft;
+    delete ui.drafts[draftKey(id, from)];
+    rememberDrafts();
+  }
+  attempt(() => openChat(id, to));
+});
+
 const quoted = (text) => text.split("\n").map((l) => "> " + l).join("\n");
 export function compose({ text, chips }) {
   const quotes = chips.filter((c) => c.kind === "quote").map((c) => quoted(c.text)),
