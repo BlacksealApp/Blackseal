@@ -91,7 +91,7 @@ function previews(emit) {
         const full = path.join(dir, e.name);
         if (e.name.startsWith(".") || SKIPPED.test(full.slice(cwd.length))) continue;
         if (e.isDirectory()) walk(full, depth + 1);
-        else if (SHOWN.test(e.name))
+        else if (e.isFile() && SHOWN.test(e.name))
           try {
             recent.set(full, fs.statSync(full).mtimeMs);
           } catch {}
@@ -100,13 +100,18 @@ function previews(emit) {
   }
   function watch(id, cwd) {
     close(id);
+    cwd = fs.realpathSync(cwd);
     const recent = new Map();
     let timer = null,
       watcher = null;
     const push = () => {
-      const top = [...recent].sort((a, b) => b[1] - a[1]).slice(0, RECENT);
+      if (open.get(id) !== entry) return;
+      const top = [...recent].sort((a, b) => b[1] - a[1]);
       recent.clear();
-      for (const [file, at] of top) if (fs.existsSync(file)) recent.set(file, at);
+      for (const [file, at] of top) {
+        if (resolve(id, file)) recent.set(file, at);
+        if (recent.size === RECENT) break;
+      }
       emit("preview", {
         agent: id,
         cwd,
@@ -115,23 +120,25 @@ function previews(emit) {
     };
     try {
       watcher = fs.watch(cwd, { recursive: true }, (_, name) => {
-        if (!name || !SHOWN.test(name) || SKIPPED.test("/" + name)) return;
+        if (open.get(id) !== entry || !name || !SHOWN.test(name) || SKIPPED.test("/" + name)) return;
         recent.set(path.join(cwd, name), Date.now());
         clearTimeout(timer);
         timer = setTimeout(push, SETTLE_MS);
       });
       watcher.on("error", () => {});
     } catch {}
-    open.set(id, {
+    const entry = {
       cwd,
       close() {
         clearTimeout(timer);
         watcher?.close();
       },
-    });
+    };
+    open.set(id, entry);
     setImmediate(() => {
+      if (open.get(id) !== entry) return;
       seed(cwd, recent);
-      if (open.has(id)) push();
+      push();
     });
     return { cwd };
   }
@@ -139,9 +146,9 @@ function previews(emit) {
     const w = open.get(id);
     if (!w || typeof file !== "string" || !SHOWN.test(file)) return null;
     try {
-      const root = fs.realpathSync(w.cwd),
-        real = fs.realpathSync(path.resolve(w.cwd, file));
-      return real.startsWith(root + path.sep) ? real : null;
+      const full = path.resolve(w.cwd, file), name = path.relative(w.cwd, full);
+      if (!name || name.split(path.sep).some(part => part.startsWith(".")) || SKIPPED.test(name) || isSecret(full)) return null;
+      return fs.realpathSync(full) === full && fs.statSync(full).isFile() ? full : null;
     } catch {
       return null;
     }

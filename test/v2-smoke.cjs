@@ -108,6 +108,7 @@ async function exercise() {
     return;
   }
   await click(".sidebar [data-act=newAgent]");
+  await until('document.querySelector(".na .list + .list")');
   await shot("form");
   assert.ok(await js('document.querySelector(".na .list + .list").offsetTop > document.querySelector(".na .list").offsetTop + document.querySelector(".na .list").offsetHeight'));
   const select = label => js('[...document.querySelectorAll(".menu:not(.out) .t")].find(t => t.textContent === ' + JSON.stringify(label) + ').click()');

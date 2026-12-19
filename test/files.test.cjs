@@ -91,3 +91,38 @@ test("opensDirectly is true for documents and media, false for code and unknown 
   for (const f of ["a.PNG", "b.pdf", "c.md", "d.xlsx", "e.mov", "f.usdz"]) assert.equal(files.opensDirectly(f), true, f);
   for (const f of ["a.js", "b.sh", "c.app", "d.command", "e.html", "noext", "f.png.exe"]) assert.equal(files.opensDirectly(f), false, f);
 });
+
+test("only the latest preview watch publishes, including same-turn replacement and repeated close", async t => {
+  const root = folder(t), events = [], view = files.previews(e => events.push(e));
+  t.after(view.closeAll);
+  for (const name of ["first", "second"]) {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir);
+    view.watch("a", dir);
+  }
+  await new Promise(setImmediate);
+  assert.equal(events.length, 1);
+  view.watch("a", root);
+  view.close("a");
+  view.close("a");
+  await new Promise(setImmediate);
+  assert.equal(events.length, 1);
+});
+
+test("preview listing and resolution exclude directories, hidden paths and redirects", async t => {
+  const root = folder(t), events = [], view = files.previews((_, e) => events.push(e));
+  t.after(view.closeAll);
+  const file = path.join(root, "image.png");
+  fs.writeFileSync(file, "image");
+  fs.writeFileSync(path.join(root, ".hidden.png"), "");
+  fs.symlinkSync(file, path.join(root, "alias.png"));
+  fs.mkdirSync(path.join(root, "dir.png"));
+  view.watch("a", root);
+  await new Promise(setImmediate);
+  assert.deepEqual(events[0].items.map(f => f.path), [file]);
+  assert.equal(view.resolve("a", file), file);
+  for (const name of ["dir.png", ".hidden.png", "alias.png"]) assert.equal(view.resolve("a", name), null);
+  fs.renameSync(root, root + "-old");
+  fs.symlinkSync(root + "-old", root);
+  assert.equal(view.resolve("a", file), null);
+});
