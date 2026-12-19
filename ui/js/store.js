@@ -91,10 +91,13 @@ function takeState(patch) {
   views = null;
 }
 function takeMail({ set, drop }) {
-  const byId = new Map(desk.mail.map((m) => [m.id, m]));
-  for (const m of set) byId.set(m.id, m);
-  for (const id of drop) byId.delete(id);
-  desk.mail = [...byId.values()].sort((a, b) => b.at - a.at);
+  const changed = new Map(set.map(m => [m.id, m]));
+  const removed = new Set(drop), kept = [];
+  for (const m of desk.mail) {
+    if (!removed.has(m.id)) kept.push(changed.get(m.id) || m);
+    changed.delete(m.id);
+  }
+  desk.mail = [...changed.values(), ...kept];
 }
 function keepValidPlaces() {
   const known = new Set(desk.agents.map((a) => a.id));

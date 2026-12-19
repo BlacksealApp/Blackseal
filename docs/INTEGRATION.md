@@ -11,7 +11,7 @@ Through c211e23 boot, CRUD, terminal, navigation and reconnect passed. 0ab09fe r
 December 19 checkpoint. 2e591f1 completed the pending changes after dd5183d. test/v2-smoke.cjs and test/v2-workflows.cjs passed --workflows --demo including close-to-hide during a reply, unsent draft reload, saved sound preference and earlier chat replay after daemon restart. Five local captures, no live provider. main at 8de76eb is an ancestor. Leave unrelated recovery edits and uploads there alone.
 
 1. F09 scripted checks passed after 2e591f1. test/v2-workflows.cjs and test/v2-provider.cjs observed one disconnect/reconnect and two distinct acknowledgments for two simultaneous preload sends to one PID. test/chats.test.cjs and test/fakes.cjs verify Gemini rollover lookup via desk.tools and old transcript after desk restart. npm test passed 241/241. Packaging test committed in 0a12edb.
-2. F03/F04/F07/F11. Endpoint editor and worktree review passed. Next compare state patches with fresh snapshots, then test restart during scheduled dispatch. Cover the remaining screen and native paths below. Fix observed failures with regressions. Run npm test. Demonstrate workflows and send Dash an isolated build and short checklist by mailbox when hands-on testing is needed.
+2. F03/F04/F07/F11. Endpoint editor and worktree review passed. Next test restart during scheduled dispatch. Cover the remaining screen and native paths below. Fix observed failures with regressions. Run npm test. Demonstrate workflows and send Dash an isolated build and short checklist by mailbox when hands-on testing is needed.
 3. Reconcile Halley’s 118 IDs once, then apply the migration gates below. Keep permanent IDs and core/main.cjs and ui/index.html paths. No separate search system or prototype rewrite.
 
 Continue in order without another assignment. Keep local commits reviewable for GitHub. Give Dash a concise fresh-chat prompt after reliability checks or sooner if context is tight. A reset ping is unconfirmed.
@@ -45,6 +45,8 @@ Update these rows in place. For each screen record observed behavior, actual bac
 ## Correctness and audit
 
 Start with observable workflows. For each confirmed bug retain a minimal regression case and generalize it into a property where possible. Record seeds and minimized counterexamples. Use generated action sequences, deterministic scheduling, injected failures or exhaustive small models as appropriate. Add fast-check only if useful. Distinguish proof, bounded verification, sampled tests and untested assumptions.
+
+After 191e8eb, test/patches.test.cjs reproduced two equal-time insertions across publications reversing inbox order, and idle → working pulse → idle leaving a stuck activity label. ui/js/store.js preserves daemon insertion order for prepends, edits and drops. core/desk.cjs invalidates the live baseline on a pulse and reuses published presence. Exhaustive within 64 three-step mail sequences × 4 publication boundaries, plus one controlled pulse schedule. A Node 26 microbenchmark of 3,000 single-row edits in 300 messages took 42 ms before and 23 ms after, median of 11 alternating runs after warmup. This measures the reducer alone.
 
 Bounded checks in test/startup.test.cjs enumerate 18 three-event schedules and 24 permutations for each of four recipients. The failing startup case reduces to a connection snapshot followed by a stale hello. test/ops.test.cjs covers 24 combinations of endpoint, effort and update order with a fake Claude harness. These checks use no random seeds and make no claim about unbounded schedules.
 

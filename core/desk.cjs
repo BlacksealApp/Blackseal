@@ -117,8 +117,8 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
     return { status: "idle", activity: "", since };
   }
 
-  const pulses = new Map(),
-    shown = new Map();
+  const pulses = new Map();
+  let shown = {};
   function pulse(id) {
     if (pulses.has(id)) return;
     pulses.set(
@@ -127,10 +127,10 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
         pulses.delete(id);
         const p = agents.find(state, id);
         if (!p) return;
-        const now = presence(p),
-          text = JSON.stringify(now);
-        if (shown.get(id) === text) return;
-        shown.set(id, text);
+        const now = presence(p);
+        if (JSON.stringify(shown[id]) === JSON.stringify(now)) return;
+        shown[id] = now;
+        sentViews.delete("live");
         emit("live", { agent: id, ...now });
       }, PULSE_MS),
     );
@@ -288,7 +288,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
     stayAwake();
     const patch = changedViews(views()),
       mail = changedMail();
-    for (const p of state.panes) shown.set(p.id, JSON.stringify(presence(p)));
+    if (patch.live) shown = { ...patch.live };
     if (Object.keys(patch).length) emit("state", patch);
     if (mail) emit("mail", mail);
   }
