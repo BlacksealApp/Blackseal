@@ -60,7 +60,7 @@ function saveCache(list) {
   }
 }
 
-function refreshAntigravity() {
+function refreshAntigravity(changed) {
   const exe = findAgy();
   if (!exe || Date.now() - agyAt < 10 * 60e3) return;
   agyAt = Date.now();
@@ -74,10 +74,11 @@ function refreshAntigravity() {
     if (!list.length) return (agyAt = 0);
     agyModels = withLevels(list);
     saveCache(list);
+    changed?.();
   });
 }
-function models() {
-  refreshAntigravity();
+function models(changed) {
+  refreshAntigravity(changed);
   const codex = (
     load(
       path.join(

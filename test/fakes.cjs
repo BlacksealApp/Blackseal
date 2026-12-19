@@ -140,3 +140,12 @@ function makeDesk(t, prepare, { answer = async () => true } = {}) {
 }
 
 module.exports = { fakeHome, fakeAgy, fakeClaude, fakeLog, until, makeDesk, install };
+
+module.exports.modelFixtures = (home) => {
+  const dir = path.join(home, ".codex");
+  fs.mkdirSync(dir);
+  const models = ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra"].map(slug => ({ slug, visibility: "list" }));
+  fs.writeFileSync(path.join(dir, "models_cache.json"), JSON.stringify({ models }));
+  install(home, "codex", "#!/bin/sh\nexit 1\n");
+  install(home, "agy", "#!/bin/sh\n[ \"$1\" = models ] || exit 1\nprintf 'gemini-4-neon-low\\tNeon Low\\ngemini-4-neon-high\\tNeon High\\n'\n");
+};

@@ -14,7 +14,7 @@ Object.assign(process.env, {
 });
 app.setPath("sessionData", data);
 install(home, "claude", fs.readFileSync(path.join(__dirname, "v2-provider.cjs"), "utf8"));
-for (const name of ["agy", "codex"]) install(home, name, "#!/bin/sh\nexit 1\n");
+require("./fakes.cjs").modelFixtures(home);
 const vault = new Map();
 safeStorage.isEncryptionAvailable = () => true;
 safeStorage.encryptString = value => {
@@ -62,8 +62,10 @@ app.whenReady().then(async () => {
   }
   await until('getComputedStyle(document.body, "::after").content.includes("REVIEW")');
   await until('document.querySelector(".row--agent")?.innerText.includes("Lumen")');
-  const { agents, workspace } = await js('desk.action("snapshot")');
+  const { agents, workspace, models } = await js('desk.action("snapshot")');
   assert.equal(agents.length, 1);
+  assert.equal(models.codex.length, 4);
+  assert.equal(models.antigravity.length, 2);
   assert.ok(workspace.organization.startsWith(home + "/"));
   await assert.rejects(js('desk.action("checkForUpdates")'), /Unavailable/);
   await js('document.querySelector(".row--agent").click()');

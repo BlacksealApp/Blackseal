@@ -212,7 +212,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
         home: env.home,
         fresh: store.fresh && !state.panes.length,
       },
-      models: models(),
+      models: models(sync),
       tools: {
         installed: {
           claude: has("claude"),
