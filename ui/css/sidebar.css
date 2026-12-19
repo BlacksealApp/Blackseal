@@ -17,7 +17,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
-  margin: 8px 0 4px;
+  margin: 8px 0 5px;
 }
 
 .arc-fav {
@@ -92,9 +92,11 @@
 }
 
 .arc-activity {
-  margin-bottom: 8px;
+  min-height: 34px;
+  margin-bottom: 5px;
   border-radius: 9px;
 }
+.arc-activity + .side-section { margin-top: 9px; }
 
 .arc-live {
   margin-left: auto;
