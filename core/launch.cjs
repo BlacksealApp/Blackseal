@@ -2,7 +2,7 @@ const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto"),
   { spawn } = require("node:child_process");
-const { launch: providerLaunch, inline } = require("./providers.cjs"),
+const { launch: providerLaunch, inline, valid } = require("./providers.cjs"),
   agents = require("./agents.cjs"),
   naming = require("./names.cjs"),
   updater = require("./updater.cjs"),
@@ -292,14 +292,20 @@ module.exports = function launcher(desk) {
     writeAtomic(file, JSON.stringify(conf, null, 2) + "\n");
   }
 
-  function enabledServers(p) {
-    return state.servers
-      .filter((s) => p.enabled.includes(s.name))
-      .map((s) =>
-        s.source
-          ? s
-          : { ...s, config: JSON.parse(desk.secrets.open(s.sealed, "the saved details for " + s.name)) },
-      );
+  async function enabledServers(p, resources, cwd) {
+    const servers = [];
+    for (const s of state.servers) {
+      if (!p.enabled.includes(s.name)) continue;
+      if (s.source) servers.push(s);
+      else {
+        const config = valid(JSON.parse(desk.secrets.open(s.sealed, "the saved details for " + s.name)));
+        const privateConfig = config.env || config.headers || config.http_headers || config.args?.length || config.url?.includes("?");
+        servers.push({ ...s, config: privateConfig
+          ? await require("./mcp-private.cjs").protect(config, desk.temp, resources, cwd, env.agent())
+          : config });
+      }
+    }
+    return servers;
   }
   function statusLine() {
     const own =
@@ -335,7 +341,13 @@ module.exports = function launcher(desk) {
       ticket = path.join(desk.temp, name + ".ticket");
     const tools = p.provider === "antigravity" ? await antigravityTools() : null;
     const run = { exe, key, cfg, ticket, cwd, agentFile: null };
+    const resources = new Set();
     run.cleanup = () => {
+      for (const server of resources) {
+        server.close();
+        server.closeAllConnections?.();
+      }
+      resources.clear();
       fs.rmSync(ticket, { force: true });
       if (run.agentFile && agentFiles.get(run.agentFile) === run) {
         agentFiles.delete(run.agentFile);
@@ -351,7 +363,7 @@ module.exports = function launcher(desk) {
       };
       const started = providerLaunch(
         p.provider,
-        enabledServers(p),
+        await enabledServers(p, resources, cwd),
         p.enabled,
         bridge,
         p.model,

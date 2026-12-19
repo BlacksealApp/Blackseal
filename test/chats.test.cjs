@@ -153,3 +153,10 @@ test("a message from the user never rolls the conversation over", async (t) => {
   assert.equal(again.chat, first);
   assert.equal(desk.chats.list(id).length, 1);
 });
+
+test("a synchronous provider launch failure releases the ticket", async t => {
+  const {desk,id,ops}=await setup(t);
+  t.mock.method(require("../core/chat.cjs"),"open",()=>{ throw Error("fixture open failure"); });
+  await assert.rejects(ops.run("send",{id,text:"try"}),/fixture open failure/);
+  assert.deepEqual(fs.readdirSync(desk.temp).filter(name=>name.endsWith(".ticket")),[]);
+});

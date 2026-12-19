@@ -128,22 +128,6 @@ function launch(
     if (effort) args.push("--effort", effort);
     return { args, env, mcp };
   }
-  if (provider === "gemini") {
-    const mcpServers = {};
-    for (const [name, c] of Object.entries(selected))
-      mcpServers[name] = c.url
-        ? { httpUrl: c.url, headers: c.headers || c.http_headers }
-        : { command: c.command, args: c.args || [], env: c.env || {} };
-    const file = configFile.replace(/\.json$/, "") + ".gemini.json";
-    fs.writeFileSync(
-      file,
-      JSON.stringify({ mcpServers, context: { loadMemoryFromIncludeDirectories: true } }),
-      { mode: 0o600 },
-    );
-    env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = file;
-    if (model) args.push("--model", model);
-    return { args, env };
-  }
   if (effort) {
     if (provider === "claude") args.push("--effort", effort);
     else args.push("-c", "model_reasoning_effort=" + JSON.stringify(effort));

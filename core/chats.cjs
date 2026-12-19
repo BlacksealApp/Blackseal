@@ -387,29 +387,34 @@ module.exports = function chats(desk) {
     const run = await desk.launch.prepare(p, record.cwd);
     const c = { run, record, launchKey: launchKey(p, fast), key: run.key, cwd: record.cwd, env: run.env, sent: [] };
     const log = p.provider === "antigravity" ? recorder(record) : null;
-    c.session = chat.open({
-      provider: p.provider,
-      exe: run.exe,
-      args: run.args,
-      cwd: record.cwd,
-      env: run.env,
-      session: record.session,
-      title: desk.launch.title(p, first),
-      model: desk.launch.effectiveModel(p),
-      effort: p.effort,
-      fast,
-      notify: (kind, value) => {
-        if (sessions.get(p.id) === c) heard(p, c, log, kind, value);
-      },
-      exit() {
-        if (sessions.get(p.id) !== c) return;
-        sessions.delete(p.id);
-        clearTimeout(c.idle);
-        run.cleanup();
-        if (jobs.get(p.id)?.session === c) jobs.delete(p.id);
-        sync();
-      },
-    });
+    try {
+      c.session = chat.open({
+        provider: p.provider,
+        exe: run.exe,
+        args: run.args,
+        cwd: record.cwd,
+        env: run.env,
+        session: record.session,
+        title: desk.launch.title(p, first),
+        model: desk.launch.effectiveModel(p),
+        effort: p.effort,
+        fast,
+        notify: (kind, value) => {
+          if (sessions.get(p.id) === c) heard(p, c, log, kind, value);
+        },
+        exit() {
+          if (sessions.get(p.id) !== c) return;
+          sessions.delete(p.id);
+          clearTimeout(c.idle);
+          run.cleanup();
+          if (jobs.get(p.id)?.session === c) jobs.delete(p.id);
+          sync();
+        },
+      });
+    } catch (error) {
+      run.cleanup();
+      throw error;
+    }
     c.log = log;
     Object.defineProperty(c, "conversation", { get: () => record.session });
     sessions.set(p.id, c);
