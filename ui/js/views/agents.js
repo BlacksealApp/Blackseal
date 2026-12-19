@@ -1,5 +1,6 @@
 import { $, esc, icon, paint } from "../dom.js";
-import { act, go } from "../app.js";
+import { act, go, run } from "../app.js";
+import { chatOf } from "../chats.js";
 import { SIGILS, SWATCHES, avatar, colorOf, sigilOf } from "../avatar.js";
 import { isHex, openColorPicker } from "../color.js";
 import { capital } from "../format.js";
@@ -228,13 +229,16 @@ export function closePanel(id) {
   go(ui.panels.length ? "workspace" : "home");
   if (agent(id)?.status === "working") toast(agent(id).name + " keeps working", { icon: "moon", undo: () => openBeside(id) });
 }
-const contextMenu = (a) => {
+const contextMenu = (a, more) => {
   const open = ui.panels.includes(a.id);
   return [
     { icon: "maximize-2", label: "Open", run: () => go("agent", a.id) },
     { icon: "layout-grid", label: open ? "Close in Workspace" : "Open in Workspace", run: () => (open ? closePanel(a.id) : openBeside(a.id)) },
     "-",
     a.chatty && { icon: "square-pen", label: "New Conversation", kbd: kbd("newChat"), run: () => startNew(a.id) },
+    more && a.chatty && { icon: "clock", label: "Conversation History…", kbd: kbd("chats"), run: () => run("key:chats") },
+    more && chatOf(a.id) && { icon: "trash-2", label: "Remove Conversation…", danger: true, run: () => run("removeConversation", { dataset: { id: a.id } }) },
+    "-",
     a.chatty && { icon: "arrow-up-right", label: "Assign a Task…", run: () => assignTask(a) },
     a.chatty && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => allowControl(a.id) },
     "-",
@@ -254,7 +258,7 @@ function moreMenu(t, align) {
     asked = questions(a.id);
   menu(t, [
     ...(asked.length ? [{ icon: "circle-help", label: `Answer ${a.name}’s Question`, run: () => ((ui.mail.selected = asked[0].id), go("inbox")) }, "-"] : []),
-    ...contextMenu(a).slice(1),
+    ...contextMenu(a, true).slice(1),
   ], align);
 }
 act({

@@ -58,6 +58,8 @@ export const fileCard = (m) => {
 };
 act({
   openFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n) }),
+  lookFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n), look: true }),
+  shareMail: (t) => call("shareMailFiles", { id: t.dataset.id, count: Number(t.dataset.n) }),
   revealFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n), reveal: true }),
 });
 let gallery;
@@ -79,7 +81,7 @@ act({
       throw error;
     }
   },
-  revealPreview: t => call("openPreviewFile", { id: t.dataset.id, path: t.dataset.path, reveal: true }),
+  lookPreview: (t) => call("openPreviewFile", { id: t.dataset.id, path: t.dataset.path, look: true }),
 });
 on("change", () => {
   if (gallery && (!desk.connected || !agent(gallery.id))) gallery.panel.close();
@@ -89,7 +91,7 @@ on("preview", ({ agent: id, items }) => {
   if (!gallery || gallery.id !== id) return;
   const grid = $(".preview-gallery", gallery.panel);
   grid.innerHTML = items.map(({ path, name, at }) =>
-    `<button class="pg-item" data-act="revealPreview" data-id="${esc(id)}" data-path="${esc(path)}" title="Show in Finder"><span class="pg-thumb" data-thumb data-agent="${esc(id)}" data-path="${esc(path)}">${esc(extension(name))}</span><b>${esc(name)}</b><small>${ago(at)} · Show in Finder</small></button>`
+    `<button class="pg-item" data-act="lookPreview" data-id="${esc(id)}" data-path="${esc(path)}" title="Quick Look"><span class="pg-thumb" data-thumb data-agent="${esc(id)}" data-path="${esc(path)}">${esc(extension(name))}</span><b>${esc(name)}</b><small>${ago(at)}</small></button>`
   ).join("") || "No recent previews in this folder.";
 });
 export const nameOf = (file) => baseName(file);

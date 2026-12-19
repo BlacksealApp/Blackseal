@@ -55,7 +55,7 @@ function list(items, chosen) {
 }
 const openThread = (m) => (agent(m.fromId) ? `<button class="btn btn--pill" data-agent="${m.fromId}">Open Conversation</button>` : "");
 const foot = (m) =>
-  `<div class="rd-foot"><button class="btn btn--plain" data-act="copyMail" data-id="${esc(m.id)}">Copy Text</button>${m.archived ? `<button class="btn btn--plain" data-act="restoreMail" data-id="${esc(m.id)}">Restore</button><button class="btn btn--plain btn--danger" data-act="deleteMail" data-id="${esc(m.id)}">Delete…</button>` : `<button class="btn btn--plain" data-act="archiveMail" data-id="${esc(m.id)}">Archive</button>`}</div>`;
+  `<div class="rd-foot"><button class="btn btn--plain" data-act="copyMail" data-id="${esc(m.id)}">Copy Text</button>${m.files?.length ? `<button class="btn btn--plain" data-act="shareMail" data-id="${esc(m.id)}" data-n="${m.files.length}">Share…</button>` : ""}${m.archived ? `<button class="btn btn--plain" data-act="restoreMail" data-id="${esc(m.id)}">Restore</button><button class="btn btn--plain btn--danger" data-act="deleteMail" data-id="${esc(m.id)}">Delete…</button>` : `<button class="btn btn--plain" data-act="archiveMail" data-id="${esc(m.id)}">Archive</button>`}</div>`;
 function question(m) {
   const a = agent(m.fromId);
   return `<article class="inb-reader" data-key="${esc(m.id)}"><header class="art-head">${a ? avatar(a, "avatar--lg", { still: true }) : ""}<div class="art-head-meta"><h2>${esc(a?.name || m.from)} asked</h2><p>${dots(agoPhrase(m.at), m.blocking && !m.answer ? "waiting for you" : "")}</p></div>${openThread(m)}</header>
@@ -64,7 +64,7 @@ function question(m) {
 function fileRow(m, file, n) {
   const kind = extension(file),
     id = esc(m.id);
-  const buttons = `<div class="ql-actions"><button class="btn btn--pill${n ? "" : " btn--primary"}" data-act="openFile" data-id="${id}" data-n="${n}">${icon("external-link")}<span>Open</span></button><button class="ib" data-act="revealFile" data-id="${id}" data-n="${n}" data-tip="Show in Finder" aria-label="Show ${esc(nameOf(file))} in Finder">${icon("folder-search")}</button></div>`;
+  const buttons = `<div class="ql-actions"><button class="btn btn--pill${n ? "" : " btn--primary"}" data-act="openFile" data-id="${id}" data-n="${n}">${icon("external-link")}<span>Open</span></button><button class="btn btn--pill" data-act="lookFile" data-id="${id}" data-n="${n}" data-tip="Quick Look"${n ? "" : ' data-kbd="Space"'}>${icon("eye")}<span>Quick Look</span></button><button class="ib" data-act="revealFile" data-id="${id}" data-n="${n}" data-tip="Show in Finder" aria-label="Show ${esc(nameOf(file))} in Finder">${icon("folder-search")}</button></div>`;
   const picture = isPicture(file) ? `<button class="art-picture" data-act="openFile" data-id="${id}" data-n="${n}" aria-label="Open ${esc(nameOf(file))}"><span data-live data-thumb data-mail="${id}" data-n="${n}" data-size="900"></span></button>` : "";
   return `<div class="art-card art-card--hero card" data-key="${id}-${n}"><div class="art-bar art-bar--hero"><div class="art-fname"><span class="file-ic" style="--c:${fileColor(kind)}">${esc(kind)}</span><div class="art-fname-stack"><b>${esc(nameOf(file))}</b></div></div>${buttons}</div>${picture}</div>`;
 }
@@ -153,6 +153,14 @@ act({
   restoreMail: (t) => put(t.dataset.id, false),
   deleteMail: (t) => erase(t.dataset.id),
   copyMail: (t) => copy(desk.mail.find((m) => m.id === t.dataset.id).body),
+});
+document.addEventListener("keydown", (e) => {
+  if (ui.page !== "inbox" || e.key !== " " || e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector("#layer")?.childElementCount) return;
+  if (e.target.matches("input, textarea, button:not(.inb-row), a, [role]")) return;
+  const look = document.querySelector('.inb-reader [data-act="lookFile"]');
+  if (!look) return;
+  e.preventDefault();
+  look.click();
 });
 document.addEventListener("keydown", (e) => {
   if (ui.page !== "inbox" || !["ArrowDown", "ArrowUp"].includes(e.key) || e.target.matches("input, textarea") || e.metaKey) return;

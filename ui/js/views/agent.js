@@ -149,6 +149,7 @@ function removeChat(id, chat) {
 }
 act({
   history,
+  removeConversation: (t) => removeChat(t.dataset.id, chatOf(t.dataset.id).chat),
   "key:chats": () => $(".conv-title")?.click(),
   starter: (t) => {
     draftOf(t.dataset.id).text = t.dataset.text;

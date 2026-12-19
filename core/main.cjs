@@ -9,6 +9,7 @@ const {
   nativeTheme,
   Notification,
   safeStorage,
+  ShareMenu,
   shell,
   systemPreferences,
 } = require("electron");
@@ -165,6 +166,7 @@ function heard(event, value) {
 async function openFile(op, args) {
   const file = await client.call(op, args);
   if (!file || file.exists === false) throw Error("That file was moved or deleted.");
+  if (args.look) return win.previewFile(file.path);
   return args.reveal || !file.opens ? shell.showItemInFolder(file.path) : shell.openPath(file.path);
 }
 const controlReady = () => ({
@@ -201,6 +203,12 @@ const local = {
     return found ? thumbnail(found.path, THUMB_SIZES.includes(size) ? size : 320) : null;
   },
   openMailFile: x => openFile("mailFile", x),
+  shareMailFiles: async ({ id, count }) => {
+    const files = await Promise.all(Array.from({ length: Math.min(count, 50) }, (_, n) => client.call("mailFile", { id, n })));
+    const filePaths = files.filter((f) => f?.exists).map((f) => f.path);
+    if (!filePaths.length) throw Error("That file was moved or deleted.");
+    new ShareMenu({ filePaths }).popup({ window: win });
+  },
   openPreviewFile: x => openFile("previewFile", x),
   revealFolder: async ({ path: dir }) => {
     if (typeof dir !== "string" || !fs.statSync(dir).isDirectory()) throw Error("That folder is gone.");

@@ -27,11 +27,12 @@
 .status.stopped { color: var(--label-2); }
 .stopped-bar {
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 14px; margin: 14px 0 6px;
-  border-radius: var(--r-card);
+  padding: 6px 6px 6px 12px; margin: 6px 6px 0;
+  border-radius: 14px;
   background: var(--fill-3); color: var(--label-2); font-size: calc(13px * var(--ts));
 }
-.stopped-bar span { flex: 1; }
+.stopped-bar span { flex: 1; min-width: 0; }
+.stopped-bar .lucide { width: 15px; height: 15px; }
 
 .q-blocking {
   display: inline-flex; align-items: center; gap: 4px;

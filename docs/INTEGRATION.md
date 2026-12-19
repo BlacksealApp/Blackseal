@@ -14,11 +14,18 @@ Opus - H1 took over ui/ from Astra - M after its usage limit. Astra keeps core/m
 
 Dash's 14 notes on review 185b6a5 are addressed in code. Source of truth for looks is Brain Deliveries/Redesign-V2/app. Compare screens side by side before calling one done. Capture rig in /private/tmp/h1: proto.cjs and port.cjs take screen names, write out/*.png, pair.py builds one comparison image. The striped pattern in glass.cjs is a test backdrop only, never in the app.
 
+Done since ce807c2:
+1. b82b208 puts Apple's NSGlassEffectView behind the whole window through native/Glass.mm, built by scripts/prepare.cjs into build/glass.node. The sidebar and Agent Info sit directly on it with no pane of their own. Dash rejected a box in a box and any painted color field. Do not bring either back. ui/js/glass.js follows data-transparency and Reduce Transparency. Macs before 26 and a missing module get a solid background. Composer, menus and toolbar capsules still use the CSS lens, since native glass cannot refract page content. capturePage does not show native glass.
+2. Keep Awake button, Quick Look (button, Space in Inbox, Recent Files), Share, Resume for stopped agents, and conversation items in the More menu. Verified as already present: copy and quote, inbox filters, question cards, saved layouts, reopen panel, remove conversation, clone repo.
+3. Focused tests, plain smoke and --workflows pass. Quick Look is checked through a stub. The Share menu itself has not been opened.
+
 Next, in order:
-1. Dash says the sidebars are the main Liquid Glass surfaces. .sidebar and .inspector still use plain blur. Extend the selector list in ui/js/lens.js and the rules beside .glass--lens.lens-ready in ui/css/glass.css. Something must sit behind them to refract, so let page content or a soft color field run underneath. Check frame times while resizing and toggling the sidebar.
-2. Settings, Appearance now has a Liquid Glass switch that replaces Reduce Transparency. It covers every glass surface through data-transparency. Keep that true for the sidebars.
-3. The sidebar button was covered by the window drag region because it came first in the page. It is now last. Only a real mouse click proves it, scripted clicks skip drag regions.
-4. Parity list from Europa, unverified: copy and quote message, Quick Look, inbox filters and question cards, Side by Side layouts, resume, reopen panel, delete conversation, clone repo, Keep Awake button in the sidebar footer.
+1. The sidebar button was covered by the window drag region because it came first in the page. It is now last. Only a real mouse click proves it, scripted clicks skip drag regions.
+2. Compare the remaining screens side by side: Notes, Usage, Activity, Workspace, New Agent and every Settings pane. Settings still has its own painted gradient.
+3. Package check with build/glass.node signed inside the app. Not run yet.
+4. Europa's 873becd on europa/handoff-search is ready to merge. It has no interface yet for "Continue in new chat".
+
+Never show test backdrops on Dash's screen. Keep test windows at desktop level and confirm no test Electron is left.
 
 
 December 19 handoff after c9de33d. Dash wants the handoff directly in chat. Do not use a reminder to end an active work session. Dash requests focused checks only for small edits. Reserve full runs for major checkpoints. After testing, force quit surviving test Electron instances by verified test PID only. No test Electron left at this checkpoint. Leave Dash’s downloaded review and installed app alone. No pushes, live profiles, real grants, provider credentials, login changes or daily switch. Original mailed review predates these changes. No resend.

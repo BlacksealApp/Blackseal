@@ -148,6 +148,13 @@ export async function send(id) {
   if (result.chat && result.chat !== original && chatOf(id)?.chat.id === original && !opening.has(id))
     await openChat(id, result.chat);
 }
+export async function resume(id) {
+  if (!chatOf(id)) await openChat(id);
+  const chat = chatOf(id)?.chat.id,
+    text = "Continue where you left off.";
+  if (!chat) return;
+  await call("send", { id, chat, client: crypto.randomUUID(), fast: !!ui.fast[id], text, shown: text, files: [], images: [] });
+}
 export const toBottom = (id) => views.get(id)?.forEach((v) => v.toEnd(true));
 export async function setPlan(id, on) {
   await call("plan", { id, on });

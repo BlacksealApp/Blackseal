@@ -3,7 +3,8 @@ import { act, go, region } from "../app.js";
 import { avatar } from "../avatar.js";
 import { ago, baseName, count } from "../format.js";
 import { hint } from "../keys.js";
-import { agents, desk, remember, ui, unread } from "../store.js";
+import { toast } from "../overlay.js";
+import { agents, call, desk, remember, ui, unread } from "../store.js";
 
 function statusLine(a) {
   if (a.status === "working") return `<span class="status working">${esc(a.activity || "Working")}</span>`;
@@ -41,6 +42,7 @@ region(".sidebar", () => {
     </div>
     <div class="sidebar-foot arc-foot">
       <button class="arc-space-label" data-act="folderMenu" data-tip="Switch Working Folder">${icon("folder")}<span class="name">${esc(folder)}</span>${icon("chevrons-up-down", "chev-ud")}</button>
+      <button class="ib foot-awake${desk.prefs.keepAwake ? " on" : ""}" data-act="toggleAwake" data-tip="Keep Awake: ${desk.prefs.keepAwake ? "On" : "Off"}" aria-label="Keep This Mac Awake" aria-pressed="${!!desk.prefs.keepAwake}">${icon("coffee")}</button>
       <button class="ib foot-gear" data-act="settings" data-tip="Settings" aria-label="Settings"${hint("settings")}>${icon("settings")}</button>
     </div>`;
 });
@@ -53,6 +55,11 @@ function toggleSidebar() {
   showSidebar();
 }
 act({
+  async toggleAwake() {
+    const on = !desk.prefs.keepAwake;
+    await call("pref", { key: "keepAwake", value: on });
+    toast(on ? "Your Mac stays awake while agents work" : "Keep Awake is off", { icon: "coffee" });
+  },
   toggleSidebar,
   "key:sidebar": toggleSidebar,
   "key:home": () => go("home"),
