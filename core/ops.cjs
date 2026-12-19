@@ -164,7 +164,7 @@ module.exports = function operations(desk) {
 
   const live = {
     openChat: ({ id, chat }) => desk.chats.open(id, chat),
-    newChat: ({ id }) => desk.chats.start(id),
+    newChat: ({ id, drafts }) => desk.chats.start(id, drafts),
     askHandoff: ({ id }) => desk.chats.askHandoff(id),
     renameChat: ({ id, chat, title }) => desk.chats.rename(id, chat, title),
     removeChat: ({ id, chat }) => desk.chats.remove(id, chat),
@@ -403,14 +403,16 @@ module.exports = function operations(desk) {
       }
       if ("delegateSame" in x) state.delegateSame = x.delegateSame === true;
       if ("delegateUp" in x) state.delegateUp = x.delegateUp === true;
-      if (Number.isFinite(x.handoffTokens))
-        state.handoffTokens = Math.max(50000, Math.min(900000, Math.round(x.handoffTokens)));
+      if ("escStops" in x) state.escStops = x.escStops === true;
+      if (Number.isFinite(x.handoffPercent)) {
+        state.handoffPercent = Math.max(40, Math.min(95, Math.round(x.handoffPercent)));
+        delete state.handoffTokens;
+      }
       if (x.wakeLimits) {
         const within = (v, low, high, now) =>
           Number.isFinite(v) ? Math.max(low, Math.min(high, Math.round(v))) : now;
         const now = desk.wakes.limits();
         state.wakeLimits = {
-          daily: within(x.wakeLimits.daily, 1, 500, now.daily),
           concurrent: within(x.wakeLimits.concurrent, 1, 12, now.concurrent),
           plan: within(x.wakeLimits.plan, 10, 100, now.plan),
         };

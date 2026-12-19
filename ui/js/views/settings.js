@@ -98,27 +98,17 @@ const PAGES = {
   },
   team() {
     const s = desk.settings,
-      { daily, concurrent, plan } = s.wakeLimits;
+      { concurrent, plan } = s.wakeLimits;
     const number = (name, value, min, max, unit) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
     return group(
       toggle("Agents Work on Their Own", s.autoWake, "autoWake", "They start when another agent sends them a task or an answer. Messages you send always go through.") +
         (s.autoWake
           ? li("At the Same Time", number("concurrent", concurrent, 1, 12, "agents"), "How many can run without you.") +
-            li("Each Day", number("daily", daily, 1, 500, "turns"), "Per agent.") +
             li("Keep for You", number("plan", 100 - plan, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.") +
-            li("Start Fresh After", number("handoff", Math.round(s.handoffTokens / 1000), 50, 900, "K tokens"), "An agent with more to do hands off to a new conversation past this size.")
+            li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Currently fixed at ${Math.round(s.handoffTokens / 1000)}K tokens. Change this percentage to switch to model-based limits.` : "Automatic work continues in a new chat at this share of the model’s context. If the size is unknown, we assume 200K tokens.")
           : ""),
     ) +
-      group(
-        toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
-          toggle("Same Level", s.delegateSame, "delegateSame", "By default, agents can assign tasks to peers when enabled.") +
-          toggle("Higher Levels", s.delegateUp, "delegateUp", "Allow upward assignments for agents using Team Setting."),
-        "Who Can Assign Work",
-      ) +
-      group(
-        ["Fits the task", "Is free now", "Uses the lowest level that can do it", "Already works in this folder"].map((t, i) => li(t, `<span class="value">${i + 1}</span>`)).join(""),
-        "How Pick for Me Chooses",
-      ) +
+      group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.")) +
       group(
         desk.roles.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
           (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add Role</button></div>`),
@@ -168,11 +158,11 @@ const PAGES = {
     for (const [scope, title] of KEY_GROUPS) groups.set(title, [...(groups.get(title) || []), ...keybindDefs.filter((d) => d.scope === scope)]);
     const rows = (defs) => defs.filter((d) => (d.label + " " + symbols(keybinds[d.id])).toLowerCase().includes(q)).map((d) => li(esc(d.label), `<button class="kbd-rec${form.recording === d.id ? " rec" : ""}" data-set="record" data-v="${d.id}"${form.recording === d.id ? " data-recording" : ""} aria-label="Shortcut for ${esc(d.label)}">${form.recording === d.id ? "Press keys…" : esc(symbols(keybinds[d.id]) || "Not set")}</button>${keybinds[d.id] ? `<button class="ib" data-set="clearKey" data-v="${d.id}" aria-label="Clear shortcut for ${esc(d.label)}" data-tip="Clear">${icon("x")}</button>` : ""}`, "", " kb-row")).join("");
     const shown = [...groups].map(([title, defs]) => [title, rows(defs)]).filter(([, html]) => html);
-    return `<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>⌘1</kbd> to <kbd>⌘9</kbd>`) + li("Close panel", `<kbd>⌘W</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
+    return `${group(toggle("Esc Stops Replies", desk.settings.escStops, "escStops", "When off, Esc returns to the workspace and lets the agent keep working."))}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>⌘1</kbd> to <kbd>⌘9</kbd>`) + li("Close panel", `<kbd>⌘W</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
   },
   dictation: () =>
     group(
-      li("Shortcut", `<kbd>${esc(symbols(desk.settings.keybinds?.dictate) || "Not set")}</kbd>`, "Change it in Keyboard.") +
+      li("Shortcut", `<kbd class="shortcut-key">${esc(symbols(desk.settings.keybinds?.dictate) || "Not set")}</kbd>`, "Change it in Keyboard.") +
         toggle("Send After Speaking", desk.prefs.sendAfterDictation, "pref:sendAfterDictation", "When off, your words go in the message box so you can check them first."),
     ) + `<p class="set-note">Speech is turned into text by macOS. The first time, macOS asks for the microphone and speech recognition.</p>`,
   updates: () =>
@@ -238,7 +228,7 @@ function changed(e) {
   const { limit } = e.target.dataset;
   if (!limit) return;
   const value = Number(e.target.value);
-  if (limit === "handoff") return attempt(() => call("setting", { handoffTokens: value * 1000 }));
+  if (limit === "handoff") return attempt(() => call("setting", { handoffPercent: value }));
   attempt(() => call("setting", { wakeLimits: { ...desk.settings.wakeLimits, [limit]: limit === "plan" ? 100 - value : value } }));
 }
 const put = (patch) => {
@@ -346,10 +336,9 @@ const SET = {
       ...["daily", "weekly", "monthly"].map((p) => ({ label: "Count by " + PERIODS[p], check: period === p, run: () => call("openrouterBudget", { amount: now?.amount || 10, period: p }) })),
     ], "end");
   },
+  escStops: () => setting("escStops"),
   autoWake: () => setting("autoWake"),
   consults: () => setting("consults"),
-  delegateSame: () => setting("delegateSame"),
-  delegateUp: () => setting("delegateUp"),
   addRole: () => put({ role: true }),
   editRole: (t) => editRole(t.dataset.v),
   accessibility: () => call("allowControl"),

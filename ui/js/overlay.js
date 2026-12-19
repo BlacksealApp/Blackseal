@@ -1,4 +1,3 @@
-import { lenses } from "./lens.js";
 import { $, $$, element, esc, icon } from "./dom.js";
 import { readable } from "./format.js";
 
@@ -161,8 +160,9 @@ export function sheet(html, { cls = "", label = "", onClose, recording, role = "
   const el = element(`<div class="${cls.startsWith("=") ? cls.slice(1) : "sheet " + cls}" role="${role}" aria-modal="true">${html}</div>`);
   const title = label || $("h2", el)?.textContent;
   if (title) el.setAttribute("aria-label", title);
+  scrim.style.zIndex = 94 + sheets.length * 2;
+  el.style.zIndex = 95 + sheets.length * 2;
   document.body.append(scrim, el);
-  if (clear) lenses();
   const entry = { el, close, recording };
   sheets.push(entry);
   function close() {
@@ -170,7 +170,7 @@ export function sheet(html, { cls = "", label = "", onClose, recording, role = "
     sheets = sheets.filter((s) => s !== entry);
     closeLayers();
     const remove = () => { scrim.remove(); el.remove(); };
-    if (clear) { remove(); lenses(); }
+    if (clear) remove();
     else {
       scrim.classList.add("out");
       el.classList.add("out");
@@ -263,5 +263,10 @@ document.addEventListener("focusin", (e) => {
   hideTip();
   if (e.target.matches?.("[data-tip]:focus-visible")) tipTimer = setTimeout(showTip, TIP_MS, e.target);
 });
+document.addEventListener("pointerout", (e) => {
+  const owner = e.target.closest?.("[data-tip]");
+  if (owner && !owner.contains(e.relatedTarget)) hideTip();
+});
+window.addEventListener("blur", hideTip);
 document.addEventListener("pointerdown", hideTip, true);
 document.addEventListener("keydown", hideTip, true);

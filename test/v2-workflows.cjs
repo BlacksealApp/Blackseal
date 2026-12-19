@@ -57,6 +57,10 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await send("hold-first");
   await includes(".convo", "Received");
   await capture("Streaming a reply before switching conversations");
+  await js('document.querySelector(".composer textarea").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))');
+  await until('document.querySelector(".tile .composer.working")');
+  await click(".tile [data-act=openAgent]");
+  await until('document.querySelector(".conv-title") && document.querySelector(".composer.working")');
   await click(".conv-title");
   await menu("New Conversation");
   await until('document.querySelector(".composer:not(.working)") && !document.querySelector(".convo .m-user")');
@@ -98,6 +102,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   console.log("Clipboard file through preload and daemon passed");
   await send("team check");
   await includes(".convo", "Received team check");
+  await includes(".convo .mail-card", "Ready to inspect");
   await idle();
   await click(".sidebar [data-go=inbox]");
   await includes(".page", "Review notes");
@@ -210,7 +215,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await until('document.querySelector(".convo")?.convo?.t');
   await click(".conv-title");
   await menu("New Conversation");
-  await until('!document.querySelector(".convo .m-user")');
+  await until('document.querySelector(".convo .starters") && document.querySelector(".composer textarea").value === ""');
   await send("hold-closed");
   await until('document.querySelector(".composer.working") && document.querySelector(".m-agent")');
   win.close();

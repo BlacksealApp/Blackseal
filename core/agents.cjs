@@ -154,7 +154,7 @@ const SEED = {
   reviewer:
     "# reviewer\n\nReview changes others send you. Report real bugs first, with file:line and a concrete failing case; then risky gaps. Skip style nits unless asked. Don't edit their files; reply with findings.\n",
   frontend:
-    "# frontend\n\nYou own UI work: layout, styling, interaction. Check visual changes at 2× before reporting them done, and send screenshots or files with blackseal.deliver.\n",
+    "# frontend\n\nYou own UI work: layout, styling, interaction. Check visual changes at 2× before reporting them done, and send screenshots or files with team send to @user.\n",
   backend:
     "# backend\n\nYou own server, data and build work. Keep changes small and tested; state what you ran. Ask the frontend agent before changing an interface it uses.\n",
   tester:

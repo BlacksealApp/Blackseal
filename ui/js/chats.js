@@ -35,7 +35,13 @@ function load(id, chat, op) {
   if (pending && pending.op === op && pending.chat === chat) return pending.request;
   const next = { chat, op, events: [] };
   opening.set(id, next);
-  next.request = call(op, { id, chat }).then(opened => {
+  const args = { id, chat };
+  if (op === "newChat") {
+    args.drafts = Object.entries(ui.drafts)
+      .filter(([key, d]) => key.startsWith(id + ":") && (d.text || d.chips?.length))
+      .map(([key]) => key.slice(id.length + 1));
+  }
+  next.request = call(op, args).then(opened => {
     if (opening.get(id) !== next) return chatOf(id);
     opening.delete(id);
     const result = take(opened);

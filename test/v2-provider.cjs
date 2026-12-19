@@ -35,9 +35,10 @@ async function turn({ message }) {
   const id = crypto.randomUUID();
   if (text === "explode") return out({ type: "result", subtype: "success", is_error: true, result: "Not logged in" });
   if (text === "team check") {
+    if (fs.existsSync(path.join(home, "review-team"))) tool("team", { action: "send", to: "Vega", message: "The review notes are ready." });
     tool("team", { action: "ask", message: "Proceed with review?", options: ["Proceed", "Wait"] });
     fs.writeFileSync(path.join(home, "Review.txt"), "Sample notes");
-    tool("deliver", { title: "Review notes", summary: "Ready to inspect", files: [path.join(home, "Review.txt")] });
+    tool("team", { action: "send", to: "@user", title: "Review notes", message: "Ready to inspect", files: [path.join(home, "Review.txt")] });
   }
   if (text.startsWith("[Blackseal · time to hand off"))
     tool("team", { action: "handoff", goal: "Finish the review", done: "Read the notes", next: "Check the last screen" });

@@ -110,6 +110,7 @@
   transition: background var(--spring-quick-ms) var(--spring-quick);
 }
 
+.row--agent .meta { padding-right: 26px; }
 .row--agent .a-text,
 .row--agent .a-sub {
   min-width: 0;
@@ -128,8 +129,8 @@
   width: 24px;
   height: 24px;
   border-radius: var(--r-small);
-  background: var(--glass-tint-strong);
-  box-shadow: 0 0 0 0.5px var(--separator), var(--lift-1);
+  background: transparent;
+  box-shadow: none;
   opacity: 0;
   pointer-events: none;
   transform: translateY(-50%) scale(0.92);

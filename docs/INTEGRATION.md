@@ -1,5 +1,13 @@
 # Electron integration and Rust roadmap
 
+## December 19 frontend verification
+
+The window uses [AppKit NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview) below a [transparent Electron window](https://www.electronjs.org/docs/latest/api/base-window). Keep transparent enabled at creation. Changing backgroundColor alone left stale dialog pixels in the sidebar. Compare a macOS capture of the test window with webContents.capturePage after dismissing Settings and hovering an agent. The second capture only sees the web layer. The toolbar and composer use ordinary CSS blur. Reduce Transparency restores a solid surface.
+
+Team defaults to six concurrent agents, a 1% reserve and a handoff at 75% of reported capacity. Unknown capacity uses 200K. Explicit older token limits persist until the percentage changes. Keyboard settings can opt into Esc stopping replies. The default returns to Workspace.
+
+Use team send with a teammate name for agent messages. Use team send with to set to @user and a message for completed work, optionally including title and files. Team in Inbox monitors messages, delegated tasks and results without marking them read by the recipient. Automatic notices appear in chat without triggering a reply loop.
+
 ## Resume here
 
 December 19, 2026. In Blackseal-next run git status --short --branch then git log -4 --oneline. Continue autonomously, one agent. No pushes. Automatic approval review rejected unreviewed publication earlier. Node 26.13.0 needs sockets enabled. Run node scripts/icons.mjs then node_modules/.bin/electron test/v2-smoke.cjs with no flag, --existing-empty or --workflows. These tests use a new private profile and in-memory Keychain. --workflows runs a scripted local provider through real Electron and daemon processes. Never use live credentials. Rust stays deferred. Tell Dash when a new chat is due.
@@ -15,7 +23,7 @@ Opus - H1 took over ui/ from Astra - M after its usage limit. Astra keeps core/m
 Dash's 14 notes on review 185b6a5 are addressed in code. Source of truth for looks is Brain Deliveries/Redesign-V2/app. Compare screens side by side before calling one done. Capture rig in /private/tmp/h1: proto.cjs and port.cjs take screen names, write out/*.png, pair.py builds one comparison image. The striped pattern in glass.cjs is a test backdrop only, never in the app.
 
 Done since ce807c2:
-1. b82b208 puts Apple's NSGlassEffectView behind the whole window through native/Glass.mm, built by scripts/prepare.cjs into build/glass.node. The sidebar and Agent Info sit directly on it with no pane of their own. Dash rejected a box in a box and any painted color field. Do not bring either back. ui/js/glass.js follows data-transparency and Reduce Transparency. Macs before 26 and a missing module get a solid background. Composer, menus and toolbar capsules still use the CSS lens, since native glass cannot refract page content. capturePage does not show native glass.
+1. b82b208 puts Apple's NSGlassEffectView behind the whole window through native/Glass.mm, built by scripts/prepare.cjs into build/glass.node. The sidebar and Agent Info sit directly on it with no pane of their own. Dash rejected a box in a box and any painted color field. Do not bring either back. ui/js/glass.js follows data-transparency and Reduce Transparency. Macs before 26 and a missing module get a solid background. capturePage does not show native glass.
 2. Keep Awake button, Quick Look (button, Space in Inbox, Recent Files), Share, Resume for stopped agents, and conversation items in the More menu. Verified as already present: copy and quote, inbox filters, question cards, saved layouts, reopen panel, remove conversation, clone repo.
 3. Focused tests, plain smoke and --workflows pass. Quick Look is checked through a stub. The Share menu itself has not been opened.
 
@@ -23,7 +31,7 @@ Next, in order:
 1. The sidebar button was covered by the window drag region because it came first in the page. It is now last. Only a real mouse click proves it, scripted clicks skip drag regions.
 2. Settings panes are compared and fixed: flat background, themed number boxes, search field no longer hidden, shortcut names match the screens. Notes, Activity and Usage match in layout but were only captured nearly empty. Compare them with real content.
 3. The packaged review build passes with build/glass.node signed and loading. Glass inside that build has not been seen on screen.
-4. Europa's 873becd is merged. Continue in New Conversation is in the conversation title menu and the More menu. The window follows a handoff and keeps the draft. Team settings has Start Fresh After. Activity lists handoffs, so a held one can be released.
+4. Europa's 873becd is merged. Continue in New Conversation is in the conversation title menu and the More menu. The window follows a handoff and keeps the draft. Team settings has Start Fresh At. Activity lists handoffs, so a held one can be released.
 5. ui/css/markdown.css styles code blocks, tables, checklists and quotes everywhere. They had no styles before. Notes has a Share button. The Share menu itself has not been opened. Account limit bars in Usage have not been compared with real values.
 6. Dash wants builds in hand quickly. Run only the test for what changed, never the full suite for a small edit.
 

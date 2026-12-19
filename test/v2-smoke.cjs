@@ -26,6 +26,7 @@ const existing = process.argv.includes("--existing-empty");
 if (existing) {
   fs.writeFileSync(path.join(data, "workspace.json"), JSON.stringify({ panes: [], prefs: { notify: false } }));
   fs.writeFileSync(path.join(data, "mail.json"), JSON.stringify([
+    { id: "team-test", kind: "message", from: "Atlas", fromId: "a", toId: "b", toName: "Nova", body: "Have you reviewed this?", at: Date.now(), agentRead: false, read: false, files: [] },
     { id: "archived", kind: "delivery", title: "Saved report", body: "Test", at: Date.now(), archived: Date.now(), read: true, files: [] },
   ]));
 }
@@ -47,6 +48,10 @@ read command
 [ "$command" = stop ] && echo '{"kind":"final","text":"Spoken fixture"}'
 `);
 require.cache[require.resolve("../core/dictation.cjs")].exports = (_, emit) => voice(helper, emit);
+if (process.env.BS_BACKGROUND) app.on("browser-window-created", (_, w) => {
+  w.show = () => w.showInactive();
+  w.setPosition(-6000, -6000);
+});
 require("../core/main.cjs");
 assert.equal(app.getPath("userData"), data);
 assert.equal(app.getPath("sessionData"), data);
@@ -78,6 +83,10 @@ async function exercise() {
     assert.equal(await js('document.querySelectorAll(".row--agent").length'), 0);
     wc.send("event", "navigate", { mail: "archived" });
     await until('document.querySelector(".inb-reader h2")?.textContent === "Saved report"');
+    await js('document.querySelector("[data-act=mailFilter][data-v=team]").click()');
+    await until('document.querySelector(".inb-reader h2")?.textContent === "Atlas → Nova"');
+    assert.equal(await js('document.querySelectorAll(".inb-reader button").length'), 0);
+    assert.equal(await js('desk.action("snapshot", {}).then(s=>s.mail.find(m=>m.id==="team-test").agentRead)'), false);
     console.log("Existing empty profile and archived delivery navigation passed");
     assert.deepEqual(errors, []);
     return;
@@ -93,6 +102,17 @@ async function exercise() {
     fs.writeFileSync(name === "settings" ? file : file + "." + name + ".png", (await wc.capturePage()).resize({width:960}).toPNG());
   }
   await shot("settings");
+  await js('document.querySelector(".sw-nav [data-v=team]").click()');
+  assert.deepEqual(await js('[...document.querySelectorAll("[data-limit]")].map(el=>el.value)'), ["6","1","75"]);
+  await js('document.querySelector("[data-set=editRole]").click()');
+  await until('document.querySelector(".role-text")?.clientWidth > 300');
+  await delay(500);
+  assert.ok(await js('document.elementFromPoint(innerWidth/2, innerHeight/2).matches(".role-text")'));
+  await js('document.querySelector(".role-sheet [data-close]").click()');
+  wc.send("event","fullscreen",true);
+  await until('document.querySelector(".side-toggle").getBoundingClientRect().left === 12');
+  wc.send("event","fullscreen",false);
+  await until('document.querySelector(".side-toggle").getBoundingClientRect().left === 86');
   assert.ok(await js('document.querySelector(".sw-close svg path") && document.querySelector(".sw-close").getBoundingClientRect().left < document.querySelector(".settings-window").getBoundingClientRect().left + 24'));
   assert.equal(await js('document.querySelector(".side-toggle").getBoundingClientRect().top + 14'), 25);
   await js('document.querySelectorAll(".sw-nav button").forEach(button => button.click())');
@@ -142,14 +162,14 @@ async function exercise() {
   await click(".sidebar [data-go=home]");
   await until('document.querySelector("[data-act=assignee] svg path")');
   assert.equal(await js('document.querySelector("[data-act=assignee]").textContent'), "");
-  assert.equal(await js('document.querySelector("[data-act=assignee]").ariaLabel'), "Pick for Me");
-  await until('matchMedia("(prefers-reduced-transparency: reduce)").matches || document.querySelector(".task-box.lens-ready")');
+  assert.equal(await js('document.querySelector("[data-act=assignee]").ariaLabel'), "Assign automatically");
+  await until('matchMedia("(prefers-reduced-transparency: reduce)").matches || document.documentElement.dataset.glass === "native"');
   await shot("star");
   assert.ok(await js('(() => { const b = document.querySelector("[data-act=assignee]"), r = b.getBoundingClientRect(), i = b.querySelector("svg").getBoundingClientRect(); return Math.abs(i.x + i.width/2 - r.x - r.width/2) < 1 && r.width === r.height })()'));
   await js('document.documentElement.dataset.transparency="reduce"');
-  await until('!document.querySelector("filter[id^=bs-lens]")');
+  await until('!document.documentElement.dataset.glass');
   await js('delete document.documentElement.dataset.transparency');
-  await until('matchMedia("(prefers-reduced-transparency: reduce)").matches || document.querySelector(".task-box.lens-ready")');
+  await until('matchMedia("(prefers-reduced-transparency: reduce)").matches || document.documentElement.dataset.glass === "native"');
   await click(".side-search");
   await type(".spotlight input", "vega ii");
   await js('document.querySelector(".spotlight input").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter"}))');

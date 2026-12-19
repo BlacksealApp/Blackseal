@@ -10,7 +10,9 @@ import { fileColor, isPicture, nameOf, tile } from "./files.js";
 import { questionCard } from "./questions.js";
 
 const ROWS = 150;
-const FILTERS = [["all", "All"], ["files", "Files"], ["questions", "Questions"], ["archived", "Archived"]];
+const FILTERS = [["all", "All"], ["files", "Files"], ["questions", "Questions"], ["archived", "Archived"], ["team", "Team"]];
+const teamMail = (m) => m.fromId && m.toId && !m.user && ["task", "message", "result"].includes(m.kind);
+const route = (m) => m.from + " → " + (m.toName || agent(m.toId)?.name || "Former agent");
 const shows = (m) => m.kind === "delivery" || m.kind === "question";
 const waiting = (m) => m.kind === "question" && !m.answer && !!agent(m.fromId);
 
@@ -18,10 +20,10 @@ function listed() {
   const { filter, search } = ui.mail,
     q = search.trim().toLowerCase();
   return desk.mail.filter((m) => {
-    if (!shows(m) || !!m.archived !== (filter === "archived")) return false;
+    if (filter === "team" ? !teamMail(m) : !shows(m) || !!m.archived !== (filter === "archived")) return false;
     if (filter === "questions" && m.kind !== "question") return false;
     if (filter === "files" && m.kind !== "delivery") return false;
-    return !q || [m.title, m.body, m.from, ...(m.files || []).map(nameOf)].join(" ").toLowerCase().includes(q);
+    return !q || [m.title, m.body, m.from, m.toName, ...(m.files || []).map(nameOf)].join(" ").toLowerCase().includes(q);
   });
 }
 const titleOf = (m) => (m.kind === "question" && /^Question from /.test(m.title) ? plain(m.body, 90) : m.title);
@@ -31,6 +33,7 @@ function row(m, chosen) {
     unread = !gone && (waiting(m) || (m.kind === "delivery" && !m.read)),
     kind = m.files?.length ? extension(m.files[0]) : "";
   const art = kind ? `<span class="out-ftype out-ftype--rich" style="--fc:${fileColor(kind)}">${esc(kind)}</span>` : a ? avatar(a, "avatar--sm", { still: true }) : `<span class="out-ftype">${icon("file-text")}</span>`;
+  if (teamMail(m)) return `<button type="button" class="inb-row out-row${chosen ? " sel" : ""}" data-act="selectMail" data-id="${esc(m.id)}"${chosen ? ' aria-current="true"' : ""}><span class="out-dot"></span>${art}<span class="out-body"><span class="out-top"><b>${esc(route(m))}</b><time>${ago(m.at)}</time></span><span class="out-line2"><span class="out-prev">${esc(plain(m.body, 140))}</span></span></span></button>`;
   return swipeRow({
     kind: "mail",
     id: esc(m.id),
@@ -45,7 +48,7 @@ const section = (label, items, chosen, sub) =>
 function list(items, chosen) {
   const { filter, search } = ui.mail;
   if (!items.length) {
-    const [art, title, text] = search ? ["search", "No matches", "Try another search."] : filter === "archived" ? ["archive", "Nothing archived", "Swipe an item left to archive it."] : ["inbox", "All caught up", "Finished work and questions from your team arrive here."];
+    const [art, title, text] = search ? ["search", "No matches", "Try another search."] : filter === "team" ? ["inbox", "No team messages", "Messages between agents appear here."] : filter === "archived" ? ["archive", "Nothing archived", "Swipe an item left to archive it."] : ["inbox", "All caught up", "Finished work and questions from your team arrive here."];
     return `<div class="empty"><div class="e-icon">${icon(art)}</div><h3>${title}</h3><p>${text}</p></div>`;
   }
   if (filter !== "all") return section(FILTERS.find(([id]) => id === filter)[1], items, chosen);
@@ -68,6 +71,12 @@ function fileRow(m, file, n) {
   const picture = isPicture(file) ? `<button class="art-picture" data-act="openFile" data-id="${id}" data-n="${n}" aria-label="Open ${esc(nameOf(file))}"><span data-live data-thumb data-mail="${id}" data-n="${n}" data-size="900"></span></button>` : "";
   return `<div class="art-card art-card--hero card" data-key="${id}-${n}"><div class="art-bar art-bar--hero"><div class="art-fname"><span class="file-ic" style="--c:${fileColor(kind)}">${esc(kind)}</span><div class="art-fname-stack"><b>${esc(nameOf(file))}</b></div></div>${buttons}</div>${picture}</div>`;
 }
+function teamReader(m) {
+  const type = { task: "Task", result: "Result", message: "Message" }[m.kind];
+  const state = m.held || (m.agentRead ? "Received" : m.auto ? "Notice" : "Sent");
+  return `<article class="inb-reader" data-key="${esc(m.id)}"><header class="art-head"><div class="art-head-meta"><h2>${esc(route(m))}</h2><p>${esc(dots(type, agoPhrase(m.at), state))}</p></div></header>
+    <div class="rd-text md selectable">${markdown(m.body)}</div></article>`;
+}
 function delivery(m) {
   const a = agent(m.fromId);
   return `<article class="inb-reader" data-key="${esc(m.id)}"><header class="art-head art-head--deliverable">${a ? avatar(a, "avatar--lg", { still: true }) : m.files?.length ? tile(m, 0) : ""}<div class="art-head-meta"><h2>${esc(m.title)}</h2><p>${esc(dots(a?.name || m.from, ago(m.at) === "Now" ? "just now" : new Date(m.at).toDateString() === new Date().toDateString() ? clock(m.at) : ago(m.at) + ", " + clock(m.at), m.files?.length > 1 ? count(m.files.length, "file") : ""))}</p></div>${openThread(m)}</header>
@@ -86,7 +95,7 @@ page("inbox", {
       <div class="split-list scroll"><div class="inb-list-head">${seg("inbox", "mailFilter", tabs, filter, "", "Show")}</div>
         <div class="inb-search"><div class="field">${icon("search")}<input type="search" data-input="mailSearch" value="${esc(search)}" placeholder="Search" aria-label="Search Inbox"></div></div>
         <div class="inb-list-items">${list(items, chosen)}</div></div>
-      <div class="split-detail scroll">${chosen ? (chosen.kind === "question" ? question(chosen) : delivery(chosen)) : `<div class="empty"><div class="e-icon">${icon("mail-open")}</div><h3>Choose an item</h3><p>Read it here, then swipe to archive.</p></div>`}</div>
+      <div class="split-detail scroll">${chosen ? (teamMail(chosen) ? teamReader(chosen) : chosen.kind === "question" ? question(chosen) : delivery(chosen)) : `<div class="empty"><div class="e-icon">${icon("mail-open")}</div><h3>Choose an item</h3><p>${filter === "team" ? "Select a team message to read it." : "Read it here, then swipe to archive."}</p></div>`}</div>
     </div></div>`;
   },
   enter: () => {
@@ -100,7 +109,7 @@ page("inbox", {
 });
 function read() {
   const m = desk.mail.find((x) => x.id === ui.mail.selected);
-  if (m && !m.read) call("markRead", { ids: [m.id] }).catch(() => {});
+  if (m && shows(m) && !m.read) call("markRead", { ids: [m.id] }).catch(() => {});
 }
 function select(id) {
   ui.mail.selected = id;
@@ -131,9 +140,9 @@ onSwipe("mail", (id) => {
   return put(id, true);
 });
 export function openMail(id) {
-  const item = desk.mail.find((m) => m.id === id && shows(m));
+  const item = desk.mail.find((m) => m.id === id && (shows(m) || teamMail(m)));
   if (!item) return false;
-  Object.assign(ui.mail, { selected: id, filter: item.archived ? "archived" : "all", search: "" });
+  Object.assign(ui.mail, { selected: id, filter: teamMail(item) ? "team" : item.archived ? "archived" : "all", search: "" });
   if (ui.page === "inbox") select(id);
   else go("inbox");
   return true;
@@ -143,7 +152,7 @@ act({
   openMail: (t) => openMail(t.dataset.id),
   mailFilter: (t) => {
     ui.mail.filter = t.dataset.v;
-    draw();
+    select(listed()[0]?.id || null);
   },
   mailSearch: (t) => {
     ui.mail.search = t.value;

@@ -12,17 +12,24 @@ static bool show(NSView *root, bool on) {
     objc_setAssociatedObject(window, &key, nil, OBJC_ASSOCIATION_RETAIN);
     return false;
   }
-  if (glass) return true;
+  if (glass && glass.superview == window.contentView) return true;
+  [glass removeFromSuperview];
   if (@available(macOS 26.0, *)) {
     NSView *host = window.contentView;
     if (!host) return false;
     NSGlassEffectView *view = [[NSGlassEffectView alloc] initWithFrame:host.bounds];
-    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    view.translatesAutoresizingMaskIntoConstraints = NO;
     view.style = NSGlassEffectViewStyleRegular;
     view.cornerRadius = 0;
     window.opaque = NO;
     window.backgroundColor = NSColor.clearColor;
     [host addSubview:view positioned:NSWindowBelow relativeTo:nil];
+    [NSLayoutConstraint activateConstraints:@[
+      [view.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+      [view.trailingAnchor constraintEqualToAnchor:host.trailingAnchor],
+      [view.topAnchor constraintEqualToAnchor:host.topAnchor],
+      [view.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+    ]];
     objc_setAssociatedObject(window, &key, view, OBJC_ASSOCIATION_RETAIN);
     return true;
   }

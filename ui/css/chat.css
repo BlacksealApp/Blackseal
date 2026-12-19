@@ -1,3 +1,5 @@
+.mail-card { padding: 12px 14px; border-radius: var(--r-card); background: var(--fill-4); overflow-wrap: anywhere; }
+.mail-card .md { margin: 8px 0; }
 .composer { flex-direction: column; align-items: stretch; gap: 0; padding: 7px; }
 .c-row { display: flex; align-items: flex-end; gap: 4px; }
 .composer .c-row > .ib:first-child { margin-left: 1px; }

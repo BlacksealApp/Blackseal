@@ -85,7 +85,7 @@ const form = (d, fresh) => `<div class="na-top"><div class="na-avatar">${avatar(
   <details class="li-more"${fresh ? "" : " open"}><summary class="li link"><span class="label"><b>More Options</b></span>${icon("chevron-right", "chev")}</summary><div class="li-more-body">
     ${badgeRows(d)}
     ${isChat(d.kind) && d.kind !== "gemini" ? li("Effort", popup("effort", effortName(d.effort))) : ""}
-    ${isChat(d.kind) ? li("Team level", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the Model"), "Used by Pick for Me and delegation rules") + li("Can assign to", popup("assign", ruleName(d.assign)), "Choose which teammates can receive tasks from this agent") : ""}
+    ${isChat(d.kind) ? li("Team level", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the Model"), "Affects which tasks this agent can give and receive") + li("Can assign to", popup("assign", ruleName(d.assign)), "Choose which teammates can receive tasks from this agent") : ""}
     ${fresh && isChat(d.kind) ? li("Work on a separate copy", `<button type="button" class="switch" role="switch" data-field="copy" aria-checked="${!!d.copy}" aria-label="Work on a separate copy"></button>`, "Needs a Git project. You review and merge the changes.") : ""}
   </div></details>`;
 
@@ -202,10 +202,10 @@ export function assignTask(to) {
     { cls: "task-sheet" },
   );
   const who = $("[data-who]", s);
-  const show = () => ($("span", who).textContent = agent(target)?.name || "Pick for Me");
+  const show = () => ($("span", who).textContent = agent(target)?.name || "Assign automatically");
   show();
   who.addEventListener("click", () =>
-    menu(who, [{ icon: "star", label: "Pick for Me", check: !target, run: () => ((target = null), show()) }, "-", ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, check: a.id === target, run: () => ((target = a.id), show()) }))], "end"),
+    menu(who, [{ icon: "star", label: "Assign automatically", check: !target, run: () => ((target = null), show()) }, "-", ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, check: a.id === target, run: () => ((target = a.id), show()) }))], "end"),
   );
   const send = async () => {
     const text = $("textarea", s).value.trim();

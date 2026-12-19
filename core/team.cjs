@@ -26,7 +26,7 @@ const where = (state, jobs, p) => jobs.get(p.id)?.cwd || folder(state, p).path;
 
 const REMIND = { min: 1, max: 24 * 60, perAgent: 5 };
 
-function team({ state, jobs, sender, args, changed, wake: onSend, schedule }) {
+function team({ state, jobs, sender, args, changed, wake: onSend, notice, schedule }) {
   const me = agents.find(state, sender);
   if (!me) throw Error("This agent was deleted.");
   if (args.action === "list")
@@ -140,7 +140,7 @@ function team({ state, jobs, sender, args, changed, wake: onSend, schedule }) {
         LEVEL[tier(target)] +
         " level and you are " +
         LEVEL[tier(me)] +
-        ". Delegating to the same level or above needs the user's permission (Settings → Team). Send a message instead, or ask the user.",
+        ". Delegating to the same level or above needs permission in the agent’s settings. Send a message instead, or ask the user.",
     );
   if (task && depth > MAX_DEPTH)
     throw Error("Delegation goes two levels deep at most. Do this yourself.");
@@ -151,7 +151,7 @@ function team({ state, jobs, sender, args, changed, wake: onSend, schedule }) {
   const result = reply?.kind === "task" && reply.fromId === to && !task;
   const auto = !!current,
     id = crypto.randomUUID();
-  const wake = args.wake !== false && (!auto || task || result);
+  const wake = !auto || task || result;
   if (result) {
     reply.answered = true;
     reply.answeredAt = Date.now();
@@ -181,8 +181,9 @@ function team({ state, jobs, sender, args, changed, wake: onSend, schedule }) {
     files: [],
   };
   state.mail.unshift(msg);
-  changed();
   const woke = wake && onSend ? onSend(msg) : null;
+  if (!woke) notice?.(msg);
+  changed();
   return {
     queued: true,
     id: msg.id,

@@ -27,9 +27,9 @@
 .task-box textarea { width: 100%; border: 0; background: transparent; resize: none; font: var(--t-read); letter-spacing: var(--t-read-track); min-height: 46px; padding: 2px 0; }
 .task-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .task-row .chip { height: 26px; padding: 0 9px 0 4px; }
-.task-row .chip[aria-label="Pick for Me"] { width: 28px; height: 28px; padding: 0; justify-content: center; color: var(--accent); }
+.task-row .chip[aria-label="Assign automatically"] { width: 28px; height: 28px; padding: 0; justify-content: center; color: var(--accent); }
 .task-row .chip .lucide { width: 16px; height: 16px; }
-.task-row .chip[aria-label="Pick for Me"] .lucide { transform: translateY(-0.5px); }
+.task-row .chip[aria-label="Assign automatically"] .lucide { transform: translateY(-0.5px); }
 .send { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); transition: transform var(--dur-press), opacity var(--dur-fade), background var(--dur-fade); }
 .send .lucide { width: 16px; height: 16px; stroke-width: 2.4; }
 .send:disabled { background: var(--fill-1); color: var(--label-3); }

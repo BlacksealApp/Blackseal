@@ -110,9 +110,9 @@ test("stdio companion exposes team messaging, delivery and direct accessibility"
   fs.rmSync(dir, { recursive: true });
   assert.deepEqual(
     tools.map((t) => t.name),
-    ["team", "conversations", "brain", "deliver", "desktop"],
+    ["team", "conversations", "brain", "desktop"],
   );
-  assert.deepEqual(tools[4].inputSchema.properties.action.enum, [
+  assert.deepEqual(tools[3].inputSchema.properties.action.enum, [
     "apps",
     "inspect",
     "press",

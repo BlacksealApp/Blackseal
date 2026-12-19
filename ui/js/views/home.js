@@ -27,11 +27,11 @@ function teamLine() {
 }
 const chooser = () => {
   const to = agent(ui.task.to);
-  return `<button type="button" class="chip" data-act="assignee" aria-haspopup="menu"${to ? "" : ' aria-label="Pick for Me" data-tip="Pick for Me"'}>${to ? avatar(to, "avatar--xs", { still: true }) + "<span>" + esc(to.name) + "</span>" : icon("star")}</button>`;
+  return `<button type="button" class="chip" data-act="assignee" aria-haspopup="menu"${to ? "" : ' aria-label="Assign automatically" data-tip="Assign automatically"'}>${to ? avatar(to, "avatar--xs", { still: true }) + "<span>" + esc(to.name) + "</span>" : icon("star")}</button>`;
 };
 const taskBox = () => {
   const ready = ui.task.text.trim() || ui.task.chips.length;
-  return `${dictation(TASK)}<form class="task-box glass glass--lens" data-form="startTask">${chips(TASK)}
+  return `${dictation(TASK)}<form class="task-box glass" data-form="startTask">${chips(TASK)}
     <textarea rows="1" data-grow="260" data-input="taskText" placeholder="Describe a task for the team" aria-label="New task">${esc(ui.task.text)}</textarea>
     <div class="task-row"><button type="button" class="ib" data-act="attachFiles" data-tip="Attach Files" aria-label="Attach Files">${icon("paperclip")}</button>${chooser()}<span class="flex"></span>${micButton(TASK)}<button type="submit" class="send" aria-label="Start Task"${ready ? "" : " disabled"}>${icon("arrow-up")}</button></div>
   </form>`;
@@ -83,7 +83,7 @@ act({
   attachFiles: () => pickFiles(TASK),
   assignee: (t) =>
     menu(t, [
-      { icon: "star", label: "Pick for Me", sub: "Best fit for the task, free first", check: !ui.task.to, run: () => choose(null) },
+      { icon: "star", label: "Assign automatically", sub: "Prefer an available agent with a matching role", check: !ui.task.to, run: () => choose(null) },
       "-",
       ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: dots(a.role, a.label), check: ui.task.to === a.id, run: () => choose(a.id) })),
     ]),

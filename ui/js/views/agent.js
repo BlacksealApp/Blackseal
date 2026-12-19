@@ -5,7 +5,7 @@ import { emptyState } from "../convo.js";
 import { ago, baseName } from "../format.js";
 import { hint, kbd } from "../keys.js";
 import { confirm, menu, sheet, toast } from "../overlay.js";
-import { PROVIDERS, agent, call, current, ui } from "../store.js";
+import { PROVIDERS, agent, call, current, desk, ui } from "../store.js";
 import { canContinue, composer, continueItem, effortName, showDraft } from "./compose.js";
 import { mountTerminal } from "./terminal.js";
 import { viewOf } from "./toolbar.js";
@@ -158,9 +158,11 @@ act({
   },
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !current() || e.defaultPrevented) return;
+  if (e.key !== "Escape" || !current() || e.defaultPrevented || e.isComposing ||
+      e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.target.closest?.(".xterm")) return;
+  e.preventDefault();
   if (ui.inspector) {
     ui.inspector = false;
     draw();
-  }
+  } else run(desk.settings.escStops ? "key:stop" : "key:grid", e.target, e);
 });

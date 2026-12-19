@@ -20,9 +20,9 @@ module.exports = function tools(desk) {
     return null;
   }
 
-  function deliver({ id, job }, args) {
-    if (typeof args.title !== "string" || typeof args.summary !== "string")
-      throw Error("Give the delivery a title and a summary.");
+  function sendToUser({ id, job }, args) {
+    if (typeof args.message !== "string" || !args.message.trim())
+      throw Error("Include a message for the user.");
     if (args.files !== undefined && !Array.isArray(args.files))
       throw Error("Pass files as a list of paths.");
     const files = (args.files || []).slice(0, 12).map((f) => {
@@ -38,21 +38,24 @@ module.exports = function tools(desk) {
       kind: "delivery",
       from: p.name,
       fromId: p.id,
-      title: args.title.slice(0, 150),
-      body: args.summary.slice(0, 60000),
+      title: (String(args.title || "").trim() || args.message.trim().split("\n")[0]).slice(0, 150),
+      body: args.message.slice(0, 60000),
       files,
       cwd: job.cwd,
       at: Date.now(),
       read: false,
     };
+    desk.chats.showMail(id, message);
     state.mail.unshift(message);
     desk.emit("arrived", { id: message.id, kind: "delivery", agent: p.id, from: p.name, title: message.title });
     save();
     sync();
-    return "Delivered to Blackseal.";
+    return { id: message.id, to: "@user", delivery: "Sent to the user’s Inbox." };
   }
 
   function teamTool({ id, job }, args) {
+    if (args.action === "send" && args.to === "@user") return sendToUser({ id, job }, args);
+    if (args.files?.length) throw Error("Attachments are for @user only.");
     if (args.action === "consult")
       return consult({
         state,
@@ -81,6 +84,7 @@ module.exports = function tools(desk) {
         sync();
       },
       wake: desk.wakes.wake,
+      notice: (msg) => desk.chats.showMail(msg.toId, msg),
       schedule: desk.wakes.schedule,
     });
     if (asked)
@@ -114,7 +118,6 @@ module.exports = function tools(desk) {
     if (name === "team") return teamTool(caller, args);
     if (name === "conversations") return conversations(caller, args);
     if (name === "desktop") return desk.control.use(caller.id, jobs.get(caller.id), args);
-    if (name === "deliver") return deliver(caller, args);
     throw Error("Unknown tool");
   }
   return { call };

@@ -211,6 +211,14 @@ test("a conversation started by a handoff cannot hand off before doing any work"
   assert.throws(() => desk.chats.handoff(id, { goal: "g", next: "n" }), /just started/);
 });
 
+test("automatic handoffs scale to reported context capacity", async t => {
+  const { desk, ops } = await setup(t);
+  assert.equal(desk.chats.sizeLimit({}), 150000);
+  assert.equal(desk.chats.sizeLimit({ contextWindow: 128000 }), 96000);
+  await ops.run("setting", { handoffPercent: 60 });
+  assert.equal(desk.chats.sizeLimit({ contextWindow: 1000000 }), 600000);
+});
+
 test("a large automatic conversation is asked for a handoff once, and never one the user is typing in", async (t) => {
   const { desk, events, home, id, ops } = await setup(t);
   desk.state.handoffTokens = 100;

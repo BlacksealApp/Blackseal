@@ -73,34 +73,12 @@ test("a letter wakes its recipient with the composed text", async (t) => {
   assert.equal(f.sent[0].message.wake.id, m.id);
 });
 
-test("the daily limit holds the next automatic turn until just after midnight", async (t) => {
-  const f = fixture(t, { limits: { daily: 2 } });
-  const mails = [f.letter("a1"), f.letter("a1"), f.letter("a1")];
-  for (const m of mails) {
-    f.wakes.wake(m);
-    await tick();
-  }
-  assert.equal(f.sent.length, 2);
-  const held = mails[2];
-  assert.match(held.held, /Daily limit/);
-  const midnight = new Date();
-  midnight.setHours(24, 0, 5, 0);
-  assert.equal(held.heldUntil, midnight.getTime());
-  assert.equal(f.state.wakeDays.counts.a1, 2);
+test("automatic turns default to six with one percent reserved", t => {
+  assert.deepEqual(fixture(t).wakes.limits(), { concurrent: 6, plan: 99 });
+  assert.deepEqual(fixture(t, { limits: { daily: 2, concurrent: 4, plan: 85 } }).wakes.limits(), { concurrent: 4, plan: 85 });
 });
 
-test("the daily limit is counted per agent", async (t) => {
-  const f = fixture(t, { agents: ["a1", "a2"], limits: { daily: 1 } });
-  const [x, y, z] = [f.letter("a1"), f.letter("a2"), f.letter("a1")];
-  for (const m of [x, y, z]) {
-    f.wakes.wake(m);
-    await tick();
-  }
-  assert.deepEqual(f.sent.map((s) => s.id), ["a1", "a2"]);
-  assert.ok(z.held);
-});
-
-test("a failed start gives the daily turn back and waits before trying again", async (t) => {
+test("a failed start waits before trying again", async (t) => {
   const f = fixture(t);
   f.desk.chats.send = async (id, message) => {
     f.sent.push({ id, message });
@@ -109,7 +87,6 @@ test("a failed start gives the daily turn back and waits before trying again", a
   const m = f.letter("a1");
   f.wakes.wake(m);
   await tick();
-  assert.equal(f.state.wakeDays.counts.a1, 0);
   assert.equal(m.startTries, 1);
   assert.equal(f.sent.length, 1);
   assert.equal(m.held, undefined);
@@ -131,13 +108,13 @@ test("at most the concurrent number of automatic turns run at once", async (t) =
 
 test("a full plan window holds the turn and it starts once heldUntil passes", async (t) => {
   const f = fixture(t);
-  f.plan.used = 85;
+  f.plan.used = 99;
   f.plan.resets = Date.now() + 400;
   const m = f.letter("a1");
   f.wakes.wake(m);
   await tick();
   assert.equal(f.sent.length, 0);
-  assert.match(m.held, /Plan window 85% full/);
+  assert.match(m.held, /Plan window 99% full/);
   assert.equal(m.heldUntil, f.plan.resets);
   f.wakes.fireTimers();
   await tick();
@@ -276,7 +253,7 @@ test("automatic dispatch checks plan, spending and pause even when joining, whil
     const f = fixture(t);
     const busy = !!(mask & 1), user = !!(mask & 2);
     if (busy) f.desk.jobs.set("a1", { chat: true });
-    f.plan.used = mask & 4 ? 70 : 69;
+    f.plan.used = mask & 4 ? 99 : 98;
     f.plan.budget = !!(mask & 8);
     const m = f.letter("a1", { user });
     f.wakes.wake(m);
@@ -285,6 +262,6 @@ test("automatic dispatch checks plan, spending and pause even when joining, whil
     const allowed = user || !(mask & 28);
     assert.equal(f.sent.length, Number(allowed), "dispatch " + mask);
     assert.equal(!!m.held, !allowed, "hold " + mask);
-    assert.equal(f.state.wakeDays?.counts.a1 || 0, Number(allowed && !busy && !user));
+    assert.equal(f.state.wakeDays, undefined);
   }
 });

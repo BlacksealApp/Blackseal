@@ -294,7 +294,8 @@ function create() {
     show: false,
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 18, y: 18 },
-    backgroundColor: background(),
+    transparent: true,
+    backgroundColor: "#00000000",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -303,6 +304,10 @@ function create() {
       spellcheck: true,
     },
   });
+  const syncFullscreen = () => emit("fullscreen", win.isFullScreen());
+  win.on("enter-full-screen", syncFullscreen);
+  win.on("leave-full-screen", syncFullscreen);
+  win.webContents.on("did-finish-load", syncFullscreen);
   win.once("ready-to-show", () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {
     local.openLink({ url }).catch?.(() => {});

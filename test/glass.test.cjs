@@ -23,5 +23,5 @@ test("a Mac without native glass keeps a solid window", () => {
   assert.equal(create("glass.node", () => ({ set: () => false }))(older, true, "#111"), false);
   assert.equal(older.colors.at(-1), "#111");
   assert.equal(create("glass.node", () => { throw Error("missing"); })(missing, true, "#111"), false);
-  assert.deepEqual(missing.colors, []);
+  assert.deepEqual(missing.colors, ["#111"]);
 });

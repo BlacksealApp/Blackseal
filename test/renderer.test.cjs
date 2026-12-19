@@ -1,6 +1,7 @@
 const test = require("node:test"), assert = require("node:assert/strict");
 const calls = [];
 global.window = {
+  addEventListener() {},
   Transcript: require("../ui/js/transcript.js"),
   desk: { action(op, args) {
     const { promise, resolve, reject } = Promise.withResolvers();

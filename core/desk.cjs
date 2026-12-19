@@ -231,7 +231,9 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       settings: {
         autoWake: state.autoWake !== false,
         wakeLimits: desk.wakes.limits(),
-        handoffTokens: desk.chats.sizeLimit(),
+        handoffPercent: desk.chats.handoffPercent(),
+        handoffTokens: state.handoffPercent ? null : state.handoffTokens,
+        escStops: state.escStops === true,
         consults: state.consults !== false,
         delegateSame: state.delegateSame === true,
         delegateUp: state.delegateUp === true,

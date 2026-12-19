@@ -13,6 +13,7 @@ Object.assign(process.env, {
   PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
 });
 app.setPath("sessionData", data);
+fs.writeFileSync(path.join(home, "review-team"), "");
 install(home, "claude", fs.readFileSync(path.join(__dirname, "v2-provider.cjs"), "utf8"));
 require("./fakes.cjs").modelFixtures(home);
 const vault = new Map();
@@ -41,12 +42,16 @@ ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
   await run(event, "send", { id, text: "team check" });
   return run(event, op, args);
 });
+if (process.argv.includes("--verify-review")) app.on("browser-window-created", (_, w) => {
+  w.show = () => w.showInactive();
+  w.setPosition(-6000, -6000);
+});
 require("../core/main.cjs");
 app.setName("Blackseal Review");
 assert.equal(app.getPath("userData"), data);
 app.on("quit", () => require("./fakes.cjs").closeProfile(home));
 app.whenReady().then(async () => {
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: "quit" }] }, { role: "editMenu" }]));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: "quit" }] }, { role: "editMenu" }, { role: "viewMenu", submenu: [{ role: "togglefullscreen" }] }]));
   const wc = BrowserWindow.getAllWindows()[0].webContents;
   wc.on("did-finish-load", () => wc.insertCSS('body::after{content:"REVIEW · TEMPORARY DATA · SCRIPTED REPLIES";position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:99999;pointer-events:none;font:600 10px system-ui;letter-spacing:1px;background:#ffdb86;color:#342206;border-radius:8px;padding:3px 9px}'));
   if (!process.argv.includes("--verify-review")) return;
@@ -61,6 +66,7 @@ app.whenReady().then(async () => {
   }
   await until('getComputedStyle(document.body, "::after").content.includes("REVIEW")');
   await until('document.querySelector(".row--agent")?.innerText.includes("Lumen")');
+  await until('matchMedia("(prefers-reduced-transparency: reduce)").matches || document.documentElement.dataset.glass === "native"');
   const { agents, workspace, models } = await js('desk.action("snapshot")');
   assert.equal(agents.length, 4);
   assert.equal(models.codex.length, 9);
@@ -75,6 +81,8 @@ app.whenReady().then(async () => {
   await until('document.querySelector("[data-act=answer][data-option=Proceed]") !== null');
   await js('document.querySelector("[data-act=answer][data-option=Proceed]").click()');
   await until('document.querySelector(".toast")?.innerText.includes("Answer sent")');
+  await js('document.querySelector("[data-act=mailFilter][data-v=team]").click()');
+  await until('document.querySelector(".inb-reader")?.innerText.includes("Lumen → Vega")');
   await js('document.querySelector(".sidebar [data-go=notes]").click()');
   await until('document.querySelector("[data-act=newNote]") !== null');
   await js('desk.action("saveNote", { name: "Notes/Review", text: "Review checklist" })');

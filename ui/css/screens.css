@@ -204,9 +204,10 @@
 .inb-list-head .seg {
   width: 100%;
 }
+.inb-list-head .seg { overflow-x: auto; scrollbar-width: none; }
 .inb-list-head .seg button {
-  flex: 1;
-  padding: 0 6px;
+  flex: 1 0 auto;
+  padding: 0 4px;
   font-size: calc(11.5px * var(--ts));
   gap: 4px;
 }

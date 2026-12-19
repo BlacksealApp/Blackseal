@@ -96,6 +96,9 @@
       t.status = v;
       return [];
     },
+    mail(t, v, at) {
+      return [add(t, { ...v, kind: "mail" }, at)];
+    },
     note(t, v, at) {
       return [add(t, { kind: "note", text: v }, at)];
     },

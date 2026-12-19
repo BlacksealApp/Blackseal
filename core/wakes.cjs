@@ -3,7 +3,7 @@ const agents = require("./agents.cjs"),
   wakeText = require("./wake-text.cjs"),
   { plan, RECOVER } = require("./recover.cjs");
 
-const LIMITS = { daily: 60, concurrent: 3, plan: 70 };
+const LIMITS = { concurrent: 6, plan: 99 };
 const LONGEST_TURN_MS = 2 * 60 * 60 * 1000;
 const TIMER_MS = 5000;
 const RETRY_MS = 30000;
@@ -16,14 +16,14 @@ module.exports = function wakes(desk) {
   const queue = new Set(),
     starting = new Map();
   let pumping = false;
-
-  const limits = () => ({ ...LIMITS, ...state.wakeLimits });
-  const letter = (id) => state.mail.find((m) => m.id === id);
-  function today() {
-    const day = new Date().toDateString();
-    if (state.wakeDays?.day !== day) state.wakeDays = { day, counts: {} };
-    return state.wakeDays.counts;
+  if (state.wakeLimits && "daily" in state.wakeLimits) {
+    const { concurrent, plan } = state.wakeLimits;
+    state.wakeLimits = { ...(concurrent !== 3 && { concurrent }), ...(plan !== 70 && { plan }) };
+    delete state.wakeDays;
   }
+
+  const limits = () => ({ concurrent: state.wakeLimits?.concurrent ?? LIMITS.concurrent, plan: state.wakeLimits?.plan ?? LIMITS.plan });
+  const letter = (id) => state.mail.find((m) => m.id === id);
   function hold(m, why, until = null) {
     m.held = why;
     if (until) m.heldUntil = until;
@@ -52,16 +52,14 @@ module.exports = function wakes(desk) {
     return job?.chat ? "added to its current turn" : "queued to start a turn";
   }
 
-  function reasonToHold(p, m, joining) {
+  function reasonToHold(p, m) {
     if (m.user) return null;
     if (state.autoWake === false) return { why: "Automatic turns are off" };
-    const { plan: ceiling, daily } = limits();
+    const ceiling = limits().plan;
     const used = desk.usage.planUsed(p);
     if (used >= ceiling)
       return { why: "Plan window " + used + "% full", until: desk.usage.planResets(p) };
     if (desk.usage.overBudget(p)) return { why: "OpenRouter budget reached" };
-    if (!joining && (today()[p.id] || 0) >= daily)
-      return { why: "Daily limit of automatic turns reached", until: new Date().setHours(24, 0, 5, 0) };
     return null;
   }
   const automaticTurns = () =>
@@ -85,17 +83,16 @@ module.exports = function wakes(desk) {
         if (job && (!job.chat || m.kind === "handoff")) continue;
         if (!job && !m.user && automaticTurns() >= limits().concurrent) continue;
         queue.delete(id);
-        const held = reasonToHold(p, m, !!job);
+        const held = reasonToHold(p, m);
         if (held) hold(m, held.why, held.until);
-        else start(p, m, !!job);
+        else start(p, m);
       }
     } finally {
       pumping = false;
     }
   }
-  async function start(p, m, joining) {
+  async function start(p, m) {
     starting.set(p.id, m);
-    if (!joining && !m.user) today()[p.id] = (today()[p.id] || 0) + 1;
     const composed = wakeText.compose(m);
     try {
       if (m.kind === "remind" || m.kind === "continue") {
@@ -105,7 +102,6 @@ module.exports = function wakes(desk) {
       await desk.chats.send(p.id, { text: composed.text, wake: { id: m.id, user: !!m.user, ...composed } });
     } catch (e) {
       delete m.dispatching;
-      if (!joining && !m.user) today()[p.id] = Math.max(0, today()[p.id] - 1);
       m.startTries = (m.startTries || 0) + 1;
       if (m.startTries < START_TRIES) {
         const again = setTimeout(() => {

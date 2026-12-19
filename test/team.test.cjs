@@ -27,17 +27,22 @@ test("a send wakes the recipient through the hook", () => {
   assert.equal(f.state.mail[0].wake, true);
   assert.match(r.delivery, /queued/);
 });
-test("wake=false sends a notice without waking", () => {
+test("a legacy wake flag cannot silently suppress a send", () => {
   const f = fixture();
   let called = false;
   call(f, "a1", { action: "send", to: "Sol", message: "fyi", wake: false }, { wake: () => (called = true) });
-  assert.equal(called, false);
-  assert.equal(f.state.mail[0].wake, false);
+  assert.equal(called, true);
+  assert.equal(f.state.mail[0].wake, true);
 });
 test("a reply from a wake turn never wakes anyone (RFC 3834)", () => {
   const f = fixture(new Map([["a2", { chat: true, waking: { id: "x" } }]]));
   let called = false;
-  const r = call(f, "a2", { action: "send", to: "Astra", message: "done" }, { wake: () => (called = true) });
+  const notices = [];
+  const r = call(f, "a2", { action: "send", to: "Astra", message: "done" }, {
+    wake: () => (called = true),
+    notice: m => notices.push(m),
+  });
+  assert.deepEqual(notices, [f.state.mail[0]]);
   assert.equal(called, false);
   assert.equal(f.state.mail[0].auto, true);
   assert.match(r.delivery, /notice/);

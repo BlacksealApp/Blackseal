@@ -16,6 +16,7 @@ import "./views/toolbar.js";
 import "./views/navigation.js";
 import "./views/inspector.js";
 
+on("fullscreen", (on) => document.documentElement.classList.toggle("fullscreen", on));
 const banner = $("#connection");
 const retry = $("button", banner);
 function status(message, failed) {

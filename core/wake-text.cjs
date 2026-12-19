@@ -9,7 +9,7 @@ const HEADS = {
   continue: (m) => "[Blackseal · your last turn ended early · id " + m.id + "]",
 };
 const USER_TASK =
-  "Do this task. When done, report the result with deliver (a short title and the answer as the summary; attach files if useful). The user reads it in their Inbox. If you are blocked, use team ask.";
+  "Do this task. When done, report the result with team send to @user (a short title and the answer as the message; attach files if useful). The user reads it in their Inbox. If you are blocked, use team ask.";
 const REQUESTS = {
   task: (m) =>
     m.user
@@ -18,7 +18,7 @@ const REQUESTS = {
         m.from +
         '" and reply_to "' +
         m.id +
-        '" (deliver files to the Inbox if useful). If you are blocked, use team ask.',
+        '". If you are blocked, use team ask.',
   result: () => "Continue the work this result was for.",
   answer: () => "Continue with this answer.",
   message: () =>

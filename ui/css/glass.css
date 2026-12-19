@@ -308,7 +308,7 @@
   background: var(--bg-under);
 }
 
-:root[data-glass="native"] body { background: color-mix(in srgb, var(--bg-under) 48%, transparent); }
+:root[data-glass="native"] body { background: transparent; }
 :root[data-glass="native"] .window { background: transparent; }
 :root[data-glass="native"] :is(.sidebar, .inspector) {
   --label-2: color-mix(in srgb, var(--label) 82%, transparent);
@@ -394,31 +394,6 @@
   background: var(--glass-tint-strong);
   -webkit-backdrop-filter: blur(var(--glass-blur-lg)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur-lg)) saturate(var(--glass-sat));
-}
-
-.glass--lens.lens-ready,
-.composer.lens-ready,
-.pill-group.glass.lens-ready,
-.capsule.glass.lens-ready,
-.spotlight.glass.lens-ready {
-  -webkit-backdrop-filter: blur(3px) var(--lens) saturate(1.5);
-  backdrop-filter: blur(3px) var(--lens) saturate(1.5);
-}
-.glass--lens::after,
-.composer::after,
-.capsule.glass::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.25px;
-  pointer-events: none;
-  background: linear-gradient(135deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.12) 32%, rgb(255 255 255 / 0.05) 62%, rgb(255 255 255 / 0.8));
-  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-}
-:root[data-theme="dark"] :is(.glass--lens, .composer, .capsule.glass)::after {
-  background: linear-gradient(135deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.05) 32%, rgb(255 255 255 / 0.02) 62%, rgb(255 255 255 / 0.32));
 }
 
 .pill-group.glass,

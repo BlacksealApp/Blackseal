@@ -19,7 +19,7 @@ const TITLE_BYTES = 512 * 1024;
 const FOLLOW_MS = 1000;
 const FOLLOW_FAILURES = 20;
 const FOLLOW_CHUNK = 8 * 1024 * 1024;
-const CONTEXT = { roll: 150000, keep: 30 * 86400000 };
+const CONTEXT = { keep: 30 * 86400000 };
 const SAVED_KINDS = new Set(["text", "think", "tool", "todos", "note", "error", "user", "turn"]);
 
 const newChatId = () => "c" + crypto.randomBytes(5).toString("hex");
@@ -154,6 +154,16 @@ module.exports = function chats(desk) {
       value: { text: wake.body, wake: { kind: wake.kind, label: wake.label, from } },
     };
   };
+  function mailCard(m) {
+    return { mailId: m.id, title: m.kind === "delivery" ? m.title : "From " + m.from, text: m.body, team: m.kind !== "delivery" };
+  }
+  function showMail(id, m) {
+    const p = desk.agent(id);
+    if (!desk.launch.chatty(p)) return;
+    const record = sessions.get(id)?.record || current(id) || records(id).at(-1) || adoptEarlierSession(p) || addRecord(p);
+    say(id, record, "mail", mailCard(m));
+    m.noticeChat = record.id;
+  }
   function transcript(record) {
     let t = live.get(record.id);
     if (t) return t;
@@ -163,7 +173,13 @@ module.exports = function chats(desk) {
           desk.transcripts,
         )
       : null;
-    t = Transcript.fromEvents((saved?.events || []).map(presentable), {
+    const events = (saved?.events || []).map(presentable);
+    for (const m of state.mail) {
+      if (m.noticeChat !== record.id) continue;
+      const i = events.findLastIndex((e) => !e.at || e.at <= m.at);
+      events.splice(i + 1, 0, { kind: "mail", value: mailCard(m), at: m.at });
+    }
+    t = Transcript.fromEvents(events, {
       usage: saved?.usage,
       model: saved?.model,
     });
@@ -207,9 +223,9 @@ module.exports = function chats(desk) {
       plan: planning.has(id),
     };
   }
-  function start(id) {
+  function start(id, drafts = []) {
     const p = desk.agent(id);
-    const blank = records(id).find((c) => !c.session && !live.get(c.id)?.items.length);
+    const blank = records(id).find((c) => !c.session && !drafts.includes(c.id) && !live.get(c.id)?.items.length && !state.mail.some(m => m.noticeChat === c.id));
     if (blank)
       Object.assign(blank, {
         provider: p.provider,
@@ -342,7 +358,11 @@ module.exports = function chats(desk) {
 
   const contextOf = (record) =>
     Math.max(record.context || 0, (record.session && state.agyContext?.[record.session]?.tokens) || 0);
-  const sizeLimit = () => state.handoffTokens || CONTEXT.roll;
+  const handoffPercent = () => state.handoffPercent ?? 75;
+  const sizeLimit = (record) => {
+    if (state.handoffTokens && !state.handoffPercent) return state.handoffTokens;
+    return Math.round((record?.contextWindow || 200000) * handoffPercent() / 100);
+  };
   function noteContext(session, tokens) {
     if (!session || !tokens) return;
     state.agyContext ??= {};
@@ -353,7 +373,7 @@ module.exports = function chats(desk) {
   function warnAboutSize(id, p, record) {
     const size = contextOf(record),
       seen = state.agyContext?.[record.session];
-    if (size < sizeLimit() || record.warned || seen?.warned) return;
+    if (size < sizeLimit(record) || record.warned || seen?.warned) return;
     record.warned = true;
     say(
       id,
@@ -379,7 +399,7 @@ module.exports = function chats(desk) {
       !message.wake ||
       message.wake.user ||
       message.wake.kind === "wrapup" ||
-      size < sizeLimit() ||
+      size < sizeLimit(record) ||
       (p.provider !== "antigravity" && !record.asked)
     )
       return { record, message };
@@ -451,7 +471,7 @@ module.exports = function chats(desk) {
           (record.session ? "\n\nEarlier conversation id: " + record.session : ""),
         extra,
       );
-    } else if (wake && !record.asked && contextOf(record) >= sizeLimit()) {
+    } else if (wake && !record.asked && contextOf(record) >= sizeLimit(record)) {
       record.asked = true;
       desk.wakes.toSelf(
         id,
@@ -519,7 +539,10 @@ module.exports = function chats(desk) {
         if (!value.repeat || value.fresh > 0) desk.usage.recordGemini(value);
         noteContext(record.session, value.input);
       }
-      if (value.used > 0) record.context = value.used;
+      if (value.used > 0) {
+        record.context = value.used;
+        record.contextWindow = value.window > 0 ? value.window : null;
+      }
       desk.usage.spend(p, value);
       desk.wakes.spend(id, value);
       return void say(id, record, "usage", {
@@ -898,6 +921,7 @@ module.exports = function chats(desk) {
     handoff,
     askHandoff,
     sizeLimit,
+    handoffPercent,
     list,
     open,
     start,
@@ -912,6 +936,7 @@ module.exports = function chats(desk) {
     own: ownTerminalSession,
     stopFollow,
     migrate: migrateThreads,
+    showMail,
     note: (id, text) => {
       const record = current(id);
       if (record) say(id, record, "note", text);

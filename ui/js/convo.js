@@ -92,6 +92,7 @@ function group(t) {
 }
 function blockHtml(b) {
   const it = b.items[0];
+  if (b.type === "mail") return `<article class="m mail-card"><b>${esc(it.title)}</b><div class="md selectable">${markdown(it.text)}</div><button class="btn btn--plain" data-act="openMail" data-id="${esc(it.mailId)}">View in ${it.team ? "Team" : "Inbox"}</button></article>`;
   if (b.type === "user") return userHtml(it);
   if (b.type === "work") return workHtml(b.items, b.live, b.ms);
   if (b.type === "text") return replyHtml(it);
