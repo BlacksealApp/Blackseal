@@ -1,7 +1,7 @@
 import { esc, icon } from "../dom.js";
 import { act, draw, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
-import { compact, count, dots, money, resets } from "../format.js";
+import { compact, count, dots, money, resetLabel } from "../format.js";
 import { PROVIDERS, agents, call, desk, on, ui } from "../store.js";
 import { toolbarFor } from "./toolbar.js";
 
@@ -101,11 +101,11 @@ document.addEventListener("pointerout", e => {
   if (!bar || bar.contains(e.relatedTarget)) return;
   for (const el of bar.closest(".u-hbars-wrap").querySelectorAll(".on")) el.classList.remove("on");
 });
-const meter = (label, w, color) => {
+const meter = (label, w, color, kind) => {
   if (!w) return "";
   const used = Math.min(100, Math.max(0, w.used_percent)),
     full = used >= 90;
-  return `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${label}</span><span class="ua-m-val"><b>${used}%</b>${w.resets_at ? " · " + esc(resets(w.resets_at)) : ""}</span></div><div class="bar bar--slim" role="progressbar" aria-valuenow="${used}" aria-valuemin="0" aria-valuemax="100" aria-label="${label} limit"><i style="width:${Math.min(100, used)}%;--c:${full ? "var(--warn)" : color}"></i></div></div>`;
+  return `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${label}</span><span class="ua-m-val"><b>${used}%</b>${w.resets_at || kind === "claude" ? " · " + esc(resetLabel(w)) : ""}</span></div><div class="bar bar--slim" role="progressbar" aria-valuenow="${used}" aria-valuemin="0" aria-valuemax="100" aria-label="${label} limit"><i style="width:${Math.min(100, used)}%;--c:${full ? "var(--warn)" : color}"></i></div></div>`;
 };
 function accountCard(kind, body, badge) {
   const { name, icon: art, color } = PROVIDERS[kind];
@@ -119,7 +119,7 @@ function account(kind) {
     limits = desk.usage?.[kind]?.limits,
     windows = [limits?.primary, limits?.secondary].filter(Boolean);
   const body = windows.length
-    ? `<div class="ua-meters">${windows.map((w) => meter(w.window_minutes <= 300 ? "5-hour" : "Weekly", w, color)).join("")}</div>`
+    ? `<div class="ua-meters">${windows.map((w) => meter(w.window_minutes <= 300 ? "5-hour" : "Weekly", w, color, kind)).join("")}</div>`
     : `<p class="ua-none">Limits show after the first message.</p>`;
   return accountCard(kind, body, windows.some(w => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : "");
 }

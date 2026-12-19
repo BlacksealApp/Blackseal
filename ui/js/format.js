@@ -49,6 +49,14 @@ export function resets(seconds) {
   if (at - Date.now() < DAY) return "resets " + clock(at);
   return "resets " + when.toLocaleDateString(undefined, { weekday: "short" }) + " " + clock(at);
 }
+export function resetLabel(w, now = Date.now()) {
+  if (w.resets_at * 1000 > now) return resets(w.resets_at);
+  const last = (w.last_reset_at || w.resets_at) * 1000;
+  if (!last) return "reset time pending";
+  const day = midnight(last) === midnight(now) ? "" :
+    new Date(last).toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " ";
+  return "last reset " + day + clock(last);
+}
 export const readable = (error) =>
   String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, "");
 export function debounce(fn, ms) {

@@ -2,6 +2,7 @@ const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto"),
   { execFile } = require("node:child_process");
+const { claudeWindow, resetSeconds, saveLimits } = require("./claude-limits.cjs");
 const trends = require("./trends.cjs"),
   openrouterApi = require("./openrouter.cjs"),
   { meter } = require("./ledger.cjs"),
@@ -18,18 +19,6 @@ const SPEND_DAYS = 35;
 const dayKey = (t = new Date()) =>
   [t.getFullYear(), t.getMonth() + 1, t.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
-function claudeWindow(w, minutes, now) {
-  if (!w) return null;
-  const used = Number(w.used_percentage ?? w.utilization ?? w.used_percent);
-  if (!Number.isFinite(used)) return null;
-  const reset = typeof w.resets_at === "string" ? Date.parse(w.resets_at) / 1000 : w.resets_at;
-  const passed = Number.isFinite(reset) && reset * 1000 < now;
-  return {
-    window_minutes: minutes,
-    used_percent: passed ? 0 : Math.round(used),
-    resets_at: Number.isFinite(reset) && !passed ? reset : null,
-  };
-}
 function geminiWindow(w, now) {
   const used = Number(w?.used_percent);
   if (!w || !Number.isFinite(used)) return null;
@@ -63,17 +52,23 @@ module.exports = function usage(desk) {
 
   function claudeLimits(info) {
     const windows = { ...info.unifiedWindows };
-    if (info.rateLimitType) windows[info.rateLimitType] ??= info;
-    const saved = { ...readJson(files.claude)?.rate_limits };
+    if (info.rateLimitType) {
+      const name = info.rateLimitType;
+      const detail = windows[name];
+      windows[name] = { ...info, ...detail, resetsAt: resetSeconds(detail) ?? resetSeconds(info) };
+    }
+    const saved = {};
     let changed = false;
     for (const name of ["five_hour", "seven_day"]) {
       const w = windows[name];
       const used = w?.status === "rejected" ? 100 : Math.round(Number(w?.utilization) * 100);
-      if (!w || !Number.isFinite(used)) continue;
-      saved[name] = { used_percentage: used, resets_at: w.resetsAt ?? null };
+      const reset = resetSeconds(w);
+      if (!Number.isFinite(used) && !reset) continue;
+      saved[name] = { resets_at: reset };
+      if (Number.isFinite(used)) saved[name].used_percentage = used;
       changed = true;
     }
-    if (changed) writeAtomic(files.claude, JSON.stringify({ at: Date.now(), rate_limits: saved }));
+    if (changed) saveLimits(files.claude, saved);
   }
   function readClaude(now = Date.now()) {
     const saved = readJson(files.claude);
