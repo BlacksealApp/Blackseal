@@ -350,7 +350,7 @@ function menu() {
     {
       label: "View",
       submenu: [
-        { role: "resetZoom" },
+        { role: "resetZoom", accelerator: "Command+Alt+0" },
         { role: "zoomIn" },
         { role: "zoomOut" },
         { type: "separator" },

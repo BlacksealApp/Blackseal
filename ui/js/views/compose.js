@@ -84,6 +84,7 @@ export function composer(a) {
 }
 
 const fieldOf = (id) => $(`textarea[data-input="draft"][data-id="${id}"]`);
+const composing = () => current() && fieldOf(current().id) && current();
 export function showDraft(id, focus = true) {
   const field = fieldOf(id);
   if (field && field.value !== draftAt(id).text) field.value = draftAt(id).text;
@@ -245,11 +246,17 @@ act({
   jump: (t) => toBottom(t.dataset.id),
   newChat: (t) => startNew(t.dataset.id),
   "key:newChat": () => current() && startNew(current().id),
-  "key:stop": () => current() && call("stop", { id: current().id }),
+  "key:stop": () => {
+    const a = composing();
+    if (a && isBusy(a)) return call("stop", { id: a.id });
+  },
   "key:jump": () => current() && toBottom(current().id),
-  "key:plan": () => current() && togglePlan(current()),
-  "key:fastMode": () => current() && toggleFast(current()),
-  "key:attach": () => pickFiles(current()?.id || TASK),
+  "key:plan": () => composing() && togglePlan(composing()),
+  "key:fastMode": () => composing() && toggleFast(composing()),
+  "key:attach": () => {
+    const id = composing()?.id || (ui.page === "home" && TASK);
+    if (id) return pickFiles(id);
+  },
   openConversation: (t) => openChat(t.dataset.id, t.dataset.chat),
 });
 let draftTimer = 0;
