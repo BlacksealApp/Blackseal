@@ -18,7 +18,7 @@ function fakeHome(t, beforeRemove) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
     }
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await fs.promises.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   return home;
 }
