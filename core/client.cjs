@@ -19,7 +19,7 @@ function openLog(data) {
   } catch {}
   return fs.openSync(file, "a", 0o600);
 }
-function launch({ data, token, exe = process.execPath, script = path.join(__dirname, "daemon.cjs") }) {
+function launch({ data, token, exe = process.helperExecPath || process.execPath, script = path.join(__dirname, "daemon.cjs") }) {
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
   const log = openLog(data);
   const child = spawn(exe, [script, data], {

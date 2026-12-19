@@ -166,6 +166,7 @@ module.exports.modelFixtures = (home) => {
 
 module.exports.closeProfile = (home) => {
   assertPrivate();
+  if (process.versions.electron) require("electron").app.emit("before-quit");
   const file = path.join(home, "data/daemon.json");
   if (fs.existsSync(file)) {
     const { pid } = JSON.parse(fs.readFileSync(file));

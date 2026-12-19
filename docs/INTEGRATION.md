@@ -25,6 +25,8 @@ Next, in order:
 3. The packaged review build passes with build/glass.node signed and loading. Glass inside that build has not been seen on screen.
 4. Europa's 873becd on europa/handoff-search is ready to merge. It has no interface yet for "Continue in new chat".
 
+The background service renames itself "Blackseal agents", so a search for Electron misses it. Check that name after every run and match its open files to your own /private/tmp/bs-v2- profile before stopping it. It now starts through Electron Helper, which keeps it out of the Dock. closeProfile closes the client first so the window cannot start a replacement on exit.
+
 Never show test backdrops on Dash's screen. Keep test windows at desktop level and confirm no test Electron is left.
 
 
