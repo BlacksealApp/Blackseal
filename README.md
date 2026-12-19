@@ -8,9 +8,9 @@ A Mac app where AI coding agents from different providers work as one team. Clau
 
 ## What it does
 
-- **One team, any provider.** Runs Claude Code, Codex, Antigravity (Gemini), OpenRouter and local model servers in one workspace, up to 12 agents.
+- **One team, any provider.** Runs Claude Code, Codex, Antigravity (Gemini), OpenRouter and local model servers in one workspace, up to 24 agents.
 - **Agents work together.** They message, delegate and consult each other by name or role (`to: "reviewer"`). Results come back and wake the sender.
-- **Work continues in the background.** Idle agents wake when a task arrives and finish it without you watching, within per-turn token budgets and a daily cap.
+- **Work continues in the background.** Idle agents wake when a task arrives and finish it without you watching, subject to usage, spending and daily limits.
 - **Shared memory and output.** A local Markdown Brain holds notes and briefs. Finished files arrive in the Mailroom.
 
 | | |

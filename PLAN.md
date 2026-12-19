@@ -1,5 +1,7 @@
 # Blackseal • macOS build plan
 
+Historical design notes for the original terminal interface. See [the integration ledger](docs/INTEGRATION.md) for current Electron behavior and outstanding checks.
+
 A personal workspace for each team member. Four real, independently started terminals share a project. No automatic hiring, polling agents or model calls at startup.
 
 1. Prove the desktop bridge first. Give both CLIs a local stdio MCP server with a per-session capability. Let the operator grant one terminal temporary access to the Mac, inspect permissions and revoke access immediately. Use macOS Accessibility references directly. No screenshots. Avoid depending on another desktop app's private interfaces.

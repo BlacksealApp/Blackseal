@@ -1,5 +1,7 @@
 # Blackseal interface
 
+Historical design notes for the original terminal interface. See [the integration ledger](../docs/INTEGRATION.md) for current Electron behavior and outstanding checks.
+
 The launcher is the startup screen. Each name opens or returns to one live terminal. Keep model and folder details in the name’s tooltip and options. Use ⌘0 for the launcher, ⌘G for the grid and ⌘K for the menu.
 
 - `art.js` draws four original geometric marks. Color and silhouette identify a pane. Keep names visible for keyboard and screen-reader navigation.
