@@ -1,7 +1,7 @@
 import AppKit
 let dir = "build/Blackseal.iconset"
 try FileManager.default.createDirectory(atPath:dir,withIntermediateDirectories:true)
-let seal = NSImage(contentsOfFile:"ui/assets/icon-light.svg")!
+let seal = NSImage(contentsOfFile:"ui/assets/icon.svg")!
 for size in [16,32,128,256,512] {
  for scale in [1,2] {
     let n=size*scale
