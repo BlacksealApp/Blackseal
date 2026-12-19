@@ -21,7 +21,7 @@ function fixture(t) {
   first.state.panes.push({ id: "a1", name: "Vega", provider: "claude" });
   first.state.wakesSince = Date.now() - 10000;
   first.flush();
-  return { first, boot, sent };
+  return { first, boot, sent, data };
 }
 
 test("acknowledged reminder survives restart before the normal save delay", t => {
@@ -82,4 +82,26 @@ test("a crash between the mail and workspace writes preserves a single scheduled
   assert.deepEqual(sent, [first.state.mail[0].id]);
   assert.equal(next.state.mail.length, 1);
   assert.equal(next.state.timers.length, 0);
+});
+
+test("missing or corrupt mail cannot replay a recovered pending reminder", t => {
+  for (const missing of [false, true]) {
+    const { first, boot, sent, data } = fixture(t);
+    first.service.schedule({ kind: "remind", toId: "a1", at: Date.now() - 1, body: "review" });
+    first.service.fireTimers();
+    first.flush();
+    first.service.stop();
+    const file = path.join(data, "mail.json");
+    const fs = require("node:fs");
+    if (missing) fs.renameSync(file, file + ".lost");
+    else fs.writeFileSync(file, "[");
+    const next = boot();
+    next.service.resumeWaiting();
+    next.service.fireTimers();
+    next.service.pump();
+    assert.deepEqual(sent, []);
+    assert.match(next.state.mail[0].held, /review/i);
+    next.service.release(next.state.mail[0].id);
+    assert.equal(sent.length, 1);
+  }
 });

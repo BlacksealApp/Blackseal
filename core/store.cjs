@@ -40,13 +40,46 @@ function loadState(file) {
   return { state: isState(backup) ? backup : null, recovered: damaged };
 }
 
+function loadMail(file) {
+  let bytes;
+  try {
+    bytes = fs.readFileSync(file);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    if (!fs.existsSync(file + ".backup")) return { letters: [] };
+  }
+  const valid = m => typeof m?.id === "string" && m.id.length > 0;
+  let rows;
+  try {
+    rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {}
+  if (Array.isArray(rows) && rows.every(valid)) return { letters: rows };
+  const mailDamage = bytes ? path.join(path.dirname(file), "mail.damaged-" + crypto.randomUUID() + ".json") : null;
+  if (bytes) fs.writeFileSync(mailDamage, bytes, { mode: 0o600, flag: "wx" });
+  const backup = readJson(file + ".backup");
+  const letters = Array.isArray(backup) && backup.every(valid) ? backup : [];
+  const seen = new Set(letters.map(m => m.id));
+  if (Array.isArray(rows))
+    for (const row of rows) if (valid(row) && !seen.has(row.id)) {
+      letters.push(row);
+      seen.add(row.id);
+    }
+  for (const m of letters) {
+    if (!m.wake || m.agentRead) continue;
+    delete m.heldUntil;
+    delete m.dispatching;
+    m.held = "Recovered mail. Review the conversation before sending again.";
+  }
+  return { letters, mailDamage };
+}
+
 function openStore(data) {
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
   const file = path.join(data, "workspace.json"),
     mailFile = path.join(data, "mail.json");
   const { state: saved, recovered } = loadState(file);
   const state = { cwd: "", panes: [], servers: [], ...saved };
-  const letters = (readJson(mailFile) || []).filter((m) => m && typeof m.id === "string");
+  const { letters, mailDamage } = loadMail(mailFile);
   const ids = new Set(letters.map((m) => m.id));
   state.mail = [...letters, ...(state.mail || []).filter((m) => m?.id && !ids.has(m.id))];
   for (const m of state.mail)
@@ -66,7 +99,9 @@ function openStore(data) {
   function flush() {
     clearTimeout(timer);
     timer = null;
-    put(mailFile, JSON.stringify(state.mail.slice(0, MAIL_KEPT)));
+    const mail = JSON.stringify(state.mail.slice(0, MAIL_KEPT));
+    put(mailFile, mail);
+    put(mailFile + ".backup", mail);
     put(file, JSON.stringify({ ...state, mail: undefined }));
   }
   function save() {
@@ -79,7 +114,7 @@ function openStore(data) {
       }
     }, SAVE_DELAY_MS);
   }
-  return { state, save, flush, recovered, fresh: !saved };
+  return { state, save, flush, recovered, mailDamage, fresh: !saved };
 }
 
 module.exports = { openStore, loadState, writeAtomic, readJson, MAIL_KEPT };

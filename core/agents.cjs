@@ -167,6 +167,7 @@ function seedRoles(brain) {
 }
 function createRole(brain, r) {
   r = validRole(r);
+  if (!fs.existsSync(brain)) throw Error("Reconnect the notes folder before creating roles.");
   fs.mkdirSync(path.join(brain, "Roles"), { recursive: true, mode: 0o700 });
   try {
     fs.writeFileSync(

@@ -162,7 +162,7 @@ module.exports = function launcher(desk) {
   function sharedFolders(cwd, terminal) {
     const inside = (d) => cwd === d || cwd.startsWith(d + path.sep);
     const source = sourceFolder();
-    const offered = [state.brainRoot, terminal && source && !claudeTrusts(source) ? null : source];
+    const offered = [fs.existsSync(state.brainRoot) && state.brainRoot, terminal && source && !claudeTrusts(source) ? null : source];
     return [...new Set(offered)].filter((d) => d && !inside(d));
   }
 

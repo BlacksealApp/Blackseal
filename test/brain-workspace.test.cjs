@@ -64,3 +64,24 @@ test("organization control grant expires, single-pane grant stays scoped", () =>
   assert.equal(workspace.permits({ agent: "a2", until: 1000 }, "a1", 999), false);
   assert.equal(workspace.permits({ agent: "a2", until: 1000 }, "a2", 999), true);
 });
+
+test("a missing selected Brain stays selected across saves without creating a substitute", t => {
+  const base = fixture(t), org = path.join(base, "Organization"), chosen = path.join(base, "Drive", "Brain");
+  fs.mkdirSync(org);
+  for (const original of [{ brainRoot: chosen }, { cwd: "project", vaults: { project: chosen } }]) {
+    workspace.initialize(original, org);
+    const state = JSON.parse(JSON.stringify(original));
+    workspace.initialize(state, org);
+    assert.equal(state.brainRoot, chosen);
+    assert.equal(workspace.folder(state, {}).missing, true);
+    assert.throws(() => workspace.workingDirectory(state, { name: "Vega" }), /missing/);
+    assert.throws(() => require("../core/agents.cjs").createRole(chosen, "writer"));
+    assert.equal(fs.existsSync(chosen), false);
+    assert.equal(fs.existsSync(path.join(org, "Brain")), false);
+  }
+  fs.mkdirSync(chosen, { recursive: true });
+  const state = { brainRoot: chosen };
+  workspace.initialize(state, org);
+  assert.equal(workspace.workingDirectory(state, {}), fs.realpathSync(chosen));
+  assert.deepEqual(fs.readdirSync(chosen), []);
+});

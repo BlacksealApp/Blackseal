@@ -105,3 +105,35 @@ test("mail is capped on disk", (t) => {
   store.flush();
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, "mail.json"), "utf8")).length, 300);
 });
+
+test("damaged mail is preserved, backup survives and uncertain deliveries wait for review", t => {
+  for (const damage of ["[", "null", "{}", "[null]", '[{"id":3}]']) {
+    const data = dir(t), file = path.join(data, "mail.json");
+    const store = openStore(data);
+    store.state.mail = [{ id: "one", body: "saved" }];
+    store.flush();
+    store.state.mail.unshift({ id: "two", wake: true, heldUntil: 1 });
+    store.flush();
+    assert.equal(fs.statSync(file + ".backup").mode & 0o777, 0o600);
+    fs.writeFileSync(file, damage);
+    const restored = openStore(data);
+    assert.deepEqual(restored.state.mail.map(m => m.id), ["two", "one"]);
+    assert.match(restored.state.mail[0].held, /review/i);
+    assert.equal(restored.state.mail[0].heldUntil, undefined);
+    restored.flush();
+    assert.equal(fs.readFileSync(restored.mailDamage, "utf8"), damage);
+    assert.deepEqual(openStore(data).state.mail, restored.state.mail);
+  }
+});
+
+test("first launch preserves unreadable mail bytes and refuses to replace a directory", t => {
+  const data = dir(t), file = path.join(data, "mail.json");
+  fs.writeFileSync(file, "[broken");
+  const store = openStore(data);
+  store.flush();
+  assert.equal(fs.readFileSync(store.mailDamage, "utf8"), "[broken");
+  assert.deepEqual(store.state.mail, []);
+  fs.renameSync(file, file + ".old");
+  fs.mkdirSync(file);
+  assert.throws(() => openStore(data), /EISDIR|regular file/);
+});

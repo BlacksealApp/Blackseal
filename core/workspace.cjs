@@ -34,10 +34,10 @@ function initialize(state, organization) {
   state.organization = organization;
   const fallback = path.join(organization, "Brain");
   const selected = state.brainRoot || state.vaults?.[state.cwd];
-  const usable =
-    selected && path.resolve(selected) !== path.resolve(organization) && isFolder(selected);
-  const root = usable ? selected : fallback;
-  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const root = typeof selected === "string" && path.isAbsolute(selected) && path.resolve(selected) !== organization
+    ? path.resolve(selected) : fallback;
+  if (root === fallback) fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  else if (!isFolder(root)) return (state.brainRoot = root);
   state.brainRoot = fs.realpathSync(root);
   if (ownsBrain(state)) seedBrain(state.brainRoot);
   return state.brainRoot;

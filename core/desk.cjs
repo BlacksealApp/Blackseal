@@ -296,6 +296,8 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
     mail: state.mail,
     usage: desk.usage.stats(),
     recovered: store.recovered,
+    mailDamage: store.mailDamage && path.basename(store.mailDamage),
+    brainMissing: !workspace.isFolder(state.brainRoot),
   });
   desk.begin = () => {
     changedViews(views());
