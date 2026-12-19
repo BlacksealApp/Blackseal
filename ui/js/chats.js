@@ -8,26 +8,46 @@ const opening = new Map();
 const sent = new Map();
 
 export const chatOf = (id) => known.get(id) || null;
-export const draftOf = (id) => (ui.drafts[id] ||= { text: "", chips: [] });
+export const draftKey = (id, chat = chatOf(id)?.chat.id) => chat ? id + ":" + chat : id;
+export const draftOf = (id, key = draftKey(id)) => (ui.drafts[key] ||= { text: "", chips: [] });
 export const hasDraft = (id) => !!(draftOf(id).text.trim() || draftOf(id).chips.length);
 
 function take(opened) {
   const chat = { ...opened, t: restore(opened.transcript) };
-  known.set(opened.agent, chat);
+  const id = opened.agent;
+  const previous = chatOf(id);
+  if (previous?.chat.id === chat.chat.id && previous.seq > chat.seq) return previous;
+  known.set(id, chat);
+  if (ui.drafts[id]) {
+    const legacy = ui.drafts[id];
+    delete ui.drafts[id];
+    const draft = draftOf(id);
+    draft.text = [legacy.text, draft.text].filter(Boolean).join("\n\n");
+    draft.chips.unshift(...legacy.chips);
+  }
+  if (previous?.chat.id !== chat.chat.id) emit("fields", id);
   for (const v of views.get(opened.agent) || []) v.show(chat.t);
   emit("change", { chat: opened.agent });
   return chat;
 }
-export function openChat(id, chatId) {
-  const key = id + ":" + (chatId || "");
-  if (opening.has(key)) return opening.get(key);
-  const started = call("openChat", { id, chat: chatId })
-    .then(take)
-    .finally(() => opening.delete(key));
-  opening.set(key, started);
-  return started;
+function load(id, chat, op) {
+  const pending = opening.get(id);
+  if (pending && pending.op === op && pending.chat === chat) return pending.request;
+  const next = { chat, op, events: [] };
+  opening.set(id, next);
+  next.request = call(op, { id, chat }).then(opened => {
+    if (opening.get(id) !== next) return chatOf(id);
+    opening.delete(id);
+    const result = take(opened);
+    for (const event of next.events) if (event.chat === result.chat.id) receive(event);
+    return result;
+  }).finally(() => {
+    if (opening.get(id) === next) opening.delete(id);
+  });
+  return next.request;
 }
-export const newChat = async (id) => take(await call("newChat", { id }));
+export const openChat = (id, chat) => load(id, chat, "openChat");
+export const newChat = id => load(id, undefined, "newChat");
 
 export function mount(host, id, options) {
   const view = new Convo(host, { agentId: id, ...options });
@@ -38,28 +58,34 @@ export function mount(host, id, options) {
   if (chat) view.show(chat.t);
   else if (agent(id)?.chatty) attempt(() => openChat(id));
   return () => {
-    views.get(id)?.delete(view);
+    const mounted = views.get(id);
+    mounted.delete(view);
+    if (!mounted.size) views.delete(id);
     view.close();
     delete host.convo;
   };
 }
 
 const ROWS = new Set(["todos", "start", "done", "ask", "asked", "usage"]);
-on("chat", ({ agent: id, chat: chatId, seq, at, kind, value }) => {
+on("chat", receive);
+function receive(event) {
+  const { agent: id, chat: chatId, seq, at, kind, value } = event;
+  const pending = opening.get(id);
+  if (pending) pending.events.push(event);
   const chat = known.get(id);
-  if (!chat) return;
-  if (chat.chat.id !== chatId) {
-    if (kind === "start" || kind === "user") attempt(() => openChat(id));
+  if (!chat || chat.chat.id !== chatId) return;
+  if (seq <= chat.seq) return;
+  if (seq !== chat.seq + 1) {
+    if (!pending) attempt(() => openChat(id, chatId));
     return;
   }
-  if (seq <= chat.seq) return;
-  if (seq !== chat.seq + 1) return void attempt(() => openChat(id, chatId));
   chat.seq = seq;
   const items = apply(chat.t, kind, value, at);
   for (const v of views.get(id) || []) v.changed(items);
   if (ROWS.has(kind)) emit("change", { chat: id });
-});
+}
 on("ready", () => {
+  opening.clear();
   for (const [id, chat] of [...known])
     if (views.get(id)?.size) openChat(id, chat.chat.id).catch(() => {});
     else known.delete(id);
@@ -68,14 +94,17 @@ on("change", (patch) => {
   if (!patch?.agents) return;
   const left = new Set(desk.agents.map((a) => a.id));
   for (const id of known.keys()) if (!left.has(id)) known.delete(id);
+  for (const id of opening.keys()) if (!left.has(id)) opening.delete(id);
 });
-on("draft", ({ agent: id, text, client }) => {
-  const draft = draftOf(id),
-    before = sent.get(client) || { text, chips: [] };
+on("draft", ({ agent: id, chat, text, client }) => {
+  const before = sent.get(client) || { text, chips: [] };
+  sent.delete(client);
+  const key = before.key || draftKey(id, chat);
+  const draft = draftOf(id, key);
   draft.text = [before.text, draft.text].filter((x) => x.trim()).join("\n\n");
   draft.chips = [...before.chips, ...draft.chips];
   rememberDrafts();
-  emit("fields", id);
+  if (key === draftKey(id)) emit("fields", id);
 });
 
 const quoted = (text) => text.split("\n").map((l) => "> " + l).join("\n");
@@ -97,23 +126,27 @@ export function compose({ text, chips }) {
   };
 }
 export async function send(id) {
+  if (!chatOf(id)) await openChat(id);
+  const original = chatOf(id)?.chat.id;
+  if (!original || !hasDraft(id)) return;
   const draft = draftOf(id);
-  if (!hasDraft(id)) return;
   const client = crypto.randomUUID(),
-    before = { text: draft.text, chips: draft.chips };
+    before = { key: draftKey(id), text: draft.text, chips: draft.chips };
   sent.set(client, before);
   if (sent.size > 30) sent.delete(sent.keys().next().value);
-  ui.drafts[id] = { text: "", chips: [] };
+  delete ui.drafts[before.key];
   rememberDrafts();
   emit("fields", id);
   for (const v of views.get(id) || []) v.toEnd();
+  let result;
   try {
-    const { chat } = await call("send", { id, chat: known.get(id)?.chat.id, client, fast: !!ui.fast[id], ...compose(before) });
-    if (chat && chat !== known.get(id)?.chat.id) await openChat(id, chat);
+    result = await call("send", { id, chat: original, client, fast: !!ui.fast[id], ...compose(before) });
   } catch (e) {
-    emit("draft", { agent: id, client, text: before.text });
+    if (sent.has(client)) emit("draft", { agent: id, client, text: before.text });
     throw e;
   }
+  if (result.chat && result.chat !== original && chatOf(id)?.chat.id === original && !opening.has(id))
+    await openChat(id, result.chat);
 }
 export const toBottom = (id) => views.get(id)?.forEach((v) => v.toEnd(true));
 export async function setPlan(id, on) {

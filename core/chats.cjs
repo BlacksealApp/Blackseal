@@ -469,7 +469,7 @@ module.exports = function chats(desk) {
     say(id, c.record, "returned", { keys: missed.map((m) => m.key) });
     for (const m of missed)
       if (m.wake) desk.wakes.missed(m.wake, stoppedByUser);
-      else emit("draft", { agent: id, text: m.text, client: m.client || null });
+      else emit("draft", { agent: id, chat: c.record.id, text: m.text, client: m.client || null });
   }
   function finished(p, c, value) {
     const id = p.id,
@@ -660,6 +660,8 @@ module.exports = function chats(desk) {
     if (job?.advisor) throw Error(p.name + " is giving a second opinion. Try again in a moment.");
     const following = follows.get(id);
     if (following) {
+      if (message.chat && message.chat !== following.record.id)
+        throw Error("Another conversation with " + p.name + " is replying. Stop it or wait.");
       following.queued.push(message);
       return { following: true, chat: following.record.id };
     }

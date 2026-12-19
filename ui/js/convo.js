@@ -1,3 +1,4 @@
+import "./transcript.js";
 import { element, esc, icon, parse, patchChildren, spinner } from "./dom.js";
 import { avatar } from "./avatar.js";
 import { baseName, clock, duration } from "./format.js";

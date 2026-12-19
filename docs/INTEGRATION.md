@@ -2,11 +2,14 @@
 
 ## Resume here
 
-F04/F07 checkpoint, December 19, 2026. Local daemon branch from 08e24df. 42dfaa4 orders agent creation and connection events, 1df9b5c keeps model edits on the selected endpoint, a509fc8 fixes terminal loading, layout and reconnect, and 8a74059 wires search, Agent Info, read-only worktree review and notification navigation. Automatic approval review previously rejected publishing unreviewed history. No push completed. Review outbound history and obtain explicit publication approval first.
+December 19, 2026. In Blackseal-next run git status --short --branch then git log -4 --oneline. Continue autonomously, one agent. No pushes. Automatic approval review rejected unreviewed publication earlier. Node 26.13.0 needs sockets enabled. Run node scripts/icons.mjs then node_modules/.bin/electron test/v2-smoke.cjs with no flag, --existing-empty or --workflows. These tests use a new private profile and in-memory Keychain. --workflows runs a scripted local provider through real Electron and daemon processes. Never use live credentials. Rust stays deferred. Tell Dash when a new chat is due.
 
-Node 26.13.0 with sockets enabled passed npm test, 237/237. The sandbox denies socket listen with EPERM. Both isolated Electron runs passed using a real daemon and in-memory Keychain substitute. Run node scripts/icons.mjs then node_modules/.bin/electron test/v2-smoke.cjs and node_modules/.bin/electron test/v2-smoke.cjs --existing-empty. These scripts create private temporary profiles. Native Keychain and OS notification delivery remain unverified.
+Completed boot, agent CRUD, reconnect, terminal, navigation and editor through c211e23. F04/F07 composer milestone passed --workflows and test/renderer.test.cjs. A missing Transcript import, resize loop and cross-chat draft leak were reproduced and repaired. Tested every response order across three selections, interrupted streaming, failed provider retry and pasted files.
 
-Next run git status --short --branch in Blackseal-next. Continue F04/F07 with test/fakes.cjs, ui/js/chats.js and ui/js/views/compose.js. Exercise a fake Claude send through the real Electron composer, switch chats during streaming, then interrupt, fail and retry. Check IDs, drafts, listener counts, attachments and durable history. Follow with team mail, notes, graph, files and the remaining workflows below, then F09–F11 and Halley. Send Dash a mailbox message when hands-on testing is needed. Tell Dash explicitly to switch chats after workflow and reliability verification, earlier if context is growing quickly. Defer Rust until Electron is verified.
+Queue in order
+1. Exercise team tools, questions, delivery, restore, Home routing, notes, graph, activity, usage, settings and folder changes.
+2. Verify restart and older history, concurrent sends, mid-turn window closure, rollover, permissions and packaging. Document hardware or live-service gaps.
+3. Reconcile all 118 Halley items in one linked ledger. Prioritize data and signing boundaries. Run npm test and record exact remaining gaps.
 
 Use the existing V2 modules and the shared Redesign-V2/app reference. Leave the running Blackseal checkout, installed app, live data and /tmp/bsdev untouched. Set BLACKSEAL_DATA to a new private temporary directory and verify isolation before launch. Keep credentials, data paths and raw logs out of Git.
 

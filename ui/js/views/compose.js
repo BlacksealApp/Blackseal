@@ -1,7 +1,7 @@
 import { $, $$, element, esc, icon, patchChildren, spinner } from "../dom.js";
 import { act, draw, go, placeThumb, run } from "../app.js";
 import { avatar } from "../avatar.js";
-import { chatOf, draftOf, hasDraft, newChat, openChat, send, setPlan, toBottom } from "../chats.js";
+import { chatOf, draftKey, draftOf, hasDraft, newChat, openChat, send, setPlan, toBottom } from "../chats.js";
 import { convoAt } from "../convo.js";
 import { compact, extension, money, size } from "../format.js";
 import { hint, kbd } from "../keys.js";
@@ -96,18 +96,22 @@ export function showDraft(id, focus = true) {
   });
 }
 on("fields", (id) => showDraft(id, document.activeElement === fieldOf(id)));
-export function attach(id, list) {
-  draftAt(id).chips.push(...list);
+export function attach(id, list, key = draftKey(id)) {
+  const target = id === TASK ? ui.task : draftOf(id, key);
+  target.chips.push(...list);
+  if (id !== TASK && key !== draftKey(id)) return rememberDrafts();
   if (id !== TASK && !fieldOf(id)) go("agent", id);
   showDraft(id);
 }
 const asChip = (f) => ({ kind: /\.(png|jpe?g|gif|webp)$/i.test(f.path) ? "image" : "file", name: f.name, path: f.path, meta: size(f.size) || extension(f.path) });
 const agentFor = (id) => (id === TASK ? ui.task.to : id);
 export async function pickFiles(id) {
+  const key = draftKey(id);
   const files = await call("chooseFiles", { id: agentFor(id) });
-  if (files.length) attach(id, files.map(asChip));
+  if (files.length) attach(id, files.map(asChip), key);
 }
 export async function addFiles(id, list) {
+  const key = draftKey(id);
   const paths = [],
     blobs = [];
   for (const f of list) {
@@ -115,7 +119,7 @@ export async function addFiles(id, list) {
     if (where) paths.push(where);
     else blobs.push({ name: f.name || "Pasted image.png", data: new Uint8Array(await f.arrayBuffer()) });
   }
-  attach(id, (await call("dropFiles", { id: agentFor(id), paths, blobs })).map(asChip));
+  attach(id, (await call("dropFiles", { id: agentFor(id), paths, blobs })).map(asChip), key);
 }
 const quote = (text) => ({ kind: "quote", text: text.length > QUOTE ? text.slice(0, QUOTE).trimEnd() + "…" : text });
 
@@ -424,7 +428,7 @@ document.addEventListener("focusout", (e) => suggest?.field === e.target && clos
 async function startDictation(id) {
   if (!id) return;
   if (ui.dictating) await call("voiceCancel", { id: ui.dictating.id });
-  ui.dictating = { id, text: "", state: "starting" };
+  ui.dictating = { id, key: draftKey(id), text: "", state: "starting" };
   draw();
   try {
     await call("voiceStart", { id });
@@ -441,11 +445,12 @@ function dictate(id) {
   return call("voiceStop", { id });
 }
 const cancelDictation = () => ui.dictating && call("voiceCancel", { id: ui.dictating.id });
-function insertSpoken(id, text) {
-  const draft = draftAt(id),
+function insertSpoken(id, text, key) {
+  const draft = id === TASK ? ui.task : draftOf(id, key),
     said = text.trim();
   if (!said) return;
   draft.text = draft.text.trim() ? draft.text.trimEnd() + " " + said : said;
+  if (key !== draftKey(id)) return rememberDrafts();
   if (desk.prefs.sendAfterDictation && id !== TASK) return attempt(() => send(id));
   showDraft(id);
 }
@@ -458,7 +463,7 @@ on("voice", ({ id, kind, text }) => {
     return draw();
   }
   ui.dictating = null;
-  if (kind === "final") insertSpoken(id, text);
+  if (kind === "final") insertSpoken(id, text, d.key);
   if (kind === "error") toast(text, { icon: "mic-off", alert: true });
   draw();
 });

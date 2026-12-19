@@ -71,12 +71,17 @@ function mountChat(host, id) {
   const close = mount(host, id, { empty: () => emptyState(agent(id), starters(agent(id))) });
   const jump = $(".jump", wrap);
   host.convo.onScroll = (left) => jump.classList.toggle("show", left > JUMP_PX);
+  let layout;
   const sized = new ResizeObserver(() => {
+    layout ||= requestAnimationFrame(measure);
+  });
+  function measure() {
+    layout = 0;
     const below = $(".composer, .past-bar", wrap);
     if (below) wrap.style.setProperty("--composer-h", below.offsetHeight + "px");
     if (below) jump.style.bottom = below.offsetHeight + 30 + "px";
     if (host.convo?.pinned) host.convo.toEnd();
-  });
+  }
   const watch = () => {
     sized.disconnect();
     const below = $(".composer, .past-bar", wrap);
@@ -88,6 +93,7 @@ function mountChat(host, id) {
   if (!matchMedia("(pointer: coarse)").matches) $("textarea", wrap)?.focus({ preventScroll: true });
   return () => {
     sized.disconnect();
+    cancelAnimationFrame(layout);
     swapped.disconnect();
     close();
   };
@@ -100,7 +106,7 @@ async function history(t) {
     open = chatOf(a.id)?.chat;
   menu(t, [
     { header: "Conversations" },
-    ...list.slice(0, 40).map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id) })),
+    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id) })),
     "-",
     { icon: "square-pen", label: "New Conversation", kbd: kbd("newChat"), run: () => run("newChat", { dataset: { id: a.id } }) },
     { icon: "notebook", label: "New Conversation from " + a.name + "’s Brief", run: () => fromBrief(a.id) },

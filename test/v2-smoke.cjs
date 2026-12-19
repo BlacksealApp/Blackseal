@@ -11,6 +11,11 @@ delete process.env.CLAUDE_CONFIG_DIR;
 require("./fakes.cjs").install(home, "agy", "#!/bin/sh\nexit 1\n");
 Object.assign(process.env, { HOME: home, SHELL: "/bin/sh", TMPDIR: home, BLACKSEAL_DATA: data });
 app.setPath("sessionData", data);
+const workflow = process.argv.includes("--workflows");
+if (workflow) {
+  const fake = fs.readFileSync(path.join(__dirname, "v2-provider.cjs"), "utf8");
+  require("./fakes.cjs").install(home, "claude", fake);
+}
 const existing = process.argv.includes("--existing-empty");
 if (existing) {
   fs.writeFileSync(path.join(data, "workspace.json"), JSON.stringify({ panes: [], prefs: { notify: false } }));
@@ -44,11 +49,11 @@ async function exercise() {
   const js = (source) => wc.executeJavaScript(source);
   async function until(source) {
     for (let i = 0; i < 100; i++) {
-      if (await js(source)) return;
+      if (await js("Boolean(" + source + ")")) return;
       if (errors.length) break;
       await delay(100);
     }
-    throw Error(source + " | " + await js("document.body.innerText.slice(0,250)"));
+    throw Error(source + " | " + await js("document.body.innerText.slice(-450)"));
   }
   await until('document.querySelector("#connection")?.innerText.includes("Keychain")');
   unlocked = true;
@@ -81,6 +86,11 @@ async function exercise() {
     field.value = ${JSON.stringify(value)};
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
+  if (workflow) {
+    await require("./v2-workflows.cjs")({ js, until, click, type, home, wc, daemon });
+    assert.deepEqual(errors, []);
+    return;
+  }
   await click(".sidebar [data-act=newAgent]");
   await click(".na [data-field=kind]");
   await js('[...document.querySelectorAll(".menu .t")].find(t => t.textContent === "Shell").click()');
