@@ -1,4 +1,3 @@
-// Run with node_modules/.bin/electron test/smoke.cjs
 const { app, BrowserWindow } = require("electron"),
   fs = require("node:fs"),
   os = require("node:os"),
@@ -39,7 +38,6 @@ app
     const js = (source) => wc.executeJavaScript(source);
     await new Promise((r) => wc.once("did-finish-load", r));
     await delay(650);
-    // The bundled display face loads under the page's Content-Security-Policy.
     assert.equal(
       await js(
         "document.fonts.load('400 36px \"Grenze Gotisch\"').then((f) => f.length > 0 && getComputedStyle($('.wordmark')).fontFamily.includes('Grenze Gotisch'))",
@@ -53,7 +51,6 @@ app
       ),
       true,
     );
-    // + lists agents not on screen and a draft; nothing is created until Create.
     await js("dispatch('addAgent')");
     await delay(150);
     assert.equal(await js("page"), "open");
@@ -100,7 +97,6 @@ app
       true,
     );
     await js("api.write(0, \"echo 'Continue with this change?'\\r\")");
-    // Wait for the prompt to show rather than a fixed time; startup work can slow the shell.
     for (let t = 0; t < 40 && !(await js("!!document.querySelector('.asking .status')")); t++)
       await delay(100);
     assert.equal(
@@ -179,7 +175,6 @@ app
     console.log(
       "PASS: four interactive shells, terminal output and all drawers",
     );
-    // Exercise the chat desk without launching a model or spending quota.
     const result = await js(`(async()=>{
       const el=document.createElement('div'),sent=[],answers=[];
       document.body.append(el);
@@ -235,7 +230,6 @@ app
       restored: true,
       idle: true,
     });
-    // Settings offers a single update button; an unpackaged run has no build stamp.
     await js("openPage('settings')");
     assert.deepEqual(
       await js(

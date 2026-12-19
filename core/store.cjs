@@ -49,6 +49,11 @@ function openStore(data) {
   const letters = (readJson(mailFile) || []).filter((m) => m && typeof m.id === "string");
   const ids = new Set(letters.map((m) => m.id));
   state.mail = [...letters, ...(state.mail || []).filter((m) => m?.id && !ids.has(m.id))];
+  for (const m of state.mail)
+    if (!m.kind && m.files) {
+      m.kind = "delivery";
+      m.fromId ??= state.panes.find((p) => p.name === m.from)?.id;
+    }
   state.servers ??= [];
 
   let timer = null;

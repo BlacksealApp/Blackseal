@@ -1,0 +1,190 @@
+.side-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--toolbar-h);
+  background: var(--bg-2);
+}
+.closed-tray { padding-top: 0; padding-bottom: 8px; }
+.side {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  overflow: auto;
+  padding: 2px 12px 12px;
+  background: var(--bg-2);
+  scrollbar-width: none;
+}
+.side::-webkit-scrollbar { display: none; }
+.side.is-scrolled {
+  -webkit-mask: linear-gradient(transparent, #000 14px);
+  mask: linear-gradient(transparent, #000 14px);
+}
+
+.ws-canvas {
+  position: relative;
+  margin: -5px;
+  min-width: var(--minw);
+  height: max(calc((100cqh + 10px) * var(--screens, 1)), var(--minh));
+}
+
+.ws-canvas--more { height: max(calc((100cqh - 26px) * var(--screens, 1)), var(--minh)); }
+.ws-canvas > .tile {
+  position: absolute;
+  left: calc(var(--x) * 100% + 5px);
+  top: calc(var(--y) * 100% + 5px);
+  width: calc(var(--w) * 100% - 10px);
+  height: calc(var(--h) * 100% - 10px);
+}
+
+.tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; animation: none; }
+.page-enter .tile { animation: tile-in var(--spring-smooth-ms) var(--spring-smooth) both; }
+.tile .m { animation: none; }
+.tile-head { flex: none; cursor: grab; }
+.tile-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-head > * { flex: none; }
+.tile-head > b { flex: 0 1 auto; min-width: 0; }
+.tile-head > .flex { flex: 1; }
+
+.ws-handles { position: absolute; inset: 0; pointer-events: none; }
+.ws-gutter, .ws-corner {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  outline: none;
+  pointer-events: auto;
+}
+.ws-gutter--x {
+  left: calc(var(--at) * 100% - 5px);
+  top: calc(var(--from) * 100% + 5px);
+  height: calc(var(--len) * 100% - 10px);
+  width: 10px;
+  cursor: col-resize;
+}
+.ws-gutter--y {
+  top: calc(var(--at) * 100% - 5px);
+  left: calc(var(--from) * 100% + 5px);
+  width: calc(var(--len) * 100% - 10px);
+  height: 10px;
+  cursor: row-resize;
+}
+
+.ws-corner {
+  z-index: 4;
+  left: calc(var(--x) * 100% - 9px);
+  top: calc(var(--y) * 100% - 9px);
+  width: 18px;
+  height: 18px;
+  cursor: move;
+}
+.ws-corner i { width: 8px; height: 8px; }
+
+.ws-gutter::before { content: ""; position: absolute; inset: 0; }
+.ws-gutter--x::before { inset: 0 -2px; }
+.ws-gutter--y::before { inset: -2px 0; }
+.ws-gutter i, .ws-corner i {
+  border-radius: var(--r-pill);
+  background: var(--fill-1);
+  opacity: 0;
+  transition: opacity var(--dur-fade), background var(--dur-fade), transform var(--spring-quick-ms) var(--spring-quick);
+}
+.ws-gutter--x i { width: 4px; height: 36px; }
+.ws-gutter--y i { width: 36px; height: 4px; }
+.ws-gutter:hover i, .ws-corner:hover i { opacity: 1; }
+.ws-gutter.dragging i,
+.ws-corner.dragging i,
+.ws-gutter:focus-visible i { opacity: 1; background: var(--accent); }
+.ws-gutter--x.dragging i { transform: scaleY(1.35); }
+.ws-gutter--y.dragging i { transform: scaleX(1.35); }
+body.ws-resizing, body.ws-resizing * { user-select: none !important; -webkit-user-select: none !important; }
+body.ws-resizing--x, body.ws-resizing--x * { cursor: col-resize !important; }
+body.ws-resizing--y, body.ws-resizing--y * { cursor: row-resize !important; }
+body.ws-resizing--both, body.ws-resizing--both * { cursor: move !important; }
+body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dragging) { visibility: hidden; }
+
+.tile.is-lifted { opacity: 0.4; }
+.ws-chip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 190;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 10px;
+  border-radius: var(--r-card);
+  background: var(--bg-3);
+  box-shadow: 0 0 0 0.5px var(--separator-strong), var(--lift-3);
+  font: var(--t-headline);
+  pointer-events: none;
+}
+.ws-drop {
+  position: fixed;
+  z-index: 180;
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--accent-border);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fade);
+}
+.ws-drop.on {
+  opacity: 1;
+  transition:
+    opacity var(--dur-fade),
+    left var(--spring-quick-ms) var(--spring-quick), top var(--spring-quick-ms) var(--spring-quick),
+    width var(--spring-quick-ms) var(--spring-quick), height var(--spring-quick-ms) var(--spring-quick);
+}
+.ws-drop { display: grid; place-items: center; }
+.ws-drop > span {
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: var(--bg-3);
+  box-shadow: 0 0 0 0.5px var(--separator-strong), var(--lift-1);
+  color: var(--label);
+  font: var(--t-headline);
+  white-space: nowrap;
+}
+
+.ws-tabs .seg button > span { max-width: 112px; overflow: hidden; text-overflow: ellipsis; }
+.popover.pop-name { padding: 8px; border-radius: 16px; }
+.ws-name { width: 176px; margin: 0; }
+.tile.drop { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft) !important; }
+
+.tile-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 10px 5px 14px 44px;
+  scrollbar-gutter: stable;
+  -webkit-mask: linear-gradient(transparent, #000 12px);
+  mask: linear-gradient(transparent, #000 12px);
+}
+.tile-body::-webkit-scrollbar-thumb { background-color: transparent; }
+.tile:hover .tile-body::-webkit-scrollbar-thumb { background-color: var(--fill-1); }
+.tile-body > * { flex: none; }
+.tile-body > .m-directive { width: auto; max-width: none !important; }
+.tile-body > .m-directive,
+.tile-body > .m-result,
+.tile-body > .m-delivery,
+.tile-body > .m:has(> .q-card) { margin-left: -30px; }
+.tile-body .q-card { margin-bottom: 0; }
+.tile-empty { margin: 4px 0 0; font: var(--t-body); color: var(--label-3); }
+
+.tile-compose { display: block; flex: none; border-radius: 17px; }
+.tc-row { display: flex; align-items: center; gap: 6px; }
+.tc-row input { min-width: 0; }
+.tile-compose .send { flex: none; }
+.tile-compose .chips { padding: 5px 4px 7px 0; gap: 6px; margin-left: -6px; }
+.tile-compose .att { max-width: 100%; }
+
+.side-edge-zone { width: 14px; padding-right: 4px; }

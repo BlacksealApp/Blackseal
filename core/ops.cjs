@@ -150,7 +150,7 @@ module.exports = function operations(desk) {
       return desk.previews.watch(id, jobs.get(id)?.cwd || workspace.workingDirectory(state, desk.agent(id)));
     },
     attach: ({ id, paths, blobs }) =>
-      files.adopt(workspace.workingDirectory(state, desk.agent(id)), { paths, blobs }),
+      files.adopt(id ? workspace.workingDirectory(state, desk.agent(id)) : state.cwd, { paths, blobs }),
   };
 
   const live = {
@@ -206,6 +206,15 @@ module.exports = function operations(desk) {
         !x.rev && name && !name.includes("/") && workspace.isFolder(path.join(state.brainRoot, "Notes"));
       brain.write(state.brainRoot, { name: inNotes ? "Notes/" + name : name, text: String(x.text ?? ""), rev: x.rev });
       return brain.load(state.brainRoot);
+    },
+    renameNote: ({ name, to, rev }) => {
+      const note = brain.load(state.brainRoot).find((n) => n.name === name);
+      if (!note) throw Error("That note is gone.");
+      if (note.rev !== rev) throw Error("This note changed on disk. Reopen it before renaming.");
+      const next = path.join(path.dirname(name), String(to || "").trim());
+      brain.write(state.brainRoot, { name: next, text: note.text });
+      fs.rmSync(path.join(state.brainRoot, name + ".md"));
+      return { name: next, notes: brain.load(state.brainRoot) };
     },
     removeNote: ({ name, rev }) => {
       const note = brain.load(state.brainRoot).find((n) => n.name === name);

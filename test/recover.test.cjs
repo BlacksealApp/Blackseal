@@ -2,7 +2,6 @@ const test = require("node:test"),
   assert = require("node:assert/strict");
 const { plan, classify, resetWait, RECOVER } = require("../core/recover.cjs");
 
-// Real messages from Antigravity and Claude logs.
 const NETWORK = "There was a network issue connecting to the server, please try again.";
 const QUOTA = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h28m53s.";
 const CRASH = "The session ended. Check sign-in or open the interactive terminal.";

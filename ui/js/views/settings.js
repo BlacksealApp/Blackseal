@@ -1,0 +1,410 @@
+import { $, $$, esc, icon, paint } from "../dom.js";
+import { act, placeThumb, seg } from "../app.js";
+import { avatar } from "../avatar.js";
+import { applyAccent, openAccentPicker, ownAccent } from "../color.js";
+import { baseName, count, dots } from "../format.js";
+import { comboOf, symbols } from "../keys.js";
+import { attempt, confirm, menu, sheet, toast } from "../overlay.js";
+import { PROVIDERS, agents, call, desk, on } from "../store.js";
+import { connected, newAgent, roleName } from "./agents.js";
+import { short } from "./folders.js";
+
+const SECTIONS = [
+  ["general", "General", "settings", "gray"],
+  ["appearance", "Appearance", "sun-moon", "blue"],
+  ["accounts", "Accounts", "key-round", "indigo"],
+  ["team", "Team", "users-round", "green"],
+  ["control", "Mac Control", "mouse-pointer-2", "orange"],
+  ["tools", "Tools and Servers", "plug", "cyan"],
+  ["keyboard", "Keyboard", "keyboard", "gray"],
+  ["dictation", "Dictation", "mic", "red"],
+  ["updates", "Software Update", "refresh-cw", "gray"],
+];
+const ACCENTS = [["cobalt", "Cobalt", "#007AFF"], ["indigo", "Steel Indigo", "#5856D6"], ["teal", "Glacial Teal", "#00A3A3"], ["sage", "Forest Sage", "#22A858"], ["copper", "Amber Copper", "#E8711A"], ["obsidian", "Obsidian", "#3A4352"]];
+const BUDGETS = [5, 10, 25, 50, 100];
+const PERIODS = { daily: "day", weekly: "week", monthly: "month", total: "total" };
+const KEY_GROUPS = [["app", "Anywhere"], ["chat", "With an Agent Open"], ["pane", "With an Agent Open"], ["composer", "While Writing"]];
+const ADDRESS = "Uses its own sign-in. Blackseal never sees the password.";
+const SETUP = {
+  claude: { install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude", link: "https://code.claude.com/docs/en/setup" },
+  codex: { install: "npm install -g @openai/codex", login: "codex login", link: "https://github.com/openai/codex" },
+  gemini: { install: "", login: "agy", link: "https://antigravity.google" },
+};
+let win = null,
+  section = "general",
+  form = {};
+
+const root = document.documentElement;
+const li = (label, right, note = "", cls = "") => `<div class="li${cls}"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${right}</div>`;
+const toggle = (label, on, name, note = "") => li(label, `<button class="switch" role="switch" data-set="${name}" aria-label="${label}" aria-checked="${!!on}"></button>`, note);
+const popup = (text, name, extra = "") => `<button class="popup" data-set="${name}" aria-haspopup="menu" ${extra}><span>${esc(text)}</span>${icon("chevrons-up-down")}</button>`;
+const group = (rows, title = "") => `<div class="group">${title ? `<div class="group-title">${title}</div>` : ""}<div class="list">${rows}</div></div>`;
+const field = (name, value, placeholder, extra = "") => `<div class="field"><input data-field="${name}" value="${esc(value || "")}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" spellcheck="false" autocomplete="off" ${extra}></div>`;
+const square = (kind) => `<span class="sq-icon" style="--c:${PROVIDERS[kind].color}">${icon(PROVIDERS[kind].icon)}</span>`;
+
+const PAGES = {
+  general() {
+    const { prefs, workspace } = desk;
+    return group(
+      li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
+        toggle("Open at Login", desk.login, "login"),
+    ) +
+      group(
+        toggle("Notify Me", prefs.notify !== false, "pref:notify", "When an agent replies, asks a question or delivers something while Blackseal is in the background.") +
+          toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
+        "Notifications",
+      ) +
+      group(toggle("Keep This Mac Awake", prefs.keepAwake, "pref:keepAwake", "Only while an agent is working. The display can still sleep."), "Long Runs") +
+      `<p class="set-note">Agents keep working when you close the window or quit Blackseal. To stop them all, choose Quit and Stop All Agents from the Blackseal menu.</p>`;
+  },
+  appearance() {
+    const theme = localStorage.getItem("theme") || "auto",
+      size = root.dataset.textSize || "default",
+      accent = root.dataset.accent || "cobalt",
+      own = ownAccent();
+    const look = (id, name) => `<button class="look${theme === id ? " sel" : ""}" data-set="theme" data-v="${id}" aria-pressed="${theme === id}"><span class="look-pic look-${id}"><i></i><i></i><i></i></span><span>${name}</span></button>`;
+    const swatches = `<div class="accent-swatches" role="group" aria-label="Accent Color">${ACCENTS.map(([id, name, hex]) => `<button class="swatch" data-set="accent" data-v="${id}" aria-pressed="${accent === id}" aria-label="${name}" title="${name}" style="background:${hex}"></button>`).join("")}<button class="swatch swatch--wheel${own ? " has-own" : ""}"${own ? ` style="--own:${own}"` : ""} data-set="ownAccent" data-accent-pick="custom" aria-pressed="${accent === "custom"}" aria-haspopup="dialog" aria-label="Custom Color" title="Custom Color"></button></div>`;
+    return `<div class="group"><div class="list"><div class="li looks">${look("light", "Light")}${look("dark", "Dark")}${look("auto", "Automatic")}</div></div></div>` +
+      group(
+        li("Accent Color", swatches) +
+          li("Text Size", seg("size", "textSize", [["small", "Small"], ["default", "Default"], ["large", "Large"]], size, "", "Text Size")) +
+          toggle("Reduce Transparency", root.dataset.transparency === "reduce", "transparency", "Solid backgrounds instead of glass.") +
+          toggle("Reduce Motion", root.dataset.motion === "reduce", "motion", "Fades instead of movement."),
+      );
+  },
+  accounts() {
+    const { installed = {} } = desk.tools,
+      key = !!desk.settings.keys?.openrouter,
+      budget = desk.settings.openrouterBudget;
+    const row = (kind) => {
+      const p = PROVIDERS[kind],
+        ready = !!installed[p.install];
+      const used = agents().filter((a) => a.kind === kind).length;
+      const state = ready ? `<span class="chip chip--ok">${icon("check")}Installed</span><button class="btn" data-set="useProvider" data-v="${kind}">New Agent…</button>` : `<button class="btn btn--primary" data-set="setup" data-v="${kind}">Set Up…</button>`;
+      return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(dots(p.via, used ? count(used, "agent") : ""))}</small></span>${state}</div>${form.setup === kind && !ready ? guide(kind) : ""}`;
+    };
+    const keyRow = form.key
+      ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
+      : "";
+    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this Mac</small></span><button class="btn" data-set="useProvider" data-v="local"${connected("local") ? "" : " disabled"}>New Agent…</button></div>`;
+    return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
+      group(["claude", "codex", "gemini"].map(row).join("")) +
+      group(
+        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved in your Mac’s Keychain" : "Many models with one key, paid as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change…" : "Add Key…"}</button></div>${keyRow}` +
+          (key ? li("Spending Limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget"), "Automatic turns pause when it’s reached.") + li("Remove Key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
+          server,
+        "Other Models",
+      );
+  },
+  team() {
+    const s = desk.settings,
+      { daily, concurrent, plan } = s.wakeLimits;
+    const number = (name, value, min, max, unit) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
+    return group(
+      toggle("Agents Work on Their Own", s.autoWake, "autoWake", "They start when another agent sends them a task or an answer. Messages you send always go through.") +
+        (s.autoWake
+          ? li("At the Same Time", number("concurrent", concurrent, 1, 12, "agents"), "How many can run without you.") +
+            li("Each Day", number("daily", daily, 1, 500, "turns"), "Per agent.") +
+            li("Keep for You", number("plan", 100 - plan, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.")
+          : ""),
+    ) +
+      group(
+        toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
+          toggle("Same Level", s.delegateSame, "delegateSame", "Agents may assign tasks to others on a matching model.") +
+          toggle("Larger Models", s.delegateUp, "delegateUp", "Agents set to Any Agent may assign tasks upward."),
+        "Who Can Assign Work",
+      ) +
+      group(
+        ["Fits the task", "Is free now", "Uses the smallest model that can do it", "Already works in this folder"].map((t, i) => li(t, `<span class="value">${i + 1}</span>`)).join(""),
+        "How Pick for Me Chooses",
+      ) +
+      group(
+        desk.roles.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
+          (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add Role</button></div>`),
+        "Roles",
+      );
+  },
+  control() {
+    const { trusted, shortcut } = desk.allowed || {};
+    return `<div class="group"><div class="ctl-hero"><span class="privacy-icon">${icon("mouse-pointer-2")}</span><div><b>Mac Control</b><p>Lets an agent click and type in other apps. You turn it on for one agent at a time, and it ends by itself after 10 minutes.</p></div></div></div>` +
+      group(
+        li("Accessibility", trusted ? `<span class="chip chip--ok">${icon("check")}Allowed</span>` : `<button class="btn btn--primary" data-set="accessibility">Allow…</button>`, "macOS asks for this once.") +
+          li("Stop at Any Time", `<kbd>⇧⌘Esc</kbd>`, shortcut === false ? "Another app is using this shortcut. Close it to use Mac Control." : "Works from any app."),
+      ) +
+      group(
+        agents().filter((a) => a.chatty).map((a) => {
+          const on = desk.control && (desk.control.agent === a.id || desk.control.scope === "organization");
+          return `<div class="li with-icon">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b></span>${on ? `<button class="btn" data-act="stopControl">Stop</button>` : `<button class="btn" data-act="allowControlFor" data-id="${a.id}"${trusted ? "" : " disabled"}>Allow for 10 Minutes</button>`}</div>`;
+        }).join("") || li("No agents yet", ""),
+        "Agents",
+      );
+  },
+  tools() {
+    const { servers = [], available = [] } = desk.tools,
+      taken = new Set(servers.map((s) => s.source + ":" + (s.original || s.name))),
+      free = available.filter((a) => !taken.has(a.source + ":" + a.name));
+    const who = agents().filter((a) => a.chatty);
+    const access = (s) => `<div class="li set-access"><div class="set-grid">${who.map((a) => `<div class="mcp-agent-row">${avatar(a, "avatar--xs", { still: true })}<span>${esc(a.name)}</span><button class="switch" role="switch" data-set="serverFor" data-v="${esc(s.name)}" data-agent-id="${a.id}" aria-label="${esc(s.name)} for ${esc(a.name)}" aria-checked="${a.enabled.includes(s.name)}"></button></div>`).join("")}</div></div>`;
+    const list = servers.map((s) => {
+      const n = who.filter((a) => a.enabled.includes(s.name)).length;
+      return `<div class="li with-icon"><span class="sq-icon" style="--c:var(--cyan)">${icon("plug")}</span><span class="label"><b>${esc(s.name)}</b><small>${esc(dots(s.kind === "HTTP" ? "Web address" : "Runs on this Mac", s.source ? "from " + s.source : "", n ? count(n, "agent") : "No agents"))}</small></span><button class="btn" data-set="serverAccess" data-v="${esc(s.name)}" aria-expanded="${form.access === s.name}">Agents…</button><button class="ib" data-set="removeServer" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}" data-tip="Remove">${icon("trash-2")}</button></div>${form.access === s.name ? access(s) : ""}`;
+    }).join("");
+    const add = form.server
+      ? `<div class="li set-form"><form data-save="server">${field("serverName", "", "Name, such as linear")}${field("serverWhere", "", "Command or address, such as npx @linear/mcp")}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
+      : `<div class="li"><button class="btn btn--plain" data-set="addServer">${icon("plus")}Add Server</button></div>`;
+    return `<p class="set-intro">Every agent already has team messages, shared notes and file delivery. Add MCP servers here for anything else.</p>${group(list + add)}` +
+      (free.length ? group(free.map((a) => li(esc(a.name), `<button class="btn" data-set="importServer" data-v="${esc(a.name)}" data-source="${esc(a.source)}">Add</button>`, `Already set up in ${esc(PROVIDERS[a.source]?.via || a.source)}`)).join(""), "Found on This Mac") : "");
+  },
+  keyboard() {
+    const { keybinds = {}, keybindDefs = [] } = desk.settings,
+      q = (form.find || "").toLowerCase(),
+      groups = new Map();
+    for (const [scope, title] of KEY_GROUPS) groups.set(title, [...(groups.get(title) || []), ...keybindDefs.filter((d) => d.scope === scope)]);
+    const rows = (defs) => defs.filter((d) => (d.label + " " + symbols(keybinds[d.id])).toLowerCase().includes(q)).map((d) => li(esc(d.label), `<button class="kbd-rec${form.recording === d.id ? " rec" : ""}" data-set="record" data-v="${d.id}"${form.recording === d.id ? " data-recording" : ""} aria-label="Shortcut for ${esc(d.label)}">${form.recording === d.id ? "Press keys…" : esc(symbols(keybinds[d.id]) || "Not set")}</button>${keybinds[d.id] ? `<button class="ib" data-set="clearKey" data-v="${d.id}" aria-label="Clear shortcut for ${esc(d.label)}" data-tip="Clear">${icon("x")}</button>` : ""}`, "", " kb-row")).join("");
+    const shown = [...groups].map(([title, defs]) => [title, rows(defs)]).filter(([, html]) => html);
+    return `<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>⌘1</kbd> to <kbd>⌘9</kbd>`) + li("Close panel", `<kbd>⌘W</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
+  },
+  dictation: () =>
+    group(
+      li("Shortcut", `<kbd>${esc(symbols(desk.settings.keybinds?.dictate) || "Not set")}</kbd>`, "Change it in Keyboard.") +
+        toggle("Send After Speaking", desk.prefs.sendAfterDictation, "pref:sendAfterDictation", "When off, your words go in the message box so you can check them first."),
+    ) + `<p class="set-note">Speech is turned into text by macOS. The first time, macOS asks for the microphone and speech recognition.</p>`,
+  updates: () =>
+    `<div class="group"><div class="upd card"><span class="app-icon-sm"></span><div><b>Blackseal ${esc(desk.version || "")}</b><p>${esc(form.update || "Updates build in the background. If a build fails, this version stays as it is.")}</p></div><button class="btn" data-set="update">Check Now</button></div></div>`,
+};
+const guide = (kind) => {
+  const s = SETUP[kind];
+  const step = (n, text, code) => `<li><span>${text}</span>${code ? `<code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}">Copy</button>` : ""}</li>`;
+  return `<div class="li set-guide"><ol>${s.install ? step(1, "In Terminal, run", s.install) : step(1, "Install Antigravity and its command line tool.")}${step(2, "Sign in by running", s.login)}${step(3, "Come back here. Blackseal finds it by itself.")}</ol><button class="btn btn--plain" data-link="${s.link}">Open instructions</button></div>`;
+};
+
+function show() {
+  if (!win) return;
+  paint($(".sw-nav", win), SECTIONS.filter(matches).map(([id, label, art, color]) => `<button class="row${id === section ? " sel" : ""}" data-set="section" data-v="${id}"${id === section ? ' aria-current="page"' : ""}><span class="sq-icon" style="--c:var(--${color})">${icon(art)}</span><span class="name">${label}</span></button>`).join(""));
+  $(".sw-head h1", win).textContent = SECTIONS.find(([id]) => id === section)[1];
+  paint($(".sw-body", win), `<div data-key="${section}">${PAGES[section]()}</div>`);
+  $$(".seg", win).forEach(placeThumb);
+}
+const matches = ([id, label]) => {
+  const q = (form.search || "").toLowerCase();
+  return !q || label.toLowerCase().includes(q) || PAGES[id]().replace(/<[^>]+>/g, " ").toLowerCase().includes(q);
+};
+export function openSettings(to = "general") {
+  section = to;
+  if (win) return show();
+  form = {};
+  win = sheet(
+    `<nav class="sw-side"><div class="sw-top"></div><div class="field sw-search">${icon("search")}<input type="search" data-field="search" placeholder="Search" aria-label="Search settings"></div><div class="sw-nav"></div></nav>
+    <section class="sw-main"><header class="sw-head"><h1></h1><button class="ib sw-close" data-close aria-label="Close Settings">${icon("x")}</button></header><div class="sw-body scroll"></div></section>`,
+    { cls: "=settings-window glass--strong", label: "Settings", recording: () => !!form.recording, onClose: () => (win = null) },
+  );
+  show();
+  win.addEventListener("click", clicked);
+  win.addEventListener("input", typed);
+  win.addEventListener("change", changed);
+  win.addEventListener("submit", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    attempt(() => SAVE[e.target.dataset.save]?.(e.target));
+  });
+  checkControl();
+}
+async function checkControl() {
+  desk.allowed = await call("controlReady");
+  show();
+}
+addEventListener("focus", () => win && attempt(checkControl));
+on("change", () => win && !form.recording && requestAnimationFrame(show));
+on("update", (u) => {
+  form.update = u?.step || "";
+  show();
+  if (!win && u?.step) toast(u.step, { icon: "refresh-cw" });
+});
+on("navigate", (to) => to.page === "settings" && openSettings());
+
+function typed(e) {
+  const { field: name } = e.target.dataset;
+  if (!["find", "search"].includes(name)) return;
+  form[name] = e.target.value;
+  show();
+}
+function changed(e) {
+  const { limit } = e.target.dataset;
+  if (!limit) return;
+  const value = Number(e.target.value);
+  attempt(() => call("setting", { wakeLimits: { ...desk.settings.wakeLimits, [limit]: limit === "plan" ? 100 - value : value } }));
+}
+const put = (patch) => {
+  form = { find: form.find, search: form.search, ...patch };
+  show();
+  $(".set-form input", win)?.focus();
+};
+function attribute(name, value) {
+  if (value) root.dataset[name] = value;
+  else delete root.dataset[name];
+  localStorage.setItem(name, value || "");
+  show();
+}
+export function setTheme(to) {
+  localStorage.setItem("theme", to);
+  call("theme", { mode: to }).catch(() => {});
+  applyTheme();
+}
+const dark = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const theme = localStorage.getItem("theme") || "auto",
+    next = theme === "dark" || (theme === "auto" && dark.matches) ? "dark" : "light";
+  if (root.dataset.theme !== next) {
+    root.classList.add("theme-shift");
+    root.dataset.theme = next;
+    setTimeout(() => root.classList.remove("theme-shift"), 320);
+  }
+  show();
+}
+dark.addEventListener("change", applyTheme);
+
+const SAVE = {
+  async key(f) {
+    const key = $("input", f).value.trim();
+    if (!key) return;
+    const r = await call("saveKey", { key });
+    put({});
+    toast(r?.error || "OpenRouter connected", { icon: r?.error ? "triangle-alert" : "circle-check" });
+  },
+  async role(f) {
+    const name = $("input", f).value.trim().toLowerCase().replace(/\s+/g, "-");
+    if (!name) return;
+    await call("createRole", { name });
+    put({});
+    editRole(name);
+  },
+  async server(f) {
+    const [name, where] = $$("input", f).map((i) => i.value.trim());
+    if (!name || !where) return;
+    const [command, ...args] = where.match(/"[^"]*"|\S+/g).map((x) => x.replace(/^"|"$/g, ""));
+    await call("addServer", { name, config: /^https?:/.test(where) ? { url: where } : { command, args } });
+    put({ access: name });
+  },
+};
+const setting = (name) => call("setting", { [name]: !desk.settings[name] });
+const SET = {
+  section: (t) => {
+    section = t.dataset.v;
+    form = { search: form.search };
+    show();
+    $(".sw-body", win).scrollTop = 0;
+  },
+  closeForm: () => put({}),
+  login: async () => {
+    desk.login = await call("openAtLogin", { on: !desk.login });
+    show();
+  },
+  theme: (t) => setTheme(t.dataset.v),
+  accent: (t) => (applyAccent(t.dataset.v), show()),
+  ownAccent: (t) => openAccentPicker(t, show),
+  transparency: () => attribute("transparency", root.dataset.transparency === "reduce" ? "" : "reduce"),
+  motion: () => attribute("motion", root.dataset.motion === "reduce" ? "" : "reduce"),
+  setup: (t) => put({ setup: form.setup === t.dataset.v ? null : t.dataset.v }),
+  useProvider: (t) => {
+    win.close();
+    return newAgent({ kind: t.dataset.v });
+  },
+  copyText: (t) => navigator.clipboard.writeText(t.dataset.v).then(() => toast("Copied", { icon: "copy" })),
+  openKey: () => put({ key: true }),
+  removeKey: () =>
+    confirm({
+      title: "Remove the OpenRouter key?",
+      text: "Agents that use OpenRouter stop working until you add a key again.",
+      actions: [{ label: "Remove", style: "btn--danger btn--filled", run: () => call("saveKey", { key: "" }) }, { label: "Cancel" }],
+    }),
+  budget: (t) => {
+    const now = desk.settings.openrouterBudget,
+      period = now?.period || "monthly";
+    menu(t, [
+      { label: "None", check: !now, run: () => call("openrouterBudget", { amount: null, period }) },
+      "-",
+      ...BUDGETS.map((amount) => ({ label: `$${amount} a ${PERIODS[period]}`, check: now?.amount === amount, run: () => call("openrouterBudget", { amount, period }) })),
+      "-",
+      ...["daily", "weekly", "monthly"].map((p) => ({ label: "Count by " + PERIODS[p], check: period === p, run: () => call("openrouterBudget", { amount: now?.amount || 10, period: p }) })),
+    ], "end");
+  },
+  autoWake: () => setting("autoWake"),
+  consults: () => setting("consults"),
+  delegateSame: () => setting("delegateSame"),
+  delegateUp: () => setting("delegateUp"),
+  addRole: () => put({ role: true }),
+  editRole: (t) => editRole(t.dataset.v),
+  accessibility: () => call("allowControl"),
+  addServer: () => put({ server: true }),
+  serverAccess: (t) => put({ access: form.access === t.dataset.v ? null : t.dataset.v }),
+  serverFor: (t) => call("toggleServer", { id: t.dataset.agentId, name: t.dataset.v }),
+  removeServer: (t) =>
+    confirm({
+      title: `Remove ${t.dataset.v}?`,
+      text: "Agents lose access to it. The original setup in other apps stays.",
+      actions: [{ label: "Remove", style: "btn--danger btn--filled", run: () => call("removeServer", { name: t.dataset.v }) }, { label: "Cancel" }],
+    }),
+  importServer: (t) => call("addServer", { name: t.dataset.v, source: t.dataset.source }),
+  record: (t) => {
+    form.recording = form.recording === t.dataset.v ? null : t.dataset.v;
+    show();
+  },
+  clearKey: (t) => call("setKeybind", { id: t.dataset.v, combo: "" }),
+  resetKeys: () => call("resetKeybinds", {}),
+  update: () => call("checkForUpdates"),
+};
+function clicked(e) {
+  const t = e.target.closest("[data-set]");
+  if (!t) return;
+  const { set } = t.dataset;
+  if (set.startsWith("pref:")) {
+    const key = set.slice(5),
+      now = t.getAttribute("aria-checked") === "true";
+    return attempt(() => call("pref", { key, value: !now }));
+  }
+  attempt(() => SET[set]?.(t));
+}
+act({
+  settings: () => openSettings(),
+  "key:settings": () => openSettings(),
+  textSize: (t) => attribute("textSize", t.dataset.v === "default" ? "" : t.dataset.v),
+});
+const MODIFIERS = new Set(["Meta", "Control", "Alt", "Shift"]);
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!form.recording || !win) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (MODIFIERS.has(e.key)) return;
+    const id = form.recording;
+    form.recording = null;
+    show();
+    if (e.key !== "Escape") attempt(() => call("setKeybind", { id, combo: comboOf(e) }));
+  },
+  true,
+);
+
+async function editRole(name) {
+  const { text } = await call("role", { name });
+  const s = sheet(
+    `<div class="sheet-body"><h2>${esc(roleName(name))}</h2><p class="lead">What an agent with this role is told about its job.</p><textarea class="role-text" spellcheck="true" aria-label="Instructions">${esc(text)}</textarea></div><div class="sheet-foot"><button class="btn btn--plain btn--danger" data-remove>Delete Role…</button><span class="flex"></span><button class="btn" data-close>Cancel</button><button class="btn btn--primary" data-save>Save</button></div>`,
+    { cls: "role-sheet" },
+  );
+  $("[data-save]", s).addEventListener("click", () =>
+    attempt(async () => {
+      await call("saveRole", { name, text: $("textarea", s).value });
+      s.close();
+    }),
+  );
+  $("[data-remove]", s).addEventListener("click", () =>
+    confirm({
+      title: `Delete ${roleName(name)}?`,
+      text: "Agents with this role keep working without it.",
+      actions: [{ label: "Delete", style: "btn--danger btn--filled", run: async () => {
+        await call("removeRole", { name });
+        s.close();
+      } }, { label: "Cancel" }],
+    }),
+  );
+}

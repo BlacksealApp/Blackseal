@@ -102,7 +102,6 @@ test("stdio companion exposes team messaging, delivery and direct accessibility"
         env: { ...process.env, BLACKSEAL_TICKET: "", ...env },
       }),
     ).result.tools;
-  // Outside Blackseal (no launch ticket) the bridge offers nothing.
   assert.deepEqual(list({}), []);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "seal-test-")),
     ticket = path.join(dir, "ticket.json");
@@ -126,37 +125,23 @@ test("agents exchange messages across projects without starting recipients", () 
   const state = {
     cwd: "/org",
     panes: [
-      { name: "Builder", cwd: "/project-a" },
-      { name: "Designer", cwd: "/project-b" },
+      { id: "a1", name: "Builder", cwd: "/project-a" },
+      { id: "a2", name: "Designer", cwd: "/project-b" },
     ],
     mail: [],
   };
-  const jobs = new Map([[0, { cwd: "/project-a" }]]);
-  const notify = () => {};
-  // Agents know themselves and each other by name; numbers still work as a shortcut.
-  assert.equal(team(state, jobs, 0, { action: "list" }, notify).you, "Builder");
-  assert.equal(
-    team(state, jobs, 1, { action: "send", to: "builder", message: "Ready?", wake: false }, notify).to,
-    "Builder",
-  );
+  const jobs = new Map([["a1", { cwd: "/project-a" }]]);
+  const run = (sender, args) => team({ state, jobs, sender, args, changed: () => {} });
+  assert.equal(run("a1", { action: "list" }).you, "Builder");
+  assert.equal(run("a2", { action: "send", to: "builder", message: "Ready?", wake: false }).to, "Builder");
   state.mail = [];
-  assert.equal(
-    team(
-      state,
-      jobs,
-      0,
-      { action: "send", to: 2, message: "Review the button specification." },
-      notify,
-    ).queued,
-    true,
-  );
-  assert.equal(jobs.has(1), false);
-  assert.equal(team(state, jobs, 0, { action: "inbox" }, notify).length, 0);
-  const inbox = team(state, jobs, 1, { action: "inbox" }, notify);
+  assert.equal(run("a1", { action: "send", to: "Designer", message: "Review the button specification." }).queued, true);
+  assert.equal(jobs.has("a2"), false);
+  assert.equal(run("a1", { action: "inbox" }).length, 0);
+  const inbox = run("a2", { action: "inbox" });
   assert.equal(inbox[0].from, "Builder");
   assert.equal(inbox[0].project, "/project-a");
   assert.equal(inbox[0].body, "Review the button specification.");
-  assert.throws(() =>
-    team(state, jobs, 0, { action: "send", to: 9, message: "bad" }, notify),
-  );
+  assert.throws(() => run("a1", { action: "send", to: "Nobody", message: "bad" }));
+  assert.throws(() => run("a1", { action: "send", to: 2, message: "numbers no longer address agents" }));
 });

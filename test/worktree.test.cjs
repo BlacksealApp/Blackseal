@@ -61,3 +61,60 @@ test("a failed check after a rebase puts the branch back where it was", async (t
   const done = await worktree.merge(w, "true");
   assert.ok(done.commit);
 });
+
+test("diff lists committed, uncommitted and new files against where the branch left the base", async (t) => {
+  const { repo, data } = fixture(t);
+  const w = await worktree.create(data, repo, "Vega", "v1");
+  fs.writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\nthree\n");
+  fs.writeFileSync(path.join(w.path, "b.txt"), "new\n");
+  sh(w.path, "add", ".");
+  sh(w.path, "commit", "-qm", "work");
+  fs.writeFileSync(path.join(w.path, "a.txt"), "one\nTWO\nthree\n");
+  fs.writeFileSync(path.join(w.path, "loose.txt"), "untracked\n");
+  fs.writeFileSync(path.join(repo, "later.txt"), "base moved on\n");
+  sh(repo, "add", ".");
+  sh(repo, "commit", "-qm", "base moved");
+  const d = await worktree.diff(w);
+  const by = Object.fromEntries(d.files.map((f) => [f.file, f]));
+  assert.deepEqual(Object.keys(by).sort(), ["a.txt", "b.txt", "loose.txt"]);
+  assert.equal(by["a.txt"].added, 2);
+  assert.equal(by["a.txt"].removed, 0);
+  assert.equal(by["b.txt"].added, 1);
+  assert.equal(by["loose.txt"].fresh, true);
+  assert.ok(!("later.txt" in by));
+  assert.match(d.patch, /\+TWO/);
+  assert.match(d.patch, /\+\+\+ b\/b\.txt/);
+  assert.ok(!d.patch.includes("base moved on"));
+  assert.equal(d.cut, false);
+});
+
+test("diff of an untouched worktree is empty", async (t) => {
+  const { repo, data } = fixture(t);
+  const w = await worktree.create(data, repo, "Vega", "v1");
+  assert.deepEqual(await worktree.diff(w), { files: [], patch: "", cut: false });
+});
+
+test("diff marks binary files, keeps names with spaces and cuts a huge patch", async (t) => {
+  const { repo, data } = fixture(t);
+  const w = await worktree.create(data, repo, "Vega", "v1");
+  fs.writeFileSync(path.join(w.path, "pic.bin"), Buffer.from([0, 1, 2, 3, 0, 255]));
+  fs.writeFileSync(path.join(w.path, "my notes.txt"), "x\n");
+  fs.writeFileSync(path.join(w.path, "big.txt"), "line of text\n".repeat(40000));
+  sh(w.path, "add", ".");
+  sh(w.path, "commit", "-qm", "files");
+  const d = await worktree.diff(w);
+  const by = Object.fromEntries(d.files.map((f) => [f.file, f]));
+  assert.equal(by["pic.bin"].binary, true);
+  assert.equal(by["pic.bin"].added, 0);
+  assert.equal(by["my notes.txt"].added, 1);
+  assert.equal(by["big.txt"].added, 40000);
+  assert.equal(d.cut, true);
+  assert.equal(d.patch.length, 400000);
+});
+
+test("diff of a worktree whose folder is gone fails clearly instead of returning nothing", async (t) => {
+  const { repo, data } = fixture(t);
+  const w = await worktree.create(data, repo, "Vega", "v1");
+  fs.rmSync(w.path, { recursive: true, force: true });
+  await assert.rejects(worktree.diff(w));
+});

@@ -278,9 +278,11 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
     return set.length || drop.length ? { set, drop } : null;
   }
   let timer = null;
+  const stayAwake = require("./awake.cjs")(desk);
   function sync() {
     timer ??= setTimeout(() => {
       timer = null;
+      stayAwake();
       const patch = changedViews(views()),
         mail = changedMail();
       for (const p of state.panes) shown.set(p.id, JSON.stringify(presence(p)));

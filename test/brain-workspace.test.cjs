@@ -17,7 +17,6 @@ test("all providers default to Brain, existing projects and instructions survive
     assert.equal(workspace.workingDirectory(state, { provider }), fs.realpathSync(path.join(org, "Brain")));
   assert.equal(workspace.workingDirectory(state, { cwd: project }), fs.realpathSync(project));
   assert.equal(fs.readFileSync(path.join(org, "Brain/AGENTS.md"), "utf8"), "User instructions");
-  // Briefs are seeded per agent, by name (core/agents.cjs).
   state.panes = [{ id: "a1", name: "Vega" }];
   require("../core/agents.cjs").seedBriefs(state);
   assert.ok(brain.load(state.brainRoot).some((n) => n.name === "Briefs/Vega"));
@@ -59,9 +58,9 @@ test("index and fresh-chat brief stay bounded and exclude unrelated note text", 
 });
 test("organization control grant expires, single-pane grant stays scoped", () => {
   const all = { scope: "organization", until: 1000 };
-  for (const i of [0, 1, 2, 3]) assert.equal(workspace.permits(all, i, 999), true);
-  assert.equal(workspace.permits(all, 1, 1000), false);
-  assert.equal(workspace.permits(null, 1, 0), false);
-  assert.equal(workspace.permits({ index: 2, until: 1000 }, 1, 999), false);
-  assert.equal(workspace.permits({ index: 2, until: 1000 }, 2, 999), true);
+  for (const i of ["a0", "a1", "a2", "a3"]) assert.equal(workspace.permits(all, i, 999), true);
+  assert.equal(workspace.permits(all, "a1", 1000), false);
+  assert.equal(workspace.permits(null, "a1", 0), false);
+  assert.equal(workspace.permits({ agent: "a2", until: 1000 }, "a1", 999), false);
+  assert.equal(workspace.permits({ agent: "a2", until: 1000 }, "a2", 999), true);
 });

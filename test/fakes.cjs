@@ -18,4 +18,115 @@ function fakeHome(t) {
   return home;
 }
 
-module.exports = { fakeHome };
+const CLAUDE = `#!${process.execPath}
+const fs = require("node:fs"), crypto = require("node:crypto");
+const log = (o) => fs.appendFileSync(process.env.HOME + "/fake-claude.log", JSON.stringify(o) + "\\n");
+const argv = process.argv.slice(2);
+const resumed = argv.includes("--resume") ? argv[argv.indexOf("--resume") + 1] : null;
+const session = resumed || crypto.randomUUID();
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+log({ start: argv, pid: process.pid, session });
+let inited = false, turn = 0;
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const e = JSON.parse(line);
+  if (e.type !== "user") return;
+  const text = typeof e.message.content === "string" ? e.message.content : e.message.content.map((b) => b.text || "").join("");
+  log({ got: text, pid: process.pid });
+  if (!inited) {
+    inited = true;
+    out({ type: "system", subtype: "init", session_id: session, model: "claude-fake" });
+  }
+  out({ type: "user", isReplay: true, message: { role: "user", content: text } });
+  const wait = /slow/.test(text) ? 400 : 5;
+  setTimeout(() => {
+    const failing = /explode/.test(text);
+    out({ type: "assistant", message: { id: "m" + ++turn, content: [{ type: "text", text: "echo: " + text.slice(0, 40) }] } });
+    out(failing
+      ? { type: "result", subtype: "success", is_error: true, result: "Not logged in" }
+      : { type: "result", subtype: "success", is_error: false, result: "ok" });
+  }, wait);
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+const AGY = `#!${process.execPath}
+const fs = require("node:fs"), crypto = require("node:crypto");
+const argv = process.argv.slice(2);
+if (argv[0] === "usage") process.exit(1);
+const log = (o) => fs.appendFileSync(process.env.HOME + "/fake-agy.log", JSON.stringify(o) + "\\n");
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+const resumed = argv.includes("--conversation") ? argv[argv.indexOf("--conversation") + 1] : null;
+const conversation = resumed || crypto.randomUUID();
+log({ start: argv, pid: process.pid, conversation });
+out({ event: "init", conversation_id: conversation, init: { model: "gemini-fake", tools: [] } });
+let step = 0;
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const e = JSON.parse(line);
+  if (e.event !== "user") return;
+  const text = e.message.content;
+  log({ got: text, pid: process.pid });
+  out({ event: "step_update", step_update: { conversation_id: conversation, step_index: ++step, step_type: "user_input" } });
+  setTimeout(() => {
+    out({ event: "step_update", step_update: { conversation_id: conversation, step_index: ++step, step_type: "agent_response", text_delta: "fake reply" } });
+    out({ event: "result", conversation_id: conversation, result: { status: "SUCCESS" } });
+  }, 5);
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+const fakeAgy = (home) => install(home, "agy", AGY);
+
+function install(home, name, source) {
+  const dir = path.join(home, ".local", "bin");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, source, { mode: 0o755 });
+  return file;
+}
+const fakeClaude = (home) => install(home, "claude", CLAUDE);
+const fakeLog = (home, which = "claude") => {
+  try {
+    return fs
+      .readFileSync(path.join(home, "fake-" + which + ".log"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+};
+
+const until = async (check, ms = 10000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) throw Error("Timed out waiting");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
+
+function makeDesk(t, home, { answer = async () => true } = {}) {
+  const { createDesk } = require("../core/desk.cjs");
+  const data = path.join(home, "data"),
+    temp = path.join(home, "tmp");
+  fs.mkdirSync(temp, { recursive: true });
+  const events = [];
+  const desk = createDesk({
+    data,
+    temp,
+    base: path.join(__dirname, ".."),
+    emit: (event, value) => events.push({ event, value }),
+    ask: answer,
+    home,
+    env: { HOME: home, PATH: process.env.PATH, SHELL: "/bin/sh" },
+    version: "test",
+  });
+  t.after(() => {
+    try {
+      desk.close();
+    } catch {}
+  });
+  return { desk, events, data };
+}
+
+module.exports = { fakeHome, fakeAgy, fakeClaude, fakeLog, until, makeDesk, install };

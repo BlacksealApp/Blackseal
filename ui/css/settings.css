@@ -1,0 +1,210 @@
+.settings-window {
+  background: var(--bg-under);
+}
+
+.settings-window .sw-side {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.settings-window .sw-main {
+  margin: 6px 6px 6px 0;
+  border-radius: 12px;
+  background: var(--bg-2);
+  box-shadow: var(--lift-1);
+}
+
+:root[data-theme="dark"] .settings-window .sw-main {
+  background: var(--bg-2);
+}
+
+.settings-window .lights i {
+  cursor: pointer;
+}
+
+.settings-window button,
+.settings-window .row,
+.settings-window .look,
+.settings-window .swatch,
+.settings-window .switch,
+.settings-window .popup,
+.settings-window .kbd-rec,
+.settings-window input[type="range"],
+.pop-modes button,
+.pop-modes .switch,
+.pop-modes .popup,
+.modes button,
+.modes .switch,
+.modes .popup {
+  cursor: pointer;
+}
+
+.settings-window button:disabled,
+.settings-window .switch:disabled {
+  cursor: not-allowed;
+}
+
+.accent-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.accent-swatches .swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  border: 1.5px solid rgb(0 0 0 / 0.14);
+  cursor: pointer;
+  transition:
+    transform var(--spring-quick-ms) var(--spring-quick),
+    box-shadow var(--spring-quick-ms) var(--spring-quick);
+}
+
+:root[data-theme="dark"] .accent-swatches .swatch {
+  border-color: rgb(255 255 255 / 0.18);
+}
+
+.accent-swatches .swatch:hover {
+  transform: scale(1.1);
+}
+
+.accent-swatches .swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--bg-3), 0 0 0 3.5px var(--accent);
+  transform: scale(1.1);
+}
+
+.acc-name {
+  margin-left: 6px;
+  min-width: 76px;
+  text-align: right;
+  font: var(--t-sub);
+  color: var(--label-2);
+}
+
+.mcp-prov-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--separator);
+  background: var(--fill-4);
+  color: var(--label-2);
+  font: var(--t-caption);
+  font-weight: 500;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.mcp-agent-row.is-disabled {
+  opacity: 0.45;
+}
+
+.mcp-req {
+  margin-left: 4px;
+  font: var(--t-caption);
+  color: var(--label-3);
+  white-space: nowrap;
+}
+
+.settings-window input[type="range"][data-s="dailyLimit"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--pct, 33%),
+    var(--fill-2) var(--pct, 33%),
+    var(--fill-2) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.settings-window input[type="range"][data-s="dailyLimit"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 0.5px solid var(--separator-strong);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settings-window input[type="range"][data-s="dailyLimit"]:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.settings-window .switch {
+  transition: background 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.settings-window .switch::after {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kb-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 14px;
+  padding: 0 10px;
+  height: 32px;
+  border-radius: var(--r-control);
+  background: var(--bg-3);
+  border: 1px solid var(--separator);
+}
+
+.kb-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.kb-search .lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--label-3);
+  flex: none;
+}
+
+.kb-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--label);
+  font: var(--t-body);
+}
+
+.kb-search input::placeholder {
+  color: var(--label-3);
+}
+
+.kb-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font: var(--t-callout);
+  color: var(--label-3);
+}
+
+.settings-window .kbd-rec {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+}

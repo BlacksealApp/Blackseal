@@ -1,0 +1,138 @@
+import { $, $$, paint } from "./dom.js";
+import { attempt, closeLayers } from "./overlay.js";
+import { agent, call, on, remember, ui } from "./store.js";
+
+const actions = new Map();
+export function act(handlers) {
+  for (const [name, fn] of Object.entries(handlers)) actions.set(name, fn);
+}
+const pages = new Map();
+export const page = (name, spec) => pages.set(name, spec);
+const regions = [];
+export const region = (selector, html) => regions.push({ selector, html });
+
+let frame = 0,
+  route = "",
+  after = [];
+const FILL = new Set(["agent", "inbox", "notes", "workspace"]);
+const routeOf = () => ui.page + ":" + (ui.page === "agent" ? ui.agent : "");
+
+export function settle(root = document) {
+  for (const seg of $$(".seg", root)) placeThumb(seg);
+  for (const area of $$("textarea[data-grow]", root)) grow(area);
+}
+export function placeThumb(seg) {
+  const thumb = $(".thumb", seg),
+    chosen = $('[aria-selected="true"]', seg);
+  if (!thumb || !chosen || !chosen.offsetWidth) return;
+  const first = !thumb.style.width;
+  if (first) thumb.style.transition = "none";
+  thumb.style.width = chosen.offsetWidth + "px";
+  thumb.style.transform = `translateX(${chosen.offsetLeft - 2}px)`;
+  if (first) requestAnimationFrame(() => (thumb.style.transition = ""));
+}
+export const seg = (name, act, options, chosen, cls = "", label = "") =>
+  `<div class="seg ${cls}" data-seg="${name}" role="tablist"${label ? ` aria-label="${label}"` : ""}><span class="thumb" data-own="style"></span>${options.map(([value, text, extra = ""]) => `<button type="button" role="tab" data-act="${act}" data-v="${value}" aria-selected="${chosen === value}" ${extra}>${text}</button>`).join("")}</div>`;
+export function grow(area) {
+  const limit = Number(area.dataset.grow) || 180;
+  area.style.height = "auto";
+  area.style.height = Math.min(area.scrollHeight, limit) + "px";
+}
+
+function paintPage() {
+  const host = $(".page"),
+    spec = pages.get(ui.page),
+    next = routeOf(),
+    moved = next !== route;
+  if (moved) {
+    pages.get(route.split(":")[0])?.leave?.();
+    host.className = "page" + (FILL.has(ui.page) ? " fill" : "");
+    host.replaceChildren();
+    paint(host, "");
+  }
+  paint(host, spec.html());
+  if (moved) {
+    route = next;
+    host.scrollTop = 0;
+    $(".content").classList.remove("scrolled");
+    host.classList.add("page-enter");
+    setTimeout(() => host.classList.remove("page-enter"), 420);
+    spec.enter?.(host);
+  }
+  spec.update?.(host);
+}
+function flush() {
+  frame = 0;
+  for (const { selector, html } of regions) paint($(selector), html());
+  paintPage();
+  settle();
+  const tasks = after;
+  after = [];
+  tasks.forEach((fn) => fn());
+}
+export function draw(then) {
+  if (then) after.push(then);
+  frame ||= requestAnimationFrame(flush);
+}
+export function drawNow() {
+  cancelAnimationFrame(frame);
+  flush();
+}
+
+export function go(name, id) {
+  if (name === "agent") {
+    if (!agent(id)) return;
+    ui.agent = id;
+    ui.used = [id, ...ui.used.filter((x) => x !== id)];
+    if (!ui.panels.includes(id)) ui.panels = [...ui.panels, id];
+    call("used", { id }).catch(() => {});
+  }
+  ui.page = name;
+  remember();
+  closeLayers();
+  draw();
+}
+
+export function run(name, target, event) {
+  const fn = actions.get(name);
+  if (fn) return attempt(() => fn(target, event));
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-act], [data-go], [data-agent], [data-link]");
+  if (!t) return;
+  if (t.dataset.link) {
+    e.preventDefault();
+    return attempt(() => call("openLink", { url: t.dataset.link }));
+  }
+  if (t.dataset.act) return run(t.dataset.act, t, e);
+  if (t.closest(".sheet, .settings-window, #layer")) return;
+  if (t.dataset.go) return go(t.dataset.go);
+  if (t.dataset.agent) go("agent", t.dataset.agent);
+});
+document.addEventListener("keydown", (e) => {
+  if (!["Enter", " "].includes(e.key) || e.target.getAttribute?.("role") !== "button" || e.target.tagName === "BUTTON") return;
+  e.preventDefault();
+  e.target.click();
+});
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (e.target.dataset.form) run(e.target.dataset.form, e.target, e);
+});
+document.addEventListener("input", (e) => {
+  if (e.target.matches("textarea[data-grow]")) grow(e.target);
+  if (e.target.dataset.input) run(e.target.dataset.input, e.target, e);
+});
+document.addEventListener(
+  "scroll",
+  (e) => {
+    if (e.target.matches?.(".page, .convo, .split-list, .split-detail, .side"))
+      $(".content").classList.toggle("scrolled", e.target.scrollTop > 4);
+  },
+  true,
+);
+let resized = 0;
+addEventListener("resize", () => {
+  cancelAnimationFrame(resized);
+  resized = requestAnimationFrame(() => $$(".seg").forEach(placeThumb));
+});
+on("change", () => draw());

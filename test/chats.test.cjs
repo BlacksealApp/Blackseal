@@ -1,0 +1,146 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path");
+const { fakeHome, fakeClaude, fakeAgy, fakeLog, until, makeDesk } = require("./fakes.cjs");
+
+async function setup(t, provider = "claude") {
+  const home = fakeHome(t);
+  if (provider === "claude") fakeClaude(home);
+  else fakeAgy(home);
+  const made = makeDesk(t, home);
+  made.desk.begin();
+  const { id } = await made.desk.ops.run("addAgent", { name: "Vega", provider });
+  return { ...made, home, id, ops: made.desk.ops };
+}
+const finished = (events, count = 1) => events.filter((e) => e.event === "finished").length >= count;
+const starts = (home, which) =>
+  fakeLog(home, which).filter((l) => l.start && (which !== "agy" || l.start.some((a) => /^blackseal-a[0-9a-f]{8}$/.test(a))));
+
+test("a message starts the agent's process, replies, and the chat is listed with its title", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t);
+  const sent = await ops.run("send", { id, text: "hello there" });
+  await until(() => finished(events));
+  const [chat] = desk.chats.list(id);
+  assert.equal(chat.id, sent.chat);
+  assert.equal(chat.title, "hello there");
+  assert.equal(chat.started, true);
+  assert.equal(chat.current, true);
+  const t1 = desk.chats.transcriptOf(id);
+  assert.deepEqual(
+    t1.items.filter((i) => i.kind === "user" || i.kind === "text").map((i) => [i.kind, i.text]),
+    [
+      ["user", "hello there"],
+      ["text", "echo: hello there"],
+    ],
+  );
+  assert.equal(t1.busy, false);
+  assert.equal(starts(home).length, 1);
+  assert.equal(desk.state.sessions[starts(home)[0].session].agentId, id);
+});
+
+test("two sends at once start one process, and both messages reach it", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t);
+  const [a, b] = await Promise.all([
+    ops.run("send", { id, text: "first slow" }),
+    ops.run("send", { id, text: "second" }),
+  ]);
+  assert.equal(a.chat, b.chat);
+  await until(() => fakeLog(home).filter((l) => l.got).length === 2);
+  await until(() => desk.chats.transcriptOf(id)?.busy === false);
+  assert.equal(starts(home).length, 1);
+  const pids = new Set(fakeLog(home).map((l) => l.pid));
+  assert.equal(pids.size, 1);
+  assert.equal(desk.chats.list(id).length, 1);
+  assert.ok(events.some((e) => e.event === "finished"));
+});
+
+test("a follow-up in the same chat resumes the same process", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t);
+  await ops.run("send", { id, text: "one" });
+  await until(() => finished(events));
+  await ops.run("send", { id, text: "two" });
+  await until(() => finished(events, 2));
+  assert.equal(starts(home).length, 1);
+  assert.equal(desk.chats.list(id).length, 1);
+});
+
+test("a failed turn is marked as an error and a sign-in problem is not retried", async (t) => {
+  const { desk, events, id, ops } = await setup(t);
+  await ops.run("send", { id, text: "explode" });
+  await until(() => finished(events));
+  assert.equal(desk.state.panes[0].last.ended, "error");
+  assert.ok(desk.chats.transcriptOf(id).items.some((i) => i.kind === "error" && /Not logged in/.test(i.text)));
+  assert.equal((desk.state.timers || []).length, 0);
+});
+
+test("a removed chat is gone from the list, and sending to it is refused", async (t) => {
+  const { desk, events, id, ops } = await setup(t);
+  const first = (await ops.run("send", { id, text: "keep" })).chat;
+  await until(() => finished(events));
+  const second = (await ops.run("newChat", { id })).chat.id;
+  assert.notEqual(first, second);
+  assert.equal(desk.chats.list(id).length, 2);
+  assert.equal(desk.chats.list(id).find((c) => c.current).id, second);
+  const after = await ops.run("removeChat", { id, chat: second });
+  assert.deepEqual(after.map((c) => c.id), [first]);
+  assert.equal(desk.state.currentChat[id], undefined);
+  await assert.rejects(ops.run("send", { id, text: "to nowhere", chat: second }), /That conversation is gone/);
+  assert.deepEqual((await ops.run("removeChat", { id, chat: second })).map((c) => c.id), [first]);
+  assert.equal(desk.chats.list(id).length, 1);
+});
+
+test("a chat that is replying cannot be removed", async (t) => {
+  const { desk, events, id, ops } = await setup(t);
+  const chat = (await ops.run("send", { id, text: "slow one" })).chat;
+  await assert.rejects(ops.run("removeChat", { id, chat }), /Stop this conversation/);
+  await until(() => finished(events));
+  await ops.run("removeChat", { id, chat });
+  assert.equal(desk.chats.list(id).length, 0);
+});
+
+test("a rename sticks and an empty title keeps the old one", async (t) => {
+  const { id, ops, desk, events } = await setup(t);
+  const chat = (await ops.run("send", { id, text: "original" })).chat;
+  await until(() => finished(events));
+  assert.equal((await ops.run("renameChat", { id, chat, title: "  Better   name " })).find((c) => c.id === chat).title, "Better name");
+  assert.equal((await ops.run("renameChat", { id, chat, title: "  " })).find((c) => c.id === chat).title, "Better name");
+  await assert.rejects(ops.run("renameChat", { id, chat: "nope", title: "x" }), /gone/);
+  assert.equal(desk.chats.list(id).length, 1);
+});
+
+test("a very large Gemini conversation rolls over to a new chat and the old one stays listed", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t, "antigravity");
+  const first = (await ops.run("send", { id, text: "start working" })).chat;
+  await until(() => finished(events));
+  const old = desk.chats.list(id).find((c) => c.id === first);
+  const session = desk.state.chats[id].find((c) => c.id === first).session;
+  assert.ok(session);
+  desk.state.agyContext = { [session]: { tokens: 200000, at: Date.now() } };
+  const wake = { id: "w1", user: false, kind: "message", label: "Message from Opus", from: null, body: "Next job" };
+  const result = await desk.chats.send(id, { text: "[Blackseal team message]\n\nNext job", wake });
+  await until(() => finished(events, 2));
+  assert.notEqual(result.chat, first);
+  const list = desk.chats.list(id);
+  assert.equal(list.length, 2);
+  assert.equal(list.find((c) => c.current).id, result.chat);
+  const kept = list.find((c) => c.id === first);
+  assert.equal(kept.title, old.title);
+  assert.equal(kept.started, true);
+  const next = desk.state.chats[id].find((c) => c.id === result.chat);
+  assert.notEqual(next.session, session);
+  const prompts = fakeLog(home, "agy").filter((l) => l.got);
+  assert.match(prompts.at(-1).got, /^\[Blackseal · new conversation\. Your previous one \(id /);
+  assert.equal(starts(home, "agy").length, 2);
+});
+
+test("a message from the user never rolls the conversation over", async (t) => {
+  const { desk, events, id, ops } = await setup(t, "antigravity");
+  const first = (await ops.run("send", { id, text: "start" })).chat;
+  await until(() => finished(events));
+  const session = desk.state.chats[id][0].session;
+  desk.state.agyContext = { [session]: { tokens: 900000, at: Date.now() } };
+  const again = await ops.run("send", { id, text: "keep going" });
+  assert.equal(again.chat, first);
+  assert.equal(desk.chats.list(id).length, 1);
+});

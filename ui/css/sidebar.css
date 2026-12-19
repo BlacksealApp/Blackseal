@@ -1,0 +1,293 @@
+:root[data-space="blackseal"] .sidebar {
+  background: color-mix(in srgb, var(--blue) 4%, var(--glass-tint));
+}
+:root[data-space="lts"] .sidebar {
+  background: color-mix(in srgb, var(--teal) 5%, var(--glass-tint));
+}
+:root[data-space="personal"] .sidebar {
+  background: color-mix(in srgb, var(--indigo) 5%, var(--glass-tint));
+}
+
+.side-search {
+  text-align: left;
+}
+.side-search span {
+  text-align: left;
+}
+.side-search kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: var(--r-small);
+  background: var(--fill-4);
+  border: 1px solid var(--separator);
+}
+
+.arc-favs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 8px 0 4px;
+}
+
+.arc-fav {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 0.5px solid var(--separator);
+  background: rgb(255 255 255 / 0.36);
+  color: var(--label-2);
+  font: var(--t-callout);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    transform var(--spring-quick-ms) var(--spring-quick),
+    background var(--spring-quick-ms) var(--spring-quick),
+    border-color var(--spring-quick-ms) var(--spring-quick),
+    color var(--spring-quick-ms) var(--spring-quick),
+    box-shadow var(--spring-quick-ms) var(--spring-quick);
+}
+:root[data-theme="dark"] .arc-fav {
+  background: rgb(255 255 255 / 0.045);
+}
+
+.arc-fav .lucide {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.arc-fav:hover {
+  background: rgb(255 255 255 / 0.60);
+  color: var(--label);
+}
+:root[data-theme="dark"] .arc-fav:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.arc-fav:active {
+  transform: scale(0.98);
+}
+
+.arc-fav.sel {
+  background: rgb(255 255 255 / 0.86);
+  border-color: var(--glass-rim);
+  color: var(--label);
+  box-shadow: var(--lift-1);
+}
+:root[data-theme="dark"] .arc-fav.sel {
+  background: rgb(255 255 255 / 0.12);
+  border-color: var(--separator-strong);
+}
+
+.arc-badge {
+  margin-left: auto;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: var(--t-caption);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.arc-activity {
+  margin-bottom: 8px;
+  border-radius: 9px;
+}
+
+.arc-live {
+  margin-left: auto;
+  font: var(--t-sub);
+  font-variant-numeric: tabular-nums;
+  color: var(--label-2);
+}
+
+.row--agent {
+  position: relative;
+  border-radius: var(--r-control);
+  cursor: pointer;
+  transition: background var(--spring-quick-ms) var(--spring-quick);
+}
+
+.row--agent .a-text,
+.row--agent .a-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arc-dot {
+  display: none;
+}
+
+.arc-split {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-small);
+  background: var(--glass-tint-strong);
+  box-shadow: 0 0 0 0.5px var(--separator), var(--lift-1);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) scale(0.92);
+  color: var(--label-2);
+  transition:
+    opacity var(--spring-quick-ms) var(--spring-quick),
+    transform var(--spring-quick-ms) var(--spring-quick),
+    background var(--spring-quick-ms) var(--spring-quick),
+    color var(--spring-quick-ms) var(--spring-quick);
+}
+
+.row--agent:hover .arc-split,
+.row--agent:focus-within .arc-split {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
+}
+
+.arc-split:hover {
+  background: var(--fill-2);
+  color: var(--label);
+}
+
+.arc-split .lucide {
+  width: 13px;
+  height: 13px;
+}
+
+.arc-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--s2);
+  border-top: 1px solid var(--separator);
+}
+
+.arc-spaces {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: var(--r-pill);
+  background: var(--fill-4);
+  border: 1px solid var(--separator);
+  flex: none;
+}
+
+.arc-space-dot {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  opacity: 0.55;
+  transition:
+    transform var(--spring-quick-ms) var(--spring-quick),
+    opacity var(--spring-quick-ms) var(--spring-quick),
+    box-shadow var(--spring-quick-ms) var(--spring-quick);
+}
+
+.arc-space-dot[data-space="blackseal"] { background: var(--blue); }
+.arc-space-dot[data-space="lts"]       { background: var(--teal); }
+.arc-space-dot[data-space="personal"]  { background: var(--indigo); }
+
+.arc-space-dot:hover {
+  opacity: 0.9;
+  transform: scale(1.15);
+}
+
+.arc-space-dot.sel {
+  opacity: 1;
+  transform: scale(1.15);
+  box-shadow: 0 0 0 2px var(--glass-tint), 0 0 0 3.5px var(--label-3);
+}
+
+.arc-space-label {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--r-control);
+  border: none;
+  background: transparent;
+  color: var(--label-2);
+  font: var(--t-sub);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--spring-quick-ms) var(--spring-quick), color var(--spring-quick-ms) var(--spring-quick);
+}
+
+.arc-space-label:hover {
+  background: var(--fill-3);
+  color: var(--label);
+}
+
+.arc-space-label .name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arc-space-label .lucide {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+:root[data-transparency="reduce"] .arc-fav.sel {
+  background: var(--bg-3);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .arc-fav.sel {
+    background: var(--bg-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-fav,
+  .arc-split,
+  .arc-space-dot,
+  .arc-space-label,
+  .row--agent {
+    transition: none;
+  }
+}
+
+:root[data-motion="reduce"] .arc-fav,
+:root[data-motion="reduce"] .arc-split,
+:root[data-motion="reduce"] .arc-space-dot,
+:root[data-motion="reduce"] .arc-space-label,
+:root[data-motion="reduce"] .row--agent {
+  transition: none;
+}
+
+@media (max-width: 1100px) {
+  .arc-fav {
+    padding: 7px 8px;
+  }
+  .arc-spaces {
+    gap: 4px;
+    padding: 3px 5px;
+  }
+}

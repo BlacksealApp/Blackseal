@@ -303,47 +303,44 @@ test("an agent gets back its own session, never another agent's", () => {
     };
     const state = {
       cwd,
+      organization: "/work/org",
+      focusProject: true,
       panes: [
-        { provider: "claude", cwd: "" },
-        { provider: "claude", cwd: "" },
-        { provider: "codex", cwd: "" },
+        { id: "p0", provider: "claude", cwd: "" },
+        { id: "p1", provider: "claude", cwd: "" },
+        { id: "p2", provider: "codex", cwd: "" },
       ],
-      sessions: { [mine]: { number: 1 }, [theirs]: { number: 2 } },
+      sessions: { [mine]: { agentId: "p0" }, [theirs]: { agentId: "p1" } },
     };
-    const load = (i, extra = {}) =>
-      replay.load({
+    const load = (agent, extra = {}) =>
+      replay.find({
         state: { ...state, ...extra },
         jobs: new Map(),
-        i,
+        agent,
         provider: "claude",
         cwd,
         d,
       });
-    assert.equal(load(0).id, mine);
-    assert.equal(load(0).events[0].value.text, "my work");
-    // Another Claude agent shares the folder, so the unowned session is never guessed.
-    assert.equal(load(1).id, theirs);
-    assert.equal(load(0, { sessions: {} }), null);
-    // Alone in the folder, an agent picks up the newest unowned session.
+    const ids = (list) => list.map((c) => c.id);
+    assert.deepEqual(ids(load("p0")), [mine]);
+    assert.deepEqual(ids(load("p1")), [theirs]);
+    assert.deepEqual(load("p0", { sessions: {} }), []);
     assert.equal(
-      replay.load({
-        state: { cwd, panes: [{ provider: "claude", cwd: "" }], sessions: {} },
+      replay.find({
+        state: { cwd, panes: [{ id: "p0", provider: "claude", cwd: "" }], sessions: {} },
         jobs: new Map(),
-        i: 0,
+        agent: "p0",
         provider: "claude",
         cwd,
         d,
-      }).id,
+      })[0].id,
       theirs,
     );
-    // What Blackseal last saw the agent run wins.
     assert.equal(
-      load(0, {
-        panes: state.panes.map((p, k) => ({ ...p, id: "p" + k })),
-        lastSessionById: { p0: { id: stray, provider: "claude" } },
-      }).id,
+      load("p0", { lastSessionById: { p0: { id: stray, provider: "claude" } } })[0].id,
       stray,
     );
+    assert.equal(replay.load({ session: mine, provider: "claude", cwd }, d).events[0].value.text, "my work");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -373,12 +370,10 @@ test("an agent's saved chats come back in order, without ones whose session is g
       claude: path.join(home, ".claude"),
       codex: path.join(home, ".codex"),
     };
-    const got = replay.threads({
-      ids: [b, null, gone, a, b],
-      provider: "claude",
-      cwd,
-      d,
-    });
+    const got = [b, null, gone, a, b]
+      .filter((session, n, all) => session && all.indexOf(session) === n)
+      .map((session) => ({ id: session, ...replay.load({ session, provider: "claude", cwd }, d) }))
+      .filter((t) => t.events);
     assert.deepEqual(
       got.map((t) => t.id),
       [b, a],
@@ -386,10 +381,7 @@ test("an agent's saved chats come back in order, without ones whose session is g
     assert.equal(got[0].events[0].value.text, "second chat");
     assert.equal(got[1].events[0].value.text, "first chat");
     assert.ok(got[0].updated > 0);
-    assert.deepEqual(
-      replay.threads({ ids: [a], provider: "codex", cwd, d }),
-      [],
-    );
+    assert.equal(replay.load({ session: a, provider: "codex", cwd }, d), null);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

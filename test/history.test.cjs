@@ -111,8 +111,8 @@ function fixture() {
     organization: cwd,
     projects: [],
     panes: [
-      { name: "Vesper", cwd: "" },
-      { name: "Orion", cwd: "" },
+      { id: "p0", name: "Vesper", cwd: "" },
+      { id: "p1", name: "Orion", cwd: "" },
     ],
   };
   return { d, state };
@@ -120,7 +120,7 @@ function fixture() {
 
 test("lists only sessions in Blackseal folders", () => {
   const { d, state } = fixture();
-  const out = history.list(state, new Map(), 0, d);
+  const out = history.list(state, new Map(), "p0", d);
   assert.equal(out.length, 2);
   const claude = out.find((c) => c.provider === "claude");
   assert.equal(claude.title, "Roster");
@@ -130,12 +130,12 @@ test("lists only sessions in Blackseal folders", () => {
 test("reads user and assistant text only, with ranges and speaker names", () => {
   const { d, state } = fixture();
   state.sessions = {
-    "aaaaaaaa-1111-2222-3333-444444444444": { agent: "Vesper", number: 2 },
+    "aaaaaaaa-1111-2222-3333-444444444444": { agent: "Vesper", agentId: "p0" },
   };
   const r = history.read(
     state,
     new Map(),
-    1,
+    "p1",
     { id: "aaaaaaaa-1111-2222-3333-444444444444" },
     d,
   );
@@ -153,7 +153,7 @@ test("reads user and assistant text only, with ranges and speaker names", () => 
   const x = history.read(
     state,
     new Map(),
-    1,
+    "p1",
     { id: "01a26964-3b8b-72e3-930b-47fb02a8bade" },
     d,
   );
@@ -163,7 +163,7 @@ test("reads user and assistant text only, with ranges and speaker names", () => 
   const y = history.read(
     state,
     new Map(),
-    1,
+    "p1",
     { id: "01a26964-3b8b-72e3-930b-47fb02a8bade", from: 2, to: 3 },
     d,
   );
@@ -178,10 +178,10 @@ test("reads user and assistant text only, with ranges and speaker names", () => 
     history.read(
       state,
       new Map(),
-      1,
+      "p1",
       { id: "01a26964-3b8b-72e3-930b-47fb02a8bad0" },
       d,
     ),
   );
-  assert.throws(() => history.read(state, new Map(), 1, { id: "../etc" }, d));
+  assert.throws(() => history.read(state, new Map(), "p1", { id: "../etc" }, d));
 });

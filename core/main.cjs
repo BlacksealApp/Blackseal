@@ -33,7 +33,8 @@ const data = app.getPath("userData");
 let win = null,
   client = null,
   quitting = false,
-  quiet = false;
+  quiet = false,
+  sounds = true;
 
 const emit = (kind, value) => {
   if (win && !win.isDestroyed()) win.webContents.send("event", kind, value);
@@ -133,7 +134,7 @@ const NOTICES = {
 };
 function notify({ title, body }, target) {
   if (quiet || win?.isFocused() || !Notification.isSupported()) return;
-  const n = new Notification({ title, body: String(body || "").slice(0, 200) });
+  const n = new Notification({ title, body: String(body || "").slice(0, 200), silent: !sounds });
   n.on("click", () => {
     show();
     emit("navigate", target);
@@ -152,8 +153,11 @@ function heard(event, value) {
     );
   if (event === "state" && value.control === null) mac.stop();
   if (event === "connection" && !value.connected) mac.stop();
-  if (event === "state" && value.prefs) quiet = value.prefs.notify === false;
-  if (event === "connection" && value.state) quiet = value.state.prefs.notify === false;
+  const prefs = event === "state" ? value.prefs : event === "connection" ? value.state?.prefs : null;
+  if (prefs) {
+    quiet = prefs.notify === false;
+    sounds = prefs.sounds !== false;
+  }
   emit(event, value);
 }
 
@@ -170,6 +174,7 @@ const local = {
     version: app.getVersion(),
     packaged: app.isPackaged,
     control: controlReady(),
+    login: app.getLoginItemSettings().openAtLogin,
   }),
   chooseFolder: ({ title, start, message }) =>
     chooseFolder(String(title || "Choose a folder"), start, message),
@@ -238,6 +243,11 @@ const local = {
   badge: ({ count }) => app.dock?.setBadge(count > 0 ? String(count) : ""),
   theme: ({ mode }) => {
     nativeTheme.themeSource = ["light", "dark"].includes(mode) ? mode : "system";
+  },
+  openAtLogin: ({ on }) => {
+    if (!app.isPackaged) throw Error("Opening at login works in the installed app.");
+    app.setLoginItemSettings({ openAtLogin: on === true });
+    return app.getLoginItemSettings().openAtLogin;
   },
   checkForUpdates: () => void checkForUpdates(),
   reconnect: () => client.connect().then(() => null),

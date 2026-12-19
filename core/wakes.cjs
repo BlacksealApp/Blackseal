@@ -15,8 +15,7 @@ module.exports = function wakes(desk) {
   const { state, jobs, save, sync } = desk;
   const queue = [],
     starting = new Map();
-  let pumping = false,
-    retry = null;
+  let pumping = false;
 
   const limits = () => ({ ...LIMITS, ...state.wakeLimits });
   const letter = (id) => state.mail.find((m) => m.id === id);
@@ -105,10 +104,11 @@ module.exports = function wakes(desk) {
       if (!joining && !m.user) today()[p.id] = Math.max(0, today()[p.id] - 1);
       m.startTries = (m.startTries || 0) + 1;
       if (m.startTries < START_TRIES) {
-        enqueue(m.id);
-        clearTimeout(retry);
-        retry = setTimeout(pump, RETRY_MS);
-        retry.unref?.();
+        const again = setTimeout(() => {
+          enqueue(m.id);
+          pump();
+        }, RETRY_MS);
+        again.unref?.();
       } else hold(m, String(e.message || e));
     } finally {
       starting.delete(p.id);

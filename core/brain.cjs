@@ -34,13 +34,14 @@ function load(root) {
               ? prior
               : (() => {
                   const raw = fs.readFileSync(file);
-                  return { key, text: raw.toString("utf8"), rev: digest(raw) };
+                  return { key, text: raw.toString("utf8"), rev: digest(raw), at: st.mtimeMs };
                 })();
           current.set(file, found);
           notes.push({
             name: path.relative(root, file).slice(0, -3),
             text: found.text,
             rev: found.rev,
+            at: found.at,
           });
         } catch {}
       }

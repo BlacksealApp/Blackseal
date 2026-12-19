@@ -1,0 +1,163 @@
+import { esc, icon } from "../dom.js";
+import { act, draw, go, page, seg } from "../app.js";
+import { avatar } from "../avatar.js";
+import { agoPhrase, ago, clock, count, dots, extension } from "../format.js";
+import { markdown, plain } from "../markdown.js";
+import { confirm, copy, toast } from "../overlay.js";
+import { agent, call, desk, questions, ui } from "../store.js";
+import { onSwipe, swipeRow } from "../swipe.js";
+import { fileColor, isPicture, nameOf, tile } from "./files.js";
+import { questionCard } from "./questions.js";
+
+const ROWS = 150;
+const FILTERS = [["all", "All"], ["files", "Files"], ["questions", "Questions"], ["archived", "Archived"]];
+const shows = (m) => m.kind === "delivery" || m.kind === "question";
+const waiting = (m) => m.kind === "question" && !m.answer && !!agent(m.fromId);
+
+function listed() {
+  const { filter, search } = ui.mail,
+    q = search.trim().toLowerCase();
+  return desk.mail.filter((m) => {
+    if (!shows(m) || !!m.archived !== (filter === "archived")) return false;
+    if (filter === "questions" && m.kind !== "question") return false;
+    if (filter === "files" && m.kind !== "delivery") return false;
+    return !q || [m.title, m.body, m.from, ...(m.files || []).map(nameOf)].join(" ").toLowerCase().includes(q);
+  });
+}
+const titleOf = (m) => (m.kind === "question" && /^Question from /.test(m.title) ? plain(m.body, 90) : m.title);
+function row(m, chosen) {
+  const gone = !!m.archived,
+    a = agent(m.fromId),
+    unread = !gone && (waiting(m) || (m.kind === "delivery" && !m.read)),
+    kind = m.files?.length ? extension(m.files[0]) : "";
+  const art = kind ? `<span class="out-ftype out-ftype--rich" style="--fc:${fileColor(kind)}">${esc(kind)}</span>` : a ? avatar(a, "avatar--sm", { still: true }) : `<span class="out-ftype">${icon("file-text")}</span>`;
+  return swipeRow({
+    kind: "mail",
+    id: esc(m.id),
+    danger: gone,
+    icon: icon(gone ? "trash-2" : "archive"),
+    label: gone ? "Delete" : "Archive",
+    body: `<button type="button" data-own="style" class="inb-row out-row${chosen ? " sel" : ""}${unread ? " unread" : ""}${kind ? " is-file" : ""}" data-act="selectMail" data-id="${esc(m.id)}"${chosen ? ' aria-current="true"' : ""}><span class="out-dot"></span>${art}<span class="out-body"><span class="out-top"><b>${esc(titleOf(m))}</b><time>${ago(m.at)}</time></span><span class="out-line2"><span class="inb-agent-name">${esc(a?.name || m.from)}</span><span class="out-prev">${esc(m.answer ? "Answered: " + m.answer : plain(m.body, 140))}</span></span></span></button>`,
+  });
+}
+const section = (label, items, chosen, sub) =>
+  items.length ? `<div class="inb-sec-head${sub ? " inb-sec-head--sub" : ""}"><span>${label}</span><span class="inb-sec-cnt">${items.length}</span></div>${items.slice(0, ROWS).map((m) => row(m, m.id === chosen?.id)).join("")}` : "";
+function list(items, chosen) {
+  const { filter, search } = ui.mail;
+  if (!items.length) {
+    const [art, title, text] = search ? ["search", "No matches", "Try another search."] : filter === "archived" ? ["archive", "Nothing archived", "Swipe an item left to archive it."] : ["inbox", "All caught up", "Finished work and questions from your team arrive here."];
+    return `<div class="empty"><div class="e-icon">${icon(art)}</div><h3>${title}</h3><p>${text}</p></div>`;
+  }
+  if (filter !== "all") return section(FILTERS.find(([id]) => id === filter)[1], items, chosen);
+  const files = items.filter((m) => m.kind === "delivery"),
+    asked = items.filter((m) => m.kind === "question");
+  return section("Finished Work", files, chosen) + section("Questions", asked, chosen, files.length);
+}
+const openThread = (m) => (agent(m.fromId) ? `<button class="btn btn--pill" data-agent="${m.fromId}">Open Conversation</button>` : "");
+const foot = (m) =>
+  `<div class="rd-foot"><button class="btn btn--plain" data-act="copyMail" data-id="${esc(m.id)}">Copy Text</button>${m.archived ? `<button class="btn btn--plain" data-act="restoreMail" data-id="${esc(m.id)}">Restore</button><button class="btn btn--plain btn--danger" data-act="deleteMail" data-id="${esc(m.id)}">Delete…</button>` : `<button class="btn btn--plain" data-act="archiveMail" data-id="${esc(m.id)}">Archive</button>`}</div>`;
+function question(m) {
+  const a = agent(m.fromId);
+  return `<article class="inb-reader" data-key="${esc(m.id)}"><header class="art-head">${a ? avatar(a, "avatar--lg", { still: true }) : ""}<div class="art-head-meta"><h2>${esc(a?.name || m.from)} asked</h2><p>${dots(agoPhrase(m.at), m.blocking && !m.answer ? "waiting for you" : "")}</p></div>${openThread(m)}</header>
+    ${waiting(m) ? questionCard(m, { full: true }) : `<div class="rd-text md selectable">${markdown(m.body)}</div><div class="answered">${icon("check")} ${m.answer ? "You answered “" + esc(m.answer) + "”" : "No longer waiting"}</div>`}${foot(m)}</article>`;
+}
+function fileRow(m, file, n) {
+  const kind = extension(file),
+    id = esc(m.id);
+  const buttons = `<div class="ql-actions"><button class="btn btn--pill${n ? "" : " btn--primary"}" data-act="openFile" data-id="${id}" data-n="${n}">${icon("external-link")}<span>Open</span></button><button class="ib" data-act="revealFile" data-id="${id}" data-n="${n}" data-tip="Show in Finder" aria-label="Show ${esc(nameOf(file))} in Finder">${icon("folder-search")}</button></div>`;
+  const picture = isPicture(file) ? `<button class="art-picture" data-act="openFile" data-id="${id}" data-n="${n}" aria-label="Open ${esc(nameOf(file))}"><span data-live data-thumb data-mail="${id}" data-n="${n}" data-size="900"></span></button>` : "";
+  return `<div class="art-card art-card--hero card" data-key="${id}-${n}"><div class="art-bar art-bar--hero"><div class="art-fname"><span class="file-ic" style="--c:${fileColor(kind)}">${esc(kind)}</span><div class="art-fname-stack"><b>${esc(nameOf(file))}</b></div></div>${buttons}</div>${picture}</div>`;
+}
+function delivery(m) {
+  const a = agent(m.fromId);
+  return `<article class="inb-reader" data-key="${esc(m.id)}"><header class="art-head art-head--deliverable">${a ? avatar(a, "avatar--lg", { still: true }) : m.files?.length ? tile(m, 0) : ""}<div class="art-head-meta"><h2>${esc(m.title)}</h2><p>${esc(dots(a?.name || m.from, ago(m.at) === "Now" ? "just now" : new Date(m.at).toDateString() === new Date().toDateString() ? clock(m.at) : ago(m.at) + ", " + clock(m.at), m.files?.length > 1 ? count(m.files.length, "file") : ""))}</p></div>${openThread(m)}</header>
+    <div class="rd-text md selectable">${markdown(m.body)}</div>${(m.files || []).map((f, n) => fileRow(m, f, n)).join("")}${foot(m)}</article>`;
+}
+page("inbox", {
+  html() {
+    const items = listed(),
+      { selected, filter, search } = ui.mail,
+      chosen = items.find((m) => m.id === selected) || null,
+      asked = questions(),
+      stored = desk.mail.filter((m) => shows(m) && m.archived).length;
+    const quick = asked.length && filter === "all" && !search ? `<section class="inb-qstrip" aria-label="Waiting for you"><div class="inb-qs-head"><span class="inb-qs-title">Waiting for you</span><span class="inb-qs-count">${asked.length}</span></div><div class="inb-qs-row">${asked.slice(0, 6).map((q) => questionCard(q, { compact: true })).join("")}</div></section>` : "";
+    const tabs = FILTERS.map(([id, label]) => [id, id === "archived" && stored ? `${label} <span class="inb-tab-cnt">${stored}</span>` : label]);
+    return `<div class="inb-wrap">${quick}<div class="split inb-split">
+      <div class="split-list scroll"><div class="inb-list-head">${seg("inbox", "mailFilter", tabs, filter, "", "Show")}</div>
+        <div class="inb-search"><div class="field">${icon("search")}<input type="search" data-input="mailSearch" value="${esc(search)}" placeholder="Search" aria-label="Search Inbox"></div></div>
+        <div class="inb-list-items">${list(items, chosen)}</div></div>
+      <div class="split-detail scroll">${chosen ? (chosen.kind === "question" ? question(chosen) : delivery(chosen)) : `<div class="empty"><div class="e-icon">${icon("mail-open")}</div><h3>Choose an item</h3><p>Read it here, then swipe to archive.</p></div>`}</div>
+    </div></div>`;
+  },
+  enter: () => {
+    if (!listed().some((m) => m.id === ui.mail.selected)) {
+      const first = listed()[0];
+      if (first) ui.mail.selected = first.id;
+    }
+    read();
+    draw();
+  },
+});
+function read() {
+  const m = desk.mail.find((x) => x.id === ui.mail.selected);
+  if (m && !m.read) call("markRead", { ids: [m.id] }).catch(() => {});
+}
+function select(id) {
+  ui.mail.selected = id;
+  read();
+  draw(() => document.querySelector(".split-detail")?.scrollTo(0, 0));
+}
+function neighbour(id) {
+  const items = listed(),
+    n = items.findIndex((m) => m.id === id);
+  return items[n + 1]?.id || items[n - 1]?.id || null;
+}
+async function put(id, on) {
+  const next = ui.mail.selected === id ? neighbour(id) : ui.mail.selected;
+  await call("archive", { ids: [id], on });
+  if (ui.page === "inbox") select(next);
+  toast(on ? "Archived" : "Restored", { icon: on ? "archive" : "archive-restore", undo: () => call("archive", { ids: [id], on: !on }) });
+}
+const erase = (id) =>
+  confirm({
+    title: "Delete this item?",
+    text: "It leaves Blackseal for good. The files it points to stay where they are.",
+    actions: [{ label: "Delete", style: "btn--danger btn--filled", run: () => call("removeMail", { ids: [id] }) }, { label: "Cancel" }],
+  });
+onSwipe("mail", (id) => {
+  const m = desk.mail.find((x) => x.id === id);
+  if (!m) return;
+  if (m.archived) return call("removeMail", { ids: [id] });
+  return put(id, true);
+});
+act({
+  selectMail: (t) => select(t.dataset.id),
+  openMail: (t) => {
+    Object.assign(ui.mail, { selected: t.dataset.id, filter: "all", search: "" });
+    go("inbox");
+    read();
+  },
+  mailFilter: (t) => {
+    ui.mail.filter = t.dataset.v;
+    draw();
+  },
+  mailSearch: (t) => {
+    ui.mail.search = t.value;
+    draw();
+  },
+  archiveMail: (t) => put(t.dataset.id, true),
+  restoreMail: (t) => put(t.dataset.id, false),
+  deleteMail: (t) => erase(t.dataset.id),
+  copyMail: (t) => copy(desk.mail.find((m) => m.id === t.dataset.id).body),
+});
+document.addEventListener("keydown", (e) => {
+  if (ui.page !== "inbox" || !["ArrowDown", "ArrowUp"].includes(e.key) || e.target.matches("input, textarea") || e.metaKey) return;
+  const items = [...document.querySelectorAll(".inb-row")],
+    n = items.findIndex((r) => r.dataset.id === ui.mail.selected),
+    next = items[n + (e.key === "ArrowDown" ? 1 : -1)];
+  if (!next) return;
+  e.preventDefault();
+  select(next.dataset.id);
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ block: "nearest" });
+});
