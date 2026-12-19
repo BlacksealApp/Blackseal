@@ -124,7 +124,12 @@ module.exports = function operations(desk) {
     }),
     mailFile: ({ id, n }) => {
       const file = letter(id)?.files?.[n];
-      return file ? { path: file, exists: fs.existsSync(file), opens: files.opensDirectly(file) } : null;
+      if (typeof file !== "string") return null;
+      try {
+        if (fs.realpathSync(file) === file && fs.statSync(file).isFile())
+          return { path: file, exists: true, opens: files.opensDirectly(file) };
+      } catch {}
+      return null;
     },
     previewFile: ({ id, path: file }) => {
       const real = desk.previews.resolve(id, file);

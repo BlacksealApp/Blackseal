@@ -161,8 +161,11 @@ function heard(event, value) {
   emit(event, value);
 }
 
-const mailFile = async ({ id, n }) => client.call("mailFile", { id, n });
-const openFile = (file) => (file.opens ? shell.openPath(file.path) : shell.showItemInFolder(file.path));
+async function openFile(op, args) {
+  const file = await client.call(op, args);
+  if (!file || file.exists === false) throw Error("That file was moved or deleted.");
+  return args.reveal || !file.opens ? shell.showItemInFolder(file.path) : shell.openPath(file.path);
+}
 const controlReady = () => ({
   trusted: systemPreferences.isTrustedAccessibilityClient(false),
   shortcut: globalShortcut.isRegistered(EMERGENCY),
@@ -193,19 +196,11 @@ const local = {
       blobs: blobs.map((b) => ({ name: b.name, data: Buffer.from(b.data).toString("base64") })),
     }),
   thumb: async ({ mail, n, agent, path: file, size }) => {
-    const found = mail ? await mailFile({ id: mail, n }) : await client.call("previewFile", { id: agent, path: file });
+    const found = mail ? await client.call("mailFile", { id: mail, n }) : await client.call("previewFile", { id: agent, path: file });
     return found ? thumbnail(found.path, THUMB_SIZES.includes(size) ? size : 320) : null;
   },
-  openMailFile: async (x) => {
-    const file = await mailFile(x);
-    if (!file?.exists) throw Error("That file was moved or deleted.");
-    return x.reveal ? shell.showItemInFolder(file.path) : openFile(file);
-  },
-  openPreviewFile: async ({ id, path: file, reveal }) => {
-    const found = await client.call("previewFile", { id, path: file });
-    if (!found) throw Error("That file was moved or deleted.");
-    return reveal ? shell.showItemInFolder(found.path) : openFile(found);
-  },
+  openMailFile: x => openFile("mailFile", x),
+  openPreviewFile: x => openFile("previewFile", x),
   revealFolder: async ({ path: dir }) => {
     if (typeof dir !== "string" || !fs.statSync(dir).isDirectory()) throw Error("That folder is gone.");
     shell.showItemInFolder(dir);

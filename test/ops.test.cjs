@@ -178,3 +178,24 @@ test("a vault switch and symlinked trash or restore parent never redirect note w
   assert.deepEqual(fs.readdirSync(outside), []);
   assert.equal(fs.readFileSync(token.undo, "utf8"), "before");
 });
+
+test("delivery access stops when the saved file or a parent is redirected", async t => {
+  const { desk, ops, home } = await setup(t);
+  for (const redirect of ["leaf", "parent", "directory"]) {
+    const folder = path.join(home, redirect), file = path.join(folder, "report.txt");
+    fs.mkdirSync(folder);
+    fs.writeFileSync(file, "original");
+    desk.state.mail.unshift({ id: redirect, kind: "delivery", files: [file] });
+    const read = () => ops.run("mailFile", { id: redirect, n: 0 });
+    assert.deepEqual(await read(), { path: file, exists: true, opens: true });
+    const other = path.join(home, redirect + "-moved");
+    fs.renameSync(folder, other);
+    if (redirect === "parent") fs.symlinkSync(other, folder);
+    else {
+      fs.mkdirSync(folder);
+      if (redirect === "leaf") fs.symlinkSync(path.join(other, "report.txt"), file);
+      else fs.mkdirSync(file);
+    }
+    assert.ok(!(await read())?.exists, redirect);
+  }
+});

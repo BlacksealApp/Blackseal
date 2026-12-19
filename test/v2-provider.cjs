@@ -36,7 +36,8 @@ async function turn({ message }) {
   if (text === "explode") return out({ type: "result", subtype: "success", is_error: true, result: "Not logged in" });
   if (text === "team check") {
     tool("team", { action: "ask", message: "Proceed with review?", options: ["Proceed", "Wait"] });
-    tool("deliver", { title: "Review notes", summary: "Ready to inspect" });
+    fs.writeFileSync(path.join(home, "Review.txt"), "Sample notes");
+    tool("deliver", { title: "Review notes", summary: "Ready to inspect", files: [path.join(home, "Review.txt")] });
   }
   const reply = "Received " + text.split("\n")[0].slice(0, 60);
   stream({ type: "message_start", message: { id } });
