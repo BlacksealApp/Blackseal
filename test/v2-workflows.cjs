@@ -25,6 +25,16 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await click('.row--agent[data-agent="' + id + '"]');
   await js('window.events = []; window.off = desk.listen((kind, value) => events.push({kind, value})); void 0');
   await until('document.querySelector(".convo")?.convo?.t');
+  async function checkNotice(selector) {
+    await js(`import("./js/overlay.js").then(({ toast }) => toast("Draft preserved", { undo: () => {} }))`);
+    await until('document.querySelector(".toast button")');
+    assert.ok(await js(`(() => {
+      const notice = document.querySelector(".toast"), box = document.querySelector("${selector}");
+      return notice.getBoundingClientRect().bottom + 8 <= box.getBoundingClientRect().top &&
+        getComputedStyle(notice.querySelector("button")).pointerEvents !== "none";
+    })()`), selector);
+  }
+  await checkNotice(".composer");
   await type(".composer textarea", "Typed");
   for (const finish of ["dictateCancel", "dictate"]) {
     await click(".composer [data-act=dictate]");
@@ -38,9 +48,12 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await type(".tc-row textarea", "A draft\nwith two lines");
   await until('document.querySelector(".tc-row textarea").offsetHeight > 32');
   assert.ok(await js('(() => { const t = document.querySelector(".tc-row textarea"), s = getComputedStyle(t); return s.resize === "none" && s.borderTopWidth === "0px" && t.parentElement.scrollWidth <= t.parentElement.clientWidth })()'));
+  await checkNotice(".tile-compose");
   await capture("Workspace message draft");
   await click(".tile [data-act=openAgent]");
   await until('document.querySelector(".composer textarea")?.value.includes("two lines")');
+  await checkNotice(".composer");
+  if (process.argv.includes("--toast")) return console.log("Notices clear chat, workspace and multiline drafts");
   await send("hold-first");
   await includes(".convo", "Received");
   await capture("Streaming a reply before switching conversations");

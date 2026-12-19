@@ -470,24 +470,28 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18p
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 28px;
+  top: calc(var(--toolbar-h) + var(--inset) + 8px);
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  pointer-events: none;
   z-index: 130;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 16px 0 12px;
+  min-height: 38px;
+  padding: 7px 16px 7px 12px;
   border-radius: var(--r-pill);
   font: var(--t-body);
   font-weight: 500;
   transform: translateX(-50%);
   animation: toast-in var(--spring-snappy-ms) var(--spring-snappy) both;
 }
+.toast span { overflow-wrap: anywhere; }
 .toast .lucide { color: var(--ok); width: 16px; height: 16px; }
-.toast .btn--plain { margin-left: 4px; height: 24px; }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 14px) scale(0.96); } }
+.toast .btn--plain { pointer-events: auto; flex: none; margin-left: 4px; height: 24px; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px) scale(0.96); } }
 .toast.out { animation: toast-out var(--dur-exit) var(--ease-in) both; }
-@keyframes toast-out { to { opacity: 0; transform: translate(-50%, 8px) scale(0.98); } }
+@keyframes toast-out { to { opacity: 0; transform: translate(-50%, -6px) scale(0.98); } }
 
 .tip {
   position: fixed;
