@@ -269,3 +269,15 @@ test("build looks at the checkout again and refuses one that became dirty or mov
   sh(source, "commit", "-qm", "y");
   await assert.rejects(updater.build(info), /changed since it was checked/);
 });
+
+test("cleanup preserves the previous bundle after failed rollback", t => {
+  const dir = tmp();
+  t.mock.method(os, "tmpdir", () => dir);
+  const work = fs.mkdtempSync(path.join(dir, updater.PREFIX));
+  const old = path.join(work, "previous.app");
+  fs.mkdirSync(old);
+  fs.writeFileSync(path.join(old, "v"), "kept");
+  fs.utimesSync(work, 1, 1);
+  updater.sweep();
+  assert.equal(fs.readFileSync(path.join(old, "v"), "utf8"), "kept");
+});

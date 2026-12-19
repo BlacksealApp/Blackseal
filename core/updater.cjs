@@ -367,7 +367,7 @@ function sweep(maxAgeMs = 3600000) {
     if (!n.startsWith(PREFIX)) continue;
     const full = path.join(dir, n);
     try {
-      if (Date.now() - fs.statSync(full).mtimeMs > maxAgeMs)
+      if (Date.now() - fs.statSync(full).mtimeMs > maxAgeMs && !fs.lstatSync(path.join(full, "previous.app"), { throwIfNoEntry: false }))
         fs.rmSync(full, { recursive: true, force: true });
     } catch {}
   }
