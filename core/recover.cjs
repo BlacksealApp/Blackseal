@@ -9,21 +9,32 @@ const RECOVER = {
 const QUOTA =
   /quota|\bresets?\s+(in|at|\d)|rate.?limit|\b429\b|resource.?exhausted|usage limit|limit reached|hit your\b.{0,40}\blimit/i;
 const FATAL = /not (logged|signed) in(to)?\b|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|unknown model|model \S+ (is )?not (found|available)|install \S+ first/i;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const HALF_YEAR = 182 * 24 * 3600e3;
+const RESET_AT = new RegExp(
+  "(?:resets?|try again)(?: (?:at|on))?\\s+" +
+    "(?:(" + MONTHS.join("|") + ")[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?,?(?:\\s+at)?\\s+)?" +
+    "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)\\b",
+  "i",
+);
 function resetWait(text, now = Date.now()) {
   const rel = text.match(/resets? in\s+(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?/i);
   if (rel && (rel[1] || rel[2] || rel[3]))
     return ((+rel[1] || 0) * 3600 + (+rel[2] || 0) * 60 + (+rel[3] || 0)) * 1000;
-  const at = text.match(/(?:resets?(?: at)?|try again at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
-  if (at) {
-    if (+at[1] < 1 || +at[1] > 12 || +(at[2] || 0) > 59) return 0;
-    let h = +at[1] % 12;
-    if (/pm/i.test(at[3])) h += 12;
-    const d = new Date(now);
-    d.setHours(h, +at[2] || 0, 0, 0);
+  const at = text.match(RESET_AT);
+  if (!at) return 0;
+  const [, month, day, year, hour, minute = 0, half] = at;
+  if (+hour < 1 || +hour > 12 || +minute > 59) return 0;
+  const d = new Date(now);
+  d.setHours((+hour % 12) + (/pm/i.test(half) ? 12 : 0), +minute, 0, 0);
+  if (!month) {
     if (d.getTime() <= now) d.setDate(d.getDate() + 1);
     return d.getTime() - now;
   }
-  return 0;
+  const m = MONTHS.indexOf(month.toLowerCase());
+  d.setFullYear(+year || d.getFullYear(), m, +day);
+  if (!year && now - d.getTime() > HALF_YEAR) d.setFullYear(d.getFullYear() + 1);
+  return d.getMonth() === m && d.getDate() === +day ? Math.max(0, d.getTime() - now) : 0;
 }
 
 function classify(error, now = Date.now()) {

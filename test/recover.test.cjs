@@ -84,6 +84,20 @@ test("every stated clock time waits until one minute after it, for both provider
     }
 });
 
+test("a weekly limit waits for the date it names", () => {
+  const now = new Date(2026, 11, 13, 1, 54).getTime();
+  const said = (when) => "You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at " + when + ".";
+  assert.equal(now + plan({ error: said("Dec 19th, 2026 1:04 AM") }, 0, now).wait, new Date(2026, 11, 19, 1, 5).getTime());
+  for (let days = 1; days <= 60; days++) {
+    const at = new Date(2026, 11, 13 + days, 15, 7);
+    const day = at.toLocaleString("en-US", { month: "short", day: "numeric" });
+    assert.equal(now + resetWait(`You've hit your weekly limit · resets ${day} at 3:07pm`, now), at.getTime(), day);
+    assert.equal(now + resetWait(said(`${day}, ${at.getFullYear()} 3:07 PM`), now), at.getTime(), day);
+  }
+  for (const bad of ["Dec 12th, 2026 1:04 AM", "Dec 12 at 1am", "Feb 31st, 2027 1:04 AM", "Dec 19th, 2026 13:04 AM"])
+    assert.equal(resetWait(said(bad), now), 0, bad);
+});
+
 test("signed out or a bad model is left for the user", () => {
   for (const e of ["You are not logged into Antigravity.", "401 Unauthorized", "Invalid API key", "model gemini-9 not found"]) {
     const p = plan({ error: e });
