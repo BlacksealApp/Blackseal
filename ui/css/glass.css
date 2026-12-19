@@ -307,6 +307,30 @@
   background: var(--bg-under);
 }
 
+.window {
+  --field-1: rgb(92 148 255 / 0.34);
+  --field-2: rgb(150 122 255 / 0.22);
+  --field-3: rgb(58 190 214 / 0.26);
+  --field-base: linear-gradient(160deg, #eff3f9 0%, #eaeff6 55%, #eef2f8 100%);
+}
+:root[data-theme="dark"] .window {
+  --field-1: rgb(84 132 232 / 0.34);
+  --field-2: rgb(122 98 214 / 0.26);
+  --field-3: rgb(44 150 176 / 0.26);
+  --field-base: linear-gradient(160deg, #0e1015 0%, #101218 55%, #0d0f14 100%);
+}
+:root[data-space="lts"] .window {
+  --field-1: rgb(48 176 200 / 0.34);
+  --field-2: rgb(84 150 226 / 0.22);
+  --field-base: linear-gradient(160deg, #ebf3f6 0%, #e5eef3 55%, #ebf2f6 100%);
+}
+:root[data-theme="dark"][data-space="lts"] .window { --field-base: linear-gradient(160deg, #0c1115 0%, #0e1318 55%, #0b1014 100%); }
+:root[data-space="personal"] .window {
+  --field-1: rgb(126 124 246 / 0.32);
+  --field-2: rgb(196 120 226 / 0.2);
+  --field-base: linear-gradient(160deg, #eff1fa 0%, #eaedf7 55%, #eef0f9 100%);
+}
+:root[data-theme="dark"][data-space="personal"] .window { --field-base: linear-gradient(160deg, #0f1017 0%, #11121a 55%, #0d0e15 100%); }
 .window::before {
   inset: 0;
   width: auto;
@@ -314,54 +338,20 @@
   mask: none;
   opacity: 1 !important;
   background:
-    radial-gradient(55% 48% at 10% 4%, rgb(120 158 214 / 0.11), transparent 70%),
-    radial-gradient(45% 42% at 92% 94%, rgb(110 152 198 / 0.08), transparent 70%),
-    linear-gradient(160deg, #eff3f9 0%, #eaeff6 55%, #eef2f8 100%);
-  transition: background 420ms var(--ease-out);
+    radial-gradient(300px 260px at 0 0, var(--field-1), transparent 72%),
+    radial-gradient(260px 300px at 190px 54%, var(--field-2), transparent 72%),
+    radial-gradient(300px 260px at 20px 100%, var(--field-3), transparent 72%),
+    radial-gradient(320px 280px at 100% 6%, var(--field-3), transparent 72%),
+    radial-gradient(280px 320px at calc(100% - 210px) 58%, var(--field-1), transparent 72%),
+    radial-gradient(320px 280px at 100% 100%, var(--field-2), transparent 72%),
+    var(--field-base);
 }
 
-:root[data-theme="dark"] .window::before {
-  background:
-    radial-gradient(55% 48% at 10% 4%, rgb(130 154 196 / 0.10), transparent 70%),
-    radial-gradient(45% 42% at 92% 94%, rgb(110 138 178 / 0.07), transparent 70%),
-    linear-gradient(160deg, #0e1015 0%, #101218 55%, #0d0f14 100%);
-}
-
-:root[data-space="lts"] .window::before {
-  background:
-    radial-gradient(55% 48% at 10% 4%, rgb(72 162 184 / 0.12), transparent 70%),
-    linear-gradient(160deg, #ebf3f6 0%, #e5eef3 55%, #ebf2f6 100%);
-}
-:root[data-theme="dark"][data-space="lts"] .window::before {
-  background:
-    radial-gradient(55% 48% at 10% 4%, rgb(68 158 178 / 0.11), transparent 70%),
-    linear-gradient(160deg, #0c1115 0%, #0e1318 55%, #0b1014 100%);
-}
-:root[data-space="personal"] .window::before {
-  background:
-    radial-gradient(55% 48% at 10% 4%, rgb(126 134 216 / 0.11), transparent 70%),
-    linear-gradient(160deg, #eff1fa 0%, #eaedf7 55%, #eef0f9 100%);
-}
-:root[data-theme="dark"][data-space="personal"] .window::before {
-  background:
-    radial-gradient(55% 48% at 10% 4%, rgb(124 132 212 / 0.11), transparent 70%),
-    linear-gradient(160deg, #0f1017 0%, #11121a 55%, #0d0e15 100%);
-}
-
-.sidebar.glass {
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: calc(var(--sidebar-w) + var(--inset));
-  padding-left: 2px;
-  border-radius: 0;
-  background: transparent !important;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-  box-shadow: none !important;
-}
-.sidebar.glass::before { display: none; }
-.sidebar.glass .sidebar-foot { padding: 8px 10px 14px; }
+.sidebar.glass,
+.inspector.glass { border-radius: 14px; }
+.sidebar-top { height: 46px; }
+.sidebar-scroll { padding-inline: 6px; }
+.sidebar.glass .sidebar-foot { padding: 8px 8px 6px; }
 
 .content {
   top: var(--inset);
@@ -517,9 +507,6 @@
     0 36px 96px -14px rgb(0 0 0 / 0.72);
 }
 
-.inspector.glass {
-  border-radius: 14px;
-}
 .insp-body .list {
   background: rgb(255 255 255 / 0.62);
   box-shadow:
