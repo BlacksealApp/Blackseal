@@ -134,7 +134,7 @@ async function noteMenu(t, id) {
   menu(t, [{ header: "Notes" }, ...recent.map((n) => ({ icon: "file-text", label: n.name.split("/").pop(), sub: n.name.includes("/") ? n.name.split("/").slice(0, -1).join("/") : "", run: () => attach(id, [{ kind: "note", name: n.name, meta: "Note" }]) }))]);
 }
 
-export const modelsFor = (a) => desk.models[a.provider] || [];
+export const modelsFor = (a) => a.endpoint ? [] : desk.models[a.provider] || [];
 export const modelOf = (a) => modelsFor(a).find((m) => m.id === a.model);
 export const levelsOf = (a) => {
   const found = modelOf(a) || modelsFor(a).find((m) => m.id === a.runs?.model);

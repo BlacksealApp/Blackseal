@@ -125,3 +125,26 @@ test("restoring cannot reach outside the trash or the Brain", async (t) => {
   assert.ok(fs.existsSync(kept));
   assert.ok(!fs.existsSync(path.join(home, "escape.md")));
 });
+
+test("model and effort updates preserve harness and endpoint in either order", async (t) => {
+  const { desk, ops } = await setup(t);
+  const id = await add(ops);
+  for (const endpoint of [
+    { kind: "local", url: "http://127.0.0.1:11434", preset: "ollama", serve: "ollama serve" },
+    { kind: "openrouter" },
+  ]) {
+    for (const effort of ["", "low", "medium", "high", "xhigh", "max"]) {
+      const changes = [{ effort }, { model: "maker/new-model" }];
+      for (const order of [changes, changes.toReversed()]) {
+        await ops.run("configure", { id, ...endpoint, provider: endpoint.kind, harness: "claude", model: "maker/old-model", effort: "high" });
+        for (const change of order) {
+          await ops.run("model", { id, ...change });
+          assert.deepEqual(desk.agent(id).endpoint, endpoint);
+          assert.equal(desk.agent(id).provider, "claude");
+        }
+        assert.equal(desk.agent(id).effort, effort);
+        assert.equal(desk.agent(id).model, "maker/new-model");
+      }
+    }
+  }
+});
