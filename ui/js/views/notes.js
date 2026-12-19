@@ -3,6 +3,7 @@ import { act, draw, go, page } from "../app.js";
 import { avatar } from "../avatar.js";
 import { agoPhrase, ago, count, debounce } from "../format.js";
 import { connect, linksOf, spread } from "../graph.js";
+import { saveEdits } from "../note-save.js";
 import { hint } from "../keys.js";
 import { frontmatter, markdown, plain, withTags } from "../markdown.js";
 import { attempt, confirm, copy, menu, sheet, toast } from "../overlay.js";
@@ -105,36 +106,47 @@ page("notes", {
     if (!area || area.dataset.ready) return;
     area.dataset.ready = "1";
     const n = chosen();
-    editing = { name: n.name, rev: n.rev, text: n.text, dirty: false, area };
+    const edit = editing = { name: n.name, rev: n.rev, text: n.text, dirty: false, root: desk.workspace.brain };
     area.value = n.text;
     area.addEventListener("input", () => {
-      editing.text = area.value;
-      if (!editing.dirty) {
-        editing.dirty = true;
+      edit.text = area.value;
+      if (!edit.dirty) {
+        edit.dirty = true;
         draw();
       }
       save.soon();
     });
     area.focus();
   },
-  leave: () => finishEditing().catch(() => {}),
+  leave() {
+    const edit = editing;
+    editing = null;
+    ui.notes.source = false;
+    save.cancel();
+    if (!edit?.dirty) return;
+    flush(edit).catch(error => {
+      sheet(`<div class="sheet-body"><h2>Unsaved changes to ${esc(edit.name)}</h2><p>${esc(error.message)}</p>
+        <textarea readonly rows="10" aria-label="Unsaved note">${esc(edit.text)}</textarea></div>
+        <div class="sheet-foot"><button class="btn" data-close>Close</button><button class="btn btn--primary" data-act="copyUnsaved">Copy edits</button></div>`);
+    });
+  },
 });
 
 let editing = null;
 const save = debounce(() => attempt(flush), SAVE_MS);
-async function flush() {
-  save.cancel();
-  const e = editing;
-  if (!e?.dirty) return;
-  const sent = e.text;
-  const list = await call("saveNote", { name: e.name, text: sent, rev: e.rev });
-  e.rev = list.find((n) => n.name === e.name)?.rev;
-  if (e.text === sent) e.dirty = false;
-  else save.soon();
-  take(list);
+async function flush(edit = editing) {
+  if (!edit?.dirty) return;
+  await saveEdits(edit, async patch => {
+    const list = await call("saveNote", { ...patch, root: edit.root });
+    if (edit.root === desk.workspace.brain) take(list);
+    return list.find(n => n.name === edit.name)?.rev;
+  });
 }
 async function finishEditing() {
-  await flush();
+  save.cancel();
+  const edit = editing;
+  await flush(edit);
+  if (editing !== edit) return;
   editing = null;
   ui.notes.source = false;
 }
@@ -152,6 +164,7 @@ async function changeTags(fn) {
   await write(n, withTags(n.text, fn(frontmatter(n.text).tags)));
 }
 export async function newNote() {
+  await finishEditing();
   let n = 1,
     name = "New Note";
   if (!loaded) await refresh();
@@ -277,6 +290,7 @@ const useFolder = async (folder) => {
   await select(listed()[0]?.name || null);
 };
 act({
+  copyUnsaved: t => copy($("textarea", t.closest(".sheet")).value),
   newNote,
   "key:newNote": newNote,
   noteMap: map,
@@ -320,7 +334,7 @@ act({
   noteMore: (t) => {
     const n = chosen();
     menu(t, [
-      { icon: "copy", label: "Copy Markdown", run: () => copy(n.text) },
+      { icon: "copy", label: "Copy Markdown", run: () => copy(editing?.text ?? n.text) },
       { icon: "pencil", label: "Rename…", run: async () => (await finishEditing(), renameSheet(chosen())) },
       "-",
       { icon: "trash-2", label: "Delete Note", danger: true, run: () => remove(n.name) },
@@ -328,6 +342,7 @@ act({
   },
 });
 async function changeVault() {
+  await finishEditing();
   const path = await call("chooseFolder", { title: "Choose a notes folder", start: desk.workspace.brain, message: "Any folder of Markdown notes works, such as an Obsidian vault." });
   if (!path) return;
   confirm({

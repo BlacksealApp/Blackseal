@@ -201,6 +201,7 @@ module.exports = function operations(desk) {
 
   const changes = {
     saveNote: (x) => {
+      if (x.root && x.root !== state.brainRoot) throw Error("The notes folder changed. Copy your edits before continuing.");
       const name = String(x.name || "").replace(/\.md$/i, "");
       const inNotes =
         !x.rev && name && !name.includes("/") && workspace.isFolder(path.join(state.brainRoot, "Notes"));
@@ -211,7 +212,9 @@ module.exports = function operations(desk) {
       const note = brain.load(state.brainRoot).find((n) => n.name === name);
       if (!note) throw Error("That note is gone.");
       if (note.rev !== rev) throw Error("This note changed on disk. Reopen it before renaming.");
-      const next = path.join(path.dirname(name), String(to || "").trim());
+      const title = String(to || "").trim();
+      if (!title || title.includes("/")) throw Error("Choose a title without folder separators.");
+      const next = path.join(path.dirname(name), title);
       brain.write(state.brainRoot, { name: next, text: note.text });
       fs.rmSync(path.join(state.brainRoot, name + ".md"));
       return { name: next, notes: brain.load(state.brainRoot) };
@@ -222,18 +225,27 @@ module.exports = function operations(desk) {
       if (note.rev !== rev) throw Error("This note changed on disk. Refresh before deleting it.");
       const trash = path.join(state.brainRoot, ".trash");
       fs.mkdirSync(trash, { recursive: true, mode: 0o700 });
-      const kept = path.join(trash, Date.now() + "-" + path.basename(name) + ".md");
+      if (fs.lstatSync(trash).isSymbolicLink()) throw Error("Use a trash folder inside the vault.");
+      const kept = path.join(trash, require("node:crypto").randomUUID() + ".md");
       fs.renameSync(path.join(state.brainRoot, name + ".md"), kept);
       return { undo: kept, name };
     },
     restoreNote: ({ undo, name }) => {
-      const trash = path.join(state.brainRoot, ".trash") + path.sep,
-        kept = path.resolve(String(undo)),
-        target = path.join(state.brainRoot, name + ".md");
-      if (!kept.startsWith(trash) || !path.resolve(target).startsWith(state.brainRoot + path.sep))
-        throw Error("That note can't be restored.");
-      if (fs.existsSync(target)) throw Error("A note with this name exists again.");
-      fs.renameSync(kept, target);
+      const root = fs.realpathSync(state.brainRoot);
+      const trash = path.join(root, ".trash");
+      const kept = path.resolve(String(undo));
+      const target = path.join(root, name + ".md");
+      if (path.dirname(kept) !== trash || !kept.endsWith(".md") || !target.startsWith(root + path.sep) ||
+          String(name).split("/").some(part => !part || part.startsWith(".")) ||
+          fs.realpathSync(trash) !== trash || fs.realpathSync(path.dirname(target)) !== path.dirname(target) ||
+          !fs.lstatSync(kept).isFile()) throw Error("That note can't be restored.");
+      try {
+        fs.copyFileSync(kept, target, fs.constants.COPYFILE_EXCL);
+      } catch (error) {
+        if (error.code === "EEXIST") throw Error("A note with this name exists again.");
+        throw error;
+      }
+      fs.unlinkSync(kept);
       return brain.load(state.brainRoot);
     },
     setBrain: ({ path: dir }) => {

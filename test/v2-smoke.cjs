@@ -15,6 +15,13 @@ const workflow = process.argv.includes("--workflows");
 if (workflow) {
   const fake = fs.readFileSync(path.join(__dirname, "v2-provider.cjs"), "utf8");
   require("./fakes.cjs").install(home, "claude", fake);
+  const dir = path.join(home, "Sample Project");
+  fs.mkdirSync(dir);
+  require("electron").dialog.showOpenDialog = async (_, options) => {
+    assert.ok(options.properties.includes("openDirectory"));
+    return { canceled: false, filePaths: [dir] };
+  };
+  require("electron").Notification.isSupported = () => false;
 }
 const existing = process.argv.includes("--existing-empty");
 if (existing) {

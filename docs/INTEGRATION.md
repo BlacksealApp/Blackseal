@@ -4,12 +4,9 @@
 
 December 19, 2026. In Blackseal-next run git status --short --branch then git log -4 --oneline. Continue autonomously, one agent. No pushes. Automatic approval review rejected unreviewed publication earlier. Node 26.13.0 needs sockets enabled. Run node scripts/icons.mjs then node_modules/.bin/electron test/v2-smoke.cjs with no flag, --existing-empty or --workflows. These tests use a new private profile and in-memory Keychain. --workflows runs a scripted local provider through real Electron and daemon processes. Never use live credentials. Rust stays deferred. Tell Dash when a new chat is due.
 
-Completed boot, agent CRUD, reconnect, terminal, navigation and editor through c211e23. F04/F07 composer milestone passed --workflows and test/renderer.test.cjs. A missing Transcript import, resize loop and cross-chat draft leak were reproduced and repaired. Tested every response order across three selections, interrupted streaming, failed provider retry and pasted files.
+Through c211e23 boot, CRUD, terminal, navigation and reconnect passed. 0ab09fe restored the missing transcript module, fixed layout and cross-chat draft loss and tested six response orders. --workflows passed stream, chat switch, interrupted turn, failed provider retry, pasted file, bridge question, reply, delivery, archive and restore, Home assignment, Activity, weekly Usage, note create, rename and save, map, settings and project switching. The directory dialog is a fixture. Note conflict recovery, serialized saves and vault boundary tests passed.
 
-Queue in order
-1. Exercise team tools, questions, delivery, restore, Home routing, notes, graph, activity, usage, settings and folder changes.
-2. Verify restart and older history, concurrent sends, mid-turn window closure, rollover, permissions and packaging. Document hardware or live-service gaps.
-3. Reconcile all 118 Halley items in one linked ledger. Prioritize data and signing boundaries. Run npm test and record exact remaining gaps.
+Next run node_modules/.bin/electron test/v2-smoke.cjs --workflows after extending test/v2-workflows.cjs for hidden window, reload, daemon restart and replay. Then check provider rollover, older chats, simultaneous sends, packaging and permissions. Reconcile Halley's 118 findings in one linked ledger. Run npm test and record gaps.
 
 Use the existing V2 modules and the shared Redesign-V2/app reference. Leave the running Blackseal checkout, installed app, live data and /tmp/bsdev untouched. Set BLACKSEAL_DATA to a new private temporary directory and verify isolation before launch. Keep credentials, data paths and raw logs out of Git.
 

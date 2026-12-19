@@ -67,3 +67,26 @@ test("late acceptance and rejection cannot redirect a different conversation or 
     assert.equal(draftOf(id).text, accepted ? "" : "outgoing");
   }
 });
+
+test("note autosave and navigation share a writer and always use the last confirmed revision", async () => {
+  const { saveEdits } = await import("../ui/js/note-save.js");
+  for (let changes = 0; changes <= 12; changes++) {
+    const edit = { name: "Note", dirty: true, rev: 1, text: "0" };
+    let current = 1, stored;
+    async function write({ rev, text }) {
+      assert.equal(rev, current);
+      if (current <= changes) edit.text = String(current);
+      await Promise.resolve();
+      stored = text;
+      return ++current;
+    }
+    await Promise.all(Array.from({ length: 4 }, () => saveEdits(edit, write)));
+    assert.equal(stored, String(changes));
+    assert.equal(current, changes + 2);
+    assert.equal(edit.dirty, false);
+    edit.dirty = true;
+    await assert.rejects(saveEdits(edit, async () => { throw Error("conflict"); }), /conflict/);
+    assert.equal(edit.dirty, true);
+    assert.equal(edit.rev, current);
+  }
+});

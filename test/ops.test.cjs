@@ -148,3 +148,23 @@ test("model and effort updates preserve harness and endpoint in either order", a
     }
   }
 });
+
+test("a vault switch and symlinked trash or restore parent never redirect note writes", async t => {
+  const { desk, ops, home } = await setup(t);
+  const root = desk.state.brainRoot;
+  const outside = path.join(home, "other");
+  fs.mkdirSync(outside);
+  const name = "Notes/Original";
+  const [note] = (await ops.run("saveNote", { name, text: "before" })).filter(n => n.name === name);
+  await assert.rejects(ops.run("saveNote", { ...note, text: "different", root: outside }), /folder changed/);
+  await assert.rejects(ops.run("renameNote", { ...note, to: "../Elsewhere" }), /separator/);
+  const trash = path.join(root, ".trash");
+  fs.symlinkSync(outside, trash);
+  await assert.rejects(ops.run("removeNote", note), /trash folder/);
+  fs.unlinkSync(trash);
+  const token = await ops.run("removeNote", note);
+  fs.symlinkSync(outside, path.join(root, "Other"));
+  await assert.rejects(ops.run("restoreNote", { ...token, name: "Other/Original" }), /restored/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+  assert.equal(fs.readFileSync(token.undo, "utf8"), "before");
+});
