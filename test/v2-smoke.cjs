@@ -94,7 +94,7 @@ async function exercise() {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   if (workflow) {
-    await require("./v2-workflows.cjs")({ js, until, click, type, home, wc, daemon });
+    await require("./v2-workflows.cjs")({ js, until, click, type, home, wc, win, daemon });
     assert.deepEqual(errors, []);
     return;
   }

@@ -6,7 +6,15 @@ December 19, 2026. In Blackseal-next run git status --short --branch then git lo
 
 Through c211e23 boot, CRUD, terminal, navigation and reconnect passed. 0ab09fe restored the missing transcript module, fixed layout and cross-chat draft loss and tested six response orders. --workflows passed stream, chat switch, interrupted turn, failed provider retry, pasted file, bridge question, reply, delivery, archive and restore, Home assignment, Activity, weekly Usage, note create, rename and save, map, settings and project switching. The directory dialog is a fixture. Note conflict recovery, serialized saves and vault boundary tests passed.
 
-Next run node_modules/.bin/electron test/v2-smoke.cjs --workflows after extending test/v2-workflows.cjs for hidden window, reload, daemon restart and replay. Then check provider rollover, older chats, simultaneous sends, packaging and permissions. Reconcile Halley's 118 findings in one linked ledger. Run npm test and record gaps.
+## Task queue
+
+December 19 checkpoint after dd5183d. test/v2-smoke.cjs and test/v2-workflows.cjs passed --workflows --demo including close-to-hide during a reply, unsent draft reload, saved sound preference and earlier chat replay after daemon restart. Five local captures, no live provider. main at 8de76eb is an ancestor. Leave unrelated recovery edits and uploads there alone.
+
+1. F09 next. Exercise concurrent sends via preload after reconnect, check process and event counts, then Gemini rollover, restored history and conversation lookup. Run node_modules/.bin/electron test/v2-smoke.cjs --workflows.
+2. F03/F04/F07/F11. Verify isolated packaging and remaining screen and native paths below. Fix observed failures with regressions. Run npm test. Demonstrate workflows and send Dash an isolated build and short checklist by mailbox when hands-on testing is needed.
+3. Reconcile Halley’s 118 IDs once, then apply the migration gates below. Keep permanent IDs and core/main.cjs and ui/index.html paths. No separate search system or prototype rewrite.
+
+Continue in order without another assignment. Keep local commits reviewable for GitHub. Give Dash a concise fresh-chat prompt after reliability checks or sooner if context is tight. A reset ping is unconfirmed.
 
 Use the existing V2 modules and the shared Redesign-V2/app reference. Leave the running Blackseal checkout, installed app, live data and /tmp/bsdev untouched. Set BLACKSEAL_DATA to a new private temporary directory and verify isolation before launch. Keep credentials, data paths and raw logs out of Git.
 
@@ -22,11 +30,11 @@ Update these rows in place. For each screen record observed behavior, actual bac
 | F02 | Working at boot | Register views, initialize theme and keys, connect once, render on readiness and show failure and recovery. |
 | F03 | Partial, packaging pending | Generate Lucide icons during preparation and packaging. Verify clean module loading and named exports. |
 | F04 | Partial, tested through preload and daemon | The addAgent reply previously beat the batched patch and left Home selected. The daemon now publishes the ID first. A delayed hello previously replaced newer state. Socket tests inject a rejected unseal and interleaved patches. Electron checks resize, write, output, exit, unsubscribe and reattach. Still verify chat streams, dictation and action shapes. |
-| F05 | Working for tested profiles | Fresh opens Connections with zero agents, existing empty skips setup, and rename and permanent ID persist through daemon restart and reload. Verify nondefault settings persistence separately. |
+| F05 | Working for tested profiles | Fresh opens Connections with zero agents, existing empty skips setup, and rename and permanent ID persist through daemon restart and reload. Sounds off persisted across restart. |
 | F06 | Working on Home | Inspect rendered Pick for Me control for star alone and accessible name. |
-| F07 | Partial | Electron passed Home, sidebar search and Command-K, settings navigation, toolbar, Agent Info, shell agent CRUD, workspace terminal and synthetic agent, archived delivery and settings destinations. Search covers agents, pages, settings and selected actions. Worktree review and endpoint editor need UI tests. Verify sends, attachment and failure flows, team mail, questions, replies, archive, activity, notes, graph, files, folders, usage and settings writes. |
+| F07 | Partial | Electron passed Home, sidebar search and Command-K, settings navigation, toolbar, Agent Info, shell agent CRUD, workspace terminal and synthetic agent, archived delivery and settings destinations. Search covers agents, pages, settings and selected actions. Worktree review and endpoint editor need UI tests. Scripted workflow evidence above covers sends through preferences. Standalone file browsing, native picker and wider settings remain. |
 | F08 | Passed suite and isolated shell | Real shell input, stty size, exit, restart and resize passed. A missing Web Links script blocked mount and unconstrained layout caused ResizeObserver errors. Check repeated cleanup when extending coverage. |
-| F09 | Partial | Electron observed one disconnect and reconnect after SIGTERM with a running shell. Node tests cover SIGKILL and startup ordering. Verify real provider streaming, simultaneous sends, window closure mid-turn, listener counts, durable history, Gemini rollover and older chat lookup. |
+| F09 | Partial | Electron observed one disconnect and reconnect after SIGTERM with a running shell. Node tests cover SIGKILL and startup ordering. Scripted stream, hidden window and durable history passed. Check live provider separately, simultaneous sends, listener counts, Gemini rollover and older chat lookup. |
 | F10 | Passed suite check | Run whole-tree comment check with original license and shebang exceptions. |
 | F11 | Unverified | Check microphone, dictation, Accessibility and revocation, notifications, sound, login launch, keep-awake, packaging, signing, update rejection and rollback in isolation. Record unavailable grants and untested paths. |
 

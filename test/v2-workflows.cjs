@@ -1,5 +1,13 @@
 const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
-module.exports = async function workflows({ js, until, click, type, home, wc, daemon }) {
+module.exports = async function workflows({ js, until, click, type, home, wc, win, daemon }) {
+  const captures = [];
+  async function capture(title) {
+    if (!process.argv.includes("--demo")) return;
+    await new Promise(resolve => setTimeout(resolve, 460));
+    const image = (await wc.capturePage()).resize({ width: 1200 });
+    assert.ok(!image.isEmpty());
+    captures.push('<figure><figcaption>' + title + '</figcaption><img alt="' + title + '" src="' + image.toDataURL() + '"></figure>');
+  }
   const action = (op, args) => js("desk.action(" + JSON.stringify(op) + "," + JSON.stringify(args) + ")");
   const send = async text => {
     await until('document.querySelector(".composer textarea")');
@@ -19,6 +27,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, da
   await until('document.querySelector(".convo")?.convo?.t');
   await send("hold-first");
   await includes(".convo", "Received");
+  await capture("Streaming a reply before switching conversations");
   await click(".conv-title");
   await menu("New Conversation");
   await until('document.querySelector(".composer:not(.working)") && !document.querySelector(".convo .m-user")');
@@ -63,6 +72,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, da
   await idle();
   await click(".sidebar [data-go=inbox]");
   await includes(".page", "Review notes");
+  await capture("A question and a delivery from the provider bridge");
   await click('[data-act=answer][data-option=Proceed]');
   await includes(".toast", "Answer sent");
   await click('[data-act=mailFilter][data-v=files]');
@@ -88,6 +98,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, da
   await includes(".page", "Review the brief");
   await click(".act-row");
   await until('document.querySelector(".act-item.open")');
+  await capture("Activity after assigning a task to Lumen");
   assert.equal((await action("snapshot", {})).mail.find(m => m.kind === "task").toId, id);
   await click(".sidebar [data-go=usage]");
   await click('[data-act=usageRange][data-v=week]');
@@ -105,6 +116,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, da
   assert.ok((await action("notes", {})).some(n => n.name.endsWith("Field guide") && n.text.includes("Checklist")));
   await click("[data-act=noteMap]");
   await until('document.querySelector(".vault-map g")');
+  await capture("Vault map with a linked note and agent brief");
   await click(".graph-sheet [data-close]");
   await until('document.querySelector(".graph-sheet.out") || !document.querySelector(".graph-sheet")');
   await click("[data-act=editNote]");
@@ -129,4 +141,42 @@ module.exports = async function workflows({ js, until, click, type, home, wc, da
   await menu("Organization");
   await includes(".sidebar", "Organization");
   console.log("Preferences and project switch with isolated folder picker passed");
+  await click(".row--agent");
+  await until('document.querySelector(".convo")?.convo?.t && document.querySelector(".composer:not(.working)")');
+  await click(".conv-title");
+  await menu("New Conversation");
+  await until('!document.querySelector(".convo .m-user")');
+  await send("hold-closed");
+  await until('document.querySelector(".composer.working") && document.querySelector(".m-agent")');
+  win.close();
+  assert.equal(win.isVisible(), false);
+  fs.writeFileSync(path.join(home, "hold-closed"), "");
+  await includes(".convo", "Received hold-closed");
+  await idle();
+  win.show();
+  await type(".composer textarea", "Unsent after reload");
+  const loaded = new Promise(resolve => wc.once("did-finish-load", resolve));
+  wc.reload();
+  await loaded;
+  await click(".row--agent");
+  await includes(".convo", "Received hold-closed");
+  assert.equal(await js('document.querySelector(".composer textarea").value'), "Unsent after reload");
+  await js('window.reconnects = []; desk.listen((event, value) => { if (event === "connection") reconnects.push(value.connected); }); void 0');
+  const pid = daemon();
+  process.kill(pid, "SIGTERM");
+  await until("reconnects.includes(true)");
+  assert.notEqual(pid, daemon());
+  await until('document.querySelector(".convo")?.convo?.t?.items.some(i => i.text === "Received hold-closed")');
+  assert.equal((await action("snapshot", {})).prefs.sounds, false);
+  await click(".conv-title");
+  await menu("hold-first");
+  await includes(".convo", "Received hold-first");
+  await includes(".convo", "Received retry");
+  await capture("Earlier conversation restored after daemon restart");
+  console.log("Window closure, unsent draft reload, preferences and earlier conversation replay passed");
+  if (captures.length) {
+    const file = path.join(fs.mkdtempSync("/private/tmp/blackseal-evidence-"), "workflows.html");
+    fs.writeFileSync(file, '<!doctype html><meta charset="utf-8"><title>Blackseal · Electron workflows</title><style>body{font:17px system-ui;background:#f5f5f7;color:#17181a;margin:4vw auto;max-width:1050px}figure{margin:36px 0}figcaption{font-weight:600;margin:12px 0}img{border-radius:14px;max-width:100%;box-shadow:0 5px 20px #0001}</style><h1>Blackseal · Electron workflows</h1><p>Captured from a private test profile using the real daemon, a scripted local provider and an in-memory Keychain.</p>' + captures.join(""), { mode: 0o600 });
+    console.log("Workflow evidence", file);
+  }
 };
