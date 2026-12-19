@@ -60,10 +60,10 @@ function row(n) {
 }
 function tagBar(n) {
   const { tags } = frontmatter(n.text);
-  const chips = tags.map((t) => `<span class="yaml-tag-wrap"><button type="button" class="yaml-chip yaml-chip--tag" data-act="filterTag" data-tag="${esc(t)}" aria-pressed="${ui.notes.tag === t}" title="Show notes tagged ${esc(t)}">${esc(t)}</button><button type="button" class="yaml-tag-x" data-act="removeTag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${icon("x")}</button></span>`);
+  const chips = tags.map((t) => `<span class="yaml-tag-wrap"><button type="button" class="yaml-chip yaml-chip--tag" data-act="filterTag" data-tag="${esc(t)}" aria-pressed="${ui.notes.tag === t}" title="Show notes tagged ${esc(t)}">#${esc(t)}</button><button type="button" class="yaml-tag-x" data-act="removeTag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${icon("x")}</button></span>`);
   const add = ui.notes.tagging
     ? `<form class="yaml-add-wrap" data-form="addTag"><span class="yaml-hash">#</span><input class="yaml-tag-input" name="tag" maxlength="40" autocomplete="off" aria-label="New tag"></form>`
-    : `<button type="button" class="yaml-chip yaml-chip--add" data-act="startTag">${icon("plus")}<span>Tag</span></button>`;
+    : `<button type="button" class="yaml-chip yaml-chip--add" data-act="startTag">${icon("plus")}<span>Add Tag</span></button>`;
   return `<div class="note-yaml">${chips.join("")}${add}</div>`;
 }
 function detail(n) {
@@ -75,6 +75,7 @@ function detail(n) {
   return `<header class="note-vault-head"><div class="note-vault-top"><span class="note-vault-meta">${esc(folderOf(n))} · ${editing?.dirty ? "Saving…" : "Updated " + agoPhrase(n.at)}</span>
       <div class="note-vault-acts"><button type="button" class="btn btn--pill note-send-btn" data-act="sendNote" aria-haspopup="menu">${icon("send")}<span>Send to Agent…</span></button>
         <button type="button" class="btn btn--pill note-source-toggle${source ? " on" : ""}" data-act="editNote" aria-pressed="${source}">${icon(source ? "check" : "pencil")}<span>${source ? "Done" : "Edit"}</span></button>
+        <button type="button" class="ib" data-act="copyNote" data-tip="Copy Markdown" aria-label="Copy Markdown">${icon("copy")}</button>
         <button type="button" class="ib" data-act="noteMore" data-tip="More" aria-label="More" aria-haspopup="menu">${icon("ellipsis")}</button></div></div>${tagBar(n)}</header>
     <div class="note-body-host" data-key="${esc(n.name)}-${source ? "edit" : "read"}"><div class="note-editor-shell">
       <h1 class="note-title-inp">${esc(titleOf(n))}</h1>
@@ -336,10 +337,10 @@ act({
   removeTag: (t) => changeTags((tags) => tags.filter((x) => x !== t.dataset.tag)),
   sendNote: (t) =>
     menu(t, [{ header: "Send to" }, ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, run: () => attach(a.id, [{ kind: "note", name: ui.notes.selected, meta: "Note" }]) }))], "end"),
+  copyNote: () => copy(editing?.text ?? chosen().text),
   noteMore: (t) => {
     const n = chosen();
     menu(t, [
-      { icon: "copy", label: "Copy Markdown", run: () => copy(editing?.text ?? n.text) },
       { icon: "pencil", label: "Rename…", run: async () => (await finishEditing(), renameSheet(chosen())) },
       "-",
       { icon: "trash-2", label: "Delete Note", danger: true, run: () => remove(n.name) },

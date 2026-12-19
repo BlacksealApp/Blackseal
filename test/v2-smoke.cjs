@@ -11,6 +11,7 @@ delete process.env.CLAUDE_CONFIG_DIR;
 require("./fakes.cjs").modelFixtures(home);
 Object.assign(process.env, { HOME: home, SHELL: "/bin/sh", TMPDIR: home, BLACKSEAL_DATA: data });
 app.setPath("sessionData", data);
+const populated = process.argv.includes("--populated");
 const keys = process.argv.includes("--keys"), workflow = keys || process.argv.includes("--workflows");
 if (workflow) {
   const fake = fs.readFileSync(path.join(__dirname, "v2-provider.cjs"), "utf8");
@@ -48,10 +49,11 @@ read command
 [ "$command" = stop ] && echo '{"kind":"final","text":"Spoken fixture"}'
 `);
 require.cache[require.resolve("../core/dictation.cjs")].exports = (_, emit) => voice(helper, emit);
-if (process.env.BS_BACKGROUND) app.on("browser-window-created", (_, w) => {
+if (populated || process.env.BS_BACKGROUND) app.on("browser-window-created", (_, w) => {
   w.show = () => w.showInactive();
   w.setPosition(-6000, -6000);
 });
+if (populated) require("./v2-populated.cjs").fixtures(require("electron").ipcMain);
 require("../core/main.cjs");
 assert.equal(app.getPath("userData"), data);
 assert.equal(app.getPath("sessionData"), data);
@@ -128,6 +130,12 @@ async function exercise() {
     field.value = ${JSON.stringify(value)};
     field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
+  if (populated) {
+    await until('!document.querySelector(".settings-window")');
+    await require("./v2-populated.cjs").check({ js, until, click, type, shot, win });
+    assert.deepEqual(errors, []);
+    return;
+  }
   if (workflow) {
     await require(keys ? "./v2-keys.cjs" : "./v2-workflows.cjs")({ js, until, click, type, home, wc, win, daemon });
     assert.deepEqual(errors, []);

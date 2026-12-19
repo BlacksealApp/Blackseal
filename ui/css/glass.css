@@ -73,6 +73,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin-bottom: 12px;
 }
+.act-head .list-h { margin: 0; }
 .act-head .field { width: 240px; }
 .act-meta { color: var(--label-3); font-size: calc(12px * var(--ts)); margin: 0 0 16px; }
 .ql-multi { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
