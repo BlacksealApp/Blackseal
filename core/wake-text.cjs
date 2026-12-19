@@ -9,12 +9,12 @@ const HEADS = {
   continue: (m) => "[Blackseal · your last turn ended early · id " + m.id + "]",
 };
 const USER_TASK =
-  "Do this task. When done, report the result with team send to @user (a short title and the answer as the message; attach files if useful). The user reads it in their Inbox. If you are blocked, use team ask.";
+  "Do this task. Use the Docket only after making a plan. Always reply in chat with the work and checks. Use team send to @user only for finished files for Inbox review. If you are blocked, use team ask.";
 const REQUESTS = {
   task: (m) =>
     m.user
       ? USER_TASK
-      : 'Do this task. When done, send the result with team send to "' +
+      : 'Do this task. Report the work in chat and send the result with team send to "' +
         m.from +
         '" and reply_to "' +
         m.id +

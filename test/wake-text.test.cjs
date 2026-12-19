@@ -26,11 +26,13 @@ test("every kind composes and parses back to its body and sender", () => {
   }
 });
 
-test("a task the user gave reads as from You and asks for a user message, not a reply", () => {
+test("a user task requires a chat reply and reserves Inbox for finished files", () => {
   const c = wakeText.compose(letter("task", { user: true, from: "You" }));
   assert.equal(c.label, "Task from you");
   assert.equal(c.from, null);
-  assert.match(c.text, /report the result with team send to @user/);
+  assert.match(c.text, /Docket only after making a plan/);
+  assert.match(c.text, /Always reply in chat/);
+  assert.match(c.text, /team send to @user only for finished files/);
   assert.ok(!/reply_to/.test(c.text));
   const back = wakeText.parse(c.text);
   assert.equal(back.label, "Task from you");

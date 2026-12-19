@@ -25,7 +25,8 @@ module.exports = function tools(desk) {
       throw Error("Include a message for the user.");
     if (args.files !== undefined && !Array.isArray(args.files))
       throw Error("Pass files as a list of paths.");
-    const files = (args.files || []).slice(0, 12).map((f) => {
+    if (!args.files?.length) throw Error("Reply in chat. Inbox is only for finished files for review.");
+    const files = args.files.slice(0, 12).map((f) => {
       const full = fs.realpathSync(path.resolve(job.cwd, String(f)));
       if (!fs.statSync(full).isFile()) throw Error("Choose a regular file: " + f);
       if (isSecret(full, { home: desk.env.home, folders: [desk.temp, path.join(desk.data, "launch")] }))
@@ -45,7 +46,6 @@ module.exports = function tools(desk) {
       at: Date.now(),
       read: false,
     };
-    desk.chats.showMail(id, message);
     state.mail.unshift(message);
     desk.emit("arrived", { id: message.id, kind: "delivery", agent: p.id, from: p.name, title: message.title });
     save();

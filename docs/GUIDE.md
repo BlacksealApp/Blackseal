@@ -19,7 +19,7 @@ Provider model lists and access depend on the installed CLI and your account. Bl
 | Home | Describe a task, answer questions and see recent deliveries. |
 | Agent conversation | Chat, inspect tool output, attach context and continue previous conversations. |
 | Workspace | Open several agents together, resize panels, use Auto or Split, save layouts and track a shared Docket checklist. |
-| Inbox | Read finished work, open delivered files, answer questions and browse the Team tab. |
+| Inbox | Review finished files, answer questions and browse the Team tab. |
 | Activity | Follow delegated tasks and their results. |
 | Notes | Read and edit the shared Markdown Brain and explore linked notes. |
 | Usage | View recorded token history, available provider limits and OpenRouter budget information. |
@@ -48,7 +48,9 @@ The built-in team tool supports messages, delegated tasks and second opinions. A
 
 **Settings → Team** controls automatic work, usage reserves, context handoff and whether agents can delegate to peers or higher levels. Continue After Usage Resets can be set for the team or individually for each agent, including from Agent Info. Second opinions use separate provider requests and count against provider usage. They can be disabled there too.
 
-**Inbox** separates finished work and questions from inter-agent messages. Use **Files**, **Questions**, **Archived** or **Team** to narrow the list. Select an item to read it. Delivered files can be opened, previewed with Quick Look, shared or revealed in Finder. Archiving a delivery does not delete the file. Answering an agent’s question can wake it to continue.
+Agents use the Docket once they have a plan and skip it for quick answers. They report work, checks and blockers in chat.
+
+**Inbox** receives finished files for review. Questions and inter-agent messages have their own views. Use **Files**, **Questions**, **Archived** or **Team** to narrow the list. Select an item to read it. Delivered files can be opened, previewed with Quick Look, shared or revealed in Finder. Archiving a delivery does not delete the file. Answering an agent’s question can wake it to continue.
 
 **Activity** groups tasks with their results so you can follow who asked for work and what came back.
 

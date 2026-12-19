@@ -565,6 +565,9 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18p
 }
 :root[data-theme="dark"] .file-ic::before { background: linear-gradient(180deg, var(--file-top), var(--file-bottom)); }
 :root[data-theme="dark"] .file-ic::after { background: color-mix(in srgb, var(--c) 42%, var(--file-top)); }
+.file-ic--thumb:has(img) { padding: 0; overflow: hidden; }
+.file-ic--thumb:has(img)::before, .file-ic--thumb:has(img)::after { display: none; }
+.file-ic--thumb img { width: 100%; height: 100%; object-fit: cover; }
 .file-ic--lg { --fold: 16px; width: 64px; height: 80px; border-radius: 7px; font-size: calc(12px * var(--ts)); padding-bottom: 10px; }
 .file-ic--lg::after { border-bottom-left-radius: 5px; }
 

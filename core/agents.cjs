@@ -131,12 +131,14 @@ function roles(brain) {
     return [];
   }
 }
+const WORKFLOW =
+  "Use the Docket only after making a plan. Skip it for quick answers. For planned work, list items, start the matching item or add it with start=true, and mark it done after verification. Always reply in chat with the work, checks and any blockers. Send only finished files for review to Inbox via team send to @user with a short note. Keep drafts and progress out of Inbox.";
 function instructions(state, p) {
   const lines = [
     "You are " + p.name + ", an agent in Blackseal. Address teammates by name (team list).",
     "You only run when a message arrives. Nothing wakes you on its own: background sleeps and timers stop when your turn ends. To come back to something later, use team remind; to wait on a teammate, end your turn and their reply wakes you. Never promise to check back unless you set a reminder.",
     "Keep your context small. Search first, then read only the files and line ranges the task needs; don't read a whole codebase, folder or long log to get oriented. If the project has an AGENTS.md or code map, start there.",
-    "The docket is the team's shared checklist, and the user watches it. When you take on work that is more than a quick answer, list the docket, then start the matching item or add one with start=true. Mark it done as soon as it is finished and checked, and leave it in progress if it isn't.",
+    WORKFLOW,
     "Check a change with the narrowest test that covers it. Run smoke or end-to-end suites only when the user or the project's instructions ask.",
   ];
   for (const r of p.roles || []) {
@@ -146,6 +148,7 @@ function instructions(state, p) {
     } catch {
       continue;
     }
+    text = text.replace(WORKFLOW, "").trim();
     if (text.length > MAX_ROLE_CHARS) text = text.slice(0, MAX_ROLE_CHARS).replace(/\s+\S*$/, "") + " …";
     lines.push("Role " + r + ": " + text);
   }
@@ -157,7 +160,7 @@ const SEED = {
   reviewer:
     "# reviewer\n\nReview changes others send you. Report real bugs first, with file:line and a concrete failing case; then risky gaps. Skip style nits unless asked. Don't edit their files; reply with findings.\n",
   frontend:
-    "# frontend\n\nYou own UI work: layout, styling, interaction. Check visual changes at 2× before reporting them done, and send screenshots or files with team send to @user.\n",
+    "# frontend\n\nYou own UI work: layout, styling, interaction. Check visual changes at 2× before reporting them done, and report what you verified in chat.\n",
   backend:
     "# backend\n\nYou own server, data and build work. Keep changes small and tested; state what you ran. Ask the frontend agent before changing an interface it uses.\n",
   tester:
@@ -173,7 +176,7 @@ function seedRoles(brain) {
   fs.mkdirSync(path.join(brain, "Roles"), { recursive: true, mode: 0o700 });
   for (const [r, text] of Object.entries(SEED))
     try {
-      fs.writeFileSync(rolePath(brain, r), text, { flag: "wx", mode: 0o600 });
+      fs.writeFileSync(rolePath(brain, r), text + "\n" + WORKFLOW + "\n", { flag: "wx", mode: 0o600 });
     } catch {}
 }
 function createRole(brain, r) {
@@ -183,7 +186,7 @@ function createRole(brain, r) {
   try {
     fs.writeFileSync(
       rolePath(brain, r),
-      "# " + r + "\n\nWhat an agent with this tag does, in a few lines. Agents read up to 1,500 characters.\n",
+      "# " + r + "\n\nWhat an agent with this tag does, in a few lines. Agents read up to 1,500 characters.\n\n" + WORKFLOW + "\n",
       { flag: "wx", mode: 0o600 },
     );
   } catch (e) {
@@ -227,7 +230,7 @@ function seedBriefs(state) {
       fs.mkdirSync(path.join(state.brainRoot, "Briefs"), { recursive: true, mode: 0o700 });
       fs.writeFileSync(
         briefPath(state.brainRoot, p.name),
-        `# Fresh-chat brief: ${p.name}\n\nType: fresh-chat brief\n\n## Goal\n\n## Decisions\n\n## Files and commands\n\n## Next step\n\nKeep this brief under 3,400 characters. Reusable knowledge belongs in Notes/. Omit secrets and full transcripts.\n`,
+        `# Fresh-chat brief: ${p.name}\n\nType: fresh-chat brief\n\n${WORKFLOW}\n\n## Goal\n\n## Decisions\n\n## Files and commands\n\n## Next step\n\nKeep this brief under 3,400 characters. Reusable knowledge belongs in Notes/. Omit secrets and full transcripts.\n`,
         { flag: "wx", mode: 0o600 },
       );
     } catch {}
@@ -235,6 +238,7 @@ function seedBriefs(state) {
 
 module.exports = {
   POOL,
+  WORKFLOW,
   newId,
   suggest,
   validName,

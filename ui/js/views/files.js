@@ -52,10 +52,8 @@ export function tile(mail, n, size = 96) {
   if (!file || !isPicture(file)) return badge(file || mail.title);
   return `<span class="file-ic file-ic--thumb" data-live data-thumb data-mail="${esc(mail.id)}" data-n="${n}" data-size="${size}">${esc(extension(file))}</span>`;
 }
-export const fileCard = (m) => {
-  const n = Math.max(0, (m.files || []).findIndex(isPicture));
-  return `<button class="file-card card hoverable" data-key="${esc(m.id)}" data-act="openMail" data-id="${esc(m.id)}">${m.files?.length ? tile(m, n) : `<span class="file-ic" style="--c:var(--indigo)">${icon("file-text")}</span>`}<span class="fc-meta"><b>${esc(m.title)}</b><small>${esc(agent(m.fromId)?.name || m.from)} · ${ago(m.at)}</small></span></button>`;
-};
+export const fileCard = (m) =>
+  `<button class="file-card card hoverable" data-key="${esc(m.id)}" data-act="openMail" data-id="${esc(m.id)}">${m.files?.length ? badge(m.files[0]) : `<span class="file-ic" style="--c:var(--indigo)">${icon("file-text")}</span>`}<span class="fc-meta"><b>${esc(m.title)}</b><small>${esc(agent(m.fromId)?.name || m.from)} · ${ago(m.at)}</small></span></button>`;
 act({
   openFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n) }),
   lookFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n), look: true }),

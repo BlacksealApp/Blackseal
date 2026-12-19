@@ -12,7 +12,7 @@ Start on **Home**: describe a task and choose an agent, or let Blackseal assign 
 
 - **Conversations with context.** Streaming replies, expandable tool calls, attachments, conversation history, model and effort controls, and an interactive terminal when you need it.
 - **Agents that collaborate.** Teammates message, delegate and request second opinions by name or role. **Activity** shows task handoffs and results; the shared **Docket** in Workspace tracks what needs doing.
-- **One Inbox for finished work.** Read deliveries, open files, answer questions and browse messages between agents in the Team tab.
+- **Chat replies and file review.** Agents report their work in chat and send finished files to Inbox for review. Answer questions there or browse messages between agents in the Team tab.
 - **Shared notes.** **Notes** opens a local Markdown Brain for briefs, roles and project knowledge, with linked notes and a vault map.
 - **Background work you can manage.** A daemon keeps agents running when you close or quit the window client. Team settings control automatic work, usage reserves and delegation. **Usage** shows recorded tokens and available provider limits.
 
