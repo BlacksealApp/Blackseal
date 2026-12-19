@@ -42,7 +42,7 @@ test("the background service starts on demand, keeps agents after the window clo
   assert.deepEqual(first.agents, []);
 
   const { id } = await a.client.call("addAgent", { name: "Vega", provider: "shell" });
-  await until(() => a.last("state")?.agents?.some((p) => p.id === id));
+  assert.equal(a.last("state").agents[0].id, id);
   await a.client.call("startTerminal", { id, cols: 80, rows: 24 });
   a.client.notify("write", { id, text: "echo still-$((40+2))\n" });
   await until(() => a.events.some((e) => e.event === "output" && e.value.chunk.includes("still-42")));
@@ -119,4 +119,45 @@ test("an idle background service is replaced when the app's code changes", async
       return true;
     }
   });
+});
+
+test("events arriving with welcome and during credential setup follow the snapshot exactly once", async (t) => {
+  const data = fakeHome(t);
+  const { PROTOCOL, fingerprint } = require("../core/fingerprint.cjs");
+  const build = fingerprint(path.join(__dirname, ".."));
+  let accepted = 0, closed = 0;
+  const server = net.createServer(socket => {
+    accepted++;
+    socket.once("close", () => closed++);
+    frames(socket, message => {
+      if (message.hello) {
+        socket.cork();
+        send(socket, { welcome: { build, protocol: PROTOCOL, sealed: ["test"], state: { n: 0 } } });
+        send(socket, { event: "state", value: { n: 1 } });
+        socket.uncork();
+      } else {
+        send(socket, { event: "state", value: { n: 2 } });
+        send(socket, { id: message.id, result: null });
+      }
+    });
+  });
+  await new Promise((resolve, reject) => server.once("error", reject).listen(path.join(data, "daemon.sock"), resolve));
+  t.after(() => server.close());
+  let locked = true;
+  const a = open(t, data, { unseal() {
+    if (locked) {
+      locked = false;
+      throw Error("locked");
+    }
+    return {};
+  } });
+  await a.client.connect();
+  assert.equal(accepted, 2);
+  await until(() => closed === 1);
+  assert.deepEqual(a.events, [
+    { event: "connection", value: { connected: true, state: { n: 0 } } },
+    { event: "state", value: { n: 1 } },
+    { event: "state", value: { n: 2 } },
+  ]);
+  a.client.close();
 });

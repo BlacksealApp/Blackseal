@@ -63,7 +63,7 @@ function createClient({ data, token, base = path.join(__dirname, ".."), onEvent,
     }
     waiting.clear();
   }
-  function greet(s) {
+  function greet(s, events) {
     return new Promise((resolve, reject) => {
       s.on("error", () => {});
       s.on("close", () => {
@@ -79,7 +79,7 @@ function createClient({ data, token, base = path.join(__dirname, ".."), onEvent,
       frames(s, (m) => {
         if (m.refused) return reject(Object.assign(Error(m.refused), { refused: true }));
         if (m.welcome) return resolve(m.welcome);
-        if (m.event) return onEvent(m.event, m.value);
+        if (m.event) return events(m.event, m.value);
         if (m.ask)
           return void Promise.resolve()
             .then(() => onAsk(m.kind, m.details))
@@ -124,7 +124,21 @@ function createClient({ data, token, base = path.join(__dirname, ".."), onEvent,
     });
   async function once() {
     const s = await reach();
-    const welcome = await greet(s);
+    try {
+      return await handshake(s);
+    } catch (error) {
+      if (socket === s) socket = null;
+      s.destroy();
+      throw error;
+    }
+  }
+  async function handshake(s) {
+    let buffered = [];
+    const welcome = await greet(s, (event, value) => {
+      if (buffered) buffered.push([event, value]);
+      else if (socket === s) onEvent(event, value);
+    });
+    if (ended || s.destroyed) throw Error("Blackseal disconnected during startup.");
     socket = s;
     if (welcome.build !== build) {
       const replaced =
@@ -139,10 +153,14 @@ function createClient({ data, token, base = path.join(__dirname, ".."), onEvent,
     }
     if (welcome.sealed.length) {
       const pairs = await unseal(welcome.sealed);
+      if (socket !== s) throw Error("Blackseal disconnected during startup.");
       await request(s, "secrets", pairs);
     }
+    if (socket !== s) throw Error("Blackseal disconnected during startup.");
     last = welcome;
     onEvent("connection", { connected: true, state: welcome.state });
+    for (const [event, value] of buffered) onEvent(event, value);
+    buffered = null;
     return welcome;
   }
   async function keepTrying() {

@@ -27,7 +27,6 @@ export const ui = {
   panels: view.panels || [],
   used: view.used || [],
   inspector: false,
-  inspectorTab: "info",
   view: view.view || {},
   sidebarHidden: !!view.sidebarHidden,
   drafts: load("drafts", {}),
@@ -135,21 +134,29 @@ const RECEIVE = {
     if (connected) emit("ready");
   },
 };
-let listening = false, pending;
+let listening = false, pending, duringHello;
 export function connect() {
   if (pending) return pending;
   if (desk.connected) return Promise.resolve();
   if (!listening) {
     listening = true;
     api.listen((event, value) => {
-      if (pending && event === "connection" && value.connected) return;
+      if (pending && event === "connection") {
+        duringHello = value.connected;
+        if (value.connected) {
+          takeState(value.state);
+          keepValidPlaces();
+          return;
+        }
+      }
       if (RECEIVE[event]) RECEIVE[event](value);
       else emit(event, value);
     });
   }
-  pending = call("hello").then(({ state, ...about }) => {
-    Object.assign(desk, about);
-    RECEIVE.connection({ connected: true, state });
+  duringHello = undefined;
+  pending = call("hello").then(({ state, control, ...about }) => {
+    Object.assign(desk, about, { allowed: control });
+    if (duringHello !== false) RECEIVE.connection({ connected: true, state: duringHello ? null : state });
   }).finally(() => { pending = null; });
   return pending;
 }

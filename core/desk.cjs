@@ -280,16 +280,19 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
   let timer = null;
   const stayAwake = require("./awake.cjs")(desk);
   function sync() {
-    timer ??= setTimeout(() => {
-      timer = null;
-      stayAwake();
-      const patch = changedViews(views()),
-        mail = changedMail();
-      for (const p of state.panes) shown.set(p.id, JSON.stringify(presence(p)));
-      if (Object.keys(patch).length) emit("state", patch);
-      if (mail) emit("mail", mail);
-    }, SYNC_MS);
+    timer ??= setTimeout(publish, SYNC_MS);
   }
+  function publish() {
+    clearTimeout(timer);
+    timer = null;
+    stayAwake();
+    const patch = changedViews(views()),
+      mail = changedMail();
+    for (const p of state.panes) shown.set(p.id, JSON.stringify(presence(p)));
+    if (Object.keys(patch).length) emit("state", patch);
+    if (mail) emit("mail", mail);
+  }
+  desk.publish = publish;
   desk.snapshot = () => ({
     ...views(),
     mail: state.mail,

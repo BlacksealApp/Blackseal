@@ -538,7 +538,8 @@ module.exports = function operations(desk) {
     if (!Object.hasOwn(changes, op)) throw Error("Unknown operation: " + op);
     const result = await changes[op](x);
     save();
-    sync();
+    if (op === "addAgent") desk.publish();
+    else sync();
     return result;
   }
   return { run, names: [...Object.keys(reads), ...Object.keys(live), ...Object.keys(changes)] };
