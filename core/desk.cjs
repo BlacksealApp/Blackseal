@@ -153,7 +153,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
   desk.rememberProject = rememberProject;
   desk.chats.migrate();
 
-  function agentView(p, run, label) {
+  function agentView(p, run) {
     const job = desk.jobs.get(p.id),
       t = desk.chats.transcriptOf(p.id);
     return {
@@ -166,7 +166,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       model: p.model,
       effort: p.effort || "",
       runs: run,
-      label,
+      label: naming.label(p, run),
       tier: tier(p),
       tierSet: !!p.tier,
       assign: p.assign || null,
@@ -197,12 +197,10 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
   }
   const publicServer = ({ name, source, kind, original }) => ({ name, source, kind, original });
   function views() {
-    const defaults = naming.defaults(),
-      runs = naming.effective(state.panes, defaults),
-      labels = naming.labels(state.panes, defaults),
+    const runs = naming.effective(state.panes),
       has = (name) => !!env.binary(name);
     return {
-      agents: state.panes.map((p, i) => agentView(p, runs[i], labels[i])),
+      agents: state.panes.map((p, i) => agentView(p, runs[i])),
       live: Object.fromEntries(state.panes.map((p) => [p.id, presence(p)])),
       workspace: {
         folder: state.cwd,
@@ -306,6 +304,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
     desk.wakes.resumeWaiting();
   };
   desk.close = () => {
+    stayAwake(true);
     desk.wakes.stop();
     desk.usage.stop();
     desk.previews.closeAll();

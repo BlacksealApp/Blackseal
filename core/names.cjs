@@ -95,15 +95,15 @@ function effective(panes, fallback = defaults()) {
   });
 }
 
+function displayName(p, run) {
+  if (p.provider === "shell") return "Shell";
+  if (p.provider === "command") return cap(path.basename(String(p.command || "command").trim().split(/\s+/)[0]));
+  return modelWord(run.model, p.endpoint?.kind || p.provider);
+}
+
 function names(panes, fallback = defaults()) {
   const runs = effective(panes, fallback);
-  const words = panes.map((p, i) =>
-    p.provider === "shell"
-      ? "Shell"
-      : p.provider === "command"
-        ? cap(path.basename(String(p.command || "command").trim().split(/\s+/)[0]))
-        : modelWord(runs[i].model, p.endpoint?.kind || p.provider),
-  );
+  const words = panes.map((p, i) => displayName(p, runs[i]));
   const total = new Map(),
     seen = new Map();
   for (const w of words) total.set(w, (total.get(w) || 0) + 1);
@@ -120,22 +120,16 @@ function names(panes, fallback = defaults()) {
   });
 }
 
-function labels(panes, fallback = defaults()) {
-  const runs = effective(panes, fallback);
-  return panes.map((p, i) => {
-    if (p.provider === "shell") return "Shell";
-    if (p.provider === "command")
-      return cap(path.basename(String(p.command || "command").trim().split(/\s+/)[0]));
-    if (p.endpoint && runs[i].model) return runs[i].model.split("/").pop().slice(0, 28);
-    if (p.provider === "antigravity" && !/^claude-/.test(p.model || "")) {
-      const m = /gemini-\d+(?:\.\d+)?-([a-z]+)(?:-([a-z]+))?/.exec(p.model || "gemini-4-neon-high");
-      if (!m) return "Gemini";
-      const lvl = { low: "L", medium: "M", high: "H", xhigh: "XH", max: "Max" }[m[2]];
-      return cap(m[1]) + (lvl ? " " + lvl : "");
-    }
-    const level = levelLetter(runs[i].effort);
-    return modelWord(runs[i].model, p.endpoint?.kind || p.provider) + (level ? " " + level : "");
-  });
+function label(p, run) {
+  if (p.endpoint && run.model) return run.model.split("/").pop().slice(0, 28);
+  if (p.provider === "antigravity" && !/^claude-/.test(p.model || "")) {
+    const m = /gemini-\d+(?:\.\d+)?-([a-z]+)(?:-([a-z]+))?/.exec(p.model || "gemini-4-neon-high");
+    if (!m) return "Gemini";
+    const lvl = { low: "L", medium: "M", high: "H", xhigh: "XH", max: "Max" }[m[2]];
+    return cap(m[1]) + (lvl ? " " + lvl : "");
+  }
+  const level = levelLetter(run.effort);
+  return displayName(p, run) + (level ? " " + level : "");
 }
 
 function apply(panes, fallback) {
@@ -152,7 +146,7 @@ function apply(panes, fallback) {
 
 module.exports = {
   names,
-  labels,
+  label,
   apply,
   defaults,
   effective,

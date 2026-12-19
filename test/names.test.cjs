@@ -40,3 +40,16 @@ test("an Antigravity agent with no model is named Gemini, not Shell", () => {
   assert.equal(names.modelWord("", "antigravity"), "Gemini");
   assert.equal(names.modelWord("", "shell"), "Shell");
 });
+
+test("labels use resolved settings without leaking harness defaults into endpoints", () => {
+  const panes = [
+    { provider: "claude" },
+    { provider: "claude", endpoint: { kind: "local" } },
+    { provider: "codex", endpoint: { kind: "openrouter" }, model: "maker/tiny" },
+    { provider: "antigravity", model: "gemini-4-neon-high" },
+    { provider: "command", command: "/bin/example -q" },
+    { provider: "shell" },
+  ];
+  const runs = names.effective(panes, { claude: { model: "claude-opus", effort: "high" } });
+  assert.deepEqual(panes.map((p, i) => names.label(p, runs[i])), ["Opus H", "Local", "tiny", "Neon H", "Example", "Shell"]);
+});
