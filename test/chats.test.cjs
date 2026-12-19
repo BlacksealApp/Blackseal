@@ -106,8 +106,8 @@ test("a rename sticks and an empty title keeps the old one", async (t) => {
   assert.equal(desk.chats.list(id).length, 1);
 });
 
-test("a very large Gemini conversation rolls over to a new chat and the old one stays listed", async (t) => {
-  const { desk, events, home, id, ops } = await setup(t, "antigravity");
+test("Gemini rollover keeps the earlier session readable by tool and after restart", async (t) => {
+  const { desk, events, home, id, ops, restart } = await setup(t, "antigravity");
   const first = (await ops.run("send", { id, text: "start working" })).chat;
   await until(() => finished(events));
   const old = desk.chats.list(id).find((c) => c.id === first);
@@ -129,6 +129,18 @@ test("a very large Gemini conversation rolls over to a new chat and the old one 
   const prompts = fakeLog(home, "agy").filter((l) => l.got);
   assert.match(prompts.at(-1).got, /^\[Blackseal · new conversation\. Your previous one \(id /);
   assert.equal(starts(home, "agy").length, 2);
+  const token = desk.chats.sessions.get(id).key;
+  const lookup = args => desk.tools.call({ token, name: "conversations", args });
+  const listed = await lookup({ action: "list" });
+  assert.ok(listed.some(c => c.id === session && c.provider === "antigravity"));
+  const earlier = await lookup({ action: "read", id: session });
+  assert.deepEqual(earlier.messages.map(m => m.text), ["start working", "fake reply"]);
+  const restored = restart();
+  assert.equal(restored.chats.list(id).find(c => c.current).id, result.chat);
+  const opened = await restored.ops.run("openChat", { id, chat: first });
+  assert.equal(opened.chat.id, first);
+  const texts = opened.transcript.items.filter(i => i.kind === "user" || i.kind === "text").map(i => i.text);
+  assert.deepEqual(texts, ["start working", "fake reply"]);
 });
 
 test("a message from the user never rolls the conversation over", async (t) => {

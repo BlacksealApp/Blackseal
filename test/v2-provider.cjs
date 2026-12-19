@@ -26,6 +26,7 @@ const stream = event => out({ type: "stream_event", event });
 let started = false;
 async function turn({ message }) {
   const text = typeof message.content === "string" ? message.content : message.content.map(b => b.text || "").join("");
+  if (text.startsWith("parallel-")) fs.appendFileSync(path.join(home, "parallel.jsonl"), JSON.stringify({ pid: process.pid, text }) + "\n");
   if (!started) {
     started = true;
     out({ type: "system", subtype: "init", session_id: session, model: "claude-fixture" });

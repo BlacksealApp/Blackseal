@@ -174,6 +174,20 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await includes(".convo", "Received retry");
   await capture("Earlier conversation restored after daemon restart");
   console.log("Window closure, unsent draft reload, preferences and earlier conversation replay passed");
+  assert.deepEqual(await js("reconnects"), [false, true]);
+  await js('window.arrivals = []; window.unsubscribe = desk.listen((event, value) => { if (event === "chat" && value.kind === "landed") arrivals.push(value.value.key); }); void 0');
+  const messages = ["parallel-one", "parallel-two"];
+  const responses = await js('Promise.all(' + JSON.stringify(messages.map(text => ({ id, text }))) + '.map(args => desk.action("send", args)))');
+  assert.equal(responses[0].chat, responses[1].chat);
+  await until("arrivals.length >= 2");
+  await idle();
+  const rows = fs.readFileSync(path.join(home, "parallel.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(rows.map(row => row.text).sort(), messages);
+  assert.equal(new Set(rows.map(row => row.pid)).size, 1);
+  const arrivals = await js("unsubscribe(); arrivals");
+  assert.equal(arrivals.length, 2);
+  assert.equal(new Set(arrivals).size, 2);
+  console.log("Concurrent sends reached one provider exactly once each after reconnect");
   if (captures.length) {
     const file = path.join(fs.mkdtempSync("/private/tmp/blackseal-evidence-"), "workflows.html");
     fs.writeFileSync(file, '<!doctype html><meta charset="utf-8"><title>Blackseal · Electron workflows</title><style>body{font:17px system-ui;background:#f5f5f7;color:#17181a;margin:4vw auto;max-width:1050px}figure{margin:36px 0}figcaption{font-weight:600;margin:12px 0}img{border-radius:14px;max-width:100%;box-shadow:0 5px 20px #0001}</style><h1>Blackseal · Electron workflows</h1><p>Captured from a private test profile using the real daemon, a scripted local provider and an in-memory Keychain.</p>' + captures.join(""), { mode: 0o600 });

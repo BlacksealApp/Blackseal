@@ -119,7 +119,7 @@ function makeDesk(t, prepare, { answer = async () => true } = {}) {
     temp = path.join(home, "tmp");
   fs.mkdirSync(temp, { recursive: true });
   const events = [];
-  desk = createDesk({
+  const create = () => createDesk({
     data,
     temp,
     base: path.join(__dirname, ".."),
@@ -129,7 +129,14 @@ function makeDesk(t, prepare, { answer = async () => true } = {}) {
     env: { HOME: home, PATH: process.env.PATH, SHELL: "/bin/sh" },
     version: "test",
   });
-  return { desk, events, data, home };
+  desk = create();
+  function restart() {
+    desk.close();
+    desk = create();
+    desk.begin();
+    return desk;
+  }
+  return { desk, events, data, home, restart };
 }
 
 module.exports = { fakeHome, fakeAgy, fakeClaude, fakeLog, until, makeDesk, install };
