@@ -2,17 +2,22 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
 
-function fakeHome(t) {
+function fakeHome(t, beforeRemove) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bsh-")));
   const before = { HOME: process.env.HOME, SHELL: process.env.SHELL, CODEX_HOME: process.env.CODEX_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+  install(home, "agy", "#!/bin/sh\nexit 1\n");
   process.env.HOME = home;
   process.env.SHELL = "/bin/sh";
   delete process.env.CODEX_HOME;
   delete process.env.CLAUDE_CONFIG_DIR;
-  t.after(() => {
-    for (const [k, v] of Object.entries(before))
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
+  t.after(async () => {
+    try {
+      await beforeRemove?.();
+    } finally {
+      for (const [k, v] of Object.entries(before))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   return home;
@@ -52,7 +57,7 @@ process.stdin.on("end", () => process.exit(0));
 const AGY = `#!${process.execPath}
 const fs = require("node:fs"), crypto = require("node:crypto");
 const argv = process.argv.slice(2);
-if (argv[0] === "usage") process.exit(1);
+if (["usage", "models"].includes(argv[0])) process.exit(1);
 const log = (o) => fs.appendFileSync(process.env.HOME + "/fake-agy.log", JSON.stringify(o) + "\\n");
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const resumed = argv.includes("--conversation") ? argv[argv.indexOf("--conversation") + 1] : null;
@@ -105,13 +110,16 @@ const until = async (check, ms = 10000) => {
   }
 };
 
-function makeDesk(t, home, { answer = async () => true } = {}) {
+function makeDesk(t, prepare, { answer = async () => true } = {}) {
+  let desk;
+  const home = fakeHome(t, () => desk?.close());
+  prepare(home);
   const { createDesk } = require("../core/desk.cjs");
   const data = path.join(home, "data"),
     temp = path.join(home, "tmp");
   fs.mkdirSync(temp, { recursive: true });
   const events = [];
-  const desk = createDesk({
+  desk = createDesk({
     data,
     temp,
     base: path.join(__dirname, ".."),
@@ -121,12 +129,7 @@ function makeDesk(t, home, { answer = async () => true } = {}) {
     env: { HOME: home, PATH: process.env.PATH, SHELL: "/bin/sh" },
     version: "test",
   });
-  t.after(() => {
-    try {
-      desk.close();
-    } catch {}
-  });
-  return { desk, events, data };
+  return { desk, events, data, home };
 }
 
 module.exports = { fakeHome, fakeAgy, fakeClaude, fakeLog, until, makeDesk, install };

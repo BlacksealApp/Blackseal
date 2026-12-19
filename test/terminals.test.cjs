@@ -1,13 +1,21 @@
 const test = require("node:test"),
   assert = require("node:assert/strict"),
-  path = require("node:path");
+  path = require("node:path"),
+  fs = require("node:fs");
 const { createClient } = require("../core/client.cjs"),
   { fakeHome, until } = require("./fakes.cjs");
 
 const token = "t".repeat(64);
 
 async function connect(t) {
-  const home = fakeHome(t),
+  const home = fakeHome(t, async () => {
+    try {
+      if (client.connected()) await client.call("shutdown");
+    } finally {
+      client.close();
+    }
+    await until(() => !fs.existsSync(path.join(data, "daemon.json")));
+  }),
     data = path.join(home, "data");
   const events = [];
   const client = createClient({
@@ -17,10 +25,6 @@ async function connect(t) {
     onAsk: async () => true,
   });
   await client.connect();
-  t.after(async () => {
-    await client.call("shutdown").catch(() => {});
-    client.close();
-  });
   const out = (id) => events.filter((e) => e.event === "output" && e.value.agent === id).map((e) => e.value.chunk).join("");
   const { id } = await client.call("addAgent", { name: "Vega", provider: "shell" });
   return { client, events, out, id, home };

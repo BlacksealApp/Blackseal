@@ -4,6 +4,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const home = fs.mkdtempSync("/private/tmp/bs-v2-");
 const data = path.join(home, "data");
 fs.mkdirSync(data);
+require("./fakes.cjs").install(home, "agy", "#!/bin/sh\nexit 1\n");
 Object.assign(process.env, { HOME: home, TMPDIR: home, BLACKSEAL_DATA: data });
 app.setPath("sessionData", data);
 const { safeStorage } = require("electron");

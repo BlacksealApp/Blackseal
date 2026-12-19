@@ -77,6 +77,8 @@ test("the background service refuses a window without the token", async (t) => {
   assert.equal(replies.length, 1);
   assert.ok(replies[0].refused);
   await a.client.call("shutdown");
+  a.client.close();
+  await until(() => !fs.existsSync(path.join(data, "daemon.json")));
 });
 
 test("a window reconnects to a new background service when the old one dies", async (t) => {
@@ -90,6 +92,8 @@ test("a window reconnects to a new background service when the old one dies", as
   const next = await until(() => a.client.call("status").catch(() => null));
   assert.notEqual(next.pid, pid);
   await a.client.call("shutdown");
+  a.client.close();
+  await until(() => !fs.existsSync(path.join(data, "daemon.json")));
 });
 
 test("an idle background service is replaced when the app's code changes", async (t) => {

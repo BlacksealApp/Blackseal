@@ -2,16 +2,13 @@ const test = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs"),
   path = require("node:path");
-const { fakeHome, fakeClaude, fakeAgy, fakeLog, until, makeDesk } = require("./fakes.cjs");
+const { fakeClaude, fakeAgy, fakeLog, until, makeDesk } = require("./fakes.cjs");
 
 async function setup(t, provider = "claude") {
-  const home = fakeHome(t);
-  if (provider === "claude") fakeClaude(home);
-  else fakeAgy(home);
-  const made = makeDesk(t, home);
+  const made = makeDesk(t, provider === "claude" ? fakeClaude : fakeAgy);
   made.desk.begin();
   const { id } = await made.desk.ops.run("addAgent", { name: "Vega", provider });
-  return { ...made, home, id, ops: made.desk.ops };
+  return { ...made, id, ops: made.desk.ops };
 }
 const finished = (events, count = 1) => events.filter((e) => e.event === "finished").length >= count;
 const starts = (home, which) =>
