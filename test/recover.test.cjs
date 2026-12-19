@@ -45,6 +45,34 @@ test("a clock-time reset waits until that time", () => {
   assert.equal(classify("Claude usage limit reached").wait, RECOVER.quotaDefault + RECOVER.quotaSlack);
 });
 
+test("a five-hour limit resumes one minute after the stated reset", () => {
+  const now = new Date(2026, 11, 19, 0, 3).getTime();
+  const p = plan({ error: "You've hit your 5-hour limit · resets 3:20am (America/Chicago)" }, 0, now);
+  assert.equal(p.kind, "quota");
+  assert.equal(p.action, "retry");
+  assert.equal(p.wait, (3 * 60 + 18) * 60e3);
+});
+
+test("Codex waits for its own try-again time rather than burning retries before reset", () => {
+  const error = "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 4:01 AM.";
+  for (const [hour, minute] of [[1, 48], [2, 19], [2, 50], [3, 21]]) {
+    const now = new Date(2026, 11, 19, hour, minute).getTime();
+    const codex = plan({ error }, 0, now);
+    assert.equal(codex.kind, "quota");
+    assert.equal(now + codex.wait, new Date(2026, 11, 19, 4, 2).getTime());
+  }
+  const now = new Date(2026, 11, 19, 1, 48).getTime();
+  const claude = plan({ error: "You've hit your 5-hour limit · resets 3:20am (America/Chicago)" }, 0, now);
+  assert.equal(now + claude.wait, new Date(2026, 11, 19, 3, 21).getTime());
+});
+
+test("a reported reset more than six hours away is not retried early", () => {
+  const now = new Date(2026, 11, 19, 20, 0).getTime();
+  const p = plan({ error: "Usage limit reached. Try again at 4:01 AM." }, 0, now);
+  assert.equal(now + p.wait, new Date(2026, 11, 20, 4, 2).getTime());
+  assert.equal(resetWait("usage limit reached, try again at 19:90 PM", now), 0);
+});
+
 test("signed out or a bad model is left for the user", () => {
   for (const e of ["You are not logged into Antigravity.", "401 Unauthorized", "Invalid API key", "model gemini-9 not found"]) {
     const p = plan({ error: e });
