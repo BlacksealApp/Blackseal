@@ -55,5 +55,10 @@ if (review) {
   fs.renameSync(bundle, target);
   const log = execFileSync(path.join(target, "Contents/MacOS/Blackseal"), ["--verify-review"], { encoding: "utf8", timeout: 35000 });
   assert.match(log, /Review profile, guarded updater, chat, question and delivery passed/);
-  console.log(log, target);
+  const profile = log.match(/Verification profile (\/private\/tmp\/bs-v2-[\w-]{6})\s/)?.[1];
+  assert.ok(profile);
+  for (let n = 0; n < 100 && fs.existsSync(profile); n++)
+    await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(!fs.existsSync(profile), "Review profile survived process exit");
+  console.log("Review profile removed after exit", target);
 }

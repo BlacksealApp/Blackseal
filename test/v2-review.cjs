@@ -47,6 +47,7 @@ app.whenReady().then(async () => {
   const wc = BrowserWindow.getAllWindows()[0].webContents;
   wc.on("did-finish-load", () => wc.insertCSS('body::after{content:"REVIEW · TEMPORARY DATA · SCRIPTED REPLIES";position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:99999;pointer-events:none;font:600 10px system-ui;letter-spacing:1px;background:#ffdb86;color:#342206;border-radius:8px;padding:3px 9px}'));
   if (!process.argv.includes("--verify-review")) return;
+  console.log("Verification profile", home);
   const js = code => wc.executeJavaScript(code);
   async function until(code) {
     for (let i = 0; i < 120; i++) {

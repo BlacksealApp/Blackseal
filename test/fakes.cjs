@@ -165,7 +165,19 @@ module.exports.closeProfile = (home) => {
     for (let i = 0; i < 100 && fs.existsSync(file); i++) Atomics.wait(wait, 0, 0, 20);
     if (fs.existsSync(file)) throw Error("Fixture daemon did not finish shutdown");
   }
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+  const cleanup = `
+    n=0
+    while kill -0 "$1" 2>/dev/null; do
+      n=$((n+1))
+      [ "$n" -lt 300 ] || exit 1
+      /bin/sleep 0.1
+    done
+    [ "$(/usr/bin/stat -f %i "$2")" = "$3" ] && /bin/rm -rf -- "$2"
+  `;
+  require("node:child_process").spawn("/bin/sh",
+    ["-c", cleanup, "cleanup", String(process.pid), home, String(fs.statSync(home).ino)],
+    { cwd: "/private/tmp", stdio: "ignore", detached: true, env: { PATH: "/usr/bin:/bin" } }
+  ).unref();
 
   function assertPrivate() {
     if (!/^\/private\/tmp\/bs-v2-[\w-]{6}$/.test(home) || fs.realpathSync(home) !== home ||
