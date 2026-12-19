@@ -5,7 +5,7 @@ import { applyAccent, openAccentPicker, ownAccent } from "../color.js";
 import { baseName, count, dots } from "../format.js";
 import { comboOf, symbols } from "../keys.js";
 import { attempt, confirm, menu, sheet, toast } from "../overlay.js";
-import { PROVIDERS, agents, call, desk, on } from "../store.js";
+import { PROVIDERS, agent, agents, call, desk, on } from "../store.js";
 import { connected, roleName } from "./agents.js";
 import { short } from "./folders.js";
 
@@ -108,7 +108,8 @@ const PAGES = {
             li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Currently fixed at ${Math.round(s.handoffTokens / 1000)}K tokens. Change this percentage to switch to model-based limits.` : "Automatic work continues in a new chat at this share of the model’s context. If the size is unknown, we assume 200K tokens.")
           : ""),
     ) +
-      group(toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset", "Work stopped by a usage limit starts again when the limit resets. When off, it waits for you.")) +
+      group(toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset", "Work stopped by a usage limit starts again when the limit resets. Agents you set differently below keep their own setting.") +
+        agents().filter((a) => a.chatty).map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("")) +
       group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.")) +
       group(
         desk.roles.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
@@ -340,6 +341,7 @@ const SET = {
   escStops: () => setting("escStops"),
   autoWake: () => setting("autoWake"),
   resumeAfterReset: () => setting("resumeAfterReset"),
+  resumeFor: (t) => call("resumeRule", { id: t.dataset.v, on: !agent(t.dataset.v).resumes }),
   consults: () => setting("consults"),
   addRole: () => put({ role: true }),
   editRole: (t) => editRole(t.dataset.v),

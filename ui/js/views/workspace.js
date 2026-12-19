@@ -6,11 +6,13 @@ import { copyOf, corners, crowd, dropped, edgeOf, edges, endOf, fit, fresh, guid
 import { at, closeLayers, menu, popover, toast } from "../overlay.js";
 import { agent, agents, remember, ui } from "../store.js";
 import { composer } from "./compose.js";
+import { docketButton, docketPanel } from "./docket.js";
 import { mountTerminal } from "./terminal.js";
 import { toolbarFor, viewOf } from "./toolbar.js";
 
 const KEY = "workspace";
 const GAP = 10;
+const DOCKET = 284;
 const SIDE = 0.16;
 const MAX_SAVED = 5;
 const MOVES = { replace: "Replace", split: "Split", left: "Place Left", right: "Place Right" };
@@ -37,8 +39,10 @@ function save() {
 }
 const calm = () => document.documentElement.dataset.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 function canvasSize() {
-  const c = $(".ws-canvas") || $(".page");
-  return { w: c?.offsetWidth || 1000, h: c?.offsetHeight || 700 };
+  const c = $(".ws-canvas");
+  if (c) return { w: c.offsetWidth || 1000, h: c.offsetHeight || 700 };
+  const { offsetWidth: w = 0, offsetHeight: h = 0 } = $(".page") || {};
+  return { w: w - (ui.docket ? DOCKET : 0) || 1000, h: h || 700 };
 }
 
 const names = (list) => list.map((b) => agent(b.id)?.name).filter(Boolean).join(" and ");
@@ -63,20 +67,22 @@ function tile(box, n) {
 const opener = (a, cls, extra = "") => `<button class="${cls}" data-act="openBeside" data-id="${a.id}" aria-label="Open ${esc(a.name)}">${avatar(a, "avatar--xs", { still: true })}${extra || `<span>${esc(a.name)}</span>`}</button>`;
 const mounted = new Map();
 
+function canvas() {
+  const ids = ui.panels.filter((id) => agent(id)),
+    closed = agents().filter((a) => !ids.includes(a.id));
+  if (!ids.length)
+    return `<div class="empty"><div class="e-icon">${icon("layout-grid")}</div><h3>No open agents</h3><p>Open agents here to see them side by side.</p>${closed.length ? `<div class="reopen-inline">${closed.map((a) => opener(a, "btn btn--pill")).join("")}</div>` : `<button class="btn btn--primary" data-act="newAgent">New Agent…</button>`}</div>`;
+  const l = live();
+  ui.panels = fit(l, ids, canvasSize());
+  const screens = l.scroll ? Math.max(1, l.rows / 2) : 1;
+  const tray = closed.length
+    ? `<div class="closed-tray"><span class="ct-lbl">Closed</span><div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div></div>`
+    : "";
+  return `<div class="side-wrap${closed.length ? " has-closed" : ""}">${tray}<div class="side"><div class="ws-canvas${screens > 1 ? " ws-canvas--more" : ""}" style="--screens:${screens};--minh:${crowd(l.boxes, "y") * 180}px;--minw:${crowd(l.boxes, "x") * 240}px">${[...l.boxes].sort((a, b) => (a.id < b.id ? -1 : 1)).map(tile).join("")}<div class="ws-handles">${handles(l.boxes)}</div></div></div></div>`;
+}
+
 page("workspace", {
-  html() {
-    const ids = ui.panels.filter((id) => agent(id)),
-      closed = agents().filter((a) => !ids.includes(a.id));
-    if (!ids.length)
-      return `<div class="empty"><div class="e-icon">${icon("layout-grid")}</div><h3>No open agents</h3><p>Open agents here to see them side by side.</p>${closed.length ? `<div class="reopen-inline">${closed.map((a) => opener(a, "btn btn--pill")).join("")}</div>` : `<button class="btn btn--primary" data-act="newAgent">New Agent…</button>`}</div>`;
-    const l = live();
-    ui.panels = fit(l, ids, canvasSize());
-    const screens = l.scroll ? Math.max(1, l.rows / 2) : 1;
-    const tray = closed.length
-      ? `<div class="closed-tray"><span class="ct-lbl">Closed</span><div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div></div>`
-      : "";
-    return `<div class="side-wrap${closed.length ? " has-closed" : ""}">${tray}<div class="side"><div class="ws-canvas${screens > 1 ? " ws-canvas--more" : ""}" style="--screens:${screens};--minh:${crowd(l.boxes, "y") * 180}px;--minw:${crowd(l.boxes, "x") * 240}px">${[...l.boxes].sort((a, b) => (a.id < b.id ? -1 : 1)).map(tile).join("")}<div class="ws-handles">${handles(l.boxes)}</div></div></div></div>`;
-  },
+  html: () => `<div class="ws-row"><div class="ws-main" data-key="canvas">${canvas()}</div>${docketPanel()}</div>`,
   update(host) {
     const present = new Set();
     for (const body of $$(".tile-body", host)) {
@@ -206,7 +212,7 @@ document.addEventListener("contextmenu", (e) => {
 });
 toolbarFor("workspace", () => {
   const tabs = [["auto", "<span>Auto</span>", 'data-tip="Fits everyone on screen. Click again to reset."'], ["split", "<span>Split</span>", 'data-tip="Two by two. Scroll for more."'], ...ws.saved.map((l) => [l.id, `<span>${esc(l.name)}</span>`, 'data-ctx="layout" data-tip="Click again to restore. Right-click for more."'])];
-  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button></div>`;
+  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button>${docketButton()}</div>`;
 });
 act({ layout: (t) => setLayout(t.dataset.v), saveLayout, openAgent: (t) => go("agent", t.dataset.id) });
 

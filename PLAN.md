@@ -1,6 +1,6 @@
 # Blackseal • macOS build plan
 
-Historical design notes for the original terminal interface. See [the integration ledger](docs/INTEGRATION.md) for current Electron behavior and outstanding checks.
+Historical design notes for the original terminal interface. For current behavior, see the [README](README.md), [user guide](docs/GUIDE.md) and [frontend map](design/README.md). This plan does not describe the current interface.
 
 A personal workspace for each team member. Four real, independently started terminals share a project. No automatic hiring, polling agents or model calls at startup.
 

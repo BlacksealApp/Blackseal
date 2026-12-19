@@ -27,7 +27,7 @@ Backend, `core/`:
 | Requests from the window | `ops.cjs` |
 | Chats | `chat.cjs` (provider streams) `chats.cjs` (records, handoff) `replay.cjs` `history.cjs` |
 | Starting providers | `launch.cjs` `providers.cjs` `models.cjs` `env.cjs` `terminals.cjs` `jobs.cjs` |
-| Agents and teamwork | `agents.cjs` (names, roles, instructions) `team.cjs` `wakes.cjs` `wake-text.cjs` `recover.cjs` `pick.cjs` `consult.cjs` |
+| Agents and teamwork | `agents.cjs` (names, roles, instructions) `team.cjs` `wakes.cjs` `wake-text.cjs` `recover.cjs` `pick.cjs` `consult.cjs` `docket.cjs` (shared checklist) |
 | Tools agents call | `bridge.cjs` (MCP definitions) `tools.cjs` (handlers) `mcp-private.cjs` |
 | Usage and limits | `usage.cjs` `ledger.cjs` `trends.cjs` `claude-limits.cjs` `statusline.cjs` `openrouter.cjs` |
 | Storage and folders | `store.cjs` `brain.cjs` `workspace.cjs` `worktree.cjs` `files.cjs` `secrets.cjs` |

@@ -14,7 +14,7 @@
   "version": "0.4.0",
   "private": true,
   "main": "core/main.cjs",
-  "description": "A shared Mac workspace for focused model conversations",
+  "description": "A Mac workspace for a team of AI agents",
   "author": "Blackseal",
   "devDependencies": {
     "@electron/packager": "20.3.1",

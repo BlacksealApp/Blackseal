@@ -1,5 +1,7 @@
 # Live preview — implementation plan
 
+Historical implementation notes. For the current interface and workflows, see the [user guide](docs/GUIDE.md) and [frontend map](design/README.md).
+
 Status: approved direction (2026-12-14). Prototype already in the tree: ⌘K → Live preview
 (`watchPreview` in `core/main.cjs`, `showPreviews` in `ui/desk.js`, `.previews` in
 `design/theme.css`). It watches one agent's project while the sheet is open and shows Quick

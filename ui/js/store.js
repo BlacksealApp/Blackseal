@@ -12,7 +12,7 @@ export const PROVIDERS = {
 };
 export const ENGINE = { gemini: "antigravity" };
 
-export const desk = { connected: false, mail: [], agents: [], live: {}, settings: {}, prefs: {}, workspace: {}, tools: {}, models: {} };
+export const desk = { connected: false, mail: [], agents: [], live: {}, settings: {}, prefs: {}, workspace: {}, tools: {}, models: {}, docket: [] };
 const load = (key, fallback) => {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? fallback;
@@ -29,6 +29,7 @@ export const ui = {
   inspector: false,
   view: view.view || {},
   sidebarHidden: !!view.sidebarHidden,
+  docket: view.docket !== false,
   drafts: load("drafts", {}),
   task: { text: "", chips: [], to: null },
   mail: { selected: null, filter: "all", search: "" },
@@ -41,8 +42,8 @@ export const ui = {
   fast: {},
 };
 export function remember() {
-  const { agent, panels, used, view: views, sidebarHidden } = ui;
-  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden }));
+  const { agent, panels, used, view: views, sidebarHidden, docket } = ui;
+  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden, docket }));
 }
 export const rememberDrafts = () => localStorage.setItem("drafts", JSON.stringify(ui.drafts));
 

@@ -293,3 +293,25 @@ test("automatic dispatch checks plan, spending and pause even when joining, whil
     assert.equal(f.state.wakeDays, undefined);
   }
 });
+
+test("one agent can keep or skip continuing after a reset, whatever the team setting is", (t) => {
+  const f = fixture(t, { agents: ["a1", "a2"] });
+  const [a1, a2] = f.state.panes;
+  const limit = { error: "You've hit your usage limit. Resets in 2h", text: "work", at: 1, wake: null };
+  const waiting = () => (f.state.timers || []).map((x) => x.toId);
+  for (const p of [a1, a2]) f.wakes.recover(p, {}, limit);
+  f.wakes.setResumes(false, a1);
+  assert.deepEqual(waiting(), ["a2"]);
+  f.wakes.recover(a1, {}, limit);
+  assert.deepEqual(waiting(), ["a2"]);
+  assert.match(f.notes.at(-1).text, /off for Agent a1/);
+  f.wakes.setResumes(true, a1);
+  assert.equal("resumeAfterReset" in a1, false);
+  f.wakes.setResumes(false);
+  f.wakes.setResumes(true, a1);
+  f.wakes.recover(a1, {}, limit);
+  f.wakes.recover(a2, {}, limit);
+  assert.deepEqual(waiting(), ["a1"]);
+  f.wakes.setResumes(false);
+  assert.deepEqual(waiting(), ["a1"]);
+});

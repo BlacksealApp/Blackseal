@@ -1,5 +1,7 @@
 # Electron integration and Rust roadmap
 
+Historical implementation ledger, including verification records and older plans. For current setup and behavior, use the [user guide](GUIDE.md) and [frontend map](../design/README.md).
+
 ## December 19 frontend verification
 
 The window uses [AppKit NSGlassEffectView](https://developer.apple.com/documentation/appkit/nsglasseffectview) below a [transparent Electron window](https://www.electronjs.org/docs/latest/api/base-window). Keep transparent enabled at creation. Changing backgroundColor alone left stale dialog pixels in the sidebar. Compare a macOS capture of the test window with webContents.capturePage after dismissing Settings and hovering an agent. The second capture only sees the web layer. The toolbar and composer use ordinary CSS blur. Reduce Transparency restores a solid surface.

@@ -31,6 +31,7 @@ function setup(a, id) {
   return `${a.chatty ? `<div class="list">
       ${li("Work on a separate copy", `<button class="switch" role="switch" data-act="separateCopy" data-id="${id}" aria-checked="${!!a.worktree}" aria-label="Work on a separate copy"></button>`, "Needs a Git project")}
       ${li("Can assign to", popup(ruleName(a.assign), "assignMenu", id))}
+      ${li("Continue after usage resets", `<button class="switch" role="switch" data-act="resumeRule" data-id="${id}" aria-checked="${!!a.resumes}" aria-label="Continue after usage resets"></button>`, a.resumes ? "Starts again when the limit resets" : "Waits for you")}
       ${level ? li("Team level", `<span class="value">${level}</span>`) : ""}</div>` : ""}
     <div class="list">${link("pencil", "Name, Icon and Color", "editAgent", id)}</div>
     <button class="btn btn--pill btn--danger insp-delete" data-act="deleteAgent" data-id="${id}">Delete Agent…</button>`;
@@ -77,6 +78,7 @@ act({
       actions: [{ label: "Stop Using It", style: "btn--primary", run: () => call("worktreeOff", { id }) }, { label: "Cancel" }],
     });
   },
+  resumeRule: (t) => call("resumeRule", { id: t.dataset.id, on: !agent(t.dataset.id).resumes }),
   mergeCopy: (t) => {
     const a = agent(t.dataset.id);
     confirm({

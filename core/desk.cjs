@@ -147,6 +147,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
   desk.control = require("./control.cjs")(desk);
   desk.terminals = require("./terminals.cjs")(desk);
   desk.wakes = require("./wakes.cjs")(desk);
+  desk.docket = require("./docket.cjs")(desk);
   desk.chats = require("./chats.cjs")(desk);
   desk.previews = previews(emit);
   desk.tools = require("./tools.cjs")(desk);
@@ -170,6 +171,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       tier: tier(p),
       tierSet: !!p.tier,
       assign: p.assign || null,
+      resumes: desk.wakes.resumes(p),
       enabled: p.enabled,
       ownFolder: p.cwd || null,
       folder: workspace.folder(state, p),
@@ -228,6 +230,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
         })),
       },
       roles: agents.roles(state.brainRoot),
+      docket: state.docket,
       settings: {
         autoWake: state.autoWake !== false,
         resumeAfterReset: desk.wakes.resumes(),

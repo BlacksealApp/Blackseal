@@ -1,14 +1,31 @@
 # Blackseal interface
 
-Historical design notes for the original terminal interface. See [the integration ledger](../docs/INTEGRATION.md) for current Electron behavior and outstanding checks.
+The current frontend is a sidebar workspace with focused agent conversations and a multi-agent Workspace. The [user guide](../docs/GUIDE.md) describes the interface; this page maps it to the source.
 
-The launcher is the startup screen. Each name opens or returns to one live terminal. Keep model and folder details in the name’s tooltip and options. Use ⌘0 for the launcher, ⌘G for the grid and ⌘K for the menu.
+## Structure
 
-- `art.js` draws four original geometric marks. Color and silhouette identify a pane. Keep names visible for keyboard and screen-reader navigation.
-- `theme.css` owns layout, the terminal frame, controls and sheets. Only the Blackseal wordmark uses bundled Grenze Gotisch 400 (`--display`). Titles and interface text use the system sans. Terminal content and code use bundled IBM Plex Mono.
-- `chat.css` styles the optional composer. Keep secondary commands in its overflow menu.
-- `dither.css` handles Usage. Chart data comes from local logs.
-- `ui/desk.js` mounts persistent xterm instances. Preserve their DOM and input handlers when switching views. The terminal owns Escape, control sequences and provider progress.
-- `ui/voice.js` keeps microphone transcripts editable until insertion. No automatic submission.
+| Area | Source |
+| --- | --- |
+| Entry, connection and state | `ui/index.html`, `ui/js/start.js`, `ui/js/store.js` |
+| Rendering, actions and navigation | `ui/js/app.js`, `ui/js/views/navigation.js` |
+| Sidebar and Home | `ui/js/views/sidebar.js`, `ui/js/views/home.js` |
+| Focused conversation and composer | `ui/js/views/agent.js`, `ui/js/views/compose.js` |
+| Conversation rendering and records | `ui/js/convo.js`, `ui/js/transcript.js`, `ui/js/chats.js` |
+| Workspace panels and layouts | `ui/js/views/workspace.js`, `ui/js/layout.js` |
+| Terminal | `ui/js/views/terminal.js` |
+| Deliveries, questions and messages | `ui/js/views/inbox.js`, `ui/js/views/questions.js` |
+| Task handoffs | `ui/js/views/activity.js` |
+| Notes and linked-note map | `ui/js/views/notes.js`, `ui/js/graph.js` |
+| Usage and settings | `ui/js/views/usage.js`, `ui/js/views/settings.js` |
+| Shared styles and tokens | `ui/css/tokens.css`, `ui/css/base.css`, `ui/css/components.css` |
+| Appearance and Mac glass | `ui/js/theme.js`, `ui/js/color.js`, `ui/js/glass.js` |
 
-Review the launcher, focused pane, grid, permission indicators and drawers at 860 × 580 and 1440 × 900. Keep 96 px clear for window controls and honor reduced motion.
+The renderer talks to the background daemon through the preload bridge. Agent processes and chats belong to the daemon, so navigating or quitting the window client does not stop their work.
+
+## Interface conventions
+
+Keep Home focused on assigning work and surfacing results. Keep per-agent model, effort, folder and context controls with the conversation. Use Workspace for concurrent panels, Inbox for deliveries and questions, and Activity for handoffs.
+
+Preserve terminal instances and conversation state when changing views. Use the shared tokens and existing controls, provide labels for icon buttons, and honor reduced motion and transparency preferences. Leave room for Mac window controls.
+
+For current screenshots and how to regenerate them, see [the screenshot workflow](../docs/screenshots/README.md). Older plans and the integration ledger are historical references.

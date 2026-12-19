@@ -325,6 +325,7 @@ module.exports = function operations(desk) {
       jobs.delete(id);
       desk.chats.forget(id);
       desk.terminals.forget(id);
+      desk.docket.forget(id);
       state.panes = state.panes.filter((q) => q !== p);
       state.timers = (state.timers || []).filter((t) => t.toId !== id);
       for (const m of state.mail)
@@ -385,6 +386,16 @@ module.exports = function operations(desk) {
       if (ASSIGN.includes(rule)) p.assign = rule;
       else delete p.assign;
     },
+    resumeRule: ({ id, on }) => desk.wakes.setResumes(on === true, desk.agent(id)),
+    docketAdd: ({ text }) => {
+      desk.docket.add(text);
+    },
+    docketMark: ({ id, to }) => {
+      desk.docket.mark(id, to);
+    },
+    docketEdit: ({ id, text }) => desk.docket.edit(id, text),
+    docketRemove: ({ id }) => desk.docket.remove(id),
+    docketClear: () => desk.docket.clear(),
     used: ({ id }) => {
       const p = agents.find(state, id);
       if (p) p.usedAt = Date.now();

@@ -36,8 +36,9 @@ region(".sidebar", () => {
     <div class="sidebar-scroll">
       <button class="side-search" data-act="palette"${hint("commands")}>${icon("search")}<span>Search</span></button>
       <div class="arc-favs">${places}</div>
+      <button class="row arc-activity${ui.page === "workspace" ? " sel" : ""}" data-go="workspace"${hint("grid")}${ui.page === "workspace" ? ' aria-current="page"' : ""}>${icon("layout-grid")}<span class="name">Workspace</span></button>
       <button class="row arc-activity${ui.page === "activity" ? " sel" : ""}" data-go="activity">${icon("arrow-left-right")}<span class="name">Activity</span>${live ? `<span class="arc-live" aria-label="${count(live, "agent")} working">${live}</span>` : ""}</button>
-      <div class="side-section"><span>Team</span><span class="sec-acts"><button class="ib${ui.page === "workspace" ? " on" : ""}" data-go="workspace" data-tip="Workspace" aria-label="Workspace"${hint("grid")}>${icon("layout-grid")}</button><button class="ib" data-act="newAgent" data-tip="New Agent" aria-label="New Agent"${hint("newAgent")}>${icon("plus")}</button></span></div>
+      <div class="side-section"><span>Team</span><span class="sec-acts"><button class="ib" data-act="newAgent" data-tip="New Agent" aria-label="New Agent"${hint("newAgent")}>${icon("plus")}</button></span></div>
       ${team.map(row).join("") || `<button class="row" data-act="newAgent">${icon("plus")}<span class="name">New Agent…</span></button>`}
     </div>
     <div class="sidebar-foot arc-foot">

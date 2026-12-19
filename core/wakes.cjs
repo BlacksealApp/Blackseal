@@ -24,18 +24,19 @@ module.exports = function wakes(desk) {
 
   const limits = () => ({ concurrent: state.wakeLimits?.concurrent ?? LIMITS.concurrent, plan: state.wakeLimits?.plan ?? LIMITS.plan });
   const letter = (id) => state.mail.find((m) => m.id === id);
-  const resumes = () => state.resumeAfterReset !== false;
+  const resumes = (p) => p?.resumeAfterReset ?? state.resumeAfterReset !== false;
   const forReset = (t) => t.kind === "continue" && classify(t.reason).kind === "quota";
   function dropResumes(agentId) {
-    const hit = (id) => !agentId || id === agentId;
-    state.timers = (state.timers || []).filter((t) => !forReset(t) || !hit(t.toId));
-    for (const m of state.mail) if (m.heldUntil && hit(m.toId)) delete m.heldUntil;
+    state.timers = (state.timers || []).filter((t) => !forReset(t) || t.toId !== agentId);
+    for (const m of state.mail) if (m.heldUntil && m.toId === agentId) delete m.heldUntil;
     save();
     sync();
   }
-  function setResumes(on) {
-    state.resumeAfterReset = on;
-    if (!on) dropResumes();
+  function setResumes(on, p) {
+    if (!p) state.resumeAfterReset = on;
+    else if (on === resumes()) delete p.resumeAfterReset;
+    else p.resumeAfterReset = on;
+    for (const q of p ? [p] : state.panes) if (!resumes(q)) dropResumes(q.id);
   }
   function hold(m, why, until = null) {
     m.held = why;
@@ -71,7 +72,7 @@ module.exports = function wakes(desk) {
     const ceiling = limits().plan;
     const used = desk.usage.planUsed(p);
     if (used >= ceiling)
-      return { why: "Plan has " + Math.max(0, 100 - used) + "% left", until: resumes() ? desk.usage.planResets(p) : null };
+      return { why: "Plan has " + Math.max(0, 100 - used) + "% left", until: resumes(p) ? desk.usage.planResets(p) : null };
     if (desk.usage.overBudget(p)) return { why: "OpenRouter budget reached" };
     return null;
   }
@@ -251,9 +252,9 @@ module.exports = function wakes(desk) {
       return;
     }
     if (next.action !== "retry") return;
-    if (next.kind === "quota" && !resumes()) {
+    if (next.kind === "quota" && !resumes(p)) {
       if (m) m.needsTurn = true;
-      desk.chats.note(p.id, "Usage limit reached. Continuing after a reset is off in Settings. Reply here to continue.");
+      desk.chats.note(p.id, "Usage limit reached. Continuing after a reset is off for " + p.name + ". Reply here to continue.");
       return;
     }
     const work = m?.work || (turn.text || "").slice(0, 4000);

@@ -1,44 +1,61 @@
 # Blackseal
 
-A Mac app where AI coding agents from different providers work as one team. Claude, Codex and Gemini agents run side by side, hand each other tasks, review each other's work and deliver finished files to one inbox. Built in Blackseal.
+A Mac workspace for a team of AI agents. Work with Claude, Codex and Gemini in one app, give them tasks, and follow their conversations, handoffs and finished work.
 
-![Five agents fixing an updater bug together](docs/screenshots/team.png)
+![Blackseal Workspace with three agent conversations open together](docs/screenshots/workspace.png)
 
-*Demo profile replaying a real Blackseal fix. Lyra (Claude) finds the bug and splits the work: Orion (Codex) writes the fix, Halley (Gemini) reviews it, Atlas (Gemini) smoke-tests it and Vesta (Claude) writes the release note.*
+*The current interface with fictional demo conversations. Lyra coordinates a release, Orion implements the changes, and Halley reviews them.*
 
-## What it does
+## Work with your team
 
-- **One team, any provider.** Runs Claude Code, Codex, Antigravity (Gemini), OpenRouter and local model servers in one workspace, up to 24 agents.
-- **Agents work together.** They message, delegate and consult each other by name or role (`to: "reviewer"`). Results come back and wake the sender.
-- **Work continues in the background.** Idle agents wake when a task arrives and finish it without you watching, subject to usage, spending and daily limits.
-- **Shared memory and output.** A local Markdown Brain holds notes and briefs. Finished files arrive in the Mailroom.
+Start on **Home**: describe a task and choose an agent, or let Blackseal assign it. Open an agent from the sidebar for a focused conversation, or bring several into **Workspace** to follow them together.
 
-| | |
-|---|---|
-| ![Lead agent delegating, collecting the review and delivering](docs/screenshots/delegation.png) | ![Team Inbox showing the hand-offs](docs/screenshots/inbox.png) |
+- **Conversations with context.** Streaming replies, expandable tool calls, attachments, conversation history, model and effort controls, and an interactive terminal when you need it.
+- **Agents that collaborate.** Teammates message, delegate and request second opinions by name or role. **Activity** shows task handoffs and results; the shared **Docket** in Workspace tracks what needs doing.
+- **One Inbox for finished work.** Read deliveries, open files, answer questions and browse messages between agents in the Team tab.
+- **Shared notes.** **Notes** opens a local Markdown Brain for briefs, roles and project knowledge, with linked notes and a vault map.
+- **Background work you can manage.** A daemon keeps agents running when you close or quit the window client. Team settings control automatic work, usage reserves and delegation. **Usage** shows recorded tokens and available provider limits.
 
-## Design choices
+| Focused conversation | Finished work |
+| --- | --- |
+| ![Agent conversation with model controls and a message composer](docs/screenshots/chat.png) | ![Inbox with a completed release summary](docs/screenshots/inbox.png) |
 
-- **Orchestrator, not another harness.** Wraps the native CLIs, so upstream model and tool improvements carry through.
-- **Permanent agent IDs.** Mail, chats and plans point to IDs, so renaming or removing an agent never misroutes work.
-- **Bounded autonomy.** Token budgets and spend logging on every wake. Optional git worktree per agent, merged one at a time after checks.
-- **Local-first.** No account, analytics or hosted relay. API keys are encrypted with Keychain. Mac control needs a revocable 10-minute grant.
-- **Safe self-updates.** Builds and tests in a temporary folder, verifies the signature, and swaps the app only once it knows Blackseal has quit.
+## Providers and tools
 
-## How it was built
+Use Claude Code, Codex CLI or Antigravity for Gemini. OpenRouter and local model servers run through a supported Claude Code or Codex harness. You can also add command and shell agents. Provider access, authentication and billing remain with your chosen services.
 
-I designed the architecture, wrote the requirements, reviewed the designs and tested each release. AI agents working inside Blackseal wrote most of the code. About 19k lines of Electron, Node and Swift, with 14 unit test suites and an Electron smoke test.
+Connect MCP servers in **Settings → Tools and Servers**, choose which agents can use them, and give agents a shared project folder or their own working folders. Optional git worktrees let agents work in separate copies.
 
-## Run it
+## Run from source
 
-Needs macOS on Apple Silicon, Node.js, Xcode command line tools and at least one signed-in CLI (Claude Code, Codex or Antigravity).
+You need macOS, Node.js and npm, Xcode command line tools, and a supported provider CLI installed and signed in. The build compiles native Mac helpers; it is not a cross-platform app.
 
 ```sh
+git clone https://github.com/oMustang/Blackseal.git
+cd Blackseal
 npm ci
-npm test
 npm start
 ```
 
-Setup, Mac control, privacy, building and updating: [docs/GUIDE.md](docs/GUIDE.md).
+On first launch, open **Settings → Connections**, then add an agent with **+** beside Team. Choose its provider, model and working folder. Describe a task on Home or open the agent to chat.
 
-Private repository, read access by invitation. All rights reserved ([LICENSE](LICENSE)).
+For setup, shortcuts, privacy, packaging and updates, read the [guide](docs/GUIDE.md). For contributions and validation, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Local workspace, connected models
+
+Settings, chat records and the Brain live on your Mac. Blackseal has no account or hosted relay. Your provider and connected tools can send prompts, files and tool output to external services under their own settings. Local-first does not mean offline.
+
+Mac Control uses macOS Accessibility and requires an explicit, temporary grant. Review the [privacy and Mac Control details](docs/GUIDE.md#mac-control) before enabling it.
+
+## Inside the app
+
+Electron renders the interface; a separate Node daemon owns agents, chats and background work. Native helpers provide Mac integration. The app is built with Node.js, Swift, Objective-C++, xterm.js and Lucide.
+
+- [User guide](docs/GUIDE.md)
+- [Interface and frontend map](design/README.md)
+- [Repository instructions and code map](AGENTS.md)
+- [Screenshot workflow](docs/screenshots/README.md)
+
+Designed and maintained by Dashiell Spencer, with AI agents working inside Blackseal contributing much of the implementation.
+
+All rights reserved. Repository access does not grant permission to use or redistribute the code; see [LICENSE](LICENSE).

@@ -117,6 +117,7 @@ module.exports = function tools(desk) {
       });
     if (name === "team") return teamTool(caller, args);
     if (name === "conversations") return conversations(caller, args);
+    if (name === "docket") return desk.docket.tool(caller.id, args);
     if (name === "desktop") return desk.control.use(caller.id, jobs.get(caller.id), args);
     throw Error("Unknown tool");
   }
