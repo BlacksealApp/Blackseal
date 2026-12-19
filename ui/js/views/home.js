@@ -27,7 +27,7 @@ function teamLine() {
 }
 const chooser = () => {
   const to = agent(ui.task.to);
-  return `<button type="button" class="chip" data-act="assignee" aria-haspopup="menu">${to ? avatar(to, "avatar--xs", { still: true }) : icon("sparkle")}<span>${to ? esc(to.name) : "Pick for Me"}</span></button>`;
+  return `<button type="button" class="chip" data-act="assignee" aria-haspopup="menu"${to ? "" : ' aria-label="Pick for Me" data-tip="Pick for Me"'}>${to ? avatar(to, "avatar--xs", { still: true }) + "<span>" + esc(to.name) + "</span>" : icon("star")}</button>`;
 };
 const taskBox = () => {
   const ready = ui.task.text.trim() || ui.task.chips.length;

@@ -1,4 +1,5 @@
 node_modules/
+/ui/js/icons.js
 dist/
 build/
 .DS_Store

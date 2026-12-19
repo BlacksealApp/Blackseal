@@ -23,6 +23,7 @@
   },
   "scripts": {
     "prepare": "node scripts/prepare.cjs",
+    "prestart": "node scripts/icons.mjs",
     "start": "electron .",
     "package": "node scripts/package.mjs",
     "update": "node scripts/update.cjs",

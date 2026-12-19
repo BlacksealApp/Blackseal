@@ -254,6 +254,11 @@ const local = {
 };
 async function perform(event, op, args) {
   if (event.sender !== win?.webContents) throw Error("Unknown window.");
+  if (!client) {
+    if (op !== "hello") throw Error("Connect to Blackseal first.");
+    client = createClient({ data, token: daemonToken(), base, onEvent: heard, onAsk: answerDaemon, unseal: unsealAll });
+    client.connect().catch(restartStuckDaemon).catch((error) => emit("connection", { connected: false, error: error.message }));
+  }
   const x = args && typeof args === "object" ? args : {};
   if (Object.hasOwn(local, op)) return local[op](x);
   if (PRIVATE_OPS.has(op)) throw Error("Unknown operation: " + op);
@@ -312,6 +317,7 @@ function create() {
 }
 
 async function stopEverything() {
+  if (!client) return app.quit();
   const status = await client.call("status").catch(() => null);
   if (status?.running.length) {
     const choice = await ask({
@@ -381,19 +387,17 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 else
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(menu());
-    client = createClient({ data, token: daemonToken(), base, onEvent: heard, onAsk: answerDaemon, unseal: unsealAll });
     ipcMain.handle("action", perform);
-    ipcMain.on("write", (e, id, text) => e.sender === win?.webContents && client.notify("write", { id, text }));
-    ipcMain.on("resize", (e, id, cols, rows) => e.sender === win?.webContents && client.notify("resize", { id, cols, rows }));
+    ipcMain.on("write", (e, id, text) => e.sender === win?.webContents && client?.notify("write", { id, text }));
+    ipcMain.on("resize", (e, id, cols, rows) => e.sender === win?.webContents && client?.notify("resize", { id, cols, rows }));
     globalShortcut.register(EMERGENCY, () => {
       mac.stop();
-      client.call("revoke").catch(() => {});
+      client?.call("revoke").catch(() => {});
     });
     create();
     app.on("activate", show);
     app.on("second-instance", show);
     updater.sweep();
-    await client.connect().catch(restartStuckDaemon);
   });
 app.on("window-all-closed", () => {});
 app.on("before-quit", () => {

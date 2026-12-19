@@ -135,12 +135,21 @@ const RECEIVE = {
     if (connected) emit("ready");
   },
 };
-export async function connect() {
-  api.listen((event, value) => {
-    if (RECEIVE[event]) RECEIVE[event](value);
-    else emit(event, value);
-  });
-  const { state, ...about } = await call("hello");
-  Object.assign(desk, about);
-  RECEIVE.connection({ connected: true, state });
+let listening = false, pending;
+export function connect() {
+  if (pending) return pending;
+  if (desk.connected) return Promise.resolve();
+  if (!listening) {
+    listening = true;
+    api.listen((event, value) => {
+      if (pending && event === "connection" && value.connected) return;
+      if (RECEIVE[event]) RECEIVE[event](value);
+      else emit(event, value);
+    });
+  }
+  pending = call("hello").then(({ state, ...about }) => {
+    Object.assign(desk, about);
+    RECEIVE.connection({ connected: true, state });
+  }).finally(() => { pending = null; });
+  return pending;
 }

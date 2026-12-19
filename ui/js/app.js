@@ -1,6 +1,6 @@
 import { $, $$, paint } from "./dom.js";
 import { attempt, closeLayers } from "./overlay.js";
-import { agent, call, on, remember, ui } from "./store.js";
+import { agent, call, desk, on, remember, ui } from "./store.js";
 
 const actions = new Map();
 export function act(handlers) {
@@ -135,4 +135,4 @@ addEventListener("resize", () => {
   cancelAnimationFrame(resized);
   resized = requestAnimationFrame(() => $$(".seg").forEach(placeThumb));
 });
-on("change", () => draw());
+on("change", () => { if (desk.connected) draw(); });

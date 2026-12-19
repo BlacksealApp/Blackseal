@@ -199,3 +199,16 @@ body.electron .lights { visibility: hidden; }
 .page::-webkit-scrollbar-track, .scroll::-webkit-scrollbar-track { background: transparent; }
 
 .toolbar::before { opacity: 1; height: calc(var(--toolbar-h) + 22px); inset: 0 0 auto 0; background: linear-gradient(var(--bg) 0%, var(--bg) 64%, color-mix(in srgb, var(--bg) 0%, transparent) 100%); }
+
+#connection {
+  position: fixed;
+  z-index: 10000;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 18px;
+  border-radius: 14px;
+  -webkit-app-region: no-drag;
+}
+#connection button { margin-left: 12px; }
+#connection[hidden], #connection button[hidden] { display: none; }

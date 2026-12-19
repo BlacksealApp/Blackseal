@@ -12,7 +12,7 @@ import { short } from "./folders.js";
 const SECTIONS = [
   ["general", "General", "settings", "gray"],
   ["appearance", "Appearance", "sun-moon", "blue"],
-  ["accounts", "Accounts", "key-round", "indigo"],
+  ["accounts", "Connections", "key-round", "indigo"],
   ["team", "Team", "users-round", "green"],
   ["control", "Mac Control", "mouse-pointer-2", "orange"],
   ["tools", "Tools and Servers", "plug", "cyan"],

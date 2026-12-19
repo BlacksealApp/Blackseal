@@ -8,78 +8,39 @@
     />
     <title>Blackseal</title>
     <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css" />
-    <link rel="stylesheet" href="../design/theme.css" />
-    <script defer src="../node_modules/lucide/dist/umd/lucide.min.js"></script>
+    <script src="js/theme.js"></script>
+    <link rel="stylesheet" href="css/tokens.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/components.css" />
+    <link rel="stylesheet" href="css/pages.css" />
+    <link rel="stylesheet" href="css/chat.css" />
+    <link rel="stylesheet" href="css/glass.css" />
+    <link rel="stylesheet" href="css/sidebar.css" />
+    <link rel="stylesheet" href="css/agents.css" />
+    <link rel="stylesheet" href="css/screens.css" />
+    <link rel="stylesheet" href="css/settings.css" />
+    <link rel="stylesheet" href="css/sheets.css" />
+    <link rel="stylesheet" href="css/workspace.css" />
+    <link rel="stylesheet" href="css/color.css" />
     <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
-    <script
-      defer
-      src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"
-    ></script>
-    <script defer src="../design/art.js"></script>
-    <script defer src="glyph.js"></script>
-    <script defer src="brain.js"></script>
-    <link rel="stylesheet" href="../design/chat.css" />
-    <script defer src="chat.js"></script>
-    <link rel="stylesheet" href="../design/dither.css" />
-    <script defer src="dither.js"></script>
-    <script defer src="usage-dither.js"></script>
-    <script defer src="voice.js"></script>
-    <script defer src="desk.js"></script>
+    <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+    <script type="module" src="js/start.js"></script>
   </head>
-  <body class="launching">
-    <header>
-      <button class="wordmark" data-act="home" title="Switch agent · ⌘0">
-        Blackseal
-      </button>
-      <div class="space"></div>
-      <button id="activeControl" data-act="revoke" hidden></button>
-      <button id="attention" hidden></button>
-      <button id="inbox" data-act="mail" title="Inbox · ⌘I" aria-label="Inbox">
-        <i data-lucide="inbox"></i>
-      </button>
-      <button
-        id="view"
-        data-act="grid"
-        title="All panes · ⌘G"
-        aria-label="All panes"
-      >
-        <i data-lucide="grid-2x2"></i>
-      </button>
-      <button
-        id="actions"
-        data-act="commands"
-        title="Menu · ⌘K"
-        aria-label="Menu"
-      >
-        <i data-lucide="ellipsis"></i>
-      </button>
-    </header>
-    <main>
-      <div id="start">
-        <div id="directory">
-          <h1 class="brand-name">Blackseal</h1>
-          <div id="agents"></div>
-          <button id="folder" data-act="projects" title="Choose working folder">
-            <i data-lucide="folder-closed"></i><span></span
-            ><i data-lucide="chevron-down"></i>
-          </button>
-        </div>
+  <body>
+    <div class="window" inert>
+      <button class="ib side-toggle" data-act="toggleSidebar" data-tip="Show or Hide Sidebar" aria-label="Show or Hide Sidebar"></button>
+      <nav class="sidebar glass" aria-label="Sidebar"></nav>
+      <div class="content">
+        <header class="toolbar"></header>
+        <main class="page"></main>
       </div>
-      <div id="grid" hidden>
-        <div id="splitX"></div>
-        <div id="splitY"></div>
-      </div>
-      <button id="addPanel" data-act="addAgent" title="Add agent" aria-label="Add agent" hidden>
-        <i data-lucide="plus"></i>
-      </button>
-    </main>
-    <div id="backdrop" data-act="close" hidden></div>
-    <aside
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sheetTitle"
-      hidden
-    ></aside>
-    <div id="toast" role="status" hidden></div>
+      <aside class="inspector glass" aria-label="Agent Info"></aside>
+    </div>
+    <div id="layer" class="layer"></div>
+    <div class="banners" aria-live="polite"></div>
+    <div id="connection" role="status" class="glass">
+      <span>Connecting to Blackseal…</span>
+      <button class="btn" hidden>Retry</button>
+    </div>
   </body>
 </html>

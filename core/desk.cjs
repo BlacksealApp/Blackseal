@@ -212,7 +212,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
         projects: state.projects.filter(workspace.isFolder),
         locations: locations(),
         home: env.home,
-        fresh: !state.panes.length,
+        fresh: store.fresh && !state.panes.length,
       },
       models: models(),
       tools: {
