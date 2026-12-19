@@ -110,12 +110,12 @@ const PAGES = {
     ) +
       group(
         toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
-          toggle("Same Level", s.delegateSame, "delegateSame", "Agents may assign tasks to others on a matching model.") +
-          toggle("Larger Models", s.delegateUp, "delegateUp", "Agents set to Any Agent may assign tasks upward."),
+          toggle("Same Level", s.delegateSame, "delegateSame", "By default, agents can assign tasks to peers when enabled.") +
+          toggle("Higher Levels", s.delegateUp, "delegateUp", "Allow upward assignments for agents using Team Setting."),
         "Who Can Assign Work",
       ) +
       group(
-        ["Fits the task", "Is free now", "Uses the smallest model that can do it", "Already works in this folder"].map((t, i) => li(t, `<span class="value">${i + 1}</span>`)).join(""),
+        ["Fits the task", "Is free now", "Uses the lowest level that can do it", "Already works in this folder"].map((t, i) => li(t, `<span class="value">${i + 1}</span>`)).join(""),
         "How Pick for Me Chooses",
       ) +
       group(

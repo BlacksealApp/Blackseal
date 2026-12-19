@@ -10,15 +10,15 @@ import { effortName, startNew } from "./compose.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
 
 export const RULES = [
-  ["any", "Any Agent", "Anyone on the team, as far as Team settings allow"],
-  ["same", "Same Level", "Agents on a matching model, plus smaller ones"],
-  ["below", "Agents Below", "Only agents on a smaller model"],
+  ["any", "Any Agent", "All levels, including higher ones"],
+  ["same", "Same or Lower", "Peers and agents below this level"],
+  ["below", "Agents Below", "Only lower levels"],
   ["solo", "Works Solo", "Doesn’t assign tasks to other agents"],
 ];
 export const LEVELS = [
-  [3, "Large", "Plans and hard work"],
-  [2, "Medium", "Everyday work"],
-  [1, "Small", "Quick, cheap work"],
+  [3, "Top", "Plans and hard work"],
+  [2, "Middle", "Everyday work"],
+  [1, "Bottom", "Quick tasks"],
 ];
 const PRESETS = [
   ["ollama", "Ollama", "http://127.0.0.1:11434"],
@@ -78,7 +78,7 @@ const form = (d, fresh) => `<div class="na-top"><div class="na-avatar">${avatar(
   <details class="li-more"${fresh ? "" : " open"}><summary class="li link"><span class="label"><b>More Options</b></span>${icon("chevron-right", "chev")}</summary><div class="li-more-body">
     ${badgeRows(d)}
     ${isChat(d.kind) && d.kind !== "gemini" ? li("Effort", popup("effort", effortName(d.effort))) : ""}
-    ${isChat(d.kind) ? li("Size", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the Model"), "Decides who can assign work to whom") + li("Can assign to", popup("assign", ruleName(d.assign))) : ""}
+    ${isChat(d.kind) ? li("Team level", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the Model"), "Used by Pick for Me and delegation rules") + li("Can assign to", popup("assign", ruleName(d.assign)), "Choose which teammates can receive tasks from this agent") : ""}
     ${fresh && isChat(d.kind) ? li("Work on a separate copy", `<button type="button" class="switch" role="switch" data-field="copy" aria-checked="${!!d.copy}" aria-label="Work on a separate copy"></button>`, "Needs a Git project. You review and merge the changes.") : ""}
   </div></details>`;
 

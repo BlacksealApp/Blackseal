@@ -184,7 +184,6 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 
 .tile-compose { display: block; flex: none; border-radius: 17px; }
 .tc-row { display: flex; align-items: center; gap: 6px; }
-.tc-row input { min-width: 0; }
 .tile-compose .send { flex: none; }
 .tile-compose .chips { padding: 5px 4px 7px 0; gap: 6px; margin-left: -6px; }
 .tile-compose .att { max-width: 100%; }

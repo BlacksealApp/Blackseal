@@ -8,7 +8,7 @@ assert.equal(fs.realpathSync(data), data);
 assert.equal(fs.statSync(home).mode & 0o077, 0);
 delete process.env.CODEX_HOME;
 delete process.env.CLAUDE_CONFIG_DIR;
-require("./fakes.cjs").install(home, "agy", "#!/bin/sh\nexit 1\n");
+require("./fakes.cjs").modelFixtures(home);
 Object.assign(process.env, { HOME: home, SHELL: "/bin/sh", TMPDIR: home, BLACKSEAL_DATA: data });
 app.setPath("sessionData", data);
 const workflow = process.argv.includes("--workflows");
@@ -21,7 +21,7 @@ if (workflow) {
     assert.ok(options.properties.includes("openDirectory"));
     return { canceled: false, filePaths: [dir] };
   };
-  require("electron").Notification.isSupported = () => false;
+
 }
 const existing = process.argv.includes("--existing-empty");
 if (existing) {
@@ -30,7 +30,8 @@ if (existing) {
     { id: "archived", kind: "delivery", title: "Saved report", body: "Test", at: Date.now(), archived: Date.now(), read: true, files: [] },
   ]));
 }
-const { safeStorage } = require("electron");
+const { safeStorage, Notification, globalShortcut } = require("electron");
+Notification.isSupported = globalShortcut.register = () => false;
 const vault = new Map();
 let unlocked = false;
 safeStorage.isEncryptionAvailable = () => unlocked;
@@ -79,7 +80,15 @@ async function exercise() {
   assert.equal(await js('document.querySelectorAll(".row--agent").length'), 0);
   await until('document.querySelector("#connection").hidden && document.querySelector(".sw-body").offsetHeight > 0');
   console.log("Fresh setup passed");
-  if (process.env.BS_CAPTURE) fs.writeFileSync(process.env.BS_CAPTURE, (await wc.capturePage()).resize({width:800}).toPNG());
+  async function shot(name) {
+    if (!process.env.BS_CAPTURE) return;
+    await delay(450);
+    const file = process.env.BS_CAPTURE;
+    fs.writeFileSync(name === "settings" ? file : file + "." + name + ".png", (await wc.capturePage()).resize({width:960}).toPNG());
+  }
+  await shot("settings");
+  assert.ok(await js('document.querySelector(".sw-close svg path") && document.querySelector(".sw-close").getBoundingClientRect().right > document.querySelector(".sw-head").getBoundingClientRect().right - 32'));
+  assert.equal(await js('document.querySelector(".side-toggle").getBoundingClientRect().top + 14'), 25);
   await js('document.querySelectorAll(".sw-nav button").forEach(button => button.click())');
   assert.equal(await js('document.querySelector(".sw-head h1").innerText'), "Software Update");
   await js('document.querySelector(".sw-close").click()');
@@ -99,8 +108,18 @@ async function exercise() {
     return;
   }
   await click(".sidebar [data-act=newAgent]");
+  await shot("form");
+  assert.ok(await js('document.querySelector(".na .list + .list").offsetTop > document.querySelector(".na .list").offsetTop + document.querySelector(".na .list").offsetHeight'));
+  const select = label => js('[...document.querySelectorAll(".menu:not(.out) .t")].find(t => t.textContent === ' + JSON.stringify(label) + ').click()');
+  for (const [provider, labels] of [["Codex", ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra"]], ["Gemini", ["Neon Low", "Neon High"]]]) {
+    await click(".na [data-field=kind]");
+    await select(provider);
+    await click(".na [data-field=model]");
+    assert.deepEqual(await js('[...document.querySelectorAll(".menu:not(.out) .t")].map(t => t.textContent)'), ["Default", ...labels, "Custom Model ID…"]);
+    await select(labels.at(-1));
+  }
   await click(".na [data-field=kind]");
-  await js('[...document.querySelectorAll(".menu .t")].find(t => t.textContent === "Shell").click()');
+  await select("Shell");
   await type(".na [data-text=name]", "Vega");
   await click(".sheet--na [data-save]");
   await until('document.querySelector(".row--agent")?.innerText.includes("Vega")');
@@ -117,6 +136,13 @@ async function exercise() {
   await until('document.querySelector("[data-act=assignee] svg path")');
   assert.equal(await js('document.querySelector("[data-act=assignee]").textContent'), "");
   assert.equal(await js('document.querySelector("[data-act=assignee]").ariaLabel'), "Pick for Me");
+  await until('matchMedia("(prefers-reduced-transparency: reduce)").matches || document.querySelector(".task-box.lens-ready")');
+  await shot("star");
+  assert.ok(await js('(() => { const b = document.querySelector("[data-act=assignee]"), r = b.getBoundingClientRect(), i = b.querySelector("svg").getBoundingClientRect(); return Math.abs(i.x + i.width/2 - r.x - r.width/2) < 1 && r.width === r.height })()'));
+  await js('document.documentElement.dataset.transparency="reduce"');
+  await until('!document.querySelector("filter[id^=bs-lens]")');
+  await js('delete document.documentElement.dataset.transparency');
+  await until('matchMedia("(prefers-reduced-transparency: reduce)").matches || document.querySelector(".task-box.lens-ready")');
   await click(".side-search");
   await type(".spotlight input", "vega ii");
   await js('document.querySelector(".spotlight input").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter"}))');
@@ -168,6 +194,7 @@ async function exercise() {
   await type(".spotlight:not(.out) input", "connections");
   await click(".spotlight:not(.out) .mi");
   await until('document.querySelector(".sw-head h1")?.innerText === "Connections"');
+  assert.equal(await js('document.querySelectorAll(".spotlight").length'), 0);
   console.log("Reload, delete and Command-K passed");
   assert.deepEqual(errors, []);
 }

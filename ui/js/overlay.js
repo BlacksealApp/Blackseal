@@ -1,3 +1,4 @@
+import { lenses } from "./lens.js";
 import { $, $$, element, esc, icon } from "./dom.js";
 import { readable } from "./format.js";
 
@@ -152,18 +153,20 @@ export function sheet(html, { cls = "", label = "", onClose, recording, role = "
   const title = label || $("h2", el)?.textContent;
   if (title) el.setAttribute("aria-label", title);
   document.body.append(scrim, el);
+  if (clear) lenses();
   const entry = { el, close, recording };
   sheets.push(entry);
   function close() {
     if (!sheets.includes(entry)) return;
     sheets = sheets.filter((s) => s !== entry);
     closeLayers();
-    scrim.classList.add("out");
-    el.classList.add("out");
-    setTimeout(() => {
-      scrim.remove();
-      el.remove();
-    }, GONE_MS);
+    const remove = () => { scrim.remove(); el.remove(); };
+    if (clear) { remove(); lenses(); }
+    else {
+      scrim.classList.add("out");
+      el.classList.add("out");
+      setTimeout(remove, GONE_MS);
+    }
     onClose?.();
     if (before?.isConnected) before.focus({ preventScroll: true });
   }
@@ -173,7 +176,7 @@ export function sheet(html, { cls = "", label = "", onClose, recording, role = "
   });
   el.close = close;
   requestAnimationFrame(() => {
-    if (el.contains(document.activeElement)) return;
+    if (!el.isConnected || el.contains(document.activeElement)) return;
     ($("[autofocus], input, textarea", el) || $(".btn--primary", el) || $("button", el))?.focus({ preventScroll: true });
   });
   return el;

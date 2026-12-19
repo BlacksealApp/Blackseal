@@ -25,6 +25,14 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await click('.row--agent[data-agent="' + id + '"]');
   await js('window.events = []; window.off = desk.listen((kind, value) => events.push({kind, value})); void 0');
   await until('document.querySelector(".convo")?.convo?.t');
+  await click(".toolbar [data-go=workspace]");
+  await until('document.querySelector(".tc-row textarea")');
+  await type(".tc-row textarea", "A draft\nwith two lines");
+  await until('document.querySelector(".tc-row textarea").offsetHeight > 32');
+  assert.ok(await js('(() => { const t = document.querySelector(".tc-row textarea"), s = getComputedStyle(t); return s.resize === "none" && s.borderTopWidth === "0px" && t.parentElement.scrollWidth <= t.parentElement.clientWidth })()'));
+  await capture("Workspace message draft");
+  await click(".tile [data-act=openAgent]");
+  await until('document.querySelector(".composer textarea")?.value.includes("two lines")');
   await send("hold-first");
   await includes(".convo", "Received");
   await capture("Streaming a reply before switching conversations");

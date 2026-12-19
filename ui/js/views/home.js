@@ -31,7 +31,7 @@ const chooser = () => {
 };
 const taskBox = () => {
   const ready = ui.task.text.trim() || ui.task.chips.length;
-  return `${dictation(TASK)}<form class="task-box glass" data-form="startTask">${chips(TASK)}
+  return `${dictation(TASK)}<form class="task-box glass glass--lens" data-form="startTask">${chips(TASK)}
     <textarea rows="1" data-grow="260" data-input="taskText" placeholder="Describe a task for the team" aria-label="New task">${esc(ui.task.text)}</textarea>
     <div class="task-row"><button type="button" class="ib" data-act="attachFiles" data-tip="Attach Files" aria-label="Attach Files">${icon("paperclip")}</button>${chooser()}<span class="flex"></span>${micButton(TASK)}<button type="submit" class="send" aria-label="Start Task"${ready ? "" : " disabled"}>${icon("arrow-up")}</button></div>
   </form>`;

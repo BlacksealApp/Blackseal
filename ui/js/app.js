@@ -1,3 +1,4 @@
+import { lenses } from "./lens.js";
 import { $, $$, paint } from "./dom.js";
 import { attempt, closeLayers } from "./overlay.js";
 import { agent, call, desk, on, remember, ui } from "./store.js";
@@ -65,6 +66,7 @@ function flush() {
   frame = 0;
   for (const { selector, html } of regions) paint($(selector), html());
   paintPage();
+  lenses();
   settle();
   const tasks = after;
   after = [];
