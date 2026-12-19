@@ -27,6 +27,7 @@
     "start": "electron .",
     "package": "node scripts/package.mjs",
     "update": "node scripts/update.cjs",
+    "pretest": "node scripts/icons.mjs",
     "test": "node --test test/*.test.cjs"
   }
 }

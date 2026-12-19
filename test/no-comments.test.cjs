@@ -1,6 +1,7 @@
 const test = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs"),
+  os = require("node:os"),
   path = require("node:path"),
   { execFileSync } = require("node:child_process");
 
@@ -198,13 +199,22 @@ const SCANNERS = {
 };
 const commentLines = (file, source) => SCANNERS[path.extname(file)](source);
 
-function sourceFiles() {
-  const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 }).split("\0").filter(Boolean);
-  const names = new Set([...git("ls-files", "-z"), ...git("ls-files", "--others", "--exclude-standard", "-z")]);
+function sourceFiles(root = ROOT) {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 }).split("\0").filter(Boolean);
+  function walk(dir = "") {
+    return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((entry) => {
+      const name = path.posix.join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === ".git" || SKIPPED_FOLDERS.has(entry.name) ? [] : walk(name);
+      return entry.isFile() ? [name] : [];
+    });
+  }
+  const names = new Set(fs.existsSync(path.join(root, ".git"))
+    ? [...git("ls-files", "-z"), ...git("ls-files", "--others", "--exclude-standard", "-z")]
+    : walk());
   return [...names]
     .filter((f) => EXTENSIONS.has(path.extname(f)) && !f.endsWith(".min.js"))
     .filter((f) => !f.split("/").some((part) => SKIPPED_FOLDERS.has(part)))
-    .filter((f) => fs.existsSync(path.join(ROOT, f)))
+    .filter((f) => fs.existsSync(path.join(root, f)))
     .sort();
 }
 function offenders(filter) {
@@ -254,6 +264,19 @@ test("the source list covers the code and skips vendored and built files", () =>
   assert.ok(files.includes("core/daemon.cjs"));
   assert.ok(files.includes("test/no-comments.test.cjs"));
   assert.ok(files.every((f) => !f.startsWith("node_modules/") && !f.startsWith("build/") && !f.endsWith(".min.js")));
+});
+
+test("the source list scans update archives without Git metadata", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bs-source-list-"));
+  try {
+    for (const file of ["core/main.cjs", "ui/app.js", "node_modules/vendor.js", "build/app.js", "ui/vendor.min.js", "README.md"]) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), "");
+    }
+    assert.deepEqual(sourceFiles(root), ["core/main.cjs", "ui/app.js"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 for (const name of ["other", "ui", "design"])
