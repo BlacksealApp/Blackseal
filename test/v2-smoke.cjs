@@ -4,9 +4,20 @@ const { setTimeout: delay } = require("node:timers/promises");
 const home = fs.mkdtempSync("/private/tmp/bs-v2-");
 const data = path.join(home, "data");
 fs.mkdirSync(data);
+assert.equal(fs.realpathSync(data), data);
+assert.equal(fs.statSync(home).mode & 0o077, 0);
+delete process.env.CODEX_HOME;
+delete process.env.CLAUDE_CONFIG_DIR;
 require("./fakes.cjs").install(home, "agy", "#!/bin/sh\nexit 1\n");
-Object.assign(process.env, { HOME: home, TMPDIR: home, BLACKSEAL_DATA: data });
+Object.assign(process.env, { HOME: home, SHELL: "/bin/sh", TMPDIR: home, BLACKSEAL_DATA: data });
 app.setPath("sessionData", data);
+const existing = process.argv.includes("--existing-empty");
+if (existing) {
+  fs.writeFileSync(path.join(data, "workspace.json"), JSON.stringify({ panes: [], prefs: { notify: false } }));
+  fs.writeFileSync(path.join(data, "mail.json"), JSON.stringify([
+    { id: "archived", kind: "delivery", title: "Saved report", body: "Test", at: Date.now(), archived: Date.now(), read: true, files: [] },
+  ]));
+}
 const { safeStorage } = require("electron");
 const vault = new Map();
 let unlocked = false;
@@ -18,6 +29,9 @@ safeStorage.encryptString = (value) => {
 };
 safeStorage.decryptString = (handle) => vault.get(handle.toString("hex"));
 require("../core/main.cjs");
+assert.equal(app.getPath("userData"), data);
+assert.equal(app.getPath("sessionData"), data);
+const daemon = () => JSON.parse(fs.readFileSync(path.join(data, "daemon.json"))).pid;
 const errors = [];
 app.on("web-contents-created", (_, wc) => {
   wc.on("console-message", (m) => {
@@ -39,28 +53,105 @@ async function exercise() {
   await until('document.querySelector("#connection")?.innerText.includes("Keychain")');
   unlocked = true;
   await js('document.querySelector("#connection button").click()');
+  if (existing) {
+    await until('document.querySelector("#connection").hidden && document.querySelector(".side-search")');
+    assert.equal(await js('!!document.querySelector(".settings-window")'), false);
+    assert.equal(await js('document.querySelectorAll(".row--agent").length'), 0);
+    wc.send("event", "navigate", { mail: "archived" });
+    await until('document.querySelector(".inb-reader h2")?.textContent === "Saved report"');
+    console.log("Existing empty profile and archived delivery navigation passed");
+    assert.deepEqual(errors, []);
+    return;
+  }
   await until('document.querySelector(".sw-head h1")?.innerText === "Connections"');
   assert.equal(await js('document.querySelectorAll(".row--agent").length'), 0);
   await until('document.querySelector("#connection").hidden && document.querySelector(".sw-body").offsetHeight > 0');
-  wc.invalidate();
-  await delay(650);
-  console.log("Fresh setup", await js('document.body.innerText.slice(0,190)'));
+  console.log("Fresh setup passed");
   if (process.env.BS_CAPTURE) fs.writeFileSync(process.env.BS_CAPTURE, (await wc.capturePage()).resize({width:800}).toPNG());
   await js('document.querySelectorAll(".sw-nav button").forEach(button => button.click())');
   assert.equal(await js('document.querySelector(".sw-head h1").innerText'), "Software Update");
   await js('document.querySelector(".sw-close").click()');
-  await js('window.desk.action("addAgent",{name:"Vega",provider:"shell"})');
+  async function click(selector) {
+    const element = 'document.querySelector(' + JSON.stringify(selector) + ')';
+    await until(element + ' && !' + element + '.disabled');
+    await js(element + '.click()');
+  }
+  const type = (selector, value) => js(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await click(".sidebar [data-act=newAgent]");
+  await click(".na [data-field=kind]");
+  await js('[...document.querySelectorAll(".menu .t")].find(t => t.textContent === "Shell").click()');
+  await type(".na [data-text=name]", "Vega");
+  await click(".sheet--na [data-save]");
   await until('document.querySelector(".row--agent")?.innerText.includes("Vega")');
+  const id = await js('document.querySelector(".row--agent").dataset.agent');
+  await until('document.querySelector(".toolbar h1")?.innerText === "Vega"');
+  await click(".toolbar [data-act=inspector]");
+  await click(".inspecting [data-act=editAgent]");
+  await type(".sheet--na:not(.out) [data-text=name]", "Vega II");
+  await click(".sheet--na:not(.out) [data-save]");
+  await until('document.querySelector(".inspector h2")?.textContent === "Vega II"');
+  assert.equal(await js('document.querySelector(".row--agent").dataset.agent'), id);
+  await click(".inspector [data-act=inspector]");
+  await click(".sidebar [data-go=home]");
   await until('document.querySelector("[data-act=assignee] svg path")');
   assert.equal(await js('document.querySelector("[data-act=assignee]").textContent'), "");
   assert.equal(await js('document.querySelector("[data-act=assignee]").ariaLabel'), "Pick for Me");
-  console.log("Agent patch and star passed");
+  await click(".side-search");
+  await type(".spotlight input", "vega ii");
+  await js('document.querySelector(".spotlight input").dispatchEvent(new KeyboardEvent("keydown", {key:"Enter"}))');
+  await until('document.querySelector(".xterm")');
+  console.log("Editor, inspector, star and search passed");
+  await js('window.events = []; window.unsubscribe = desk.listen((event, value) => events.push({event, value})); void 0');
+  await click("[data-act=startTerminal]");
+  await until('events.some(e => e.event === "output")');
+  await js(`desk.resize(${JSON.stringify(id)}, 93, 29); desk.write(${JSON.stringify(id)}, "stty size; echo $((331*7))\\r")`);
+  await until('events.filter(e => e.event === "output").map(e => e.value.chunk).join("").includes("29 93\\r\\n2317")');
+  await click("[data-act=endTerminal]");
+  await until('events.some(e => e.event === "exit")');
+  await js("events.length = 0");
+  await click("[data-act=startTerminal]");
+  await until('events.some(e => e.event === "output") && document.querySelector("[data-act=endTerminal]")');
+  const pid = daemon();
+  process.kill(pid, "SIGTERM");
+  await until('events.some(e => e.event === "connection" && e.value.connected)');
+  assert.notEqual(daemon(), pid);
+  assert.deepEqual(await js('events.filter(e => e.event === "connection").map(e => e.value.connected)'), [false, true]);
+  await until('document.querySelector("[data-act=startTerminal]")');
+  const before = await js('unsubscribe(); events.length');
+  await js('desk.action("renameAgent", { id: ' + JSON.stringify(id) + ', name: "Vega III" })');
+  await until('document.querySelector(".toolbar h1")?.innerText === "Vega III"');
+  assert.equal(await js("events.length"), before);
+  await click(".sidebar [data-go=home]");
+  await until('document.querySelector("[data-act=assignee]")');
+  wc.send("event", "navigate", { agent: id });
+  await until('document.querySelector(".toolbar h1")?.innerText === "Vega III"');
+  wc.send("event", "navigate", { page: "settings" });
+  await click(".sw-close");
+  console.log("Terminal, reconnect and navigation passed");
   const loaded = new Promise(resolve => wc.once("did-finish-load", resolve));
   wc.reload();
   await loaded;
-  await until('document.querySelector(".row--agent")?.innerText.includes("Vega")');
+  await until('document.querySelector(".row--agent")?.innerText.includes("Vega III")');
   assert.equal(await js('!!document.querySelector(".settings-window")'), false);
-  console.log("Reload passed");
+  assert.equal(await js('document.querySelector(".row--agent").dataset.agent'), id);
+  await click(".row--agent");
+  await click(".toolbar [data-go=workspace]");
+  await until('document.querySelector(".tile-body .xterm-screen")?.offsetHeight > 0');
+  await click(".row--agent");
+  await click(".toolbar [data-act=inspector]");
+  await click(".inspector [data-act=deleteAgent]");
+  await click(".alert .btn--danger");
+  await until('!document.querySelector(".row--agent") && !document.querySelector(".window.inspecting")');
+  await js('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", code: "KeyK", metaKey: true, bubbles: true }))');
+  await until('document.querySelector(".spotlight:not(.out) input")');
+  await type(".spotlight:not(.out) input", "connections");
+  await click(".spotlight:not(.out) .mi");
+  await until('document.querySelector(".sw-head h1")?.innerText === "Connections"');
+  console.log("Reload, delete and Command-K passed");
   assert.deepEqual(errors, []);
 }
 app.whenReady().then(exercise).then(() => finish(0), err => {console.error(err,errors.slice(0,5),home); finish(1);});

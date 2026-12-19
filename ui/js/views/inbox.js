@@ -130,13 +130,17 @@ onSwipe("mail", (id) => {
   if (m.archived) return call("removeMail", { ids: [id] });
   return put(id, true);
 });
+export function openMail(id) {
+  const item = desk.mail.find((m) => m.id === id && shows(m));
+  if (!item) return false;
+  Object.assign(ui.mail, { selected: id, filter: item.archived ? "archived" : "all", search: "" });
+  if (ui.page === "inbox") select(id);
+  else go("inbox");
+  return true;
+}
 act({
   selectMail: (t) => select(t.dataset.id),
-  openMail: (t) => {
-    Object.assign(ui.mail, { selected: t.dataset.id, filter: "all", search: "" });
-    go("inbox");
-    read();
-  },
+  openMail: (t) => openMail(t.dataset.id),
   mailFilter: (t) => {
     ui.mail.filter = t.dataset.v;
     draw();

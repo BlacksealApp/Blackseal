@@ -11,6 +11,7 @@ import "./views/workspace.js";
 import { showSidebar } from "./views/sidebar.js";
 import { openSettings } from "./views/settings.js";
 import "./views/toolbar.js";
+import "./views/navigation.js";
 
 const banner = $("#connection");
 const retry = $("button", banner);

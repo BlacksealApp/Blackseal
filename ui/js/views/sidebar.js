@@ -16,7 +16,7 @@ const row = (a) => {
   const chosen = ui.page === "agent" && ui.agent === a.id;
   return `<div class="row row--agent${chosen ? " sel" : ""}" data-key="${a.id}" role="button" tabindex="0" data-agent="${a.id}" data-ctx="agent" aria-label="${esc(a.name)}"${chosen ? ' aria-current="page"' : ""}>${avatar(a, "avatar--md")}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span><button class="ib arc-split" data-act="openBeside" data-id="${a.id}" data-tip="Open in Workspace" aria-label="Open ${esc(a.name)} in Workspace">${icon("columns-2")}</button></div>`;
 };
-const PLACES = [
+export const PLACES = [
   ["home", "house", "Home", "home"],
   ["inbox", "inbox", "Inbox", "mail"],
   ["notes", "notebook", "Notes", "brain"],

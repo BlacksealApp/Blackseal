@@ -9,7 +9,7 @@ import { PROVIDERS, agents, call, desk, on } from "../store.js";
 import { connected, newAgent, roleName } from "./agents.js";
 import { short } from "./folders.js";
 
-const SECTIONS = [
+export const SECTIONS = [
   ["general", "General", "settings", "gray"],
   ["appearance", "Appearance", "sun-moon", "blue"],
   ["accounts", "Connections", "key-round", "indigo"],
