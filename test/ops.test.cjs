@@ -2,7 +2,7 @@ const test = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs"),
   path = require("node:path");
-const { fakeClaude, makeDesk, until } = require("./fakes.cjs");
+const { fakeClaude, makeDesk, until, install } = require("./fakes.cjs");
 
 async function setup(t) {
   const made = makeDesk(t, fakeClaude);
@@ -127,23 +127,33 @@ test("restoring cannot reach outside the trash or the Brain", async (t) => {
 });
 
 test("model and effort updates preserve harness and endpoint in either order", async (t) => {
-  const { desk, ops } = await setup(t);
+  const { desk } = makeDesk(t, home => {
+    fakeClaude(home);
+    install(home, "codex", "#!/bin/sh\nexit 1\n");
+  });
+  desk.begin();
+  const { ops } = desk;
   const id = await add(ops);
-  for (const endpoint of [
-    { kind: "local", url: "http://127.0.0.1:11434", preset: "ollama", serve: "ollama serve" },
-    { kind: "openrouter" },
-  ]) {
-    for (const effort of ["", "low", "medium", "high", "xhigh", "max"]) {
-      const changes = [{ effort }, { model: "maker/new-model" }];
-      for (const order of [changes, changes.toReversed()]) {
-        await ops.run("configure", { id, ...endpoint, provider: endpoint.kind, harness: "claude", model: "maker/old-model", effort: "high" });
-        for (const change of order) {
-          await ops.run("model", { id, ...change });
-          assert.deepEqual(desk.agent(id).endpoint, endpoint);
-          assert.equal(desk.agent(id).provider, "claude");
+  for (const harness of ["claude", "codex"]) {
+    for (const endpoint of [
+      { kind: "local", url: "http://127.0.0.1:11434", preset: "ollama", serve: "ollama serve" },
+      { kind: "openrouter" },
+    ]) {
+      for (const effort of ["", "low", "medium", "high", "xhigh", "max"]) {
+        const changes = [{ effort }, { model: "maker/new-model" }];
+        for (const order of [changes, changes.toReversed()]) {
+          await ops.run("configure", { id, ...endpoint, provider: endpoint.kind, harness, model: "maker/old-model", effort: "high" });
+          const agent = desk.agent(id);
+          agent.endpoint.extra = { label: "keep" };
+          const before = structuredClone(agent.endpoint);
+          for (const change of order) {
+            await ops.run("model", { id, ...change });
+            assert.deepEqual(agent.endpoint, before);
+            assert.equal(agent.provider, harness);
+          }
+          assert.equal(desk.agent(id).effort, effort);
+          assert.equal(desk.agent(id).model, "maker/new-model");
         }
-        assert.equal(desk.agent(id).effort, effort);
-        assert.equal(desk.agent(id).model, "maker/new-model");
       }
     }
   }

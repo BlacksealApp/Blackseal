@@ -1,7 +1,7 @@
 const fs = require("node:fs"),
   path = require("node:path"),
   { execFile } = require("node:child_process"),
-  { promisify } = require("node:util");
+  { promisify, isDeepStrictEqual } = require("node:util");
 const agents = require("./agents.cjs"),
   brain = require("./brain.cjs"),
   files = require("./files.cjs"),
@@ -38,38 +38,38 @@ module.exports = function operations(desk) {
     return fs.realpathSync(dir);
   }
 
-  function configure(p, x) {
-    if (!PROVIDERS.includes(x.provider)) throw Error("Choose a provider.");
-    const model = String(x.model || "").trim(),
-      serve = String(x.serve || "").trim(),
-      command = String(x.command || "").trim();
-    if (x.provider === "command" && (!command || command.length > 500))
-      throw Error("Enter the command that starts this agent.");
+  function setModel(p, { model, effort }, provider = p.provider, endpoint = p.endpoint) {
+    model = String(model || "").trim();
     if (model && (model.length > 100 || !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?:\[1m\])?$/.test(model)))
       throw Error("Enter a valid model ID without spaces.");
-    if (serve.length > 500) throw Error("Keep the start command under 500 characters.");
-    const url = x.provider === "local" ? serverAddress(x.url) : null;
-    const harness = x.harness === "codex" ? "codex" : "claude";
-    if (HARNESSED.includes(x.provider)) {
-      if (!desk.env.binary(harness))
-        throw Error("Install " + (harness === "codex" ? "Codex" : "Claude Code") + " to run this model.");
-      if (!model && (harness === "codex" || x.provider === "openrouter"))
-        throw Error("Choose a model.");
-    }
-    p.provider = HARNESSED.includes(x.provider) ? harness : x.provider;
+    if (endpoint && !desk.env.binary(provider))
+      throw Error("Install " + (provider === "codex" ? "Codex" : "Claude Code") + " to run this model.");
+    if (!model && endpoint && (provider === "codex" || endpoint.kind === "openrouter"))
+      throw Error("Choose a model.");
     p.model = model;
-    p.effort = /^(low|medium|high|xhigh|max)$/.test(x.effort) ? x.effort : "";
-    delete p.endpoint;
-    delete p.command;
-    if (x.provider === "openrouter") p.endpoint = { kind: "openrouter" };
-    if (x.provider === "local")
-      p.endpoint = {
-        kind: "local",
-        preset: PRESETS.includes(x.preset) ? x.preset : "other",
-        url,
-        ...(serve ? { serve } : {}),
-      };
-    if (x.provider === "command") p.command = command;
+    p.effort = /^(low|medium|high|xhigh|max)$/.test(effort) ? effort : "";
+  }
+  function configure(p, x) {
+    if (!PROVIDERS.includes(x.provider)) throw Error("Choose a provider.");
+    const command = String(x.command || "").trim(), serve = String(x.serve || "").trim();
+    if (x.provider === "command" && (!command || command.length > 500))
+      throw Error("Enter the command that starts this agent.");
+    if (serve.length > 500) throw Error("Keep the start command under 500 characters.");
+    const endpoint = HARNESSED.includes(x.provider) ? { kind: x.provider } : null;
+    if (x.provider === "local") {
+      endpoint.preset = PRESETS.includes(x.preset) ? x.preset : "other";
+      endpoint.url = serverAddress(x.url);
+      if (serve) endpoint.serve = serve;
+    }
+    const provider = endpoint ? (x.harness === "codex" ? "codex" : "claude") : x.provider;
+    if (jobs.has(p.id) && (provider !== p.provider || !isDeepStrictEqual(endpoint, p.endpoint ?? null)))
+      throw Error("Stop " + p.name + " before changing its provider.");
+    setModel(p, x, provider, endpoint);
+    p.provider = provider;
+    if (endpoint) p.endpoint = endpoint;
+    else delete p.endpoint;
+    if (provider === "command") p.command = command;
+    else delete p.command;
   }
   function serverAddress(value) {
     let url;
@@ -324,28 +324,12 @@ module.exports = function operations(desk) {
       desk.wakes.pump();
     },
     configure: (x) => {
-      const p = desk.agent(x.id),
-        switching = x.provider !== undefined;
-      if (!switching) return;
-      const before = JSON.stringify([p.provider, p.endpoint]);
-      const next = structuredClone(p);
-      configure(next, x);
-      if (JSON.stringify([next.provider, next.endpoint]) !== before && jobs.has(p.id))
-        throw Error("Stop " + p.name + " before changing its provider.");
-      delete p.endpoint;
-      delete p.command;
-      Object.assign(p, next);
+      const p = desk.agent(x.id);
+      if (x.provider !== undefined) configure(p, x);
     },
     model: ({ id, model, effort }) => {
       const p = desk.agent(id);
-      configure(p, {
-        provider: p.endpoint?.kind || p.provider,
-        harness: p.provider,
-        ...p.endpoint,
-        command: p.command,
-        model: model ?? p.model,
-        effort: effort ?? p.effort,
-      });
+      setModel(p, { model: model ?? p.model, effort: effort ?? p.effort });
     },
     renameAgent: ({ id, name }) => {
       const p = desk.agent(id),

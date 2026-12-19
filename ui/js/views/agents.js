@@ -5,7 +5,7 @@ import { isHex, openColorPicker } from "../color.js";
 import { capital } from "../format.js";
 import { kbd } from "../keys.js";
 import { at, attempt, complain, confirm, menu, sheet, toast } from "../overlay.js";
-import { PROVIDERS, agent, agents, call, desk, questions, remember, ui } from "../store.js";
+import { ENGINE, PROVIDERS, agent, agents, call, desk, questions, remember, ui } from "../store.js";
 import { effortName, startNew } from "./compose.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
 
@@ -25,8 +25,7 @@ const PRESETS = [
   ["llamacpp", "llama.cpp", "http://127.0.0.1:8080"],
   ["other", "Another Server", "http://127.0.0.1:8080"],
 ];
-const ORDER = ["claude", "codex", "gemini", "openrouter", "local", "command", "shell"];
-const ENGINES = { gemini: "antigravity" };
+const ORDER = Object.keys(PROVIDERS);
 export const ruleName = (rule) => RULES.find(([id]) => id === rule)?.[1] || "Team Setting";
 export const roleName = (role) => capital(role).replace(/-/g, " ");
 export function connected(kind) {
@@ -52,7 +51,7 @@ function badgeRows(draft) {
     <div class="li na-color-li"><span class="label"><b>Icon</b><small>${sigil}</small></span>
       <div class="na-icon-grid" role="radiogroup" aria-label="Icon">${Object.entries(SIGILS).map(([name, art]) => `<button type="button" role="radio" class="na-icon-btn" data-icon="${name}" aria-checked="${name === sigil}" aria-pressed="${name === sigil}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${art}</svg></button>`).join("")}</div></div>`;
 }
-const modelList = (d) => desk.models[ENGINES[d.kind] || d.kind] || [];
+const modelList = (d) => desk.models[ENGINE[d.kind] || d.kind] || [];
 const modelLabel = (d) => (d.custom ? "Custom" : modelList(d).find((m) => m.id === d.model)?.label || (d.model ? d.model : "Default"));
 function providerRows(d) {
   const rows = [li("Provider", popup("kind", PROVIDERS[d.kind].name), connected(d.kind) ? "" : "Not connected yet. Open Settings, Accounts.")];
@@ -89,7 +88,7 @@ function openForm(d, { fresh, save, label }) {
   const draw = () => paint(body, form(d, fresh));
   const set = (patch) => (Object.assign(d, patch), draw());
   const choose = {
-    kind: (t) => menu(t, ORDER.map((k) => ({ icon: PROVIDERS[k].icon, label: PROVIDERS[k].name, sub: connected(k) ? PROVIDERS[k].via : "Not connected", check: d.kind === k, run: () => set({ kind: k, provider: ENGINES[k] || k, model: "", custom: false, effort: "", preset: d.preset || "ollama", url: d.url || PRESETS[0][2], harness: desk.tools.installed.claude ? "claude" : "codex" }) })), "end"),
+    kind: (t) => menu(t, ORDER.map((k) => ({ icon: PROVIDERS[k].icon, label: PROVIDERS[k].name, sub: connected(k) ? PROVIDERS[k].via : "Not connected", check: d.kind === k, run: () => set({ kind: k, provider: ENGINE[k] || k, model: "", custom: false, effort: "", preset: d.preset || "ollama", url: d.url || PRESETS[0][2], harness: desk.tools.installed.claude ? "claude" : "codex" }) })), "end"),
     model: (t) => menu(t, [{ label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false }) }, ...modelList(d).map((m) => ({ label: m.label, check: !d.custom && d.model === m.id, run: () => set({ model: m.id, custom: false }) })), "-", { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s).focus()) }], "end"),
     preset: (t) => menu(t, PRESETS.map(([id, name, url]) => ({ label: name, sub: url, check: d.preset === id, run: () => set({ preset: id, url }) })), "end"),
     harness: (t) => menu(t, [["claude", "Claude Code"], ["codex", "Codex"]].map(([id, name]) => ({ label: name, check: d.harness === id, disabled: !desk.tools.installed[id], run: () => set({ harness: id }) })), "end"),
@@ -127,11 +126,11 @@ function openForm(d, { fresh, save, label }) {
   body.addEventListener("keydown", (e) => e.key === "Enter" && e.target.matches("input") && submit());
   $(".na-name input", s).select();
 }
-const settingsOf = (d) => ({ provider: ENGINES[d.kind] || d.kind, harness: d.harness, model: d.model, effort: d.effort, url: d.url, preset: d.preset, serve: d.serve, command: d.command });
+const settingsOf = (d) => ({ provider: ENGINE[d.kind] || d.kind, harness: d.harness, model: d.model, effort: d.effort, url: d.url, preset: d.preset, serve: d.serve, command: d.command });
 
 export async function newAgent({ kind } = {}) {
   const first = kind || ORDER.find(connected) || "claude";
-  const d = { name: await call("suggestName", {}), kind: first, provider: ENGINES[first] || first, harness: "claude", model: "", effort: "", preset: "ollama", url: PRESETS[0][2], serve: "", command: "", roles: [], folder: null, tier: null, assign: null, look: null, copy: false };
+  const d = { name: await call("suggestName", {}), kind: first, provider: ENGINE[first] || first, harness: "claude", model: "", effort: "", preset: "ollama", url: PRESETS[0][2], serve: "", command: "", roles: [], folder: null, tier: null, assign: null, look: null, copy: false };
   return openForm(d, {
     fresh: true,
     label: "Create Agent",
@@ -148,12 +147,16 @@ export async function newAgent({ kind } = {}) {
 function editAgent(a) {
   const known = modelList(a).some((m) => m.id === a.model);
   const d = { name: a.name, kind: a.kind, provider: a.provider, harness: a.provider === "codex" ? "codex" : "claude", model: a.model || "", custom: !!a.model && !known, effort: a.effort || "", preset: a.endpoint?.preset || "other", url: a.endpoint?.url || PRESETS[1][2], serve: a.endpoint?.serve || "", command: a.command || "", roles: a.roles, tier: a.tierSet ? a.tier : null, assign: a.assign, look: a.look };
-  const before = JSON.stringify(settingsOf(d));
+  const before = settingsOf(d);
   return openForm(d, {
     label: "Save",
     save: async (x) => {
       const { id } = a;
-      if (JSON.stringify(settingsOf(x)) !== before) await call("configure", { id, ...settingsOf(x) });
+      const settings = settingsOf(x);
+      if (Object.keys(before).some(k => k !== "model" && k !== "effort" && settings[k] !== before[k]))
+        await call("configure", { id, ...settings });
+      else if (x.model !== before.model || x.effort !== before.effort)
+        await call("model", { id, model: x.model, effort: x.effort });
       if (x.name !== a.name) await call("renameAgent", { id, name: x.name });
       if (JSON.stringify(x.look) !== JSON.stringify(a.look)) await call("look", { id, look: x.look });
       if (x.roles.join() !== a.roles.join()) await call("roles", { id, roles: x.roles });
