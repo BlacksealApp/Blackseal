@@ -53,14 +53,6 @@ const contextShare = (a) => {
   return t?.used && t?.window ? Math.min(100, Math.round((t.used / t.window) * 100)) : null;
 };
 const isBusy = (a) => !!(chatOf(a.id)?.t.busy ?? (a.status === "working"));
-export function tileComposer(a) {
-  const d = draftOf(a.id),
-    busy = isBusy(a),
-    label = busy ? `Add to what ${a.name} is doing` : `Message ${a.name}`;
-  return `<form class="tile-compose${d.chips.length ? " has-chips" : ""}${busy ? " working" : ""}" data-form="sendMessage" data-id="${a.id}">${dictation(a.id)}${chips(a.id)}
-    <div class="tc-row"><textarea rows="1" data-grow="120" data-input="draft" data-id="${a.id}" placeholder="${esc(label)}" aria-label="${esc(label)}">${esc(d.text)}</textarea>${busy ? `<button type="button" class="send stop" data-act="stop" data-id="${a.id}" aria-label="Stop ${esc(a.name)}" data-tip="Stop">${icon("square")}</button>` : ""}<button type="submit" class="send" aria-label="Send"${hasDraft(a.id) ? "" : " disabled"}>${icon("arrow-up")}</button></div>
-  </form>`;
-}
 export function composer(a) {
   const d = draftOf(a.id),
     busy = isBusy(a),

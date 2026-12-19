@@ -40,7 +40,6 @@
 }
 
 .tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; animation: none; }
-.page-enter .tile { animation: tile-in var(--spring-smooth-ms) var(--spring-smooth) both; }
 .tile .m { animation: none; }
 .tile-head { flex: none; cursor: grab; }
 .tile-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -165,12 +164,9 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
   justify-content: flex-start;
   gap: 12px;
   padding: 10px 5px 14px 44px;
-  scrollbar-gutter: stable;
   -webkit-mask: linear-gradient(transparent, #000 12px);
   mask: linear-gradient(transparent, #000 12px);
 }
-.tile-body::-webkit-scrollbar-thumb { background-color: transparent; }
-.tile:hover .tile-body::-webkit-scrollbar-thumb { background-color: var(--fill-1); }
 .tile-body > * { flex: none; }
 .tile-body[data-kind="terminal"] { padding: 0; overflow: hidden; }
 .tile-body > .term-native { flex: 1; margin: 0; }
@@ -182,10 +178,7 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .tile-body .q-card { margin-bottom: 0; }
 .tile-empty { margin: 4px 0 0; font: var(--t-body); color: var(--label-3); }
 
-.tile-compose { display: block; flex: none; border-radius: 17px; }
-.tc-row { display: flex; align-items: center; gap: 6px; }
-.tile-compose .send { flex: none; }
-.tile-compose .chips { padding: 5px 4px 7px 0; gap: 6px; margin-left: -6px; }
-.tile-compose .att { max-width: 100%; }
+.tile > .composer { position: relative; inset: auto; width: auto; flex: none; margin: 8px 10px 10px; transform: none; }
+.tile > .composer .mode-chip { display: none; }
 
 .side-edge-zone { width: 14px; padding-right: 4px; }

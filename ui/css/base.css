@@ -188,15 +188,11 @@ body.electron .lights { visibility: hidden; }
 }
 .window.inspecting .inspector { transform: none; opacity: 1; pointer-events: auto; }
 
-.page-enter { animation: page-in var(--spring-smooth-ms) var(--spring-smooth) both; }
-@keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .page-enter { animation: fade-in 160ms linear both; } }
-:root[data-motion="reduce"] .page-enter { animation: fade-in 160ms linear both; }
+@keyframes page-in { from { opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }
 
-.page::-webkit-scrollbar, .scroll::-webkit-scrollbar { width: 11px; }
-.page::-webkit-scrollbar-thumb, .scroll::-webkit-scrollbar-thumb { background: var(--fill-1); border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
-.page::-webkit-scrollbar-track, .scroll::-webkit-scrollbar-track { background: transparent; }
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
 
 .toolbar::before { opacity: 1; height: calc(var(--toolbar-h) + 22px); inset: 0 0 auto 0; background: linear-gradient(var(--bg) 0%, var(--bg) 64%, color-mix(in srgb, var(--bg) 0%, transparent) 100%); }
 

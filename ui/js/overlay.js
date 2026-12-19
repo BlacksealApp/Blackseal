@@ -76,6 +76,15 @@ export function menu(anchor, items, align = "start") {
   buttons.forEach((b, i) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (choices[i].keep) {
+        attempt(choices[i].run);
+        return buttons.forEach((other, n) => {
+          const on = choices[n].keep?.();
+          if (on === undefined) return;
+          other.setAttribute("aria-checked", on);
+          $(".check", other).innerHTML = on ? icon("check") : "";
+        });
+      }
       closeLayers(parent);
       attempt(choices[i].run);
     }),

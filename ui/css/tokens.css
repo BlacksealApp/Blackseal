@@ -6,23 +6,24 @@
   --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
 
-  --t-hero: 600 34px/40px var(--font-display);
+  --ts: 1;
+  --t-hero: 600 calc(34px * var(--ts))/calc(40px * var(--ts)) var(--font-display);
   --t-hero-track: -0.022em;
-  --t-large: 700 26px/32px var(--font-display);
+  --t-large: 700 calc(26px * var(--ts))/calc(32px * var(--ts)) var(--font-display);
   --t-large-track: -0.018em;
-  --t-title1: 600 22px/28px var(--font-display);
+  --t-title1: 600 calc(22px * var(--ts))/calc(28px * var(--ts)) var(--font-display);
   --t-title1-track: -0.012em;
-  --t-title2: 600 17px/22px var(--font);
+  --t-title2: 600 calc(17px * var(--ts))/calc(22px * var(--ts)) var(--font);
   --t-title2-track: -0.008em;
-  --t-title3: 600 15px/20px var(--font);
-  --t-headline: 600 13px/16px var(--font);
-  --t-body: 400 13px/18px var(--font);
-  --t-read: 400 15px/23px var(--font);
+  --t-title3: 600 calc(15px * var(--ts))/calc(20px * var(--ts)) var(--font);
+  --t-headline: 600 calc(13px * var(--ts))/calc(16px * var(--ts)) var(--font);
+  --t-body: 400 calc(13px * var(--ts))/calc(18px * var(--ts)) var(--font);
+  --t-read: 400 calc(15px * var(--ts))/calc(23px * var(--ts)) var(--font);
   --t-read-track: -0.005em;
-  --t-callout: 400 12px/16px var(--font);
-  --t-sub: 400 11px/14px var(--font);
-  --t-caption: 500 10px/13px var(--font);
-  --t-mono: 400 12.5px/19px var(--font-mono);
+  --t-callout: 400 calc(12px * var(--ts))/calc(16px * var(--ts)) var(--font);
+  --t-sub: 400 calc(11px * var(--ts))/calc(14px * var(--ts)) var(--font);
+  --t-caption: 500 calc(10px * var(--ts))/calc(13px * var(--ts)) var(--font);
+  --t-mono: 400 calc(12.5px * var(--ts))/calc(19px * var(--ts)) var(--font-mono);
 
   --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px; --s5: 20px;
   --s6: 24px; --s7: 32px; --s8: 40px; --s9: 56px; --s10: 80px;
@@ -45,19 +46,19 @@
   --read-measure: 680px;
 
   --spring-quick: linear(0, 0.0344, 0.1142, 0.2146, 0.3203, 0.4223, 0.5158, 0.5988, 0.6705, 0.7315, 0.7826, 0.8249, 0.8597, 0.888, 0.911, 0.9295, 0.9443, 0.9561, 0.9655, 0.9729, 0.9788, 0.9834, 0.9871, 0.9899, 0.9922, 0.9939, 0.9953, 0.9963, 0.9972, 0.9978, 0.9983, 0.9987, 1);
-  --spring-quick-ms: 240ms;
+  --spring-quick-ms: 150ms;
 
   --spring-smooth: var(--spring-quick);
-  --spring-smooth-ms: 340ms;
+  --spring-smooth-ms: 240ms;
 
   --spring-snappy: linear(0, 0.015, 0.054, 0.1095, 0.1756, 0.2475, 0.3217, 0.3954, 0.4667, 0.5342, 0.597, 0.6545, 0.7065, 0.7531, 0.7942, 0.8303, 0.8616, 0.8885, 0.9114, 0.9307, 0.9468, 0.9602, 0.9711, 0.98, 0.9871, 0.9926, 0.9969, 1.0001, 1.0025, 1.0041, 1.0052, 1.0059, 1.0062, 1.0063, 1.0061, 1.0059, 1.0055, 1.0051, 1.0046, 1.0041, 1.0037, 1.0032, 1.0028, 1.0024, 1.0021, 1.0018, 1.0015, 1.0012, 1);
-  --spring-snappy-ms: 380ms;
+  --spring-snappy-ms: 260ms;
 
   --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
-  --dur-press: 120ms;
-  --dur-fade: 160ms;
-  --dur-exit: 180ms;
+  --dur-press: 90ms;
+  --dur-fade: 120ms;
+  --dur-exit: 130ms;
 
   --accent: #007aff;
   --accent-hover: #0066d6;
@@ -100,7 +101,7 @@
   --code-bg: rgb(74 102 142 / 0.075);
 
   --glass-tint: rgb(248 251 255 / 0.42);
-  --glass-pill-tint: rgb(252 253 255 / 0.28);
+  --glass-pill-tint: rgb(252 253 255 / 0.5);
   --glass-tint-strong: rgb(250 252 255 / 0.80);
   --glass-tint-clear: rgb(250 252 255 / 0.18);
   --glass-blur-sm: 14px;
@@ -182,7 +183,7 @@
   --code-bg: rgb(200 212 232 / 0.07);
 
   --glass-tint: rgb(24 27 34 / 0.44);
-  --glass-pill-tint: rgb(28 31 39 / 0.34);
+  --glass-pill-tint: rgb(28 31 39 / 0.58);
   --glass-tint-strong: rgb(24 27 34 / 0.82);
   --glass-tint-clear: rgb(22 25 32 / 0.20);
   --glass-rim: rgb(235 242 255 / 0.24);

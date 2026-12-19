@@ -141,13 +141,27 @@ function makeDesk(t, prepare, { answer = async () => true } = {}) {
 
 module.exports = { fakeHome, fakeAgy, fakeClaude, fakeLog, until, makeDesk, install };
 
+const family = (id, label, levels) => levels.map((l) => [`${id}-${l}`, `${label} (${{ low: "Low", medium: "Medium", high: "High", xhigh: "XHigh" }[l]})`]);
+const GEMINI = [
+  ...family("gemini-4-neon", "Gemini Neon", ["high", "xhigh", "medium", "low"]),
+  ...family("gemini-4-carbon", "Gemini Carbon", ["medium", "high", "low"]),
+  ...family("gemini-helium", "Gemini Helium", ["high", "xhigh", "medium", "low"]),
+  ...family("gemini-4-hydrogen", "Gemini Hydrogen", ["high", "xhigh", "medium", "low"]),
+  ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)"],
+  ["gemini-pro-orchestrator", "Orchestrator (Carbon)"],
+  ...family("claude-opus-5-5", "Claude Opus 5.5", ["low", "medium", "high"]),
+  ...family("claude-sonnet-5-5", "Claude Sonnet 5.5", ["low", "medium", "high"]),
+];
+const CODEX = [["gpt-6.3-astra", "GPT-6.3-Astra"], ["gpt-6.2-astra", "GPT-6.2-Astra"], ["gpt-6.2-sol", "GPT-6.2-Sol"], ["gpt-6.1-terra", "GPT-6.1 Terra"], ["gpt-6.1-sol", "GPT-6.1-Sol"], ["gpt-6-astra", "GPT-6-Astra"], ["gpt-6-sol", "GPT-6-Sol"], ["gpt-6-luna", "GPT-6-Luna"], ["gpt-5.6-luna", "GPT-5.6-Luna"]];
+module.exports.catalog = { Codex: CODEX.map(([, label]) => label), Gemini: GEMINI.map(([, label]) => label) };
 module.exports.modelFixtures = (home) => {
   const dir = path.join(home, ".codex");
   fs.mkdirSync(dir);
-  const models = ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra"].map(slug => ({ slug, visibility: "list" }));
+  const supported_reasoning_levels = ["low", "medium", "high", "xhigh", "max"].map((effort) => ({ effort }));
+  const models = CODEX.map(([slug, display_name]) => ({ slug, display_name, visibility: "list", supported_reasoning_levels }));
   fs.writeFileSync(path.join(dir, "models_cache.json"), JSON.stringify({ models }));
   install(home, "codex", "#!/bin/sh\nexit 1\n");
-  install(home, "agy", "#!/bin/sh\n[ \"$1\" = models ] || exit 1\nprintf 'gemini-4-neon-low\\tNeon Low\\ngemini-4-neon-high\\tNeon High\\n'\n");
+  install(home, "agy", "#!/bin/sh\n[ \"$1\" = models ] || exit 1\ncat <<'LIST'\n" + GEMINI.map((row) => row.join("\t")).join("\n") + "\nLIST\n");
 };
 
 module.exports.closeProfile = (home) => {

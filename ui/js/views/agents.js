@@ -6,7 +6,7 @@ import { capital } from "../format.js";
 import { kbd } from "../keys.js";
 import { at, attempt, complain, confirm, menu, sheet, toast } from "../overlay.js";
 import { ENGINE, PROVIDERS, agent, agents, call, desk, questions, remember, ui } from "../store.js";
-import { effortName, startNew } from "./compose.js";
+import { effortName, levelsOf, startNew } from "./compose.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
 
 export const RULES = [
@@ -34,6 +34,12 @@ export function connected(kind) {
   if (kind === "local") return installed.claude || installed.codex;
   const tool = PROVIDERS[kind].install;
   return !tool || !!installed[tool];
+}
+function rolesMenu(t, now, save) {
+  const item = (label, sub, on, next) => ({ label, sub, check: on(), keep: on, run: () => save(next()) });
+  const toggled = (r) => (now().includes(r) ? now().filter((x) => x !== r) : [...now(), r]);
+  const listed = [...desk.roles].sort((a, b) => (b === "lead") - (a === "lead"));
+  menu(t, [{ header: "Choose one or more" }, ...listed.map((r) => item(roleName(r), r === "lead" ? "Plans and hands out work" : "", () => now().includes(r), () => toggled(r))), "-", item("No Role", "Takes any kind of work", () => !now().length, () => [])], "end");
 }
 const isChat = (kind) => !["command", "shell"].includes(kind);
 const popup = (field, text, plain = "") =>
@@ -92,7 +98,7 @@ function openForm(d, { fresh, save, label }) {
     model: (t) => menu(t, [{ label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false }) }, ...modelList(d).map((m) => ({ label: m.label, check: !d.custom && d.model === m.id, run: () => set({ model: m.id, custom: false }) })), "-", { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s).focus()) }], "end"),
     preset: (t) => menu(t, PRESETS.map(([id, name, url]) => ({ label: name, sub: url, check: d.preset === id, run: () => set({ preset: id, url }) })), "end"),
     harness: (t) => menu(t, [["claude", "Claude Code"], ["codex", "Codex"]].map(([id, name]) => ({ label: name, check: d.harness === id, disabled: !desk.tools.installed[id], run: () => set({ harness: id }) })), "end"),
-    role: (t) => menu(t, [{ label: "None", sub: "Takes any kind of work", check: !d.roles.length, run: () => set({ roles: [] }) }, "-", ...desk.roles.map((r) => ({ label: roleName(r), check: d.roles.includes(r), run: () => set({ roles: d.roles.includes(r) ? d.roles.filter((x) => x !== r) : [...d.roles, r] }) }))], "end"),
+    role: (t) => rolesMenu(t, () => d.roles, (roles) => set({ roles })),
     folder: (t) => chooseFolderMenu(t, d.folder, (folder) => set({ folder }), "end"),
     effort: (t) => menu(t, ["", ...(modelList(d).find((m) => m.id === d.model)?.levels || ["low", "medium", "high", "xhigh", "max"]).filter((l) => effortName(l) !== "Default" && !["ultra", "persistent"].includes(l))].map((l) => ({ label: effortName(l), check: d.effort === l, run: () => set({ effort: l }) })), "end"),
     tier: (t) => menu(t, [{ label: "From the Model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
@@ -198,7 +204,7 @@ export function assignTask(to) {
   const show = () => ($("span", who).textContent = agent(target)?.name || "Pick for Me");
   show();
   who.addEventListener("click", () =>
-    menu(who, [{ icon: "sparkle", label: "Pick for Me", check: !target, run: () => ((target = null), show()) }, "-", ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, check: a.id === target, run: () => ((target = a.id), show()) }))], "end"),
+    menu(who, [{ icon: "star", label: "Pick for Me", check: !target, run: () => ((target = null), show()) }, "-", ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, check: a.id === target, run: () => ((target = a.id), show()) }))], "end"),
   );
   const send = async () => {
     const text = $("textarea", s).value.trim();
@@ -252,6 +258,22 @@ function moreMenu(t, align) {
   ], align);
 }
 act({
+  roleMenu: (t) => {
+    const { id } = t.dataset;
+    let roles = agent(id).roles;
+    rolesMenu(t, () => roles, (next) => {
+      roles = next;
+      return call("roles", { id, roles });
+    });
+  },
+  effortMenu: (t) => {
+    const a = agent(t.dataset.id);
+    menu(t, ["", ...levelsOf(a)].map((l) => ({ label: effortName(l), check: (a.effort || "") === l, run: () => call("model", { id: a.id, effort: l }) })), "end");
+  },
+  assignMenu: (t) => {
+    const a = agent(t.dataset.id);
+    menu(t, [{ label: "Team Setting", check: !a.assign, run: () => call("assignRule", { id: a.id, rule: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: a.assign === id, run: () => call("assignRule", { id: a.id, rule: id }) }))], "end");
+  },
   newAgent: () => newAgent(),
   "key:newAgent": () => newAgent(),
   editAgent: (t) => editAgent(agent(t.dataset.id)),

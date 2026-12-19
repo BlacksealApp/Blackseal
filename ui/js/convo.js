@@ -138,7 +138,9 @@ export class Convo {
     this.inner.replaceChildren();
     this.all = true;
     this.pinned = true;
+    this.opened = false;
     this.draw();
+    this.opened = true;
   }
   changed(items) {
     if (!items) this.all = true;
@@ -165,7 +167,7 @@ export class Convo {
       }
     let before = this.edge(hidden);
     for (const b of wanted) {
-      const node = this.block(b);
+      const node = this.block(b, this.opened && b === wanted.at(-1));
       const next = before ? before.nextSibling : this.inner.firstChild;
       if (node !== next) this.inner.insertBefore(node, next);
       before = node;
@@ -175,7 +177,7 @@ export class Convo {
     this.dirty.clear();
     if (this.pinned) this.toEnd();
   }
-  block(b) {
+  block(b, fresh) {
     const known = this.nodes.get(b.key);
     const stale = !known || this.all || b.live || known.live || b.items.some((it) => this.dirty.has(it.key)) || known.ms !== b.ms;
     if (!stale) return known;
@@ -186,7 +188,7 @@ export class Convo {
       this.html.set(b.key, html);
     }
     if (!known) {
-      node.className = "m-slot";
+      node.className = fresh ? "m-slot fresh" : "m-slot";
       node.dataset.block = b.key;
       this.nodes.set(b.key, node);
     }

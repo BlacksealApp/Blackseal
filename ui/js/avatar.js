@@ -32,11 +32,10 @@ export const SWATCHES = [
   ["teal", "Glacial Teal", "#00a3a3"],
   ["amber", "Amber", "#e8711a"],
   ["rose", "Rose", "#e11d48"],
-  ["sky", "Sky", "#0284c7"],
   ["indigo", "Steel Indigo", "#4f46e5"],
   ["local", "Graphite", "#526074"],
 ];
-const COLORS = new Set([...SWATCHES.map(([id]) => id), "shell"]);
+const COLORS = new Set([...SWATCHES.map(([id]) => id), "sky", "shell"]);
 const asSigil = (name) => Object.keys(SIGILS).find((k) => k.toLowerCase() === String(name || "").toLowerCase());
 
 export const sigilOf = (a) =>

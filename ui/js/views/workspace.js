@@ -5,7 +5,7 @@ import { mount } from "../chats.js";
 import { copyOf, corners, crowd, dropped, edgeOf, edges, endOf, fit, fresh, guides, middle, moveEdge, readingOrder } from "../layout.js";
 import { at, closeLayers, menu, popover, toast } from "../overlay.js";
 import { agent, agents, remember, ui } from "../store.js";
-import { tileComposer } from "./compose.js";
+import { composer } from "./compose.js";
 import { mountTerminal } from "./terminal.js";
 import { toolbarFor, viewOf } from "./toolbar.js";
 
@@ -57,7 +57,7 @@ function tile(box, n) {
   return `<section class="tile card" data-key="tile-${a.id}" data-tile="${a.id}" aria-label="${esc(a.name)}" style="--x:${box.x};--y:${box.y};--w:${box.w};--h:${box.h}">
     <div class="tile-head" data-ctx="agent" data-agent="${a.id}">${avatar(a, "avatar--sm")}<b>${esc(a.name)}</b>${state}<span class="flex"></span>${n < 9 && agents().findIndex((x) => x.id === a.id) < 9 ? `<kbd class="tile-kbd">⌘${agents().findIndex((x) => x.id === a.id) + 1}</kbd>` : ""}<button class="ib" data-act="openAgent" data-id="${a.id}" data-tip="Full Screen" aria-label="Open ${esc(a.name)} full screen">${icon("maximize-2")}</button><button class="ib" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></div>
     <div class="tile-body scroll" data-live data-key="${a.id}-${terminal ? "term" : "chat"}" data-kind="${terminal ? "terminal" : "chat"}"></div>
-    ${terminal ? "" : tileComposer(a)}
+    ${terminal ? "" : composer(a)}
   </section>`;
 }
 const opener = (a, cls, extra = "") => `<button class="${cls}" data-act="openBeside" data-id="${a.id}" aria-label="Open ${esc(a.name)}">${avatar(a, "avatar--xs", { still: true })}${extra || `<span>${esc(a.name)}</span>`}</button>`;

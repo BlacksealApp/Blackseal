@@ -107,7 +107,7 @@
 
 .q-kind { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; font: var(--t-sub); color: var(--label-3); }
 .q-kind .lucide { width: 12px; height: 12px; }
-.q-cmd { margin: 8px 0 2px; padding: 8px 11px; border-radius: 8px; background: var(--code-bg, var(--fill-4)); font: var(--t-mono); font-size: 12px; line-height: 17px; color: var(--label); white-space: pre-wrap; word-break: break-word; }
+.q-cmd { margin: 8px 0 2px; padding: 8px 11px; border-radius: 8px; background: var(--code-bg, var(--fill-4)); font: var(--t-mono); font-size: calc(12px * var(--ts)); line-height: calc(17px * var(--ts)); color: var(--label); white-space: pre-wrap; word-break: break-word; }
 
 @media (prefers-reduced-motion: reduce) {
   .att, .pick, .todo.open .todo-list { animation: none; }

@@ -132,11 +132,11 @@
 .us-btn:hover { background: var(--fill-3); color: var(--label); }
 .us-btn .lucide { width: 12px; height: 12px; flex: none; opacity: 0.8; }
 .us-btn span { overflow: hidden; text-overflow: ellipsis; }
-.us-branch span { font-family: var(--font-mono); font-size: 10.5px; }
+.us-branch span { font-family: var(--font-mono); font-size: calc(10.5px * var(--ts)); }
 .us-diff {
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: calc(10px * var(--ts));
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--accent-soft);
@@ -158,7 +158,7 @@
 .us-ctx:hover { background: var(--fill-3); color: var(--label); }
 .us-ctx b {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--ts));
   font-weight: 600;
   color: var(--label);
 }
@@ -241,8 +241,8 @@
   gap: 4px;
 }
 .tile-body .dir-body {
-  font-size: 13px;
-  line-height: 18px;
+  font-size: calc(13px * var(--ts));
+  line-height: calc(18px * var(--ts));
 }
 
 .insp-head.unit-head {
@@ -360,3 +360,9 @@
   .unit-strip { margin-left: 12px; margin-right: 12px; padding: 5px 10px; gap: 6px; }
   .us-bar { display: none; }
 }
+
+.insp-pair { display: inline-flex; gap: 6px; }
+.unit-head .uh-top > .ib { align-self: flex-start; width: 24px; height: 24px; margin: -2px -2px 0 0; }
+.inspector .li.link { width: 100%; }
+.inspector .li.link .label { flex: 1; text-align: left; }
+.inspector .li.link .li-ic { width: 15px; height: 15px; flex: none; color: var(--label-2); }

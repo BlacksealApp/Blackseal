@@ -26,15 +26,18 @@ safeStorage.decryptString = id => vault.get(id.toString("hex"));
 Notification.isSupported = globalShortcut.register = () => false;
 const handle = ipcMain.handle.bind(ipcMain);
 const permitted = new Set(("hello snapshot brief notes chats usage openChat newChat renameChat removeChat send stop assign answer markRead archive removeMail " +
-  "saveNote renameNote removeNote restoreNote pref theme badge used controlReady reconnect preview previewFile role suggestName renameAgent look").split(" "));
+  "saveNote renameNote removeNote restoreNote pref theme badge used controlReady reconnect preview previewFile role suggestName renameAgent look " +
+  "addAgent removeAgent configure model roles level assignRule createRole saveRole removeRole setting setKeybind resetKeybinds addServer removeServer toggleServer").split(" "));
 let seeded = false;
 ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
   if (channel !== "action") return run(event, op, args);
   if (!permitted.has(op)) throw Error("Unavailable in this temporary review build.");
+  if (["addAgent", "configure"].includes(op) && ["shell", "command"].includes(args?.provider)) throw Error("Terminals are off in this review build.");
   if (op !== "hello" || seeded) return run(event, op, args);
   seeded = true;
   await run(event, op, args);
-  const { id } = await run(event, "addAgent", { name: "Lumen", provider: "claude" });
+  const { id } = await run(event, "addAgent", { name: "Lumen", provider: "claude", roles: ["lead"] });
+  for (const [name, provider, roles] of [["Vega", "claude", ["frontend", "reviewer"]], ["Orion", "codex", ["backend"]], ["Halley", "antigravity", ["tester"]]]) await run(event, "addAgent", { name, provider, roles });
   await run(event, "send", { id, text: "team check" });
   return run(event, op, args);
 });
@@ -59,9 +62,9 @@ app.whenReady().then(async () => {
   await until('getComputedStyle(document.body, "::after").content.includes("REVIEW")');
   await until('document.querySelector(".row--agent")?.innerText.includes("Lumen")');
   const { agents, workspace, models } = await js('desk.action("snapshot")');
-  assert.equal(agents.length, 1);
-  assert.equal(models.codex.length, 4);
-  assert.equal(models.antigravity.length, 2);
+  assert.equal(agents.length, 4);
+  assert.equal(models.codex.length, 9);
+  assert.equal(models.antigravity.length, 23);
   assert.ok(workspace.organization.startsWith(home + "/"));
   await assert.rejects(js('desk.action("checkForUpdates")'), /Unavailable/);
   await js('document.querySelector(".row--agent").click()');

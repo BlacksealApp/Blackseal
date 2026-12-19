@@ -83,7 +83,7 @@ act({
   attachFiles: () => pickFiles(TASK),
   assignee: (t) =>
     menu(t, [
-      { icon: "sparkle", label: "Pick for Me", sub: "Best fit for the task, free first", check: !ui.task.to, run: () => choose(null) },
+      { icon: "star", label: "Pick for Me", sub: "Best fit for the task, free first", check: !ui.task.to, run: () => choose(null) },
       "-",
       ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: dots(a.role, a.label), check: ui.task.to === a.id, run: () => choose(a.id) })),
     ]),

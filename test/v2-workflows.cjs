@@ -44,11 +44,11 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
     assert.equal(await js('document.querySelector(".composer textarea").value'), finish === "dictate" ? "Typed Spoken fixture" : "Typed");
   }
   await click(".toolbar [data-go=workspace]");
-  await until('document.querySelector(".tc-row textarea")');
-  await type(".tc-row textarea", "A draft\nwith two lines");
-  await until('document.querySelector(".tc-row textarea").offsetHeight > 32');
-  assert.ok(await js('(() => { const t = document.querySelector(".tc-row textarea"), s = getComputedStyle(t); return s.resize === "none" && s.borderTopWidth === "0px" && t.parentElement.scrollWidth <= t.parentElement.clientWidth })()'));
-  await checkNotice(".tile-compose");
+  await until('document.querySelector(".tile .composer textarea")');
+  await type(".tile .composer textarea", "A draft\nwith two lines");
+  await until('document.querySelector(".tile .composer textarea").offsetHeight > 32');
+  assert.ok(await js('(() => { const t = document.querySelector(".tile .composer textarea"), s = getComputedStyle(t); return s.resize === "none" && s.borderTopWidth === "0px" && t.parentElement.scrollWidth <= t.parentElement.clientWidth })()'));
+  await checkNotice(".tile .composer");
   await capture("Workspace message draft");
   await click(".tile [data-act=openAgent]");
   await until('document.querySelector(".composer textarea")?.value.includes("two lines")');

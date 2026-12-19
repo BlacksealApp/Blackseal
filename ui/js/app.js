@@ -56,8 +56,6 @@ function paintPage() {
     route = next;
     host.scrollTop = 0;
     $(".content").classList.remove("scrolled");
-    host.classList.add("page-enter");
-    setTimeout(() => host.classList.remove("page-enter"), 420);
     spec.enter?.(host);
   }
   spec.update?.(host);

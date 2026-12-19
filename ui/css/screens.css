@@ -80,7 +80,7 @@
 }
 .inb-qtext {
   margin: 0;
-  font: 400 12.5px/1.42 var(--font);
+  font: 400 calc(12.5px * var(--ts))/1.42 var(--font);
   color: var(--label);
 }
 .inb-qcmd {
@@ -91,7 +91,7 @@
   border-radius: 7px;
   background: var(--code-bg);
   box-shadow: inset 0 0 0 0.5px var(--separator);
-  font: 400 11.5px/1.4 var(--font-mono);
+  font: 400 calc(11.5px * var(--ts))/1.4 var(--font-mono);
   color: var(--label);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -107,7 +107,7 @@
 .inb-qacts .btn {
   height: 26px;
   padding: 0 10px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ts));
   gap: 4px;
   white-space: nowrap;
   flex: none;
@@ -191,7 +191,7 @@
   border-radius: 999px;
   background: var(--fill-3);
   color: var(--label-2);
-  font: 600 10px/1 var(--font-mono);
+  font: 600 calc(10px * var(--ts))/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .inb-list-head {
@@ -207,7 +207,7 @@
 .inb-list-head .seg button {
   flex: 1;
   padding: 0 6px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ts));
   gap: 4px;
 }
 .inb-tab-cnt {
@@ -218,7 +218,7 @@
   height: 15px;
   padding: 0 4px;
   border-radius: 999px;
-  font: 600 10px/1 var(--font-mono);
+  font: 600 calc(10px * var(--ts))/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
   background: var(--fill-2);
   color: var(--label-2);
@@ -285,7 +285,7 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font: 600 11px/1 var(--font);
+  font: 600 calc(11px * var(--ts))/1 var(--font);
   cursor: pointer;
   padding: 0;
   transform-origin: right center;
@@ -403,7 +403,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  font: 700 10px/1 var(--font-mono);
+  font: 700 calc(10px * var(--ts))/1 var(--font-mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--fc, var(--accent));
@@ -517,7 +517,7 @@
   height: 54px;
   border-radius: 8px;
   --fold: 14px;
-  font-size: 11px;
+  font-size: calc(11px * var(--ts));
   flex: none;
 }
 .art-eyebrow {
@@ -530,7 +530,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font: 600 10.5px/1 var(--font);
+  font: 600 calc(10.5px * var(--ts))/1 var(--font);
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--accent-text);
@@ -616,7 +616,7 @@
 .art-bar--hero .ql-actions .btn {
   height: 28px;
   padding: 0 11px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts));
   gap: 5px;
 }
 .art-bar--hero .ql-actions .btn .lucide {
@@ -658,7 +658,7 @@
 .art-csv {
   width: 100%;
   border-collapse: collapse;
-  font: 400 12.5px/1.45 var(--font-mono);
+  font: 400 calc(12.5px * var(--ts))/1.45 var(--font-mono);
 }
 .art-csv th,
 .art-csv td {
@@ -820,7 +820,7 @@
   display: flex;
   justify-content: space-between;
   margin-top: 8px;
-  font: 500 11px/14px var(--font-mono);
+  font: 500 calc(11px * var(--ts))/calc(14px * var(--ts)) var(--font-mono);
   color: var(--label-3);
 }
 .u-hero-v2 .haxis--week {
@@ -904,7 +904,7 @@
   height: 18px;
   padding: 0 7px;
   border-radius: 999px;
-  font: 600 10px/1 var(--font);
+  font: 600 calc(10px * var(--ts))/1 var(--font);
 }
 .ua-limit-pill {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
@@ -998,7 +998,7 @@
   font-variant-numeric: tabular-nums;
 }
 .u-agents .u-agent-tok {
-  font: 500 12.5px/16px var(--font-mono);
+  font: 500 calc(12.5px * var(--ts))/calc(16px * var(--ts)) var(--font-mono);
   color: var(--label);
   font-variant-numeric: tabular-nums;
 }
@@ -1040,7 +1040,7 @@
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
-  font: 500 11px/1 var(--font-mono);
+  font: 500 calc(11px * var(--ts))/1 var(--font-mono);
   cursor: pointer;
 }
 .ntf-chip .lucide {
@@ -1080,7 +1080,7 @@
 .note-send-btn {
   height: 26px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts));
   background: var(--accent-soft);
   color: var(--accent-text);
   box-shadow: inset 0 0 0 0.5px var(--accent-border);
@@ -1096,7 +1096,7 @@
 .note-source-toggle {
   height: 26px;
   padding: 0 10px;
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--ts));
   gap: 5px;
 }
 .note-source-toggle.on {
@@ -1143,7 +1143,7 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  font: 500 11px/16px var(--font-mono);
+  font: 500 calc(11px * var(--ts))/calc(16px * var(--ts)) var(--font-mono);
   background: var(--fill-4);
   color: var(--label-2);
 }
@@ -1205,7 +1205,7 @@
   border-radius: 999px;
   background: var(--bg-3);
   box-shadow: inset 0 0 0 1px var(--accent-border);
-  font: 500 11px/16px var(--font-mono);
+  font: 500 calc(11px * var(--ts))/calc(16px * var(--ts)) var(--font-mono);
 }
 .yaml-hash {
   color: var(--accent-text);
@@ -1216,7 +1216,7 @@
   border: 0;
   background: transparent;
   outline: none;
-  font: 500 11px/16px var(--font-mono);
+  font: 500 calc(11px * var(--ts))/calc(16px * var(--ts)) var(--font-mono);
   color: var(--label);
   padding: 0;
 }
@@ -1341,7 +1341,7 @@
 }
 .note-src-copy {
   height: 22px;
-  font-size: 11px;
+  font-size: calc(11px * var(--ts));
   gap: 4px;
 }
 .note-src-copy .lucide {
@@ -1357,7 +1357,7 @@
   resize: vertical;
   margin: 0;
   padding: 16px 18px;
-  font: 400 12.5px/1.68 var(--font-mono);
+  font: 400 calc(12.5px * var(--ts))/1.68 var(--font-mono);
   color: var(--label);
   outline: none;
 }
@@ -1404,7 +1404,7 @@
 .vg-zpct {
   min-width: 36px;
   text-align: center;
-  font: 500 10.5px/1 var(--font-mono);
+  font: 500 calc(10.5px * var(--ts))/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--label-2);
 }
@@ -1473,7 +1473,7 @@
 }
 .vg-label {
   fill: var(--label);
-  font: 500 11.5px/1 var(--font);
+  font: 500 calc(11.5px * var(--ts))/1 var(--font);
   pointer-events: none;
 }
 .vg-hover-card {
@@ -1546,7 +1546,7 @@
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent-text);
-  font: 500 10px/14px var(--font-mono);
+  font: 500 calc(10px * var(--ts))/calc(14px * var(--ts)) var(--font-mono);
 }
 
 .act-item {
@@ -1622,13 +1622,13 @@
   padding: 2px 8px;
   border-radius: 6px;
   background: var(--fill-4);
-  font: 500 11px/16px var(--font-mono);
+  font: 500 calc(11px * var(--ts))/calc(16px * var(--ts)) var(--font-mono);
   color: var(--label-2);
 }
 .act-drawer-foot .btn {
   margin-left: auto;
   height: 28px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts));
 }
 
 .insp-tab-body {

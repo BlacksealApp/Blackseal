@@ -8,6 +8,19 @@ Through c211e23 boot, CRUD, terminal, navigation and reconnect passed. 0ab09fe r
 
 ## Task queue
 
+### December 19 UI parity handoff, Opus - H1. Read this first
+
+Opus - H1 took over ui/ from Astra - M after its usage limit. Astra keeps core/mcp-private.cjs. Europa works in Blackseal-handoff on history, tools, bridge, team, chats, desk and wakes. Do not edit those files here.
+
+Dash's 14 notes on review 185b6a5 are addressed in code. Source of truth for looks is Brain Deliveries/Redesign-V2/app. Compare screens side by side before calling one done. Capture rig in /private/tmp/h1: proto.cjs and port.cjs take screen names, write out/*.png, pair.py builds one comparison image. The striped pattern in glass.cjs is a test backdrop only, never in the app.
+
+Next, in order:
+1. Dash says the sidebars are the main Liquid Glass surfaces. .sidebar and .inspector still use plain blur. Extend the selector list in ui/js/lens.js and the rules beside .glass--lens.lens-ready in ui/css/glass.css. Something must sit behind them to refract, so let page content or a soft color field run underneath. Check frame times while resizing and toggling the sidebar.
+2. Settings, Appearance now has a Liquid Glass switch that replaces Reduce Transparency. It covers every glass surface through data-transparency. Keep that true for the sidebars.
+3. The sidebar button was covered by the window drag region because it came first in the page. It is now last. Only a real mouse click proves it, scripted clicks skip drag regions.
+4. Parity list from Europa, unverified: copy and quote message, Quick Look, inbox filters and question cards, Side by Side layouts, resume, reopen panel, delete conversation, clone repo, Keep Awake button in the sidebar footer.
+
+
 December 19 handoff after c9de33d. Dash wants the handoff directly in chat. Do not use a reminder to end an active work session. Dash requests focused checks only for small edits. Reserve full runs for major checkpoints. After testing, force quit surviving test Electron instances by verified test PID only. No test Electron left at this checkpoint. Leave Dash’s downloaded review and installed app alone. No pushes, live profiles, real grants, provider credentials, login changes or daily switch. Original mailed review predates these changes. No resend.
 
 1. Opus - H1 completed the reconciliation in Brain/Notes/Audit reconciliation 2026-12-19.md against 510a5d9. Use that single ledger and the updates below. Do not repeat the inventory. Dash authorized coordination with Opus on shortcuts and that work has merged.

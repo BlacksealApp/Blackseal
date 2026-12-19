@@ -93,7 +93,7 @@ async function exercise() {
     fs.writeFileSync(name === "settings" ? file : file + "." + name + ".png", (await wc.capturePage()).resize({width:960}).toPNG());
   }
   await shot("settings");
-  assert.ok(await js('document.querySelector(".sw-close svg path") && document.querySelector(".sw-close").getBoundingClientRect().right > document.querySelector(".sw-head").getBoundingClientRect().right - 32'));
+  assert.ok(await js('document.querySelector(".sw-close svg path") && document.querySelector(".sw-close").getBoundingClientRect().left < document.querySelector(".settings-window").getBoundingClientRect().left + 24'));
   assert.equal(await js('document.querySelector(".side-toggle").getBoundingClientRect().top + 14'), 25);
   await js('document.querySelectorAll(".sw-nav button").forEach(button => button.click())');
   assert.equal(await js('document.querySelector(".sw-head h1").innerText'), "Software Update");
@@ -118,7 +118,7 @@ async function exercise() {
   await shot("form");
   assert.ok(await js('document.querySelector(".na .list + .list").offsetTop > document.querySelector(".na .list").offsetTop + document.querySelector(".na .list").offsetHeight'));
   const select = label => js('[...document.querySelectorAll(".menu:not(.out) .t")].find(t => t.textContent === ' + JSON.stringify(label) + ').click()');
-  for (const [provider, labels] of [["Codex", ["gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.3-astra"]], ["Gemini", ["Neon Low", "Neon High"]]]) {
+  for (const [provider, labels] of Object.entries(require("./fakes.cjs").catalog)) {
     await click(".na [data-field=kind]");
     await select(provider);
     await click(".na [data-field=model]");
@@ -193,6 +193,7 @@ async function exercise() {
   await until('document.querySelector(".tile-body .xterm-screen")?.offsetHeight > 0');
   await click(".row--agent");
   await click(".toolbar [data-act=inspector]");
+  await click(".inspector [data-act=inspTab][data-v=files]");
   await click(".inspector [data-act=deleteAgent]");
   await click(".alert .btn--danger");
   await until('!document.querySelector(".row--agent") && !document.querySelector(".window.inspecting")');
