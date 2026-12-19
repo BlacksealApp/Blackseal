@@ -116,7 +116,7 @@ async function exercise() {
   wc.send("event","fullscreen",false);
   await until('document.querySelector(".side-toggle").getBoundingClientRect().left === 86');
   assert.ok(await js('document.querySelector(".sw-close svg path") && document.querySelector(".sw-close").getBoundingClientRect().left < document.querySelector(".settings-window").getBoundingClientRect().left + 24'));
-  assert.equal(await js('document.querySelector(".side-toggle").getBoundingClientRect().top + 14'), 25);
+  assert.equal(await js('document.querySelector(".side-toggle").getBoundingClientRect().top + 14'), 34);
   await js('document.querySelectorAll(".sw-nav button").forEach(button => button.click())');
   assert.equal(await js('document.querySelector(".sw-head h1").innerText'), "Software Update");
   await js('document.querySelector(".sw-close").click()');

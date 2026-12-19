@@ -350,7 +350,7 @@
 
 .content .toolbar { transition: padding-left var(--spring-smooth-ms) var(--spring-smooth); }
 .window.sidebar-hidden .content .toolbar {
-  padding-left: 116px;
+  padding-left: calc(var(--toggle-left) + var(--toggle-size) + 14px - var(--inset));
 }
 
 #layer { z-index: 220 !important; }

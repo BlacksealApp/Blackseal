@@ -76,9 +76,17 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 .lights:hover i:nth-child(3), .window:hover > .lights i:nth-child(3) { background: #28c840; }
 body.electron .lights { visibility: hidden; }
 
-.fullscreen .window > .side-toggle { left: 12px; }
-.fullscreen .window.sidebar-hidden .content .toolbar { padding-left: 48px; }
-.window > .side-toggle { position: absolute; top: 11px; left: 86px; z-index: 60; -webkit-app-region: no-drag; }
+.window { --toggle-left: 86px; --toggle-size: 28px; }
+.fullscreen .window { --toggle-left: 12px; }
+.window > .side-toggle {
+  position: absolute;
+  top: calc(var(--inset) + (var(--toolbar-h) - var(--toggle-size)) / 2);
+  left: var(--toggle-left);
+  width: var(--toggle-size);
+  height: var(--toggle-size);
+  z-index: 60;
+  -webkit-app-region: no-drag;
+}
 
 .sidebar {
   position: absolute;
@@ -96,7 +104,7 @@ body.electron .lights { visibility: hidden; }
 }
 .window.sidebar-hidden .sidebar { transform: translateX(calc(-100% - 16px)); opacity: 0; pointer-events: none; visibility: hidden; transition-delay: 0s, 0s, var(--spring-smooth-ms); }
 .sidebar > * { -webkit-app-region: no-drag; }
-.sidebar-top { height: 54px; flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 var(--s2); }
+.sidebar-top { height: var(--toolbar-h); flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 var(--s2); }
 .sidebar-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--s1) var(--s2) var(--s3); scrollbar-width: none; }
 .sidebar-scroll::-webkit-scrollbar { display: none; }
 .sidebar-foot { flex: none; padding: var(--s2); }
@@ -122,7 +130,6 @@ body.electron .lights { visibility: hidden; }
   padding: 0 var(--s3) 0 var(--s5);
   -webkit-app-region: drag;
 }
-.window.sidebar-hidden .toolbar { padding-left: 92px; }
 .toolbar > * { -webkit-app-region: no-drag; }
 .toolbar .spacer { flex: 1; -webkit-app-region: drag; align-self: stretch; }
 .toolbar::before {

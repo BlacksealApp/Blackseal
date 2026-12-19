@@ -293,7 +293,7 @@ function create() {
     minHeight: 580,
     show: false,
     titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 18, y: 18 },
+    trafficLightPosition: { x: 18, y: 27 },
     transparent: true,
     backgroundColor: "#00000000",
     webPreferences: {

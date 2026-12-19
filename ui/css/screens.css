@@ -759,6 +759,9 @@
   opacity: 1;
 }
 .u-chart .u-tip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   top: -2px;
   right: auto;
   white-space: nowrap;
@@ -824,6 +827,7 @@
   font: 500 calc(11px * var(--ts))/calc(14px * var(--ts)) var(--font-mono);
   color: var(--label-3);
 }
+.u-hero-v2 .haxis--today:has(span:only-child) { justify-content: center; }
 .u-hero-v2 .haxis--week {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -834,7 +838,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 10px;
-  margin-top: 14px;
+  margin-top: 0;
 }
 .u-leg-btn {
   display: inline-flex;
@@ -1653,3 +1657,9 @@
 .act-why { display: flex; align-items: center; gap: 6px; margin: 0; font: var(--t-sub); color: var(--label-2); }
 .act-why .lucide { flex: none; width: 13px; height: 13px; color: var(--label-3); }
 .act-why b { margin-right: 6px; font-weight: 500; color: var(--label); }
+
+.graph-sheet .graph-bar h2 { margin: 0; }
+.graph-sheet .field { margin: 12px 0; }
+.graph-count { font: var(--t-caption); color: var(--label-2); }
+.vg-node:focus-visible .vg-pill { stroke: var(--accent); stroke-width: 2; }
+.vg-hover-card { overflow-wrap: anywhere; }

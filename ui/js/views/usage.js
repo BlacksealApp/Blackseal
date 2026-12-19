@@ -5,7 +5,8 @@ import { compact, count, dots, money, resets } from "../format.js";
 import { PROVIDERS, agents, call, desk, on, ui } from "../store.js";
 import { toolbarFor } from "./toolbar.js";
 
-const KINDS = ["claude", "codex", "gemini"];
+const PLANS = ["claude", "codex", "gemini"];
+const providers = () => trend?.hours.openrouter ? [...PLANS, "openrouter"] : PLANS;
 const DAY_MS = 86400000;
 const RANGES = { today: ["Today", 1], week: ["Last 7 Days", 7], month: ["Last 28 Days", 28] };
 const WAKES = { task: "Tasks", result: "Results", message: "Messages", answer: "Your answers", continue: "Continued turns", remind: "Reminders", handoff: "Handoffs", wrapup: "Handoff requests" };
@@ -27,11 +28,15 @@ function slots(range) {
   const total = trend.days * 24,
     { hours, start } = trend;
   const sum = (kind, from, to) => hours[kind].slice(Math.max(0, from), to).reduce((a, b) => a + b, 0);
-  const bar = (title, from, to) => ({ title, values: Object.fromEntries(KINDS.map((k) => [k, sum(k, from, to)])) });
+  const bar = (title, from, to) => ({ title, values: Object.fromEntries(providers().map((k) => [k, sum(k, from, to)])) });
   if (range === "today") {
-    const first = total - 24,
-      now = new Date().getHours();
-    return { bars: Array.from({ length: 24 }, (_, h) => bar(hourLabel(h), first + h, first + h + 1)), axis: [0, 6, 12, 18, 23].map(hourLabel), now };
+    const day = Array.from({ length: 24 }, (_, h) => bar(hourLabel(h), total - 24 + h, total - 23 + h));
+    const active = b => sumOf(b.values) > 0;
+    const first = day.findIndex(active);
+    const bars = first < 0 ? day : day.slice(first, day.findLastIndex(active) + 1);
+    const ticks = Math.min(5, bars.length - 1);
+    const axis = Array.from({ length: ticks + 1 }, (_, i) => bars[Math.round(i * (bars.length - 1) / (ticks || 1))].title);
+    return { bars, axis };
   }
   const days = RANGES[range][1],
     per = range === "week" ? 2 : 1,
@@ -46,11 +51,11 @@ function slots(range) {
   const axis = marks.map((d) => dayLabel(start + (trend.days - days + d) * DAY_MS + DAY_MS / 2, range === "week" ? { weekday: "short" } : { month: "short", day: "numeric" }));
   return { bars, axis };
 }
-const sumOf = (values, only) => KINDS.reduce((n, k) => n + (only && only !== k ? 0 : values[k]), 0);
+const sumOf = (values, only) => providers().reduce((n, k) => n + (only && only !== k ? 0 : values[k]), 0);
 function compare(range, only) {
   const n = RANGES[range][1] * 24,
     total = trend.days * 24;
-  const span = (from, to) => KINDS.reduce((a, k) => a + (only && only !== k ? 0 : trend.hours[k].slice(Math.max(0, from), to).reduce((x, y) => x + y, 0)), 0);
+  const span = (from, to) => providers().reduce((a, k) => a + (only && only !== k ? 0 : trend.hours[k].slice(Math.max(0, from), to).reduce((x, y) => x + y, 0)), 0);
   if (range === "month") return count(trend.days, "day") + " on this Mac";
   const now = range === "today" ? new Date().getHours() + 1 : n,
     current = span(total - n, total - n + now),
@@ -68,36 +73,58 @@ function chart() {
     total = bars.reduce((n, b) => n + sumOf(b.values, only), 0);
   const bar = (b) => {
     const all = sumOf(b.values);
-    const tip = all ? dots(b.title, ...KINDS.filter((k) => b.values[k]).map((k) => PROVIDERS[k].name + " " + compact(b.values[k]))) : "";
-    return `<div class="hb${all ? "" : " hb--empty"}"${tip ? ` data-tip="${esc(tip)}"` : ""}>${KINDS.map((k) => (b.values[k] ? `<i class="${only ? (only === k ? "hot" : "dim") : ""}" style="height:${((b.values[k] / most) * 100).toFixed(2)}%;background:${PROVIDERS[k].color}"></i>` : "")).join("")}</div>`;
+    const tip = all ? dots(b.title, compact(all) + " tokens", ...providers().filter((k) => b.values[k]).map((k) => PROVIDERS[k].name + " " + compact(b.values[k]))) : "";
+    return `<div class="hb${all ? "" : " hb--empty"}"${tip ? ` data-bar-tip="${esc(tip)}"` : ""}>${providers().map((k) => (b.values[k] ? `<i class="${only ? (only === k ? "hot" : "dim") : ""}" style="height:${((b.values[k] / most) * 100).toFixed(2)}%;background:${PROVIDERS[k].color}"></i>` : "")).join("")}</div>`;
   };
   const whole = Math.max(1, bars.reduce((n, b) => n + sumOf(b.values), 0));
-  const legend = KINDS.map((k) => {
+  const legend = providers().map((k) => {
     const v = bars.reduce((n, b) => n + b.values[k], 0);
     return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}</small></button>`;
   }).join("");
   const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2])}${bar(bars[d * 2 + 1])}</div>`).join("") : bars.map(bar).join("");
   return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range][0]}</span><b>${compact(total)}</b><span class="u-unit">tokens</span><span class="u-delta">${compare(range, only)}</span></div></div>
-    <div class="u-chart" role="img" aria-label="${RANGES[range][0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div></div>`;
+    <div class="u-chart" role="img" aria-label="${RANGES[range][0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div></div>`;
 }
+document.addEventListener("pointerover", e => {
+  const bar = e.target.closest?.("[data-bar-tip]");
+  if (!bar) return;
+  const wrap = bar.closest(".u-hbars-wrap"), cross = wrap.querySelector(".u-crosshair"), tip = wrap.querySelector(".u-tip");
+  const r = bar.getBoundingClientRect(), center = r.left + r.width / 2 - wrap.getBoundingClientRect().left;
+  tip.textContent = bar.dataset.barTip;
+  tip.style.left = Math.max(0, Math.min(wrap.clientWidth - tip.offsetWidth, center - tip.offsetWidth / 2)) + "px";
+  cross.style.left = center + "px";
+  cross.classList.add("on");
+  tip.classList.add("on");
+});
+document.addEventListener("pointerout", e => {
+  const bar = e.target.closest?.("[data-bar-tip]");
+  if (!bar || bar.contains(e.relatedTarget)) return;
+  for (const el of bar.closest(".u-hbars-wrap").querySelectorAll(".on")) el.classList.remove("on");
+});
 const meter = (label, w, color) => {
   if (!w) return "";
   const used = Math.min(100, Math.max(0, w.used_percent)),
     full = used >= 90;
   return `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${label}</span><span class="ua-m-val"><b>${used}%</b>${w.resets_at ? " · " + esc(resets(w.resets_at)) : ""}</span></div><div class="bar bar--slim" role="progressbar" aria-valuenow="${used}" aria-valuemin="0" aria-valuemax="100" aria-label="${label} limit"><i style="width:${Math.min(100, used)}%;--c:${full ? "var(--warn)" : color}"></i></div></div>`;
 };
+function accountCard(kind, body, badge) {
+  const { name, icon: art, color } = PROVIDERS[kind];
+  const filter = providers().includes(kind), selected = ui.usage.provider === kind;
+  return `<div class="card u-acc${filter ? " u-acc--btn" : ""}${selected ? " active" : ui.usage.provider ? " dim" : ""}" style="--pc:${color}">
+    ${filter ? `<button type="button" class="ua-filter" data-act="usageOnly" data-v="${kind}" aria-pressed="${selected}" aria-label="Filter by ${name}"></button>` : ""}
+    <div class="ua-top"><span class="sq-icon" style="--c:${color}">${icon(art)}</span><b>${name}</b>${badge}</div>${body}</div>`;
+}
 function account(kind) {
-  const { name, icon: art, color } = PROVIDERS[kind],
+  const { color } = PROVIDERS[kind],
     limits = desk.usage?.[kind]?.limits,
     windows = [limits?.primary, limits?.secondary].filter(Boolean);
   const body = windows.length
     ? `<div class="ua-meters">${windows.map((w) => meter(w.window_minutes <= 300 ? "5-hour" : "Weekly", w, color)).join("")}</div>`
     : `<p class="ua-none">Limits show after the first message.</p>`;
-  const selected = ui.usage.provider === kind;
-  return `<div class="card u-acc u-acc--btn${selected ? " active" : ui.usage.provider ? " dim" : ""}" style="--pc:${color}"><button type="button" class="ua-filter" data-act="usageOnly" data-v="${kind}" aria-pressed="${selected}" aria-label="Filter by ${name}"></button><div class="ua-top"><span class="sq-icon" style="--c:${color}">${icon(art)}</span><b>${name}</b>${windows.some((w) => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : ""}</div>${body}</div>`;
+  return accountCard(kind, body, windows.some(w => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : "");
 }
 function openrouter() {
-  const { name, icon: art, color } = PROVIDERS.openrouter,
+  const { color } = PROVIDERS.openrouter,
     s = credit?.summary;
   if (!desk.settings.keys?.openrouter) return "";
   const share = s?.cap ? Math.max(0, Math.min(100, (s.spent / s.cap) * 100)) : 0;
@@ -106,7 +133,7 @@ function openrouter() {
     : s
       ? `<div class="ua-meters"><div class="ua-or-bal"><b>${money(s.cap ? Math.max(0, s.remaining) : s.spent)}</b><span>${s.cap ? "left of " + money(s.cap) : "spent this month"}</span></div>${s.cap ? `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${esc(s.label)}</span><span class="ua-m-val"><b>${money(s.spent)}</b> (${Math.round(share)}%)</span></div><div class="bar bar--slim" role="progressbar" aria-label="OpenRouter budget spent" aria-valuenow="${Math.round(share)}"><i style="width:${share}%;--c:${share >= 90 ? "var(--warn)" : color}"></i></div></div>` : ""}</div>`
       : `<p class="ua-none">Checking…</p>`;
-  return `<div class="card u-acc" style="--pc:${color}"><div class="ua-top"><span class="sq-icon" style="--c:${color}">${icon(art)}</span><b>${name}</b>${s?.source === "credits" ? '<span class="ua-sub-pill">Credit</span>' : ""}</div>${body}</div>`;
+  return accountCard("openrouter", body, s?.source === "credits" ? '<span class="ua-sub-pill">Credit</span>' : "");
 }
 const dayKey = (at) => {
   const d = new Date(at);
@@ -138,7 +165,7 @@ function background() {
 }
 page("usage", {
   html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading"><span class="shimmer">Reading usage on this Mac…</span></div>`}
-    <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${KINDS.map(account).join("")}${openrouter()}</div>${team()}${background()}</div>`,
+    <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${team()}${background()}</div>`,
   enter: () => refresh(true),
 });
 on("finished", () => ui.page === "usage" && refresh());

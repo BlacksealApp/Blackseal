@@ -232,58 +232,118 @@ function map() {
     all = [...points.values()];
   if (!all.length) return toast("No notes to show yet", { icon: "network" });
   const xs = all.map((p) => p.x),
-    ys = all.map((p) => p.y),
-    pad = 70;
-  const full = { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2 };
+    ys = all.map((p) => p.y);
+  const full = { x: Math.min(...xs) - 100, y: Math.min(...ys) - 50,
+    w: Math.max(...xs) - Math.min(...xs) + 200, h: Math.max(...ys) - Math.min(...ys) + 100 };
+  for (const [axis, size, min] of [["x", "w", 720], ["y", "h", 350]]) {
+    if (full[size] >= min) continue;
+    full[axis] -= (min - full[size]) / 2;
+    full[size] = min;
+  }
   let view = { ...full };
-  const s = sheet(`<div class="sheet-body"><div class="graph-bar"><h2>Vault Map</h2><span class="graph-count">${count(all.length, "note")}, ${count(pairs.length, "link")}</span><button class="btn btn--pill" data-fit>Fit</button></div>
-      <div class="field">${icon("search")}<input type="search" placeholder="Find a note" aria-label="Find a note"></div><div class="vault-map-host"></div></div>
-      <div class="sheet-foot"><button class="btn btn--pill btn--primary btn--wide" data-close>Done</button></div>`, { cls: "graph-sheet glass" });
-  const svg = element(`<svg class="vault-map" role="img" aria-label="Map of linked notes">${pairs.map(([a, b]) => `<line data-a="${esc(a.name)}" data-b="${esc(b.name)}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`).join("")}${all.map((p) => `<g data-name="${esc(p.name)}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button" aria-label="${esc(p.name)}"><circle r="${5 + Math.min(9, p.degree * 1.4)}"/><text y="${20 + Math.min(9, p.degree * 1.4)}">${esc(p.name.split("/").pop().slice(0, 28))}</text></g>`).join("")}</svg>`);
-  $(".vault-map-host", s).append(svg);
-  const look = () => svg.setAttribute("viewBox", [view.x, view.y, view.w, view.h].join(" "));
-  look();
-  svg.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const r = svg.getBoundingClientRect(),
-      scale = Math.max(view.w / r.width, view.h / r.height);
-    if (e.ctrlKey || e.metaKey) {
-      const k = Math.exp(e.deltaY * 0.01),
-        px = (e.clientX - r.left) / r.width,
-        py = (e.clientY - r.top) / r.height,
-        w = Math.max(120, Math.min(full.w * 3, view.w * k)),
-        h = (w / view.w) * view.h;
-      view = { x: view.x + (view.w - w) * px, y: view.y + (view.h - h) * py, w, h };
-    } else view = { ...view, x: view.x + e.deltaX * scale, y: view.y + e.deltaY * scale };
+  const s = sheet(`<div class="sheet-body"><div class="graph-bar"><h2>Vault Map</h2><span class="graph-count">${count(all.length, "note")} · ${count(pairs.length, "link")}</span></div>
+    <div class="field">${icon("search")}<input type="search" placeholder="Filter notes…" aria-label="Filter vault map"></div>
+    <div class="vg-wrap"><div class="vg-bar"><div class="vg-tools"><div class="vg-zoom-grp" role="group" aria-label="Zoom">
+      <button class="ib vg-zbtn" data-zoom="out" aria-label="Zoom out">${icon("minus")}</button><span class="vg-zpct"></span>
+      <button class="ib vg-zbtn" data-zoom="in" aria-label="Zoom in">${icon("plus")}</button></div>
+      <button class="btn btn--pill" data-fit>Fit View</button></div></div>
+      <div class="vg-canvas"><div class="vg-hover-card" aria-hidden="true"></div></div></div></div>
+    <div class="sheet-foot"><button class="btn btn--pill btn--primary btn--wide" data-close>Done</button></div>`, { cls: "graph-sheet glass" });
+  const colors = { Notes: "var(--accent)", Briefs: "var(--indigo)", Deliveries: "var(--teal)", Roles: "var(--purple)" };
+  const color = p => colors[folderOf(p)] || "var(--mint)";
+  const edge = ([a, b]) => {
+    const x = (a.x + b.x) / 2 - (b.y - a.y) * 0.14, y = (a.y + b.y) / 2 + (b.x - a.x) * 0.14;
+    return `<path class="vg-edge" data-a="${esc(a.name)}" data-b="${esc(b.name)}" d="M${a.x},${a.y} Q${x},${y} ${b.x},${b.y}"/>`;
+  };
+  const node = p => `<g class="vg-node${ui.notes.selected === p.name ? " active" : ""}" data-name="${esc(p.name)}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button" aria-label="${esc(p.name)}">
+    <rect class="vg-pill" height="30" rx="10" y="-15"/><circle r="4" fill="${color(p)}"/><text class="vg-label" y="4">${esc(titleOf(p))}</text></g>`;
+  const svg = element(`<svg class="vault-map vg-svg" role="group" aria-label="Map of linked notes">${pairs.map(edge).join("")}${all.map(node).join("")}</svg>`);
+  $(".vg-canvas", s).prepend(svg);
+  for (const g of $$(".vg-node", svg)) {
+    const label = $("text", g), title = Array.from(label.textContent);
+    let n = Math.min(title.length, 20);
+    do {
+      label.textContent = title.slice(0, n).join("") + (n < title.length ? "…" : "");
+      n--;
+    } while (n > 0 && label.getComputedTextLength() > 126);
+    const width = Math.max(88, label.getComputedTextLength() + 34);
+    $("rect", g).setAttribute("width", width);
+    $("rect", g).setAttribute("x", -width / 2);
+    $("circle", g).setAttribute("cx", 12 - width / 2);
+    label.setAttribute("x", 22 - width / 2);
+  }
+  const look = () => {
+    svg.setAttribute("viewBox", [view.x, view.y, view.w, view.h].join(" "));
+    $(".vg-zpct", s).textContent = Math.round(full.w / view.w * 100) + "%";
+  };
+  const zoom = (factor, x = view.x + view.w / 2, y = view.y + view.h / 2) => {
+    const w = Math.max(120, Math.min(full.w * 3, view.w * factor)), ratio = w / view.w;
+    view = { x: x + (view.x - x) * ratio, y: y + (view.y - y) * ratio, w, h: view.h * ratio };
     look();
+  };
+  for (const button of $$("[data-zoom]", s)) button.onclick = () => zoom(button.dataset.zoom === "in" ? 0.8 : 1.25);
+  $("[data-fit]", s).onclick = () => { view = { ...full }; look(); };
+  look();
+  svg.addEventListener("wheel", e => {
+    e.preventDefault();
+    const matrix = svg.getScreenCTM().inverse();
+    if (e.ctrlKey || e.metaKey) {
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix);
+      zoom(Math.exp(e.deltaY * 0.01), p.x, p.y);
+    } else {
+      view.x += e.deltaX * matrix.a;
+      view.y += e.deltaY * matrix.d;
+      look();
+    }
   }, { passive: false });
-  let held = null;
-  svg.addEventListener("pointerdown", (e) => (held = { x: e.clientX, y: e.clientY, view, moved: false }));
-  svg.addEventListener("pointermove", (e) => {
-    if (!held || !e.buttons) return;
-    const r = svg.getBoundingClientRect(),
-      scale = Math.max(view.w / r.width, view.h / r.height);
-    if (Math.hypot(e.clientX - held.x, e.clientY - held.y) > 4) held.moved = true;
+  const input = $("input", s), card = $(".vg-hover-card", s);
+  function highlight(g) {
+    const name = g?.dataset.name, q = input.value.trim().toLowerCase();
+    const matches = name ? new Set(edges.filter(e => e.includes(name)).flat().concat(name))
+      : new Set(shown.filter(n => !q || (n.name + " " + n.text).toLowerCase().includes(q)).map(n => n.name));
+    for (const el of $$(".vg-node", svg)) el.classList.toggle("dim", !matches.has(el.dataset.name));
+    for (const el of $$(".vg-edge", svg)) {
+      const { a, b } = el.dataset;
+      el.classList.toggle("dim", !matches.has(a) || !matches.has(b));
+      el.classList.toggle("hot", name === a || name === b);
+    }
+    card.classList.toggle("on", !!name);
+    if (!name) return;
+    const p = points.get(name), { tags, body } = frontmatter(noteNamed(name)?.text);
+    card.innerHTML = `<div class="vg-hc-head"><span class="vg-hc-folder"><i style="background:${color(p)}"></i>${esc(folderOf(p))}</span><span class="vg-hc-links">${count(p.degree, "link")}</span></div>
+      <div class="vg-hc-title">${esc(titleOf(p))}</div><p class="vg-hc-excerpt">${esc(plain(body, 130))}</p><div class="vg-hc-tags">${tags.slice(0, 4).map(t => `<span>#${esc(t)}</span>`).join("")}</div>`;
+  }
+  input.oninput = () => highlight(null);
+  svg.onpointerover = e => { if (e.target.closest("g") !== e.relatedTarget?.closest?.("g")) highlight(e.target.closest("g")); };
+  svg.onpointerleave = () => highlight(null);
+  svg.addEventListener("focusin", e => highlight(e.target.closest("g")));
+  svg.addEventListener("focusout", () => highlight(null));
+  let held;
+  svg.onpointerdown = e => { held = { x: e.clientX, y: e.clientY, view, moved: false }; };
+  svg.onpointermove = e => {
+    if (!held || !e.buttons || Math.hypot(e.clientX - held.x, e.clientY - held.y) < 4 && !held.moved) return;
+    if (!held.moved) {
+      svg.setPointerCapture(e.pointerId);
+      svg.classList.add("grabbing");
+      held.moved = true;
+      highlight(null);
+    }
+    const scale = svg.getScreenCTM().inverse().a;
     view = { ...held.view, x: held.view.x - (e.clientX - held.x) * scale, y: held.view.y - (e.clientY - held.y) * scale };
     look();
-  });
-  const near = (name) => new Set([name, ...edges.filter((e) => e.includes(name)).flat()]);
-  const light = (names) => {
-    for (const g of $$("g", svg)) g.classList.toggle("dim", !!names && !names.has(g.dataset.name));
-    for (const l of $$("line", svg)) l.classList.toggle("dim", !!names && !(names.has(l.dataset.a) && names.has(l.dataset.b)));
   };
-  svg.addEventListener("pointerover", (e) => light(e.target.closest("g") ? near(e.target.closest("g").dataset.name) : null));
-  const open = (g) => {
+  svg.onlostpointercapture = () => svg.classList.remove("grabbing");
+  const open = g => {
     s.close();
     attempt(() => openNamed(g.dataset.name));
   };
-  svg.addEventListener("click", (e) => e.target.closest("g") && !held?.moved && open(e.target.closest("g")));
-  svg.addEventListener("keydown", (e) => e.key === "Enter" && e.target.closest("g") && open(e.target.closest("g")));
-  $("[data-fit]", s).addEventListener("click", () => ((view = { ...full }), look()));
-  $("input", s).addEventListener("input", (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    light(q ? new Set(all.map((p) => p.name).filter((n) => n.toLowerCase().includes(q))) : null);
-  });
+  svg.onclick = e => e.target.closest("g") && !held?.moved && open(e.target.closest("g"));
+  svg.onkeydown = e => {
+    if (!["Enter", " "].includes(e.key) || !e.target.closest("g")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    open(e.target.closest("g"));
+  };
 }
 toolbarFor("notes", () => `<div class="capsule glass"><button class="ib" data-act="noteMap" data-tip="Vault Map" aria-label="Vault Map">${icon("network")}</button><button class="ib" data-act="newNote" data-tip="New Note" aria-label="New Note"${hint("newNote")}>${icon("square-pen")}</button>${chosen() ? `<button class="ib" data-act="shareNote" data-tip="Share" aria-label="Share">${icon("share")}</button>` : ""}</div>`);
 const useFolder = async (folder) => {

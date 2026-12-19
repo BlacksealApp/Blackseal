@@ -1,9 +1,3 @@
-const STEPS = 260;
-const REPEL = 5200;
-const PULL = 0.018;
-const SPRING = 0.05;
-const REST = 110;
-
 export function linksOf(text) {
   const names = [];
   for (const m of String(text).matchAll(/\[\[([^\]\n|#]+)/g)) names.push(m[1].trim().toLowerCase());
@@ -30,55 +24,37 @@ export function connect(notes) {
   return edges;
 }
 export function spread(names, edges) {
-  const points = new Map(
-    names.map((name, i) => {
-      const angle = i * 2.39996,
-        r = 26 * Math.sqrt(i + 1);
-      return [name, { name, x: Math.cos(angle) * r, y: Math.sin(angle) * r, degree: 0 }];
-    }),
-  );
+  const points = new Map(names.map(name => [name, { name, degree: 0 }]));
   const pairs = edges.map(([a, b]) => [points.get(a), points.get(b)]).filter(([a, b]) => a && b);
   for (const [a, b] of pairs) {
     a.degree++;
     b.degree++;
   }
-  const all = [...points.values()];
-  for (let step = 0; step < STEPS; step++) {
-    const heat = 1 - step / STEPS;
-    for (const p of all) {
-      p.dx = -p.x * PULL;
-      p.dy = -p.y * PULL;
+  const notes = [], other = [];
+  for (const p of points.values()) (p.name.startsWith("Notes/") ? notes : other).push(p);
+  notes.sort((a, b) => b.degree - a.degree);
+  other.sort((a, b) => a.name.localeCompare(b.name));
+  const groups = [notes, other].filter(g => g.length);
+  const cols = Math.max(4, Math.ceil(Math.sqrt(names.length / 2)));
+  let left = 0;
+  const split = Math.min(cols - 1, Math.max(1, Math.round(cols * notes.length / names.length)));
+  for (const group of groups) {
+    const width = groups.length === 1 ? cols : group === notes ? split : cols - split;
+    const rows = Math.ceil(group.length / width);
+    group.forEach((p, i) => {
+      const n = Math.min(width, group.length - Math.floor(i / width) * width);
+      const x = (i % width) - (n - 1) / 2;
+      p.x = (left + width / 2) * 180 + x * 180;
+      p.y = (Math.floor(i / width) - (rows - 1) / 2) * Math.min(104, Math.max(54, 280 / rows)) + (i % width % 2) * 18;
+    });
+    if (group === notes && width >= 3 && notes.length >= 3 && notes.length <= 7) {
+      group.forEach((p, i) => {
+        const angle = (i - 1) * 2 * Math.PI / (notes.length - 1) - Math.PI / 2;
+        p.x = width * 90 + (i ? Math.cos(angle) * 180 : 0);
+        p.y = i ? Math.sin(angle) * 122 : 0;
+      });
     }
-    for (let i = 0; i < all.length; i++)
-      for (let j = i + 1; j < all.length; j++) {
-        const a = all[i],
-          b = all[j],
-          x = a.x - b.x || 0.1,
-          y = a.y - b.y || 0.1,
-          d2 = Math.max(60, x * x + y * y),
-          f = REPEL / d2 / Math.sqrt(d2);
-        a.dx += x * f;
-        a.dy += y * f;
-        b.dx -= x * f;
-        b.dy -= y * f;
-      }
-    for (const [a, b] of pairs) {
-      const x = b.x - a.x,
-        y = b.y - a.y,
-        d = Math.hypot(x, y) || 1,
-        f = ((d - REST) / d) * SPRING;
-      a.dx += x * f;
-      a.dy += y * f;
-      b.dx -= x * f;
-      b.dy -= y * f;
-    }
-    for (const p of all) {
-      const speed = Math.hypot(p.dx, p.dy),
-        most = 24 * heat + 1,
-        k = speed > most ? most / speed : 1;
-      p.x += p.dx * k;
-      p.y += p.dy * k;
-    }
+    left += width;
   }
   return { points, pairs };
 }

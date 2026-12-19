@@ -32,15 +32,47 @@ const permitted = new Set(("hello noteFile shareNote snapshot brief notes chats 
 let seeded = false;
 ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
   if (channel !== "action") return run(event, op, args);
+  if (op === "usage") {
+    const sample = {
+      claude: [22,48,31,12,64,88,52,40,70,61,43],
+      codex: [8,30,12,0,22,41,38,12,36,28,0],
+      gemini: [0,12,20,9,30,44,26,19,41,52,36],
+      openrouter: [0,0,0,14,17,0,0,0,0,0,0],
+    };
+    const hours = {};
+    for (const [kind, values] of Object.entries(sample)) {
+      hours[kind] = Array.from({ length: 672 }, (_, i) =>
+        (values[i % 24 - 10] || 0) * (i >= 648 ? 1000 : 500 + Math.floor(i / 24) * 370 % 1100));
+    }
+    const usage = {};
+    const limit = (used_percent, window_minutes, seconds) => ({ used_percent, window_minutes, resets_at: Date.now() / 1000 + seconds });
+    for (const [kind, short, week] of [["claude",74,42], ["codex",100,86], ["gemini",38,29]])
+      usage[kind] = { limits: { primary: limit(short, 300, 3600), secondary: limit(week, 10080, 172800) } };
+    event.sender.send("event", "usage", usage);
+    return { hours, days: 28, start: new Date().setHours(0,0,0,0) - 27 * 86400000 };
+  }
+  if (op === "openrouter") return { summary: { source: "credits", cap: 10, spent: 3.58, remaining: 6.42, label: "Spent" } };
   if (!permitted.has(op)) throw Error("Unavailable in this temporary review build.");
   if (["addAgent", "configure"].includes(op) && ["shell", "command"].includes(args?.provider)) throw Error("Terminals are off in this review build.");
-  if (op !== "hello" || seeded) return run(event, op, args);
+  if (op !== "hello") return run(event, op, args);
+  const hello = async () => {
+    const response = await run(event, op, args);
+    response.state.settings.keys = { ...response.state.settings.keys, openrouter: true };
+    return response;
+  };
+  if (seeded) return hello();
   seeded = true;
   await run(event, op, args);
   const { id } = await run(event, "addAgent", { name: "Lumen", provider: "claude", roles: ["lead"] });
   for (const [name, provider, roles] of [["Vega", "claude", ["frontend", "reviewer"]], ["Orion", "codex", ["backend"]], ["Halley", "antigravity", ["tester"]]]) await run(event, "addAgent", { name, provider, roles });
+  for (const [name, text] of [
+    ["Launch", "# Launch\n\nCheck [[Notes/Design]] and [[Notes/Testing]] before the release. See [[Notes/Release notes]]."],
+    ["Design", "# Design\n\nReview toolbar spacing with [[Roles/frontend]]."],
+    ["Testing", "# Testing\n\n- [x] Review [[Notes/Design]]\n- [ ] Verify the upgrade with [[Roles/tester]]."],
+    ["Release notes", "# Release notes\n\nSummarize the changes from [[Notes/Design]]."],
+  ]) await run(event, "saveNote", { name: "Notes/" + name, text });
   await run(event, "send", { id, text: "team check" });
-  return run(event, op, args);
+  return hello();
 });
 if (process.argv.includes("--verify-review")) app.on("browser-window-created", (_, w) => {
   w.show = () => w.showInactive();
@@ -53,7 +85,7 @@ app.on("quit", () => require("./fakes.cjs").closeProfile(home));
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: "quit" }] }, { role: "editMenu" }, { role: "viewMenu", submenu: [{ role: "togglefullscreen" }] }]));
   const wc = BrowserWindow.getAllWindows()[0].webContents;
-  wc.on("did-finish-load", () => wc.insertCSS('body::after{content:"REVIEW · TEMPORARY DATA · SCRIPTED REPLIES";position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:99999;pointer-events:none;font:600 10px system-ui;letter-spacing:1px;background:#ffdb86;color:#342206;border-radius:8px;padding:3px 9px}'));
+  wc.on("did-finish-load", () => wc.insertCSS('body::after{content:"REVIEW · TEMPORARY SAMPLE DATA · SCRIPTED REPLIES";position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:99999;pointer-events:none;font:600 10px system-ui;letter-spacing:1px;background:#ffdb86;color:#342206;border-radius:8px;padding:3px 9px}'));
   if (!process.argv.includes("--verify-review")) return;
   console.log("Verification profile", home);
   const js = code => wc.executeJavaScript(code);
@@ -87,6 +119,11 @@ app.whenReady().then(async () => {
   await until('document.querySelector("[data-act=newNote]") !== null');
   await js('desk.action("saveNote", { name: "Notes/Review", text: "Review checklist" })');
   assert.ok((await js('desk.action("notes")')).some(n => n.text.includes("Review checklist")));
+  await js('document.querySelector("[data-act=noteMap]").click()');
+  await until('document.querySelectorAll(".vg-edge").length >= 5 && document.querySelector(".vg-pill")?.getBoundingClientRect().width > 0');
+  await js('document.querySelector(".graph-sheet [data-close]").click()');
+  await js('document.querySelector(".sidebar [data-go=usage]").click()');
+  await until('document.querySelectorAll(".hbars--today .hb").length === 11 && document.querySelectorAll(".haxis span").length === 6 && document.querySelectorAll(".ua-meter").length === 7');
   console.log("Review profile, guarded updater, chat, question and delivery passed");
   app.quit();
 }).catch(error => { console.error(error); app.exitCode = 1; app.quit(); });

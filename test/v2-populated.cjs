@@ -27,6 +27,24 @@ exports.check = async ({ js, until, click, type, shot, win }) => {
   await click('.note-row[data-name="Notes/Launch"]');
   await until('document.querySelector(".note-page table") && document.querySelector(".note-backlinks")');
   await shot("notes");
+  await click("[data-act=noteMap]");
+  await until('document.querySelector(".vg-edge") && document.querySelector(".vg-svg").clientHeight >= 300');
+  await shot("map");
+  assert.ok(await js(`(() => {
+    const boxes = [...document.querySelectorAll(".vg-pill")].map(el => el.getBoundingClientRect());
+    return boxes.length >= 2 && boxes.every((a,i) => a.width && boxes.slice(i+1).every(b =>
+      a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+  })()`));
+  await js('document.querySelector(".vg-node").dispatchEvent(new PointerEvent("pointerover", {bubbles:true}))');
+  await until('document.querySelector(".vg-hover-card.on .vg-hc-title")?.textContent');
+  await type(".graph-sheet input", "Launch");
+  await until('document.querySelector(".vg-node.dim")');
+  await click("[data-zoom=in]");
+  await until('document.querySelector(".vg-zpct").textContent === "125%"');
+  await click("[data-fit]");
+  await until('document.querySelector(".vg-zpct").textContent === "100%"');
+  await click(".graph-sheet [data-close]");
+  await until('!document.querySelector(".graph-sheet")');
   assert.equal(await js('document.querySelector(".yaml-chip--tag").textContent'), "#launch");
   assert.ok(await js('document.querySelector("[data-act=copyNote]")?.offsetWidth > 0'));
   await click(".yaml-chip--tag");
@@ -73,5 +91,31 @@ exports.check = async ({ js, until, click, type, shot, win }) => {
   await until('document.querySelector(".u-big b").textContent === "406K" && document.querySelector(".u-leg-btn.active")?.dataset.v === "claude"');
   await click(".u-leg-btn.active");
   await until('document.querySelector(".u-big b").textContent === "812K" && !document.querySelector(".u-acc.active")');
+  assert.equal(await js('document.querySelectorAll(".hbars--today .hb").length'), 11);
+  await js('document.querySelector(".hb").dispatchEvent(new PointerEvent("pointerover",{bubbles:true}))');
+  await until('document.querySelector(".u-tip.on")?.textContent.includes("tokens")');
+  for (const [range, selector, count] of [["week", ".hb-pair", 7], ["month", ".hb", 28]]) {
+    await click("[data-act=usageRange][data-v=" + range + "]");
+    await until('document.querySelectorAll(".hbars--' + range + ' ' + selector + '").length === ' + count);
+  }
+  for (const page of ["home", "workspace", "inbox", "activity", "notes", "usage", "agent"]) {
+    await click(page === "agent" ? ".row--agent" : ".sidebar [data-go=" + page + "]");
+    await until(page === "home" ? 'document.querySelector(".home-hero")' : page === "agent" ? 'document.querySelector(".title-btn")' : 'document.querySelector(".toolbar h1")?.innerText.toLowerCase() === "' + page + '"');
+    for (const fullscreen of [true, false]) {
+      win.webContents.send("event", "fullscreen", fullscreen);
+      for (const hidden of [false, true]) {
+        if (hidden) await click(".side-toggle");
+        await until(`(() => {
+          const rect = s => document.querySelector(s).getBoundingClientRect();
+          const button = rect(".side-toggle"), title = rect(".toolbar-title");
+          return button.left === ${fullscreen ? 12 : 86} &&
+            Math.abs(button.top + button.bottom - title.top - title.bottom) <= 2 &&
+            ${hidden ? "Math.abs(title.left - button.right - 14) <= 1" : "title.left > 180"};
+        })()`);
+        if (hidden && fullscreen && page === "agent") await shot("chat");
+      }
+      await click(".side-toggle");
+    }
+  }
   console.log("Populated Notes, Activity and Usage passed");
 };
