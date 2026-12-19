@@ -55,6 +55,14 @@ module.exports = async function project({ home, action, click, type, until, menu
   await until('document.querySelector(".sheet:not(.out) pre + pre")?.textContent.includes("+review <change>")');
   await capture("Reviewing a separate copy without changing the original project");
   await click(".sheet:not(.out) [data-close]");
+  const file = path.join(worktree.path, "example.png");
+  fs.writeFileSync(file, require("electron").nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 255), { width: 32, height: 32 }).toPNG());
+  await click(".inspector [data-act=recentFiles]");
+  await until('document.querySelector(".pg-item b")?.textContent === "example.png"');
+  await until('document.querySelector(".pg-thumb img")?.naturalWidth > 0');
+  await click(".pg-item");
+  await click(".sheet:not(.out) [data-close]");
+  assert.equal(await action("previewFile", { id: original.id, path: file }), null);
   assert.equal(git("status", "--porcelain"), "");
   console.log("Local endpoint edits and separate-copy review passed");
 };

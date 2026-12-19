@@ -135,6 +135,7 @@
   font-size: 11px; font-weight: 600; color: var(--label-2);
   background: var(--fill-3);
 }
+.pg-thumb img { width: 100%; height: 100%; object-fit: contain; }
 .pg-item b { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pg-item small { font-size: 10.5px; color: var(--label-3); }
 

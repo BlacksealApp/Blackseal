@@ -1,7 +1,8 @@
-import { $$, esc, icon } from "../dom.js";
+import { $, $$, esc, icon } from "../dom.js";
 import { act } from "../app.js";
 import { ago, baseName, extension } from "../format.js";
-import { agent, call, on } from "../store.js";
+import { attempt, sheet } from "../overlay.js";
+import { agent, call, desk, on } from "../store.js";
 
 const COLORS = { md: "var(--blue)", pdf: "var(--red)", csv: "var(--green)", zip: "var(--gray)", html: "var(--orange)", txt: "var(--teal)" };
 const PICTURES = /\.(png|jpe?g|gif|webp|heic|svg|pdf|mp4|mov|m4v)$/i;
@@ -59,5 +60,36 @@ act({
   openFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n) }),
   revealFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n), reveal: true }),
 });
-on("preview", () => cache.clear());
+let gallery;
+act({
+  async recentFiles(t) {
+    if (gallery) return;
+    const id = t.dataset.id;
+    const panel = sheet(`<div class="sheet-body scroll"><h2>Recent Files</h2><div class="preview-gallery">Looking for files…</div></div><div class="sheet-foot"><button class="btn btn--pill" data-close>Done</button></div>`, {
+      onClose() {
+        gallery = null;
+        if (desk.connected) attempt(() => call("preview", { id, on: false }));
+      },
+    });
+    gallery = { id, panel };
+    try {
+      await call("preview", { id, on: true });
+    } catch (error) {
+      panel.close();
+      throw error;
+    }
+  },
+  revealPreview: t => call("openPreviewFile", { id: t.dataset.id, path: t.dataset.path, reveal: true }),
+});
+on("change", () => {
+  if (gallery && (!desk.connected || !agent(gallery.id))) gallery.panel.close();
+});
+on("preview", ({ agent: id, items }) => {
+  cache.clear();
+  if (!gallery || gallery.id !== id) return;
+  const grid = $(".preview-gallery", gallery.panel);
+  grid.innerHTML = items.map(({ path, name, at }) =>
+    `<button class="pg-item" data-act="revealPreview" data-id="${esc(id)}" data-path="${esc(path)}" title="Show in Finder"><span class="pg-thumb" data-thumb data-agent="${esc(id)}" data-path="${esc(path)}">${esc(extension(name))}</span><b>${esc(name)}</b><small>${ago(at)} · Show in Finder</small></button>`
+  ).join("") || "No recent previews in this folder.";
+});
 export const nameOf = (file) => baseName(file);

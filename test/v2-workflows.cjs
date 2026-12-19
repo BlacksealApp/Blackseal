@@ -161,6 +161,8 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await includes(".sidebar", "Sample Project");
   assert.equal((await action("snapshot", {})).workspace.folder, path.join(home, "Sample Project"));
   await require("./v2-project.cjs")({ home, action, click, type, until, menu, capture });
+  assert.equal(opened.at(-1)[0], "reveal");
+  assert.equal(path.basename(opened.at(-1)[1]), "example.png");
   await click(".inspector [data-act=inspector]");
   await click(".sidebar [data-act=folderMenu]");
   await menu("Organization");

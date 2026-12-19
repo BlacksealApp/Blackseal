@@ -100,6 +100,7 @@ region(".inspector", () => {
     ${a.chatty ? row("Model", a.model || "Default") + row("Effort", a.effort || "Default") : ""}
     ${row("Role", a.role || "None")}
     <button class="li link" data-act="agentFolder" data-id="${id}"><span class="label"><b>Folder</b><small>${esc(short(a.folder.path))}</small></span>${icon("chevrons-up-down")}</button>
+    <button class="li link" data-act="recentFiles" data-id="${id}"><span class="label"><b>Recent Files</b><small>Images, documents and videos in this folder</small></span>${icon("chevron-right")}</button>
     ${a.worktree ? `<button class="li link" data-act="changes" data-id="${id}">Review Changes</button>` : ""}</div>
     <button class="btn btn--pill btn--danger insp-delete" data-act="deleteAgent" data-id="${id}">Delete Agent…</button></div>`;
 });
