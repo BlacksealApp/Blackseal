@@ -43,7 +43,7 @@ const root = path.join(bundle, "Contents/Resources/app");
 for (const name of ["core/main.cjs", "core/daemon.cjs", "ui/index.html", "update.json"]) {
   assert.ok(fs.statSync(path.join(root, name)).isFile(), name);
 }
-for (const name of ["build/control", "build/dictation", "node_modules/node-pty/prebuilds/darwin-" + process.arch + "/spawn-helper"]) {
+for (const name of ["build/control", "build/dictation", "build/glass.node", "node_modules/node-pty/prebuilds/darwin-" + process.arch + "/spawn-helper"]) {
   fs.accessSync(path.join(root, name), fs.constants.X_OK);
 }
 const { ICONS } = await import(pathToFileURL(path.join(root, "ui/js/icons.js")));

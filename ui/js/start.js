@@ -1,6 +1,7 @@
 import { toast } from "./overlay.js";
 import { $, icon } from "./dom.js";
 import { connect, desk, on } from "./store.js";
+import "./glass.js";
 import "./keys.js";
 import "./views/activity.js";
 import "./views/agent.js";

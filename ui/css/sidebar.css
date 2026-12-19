@@ -1,13 +1,3 @@
-:root[data-space="blackseal"] .sidebar {
-  background: color-mix(in srgb, var(--blue) 4%, var(--glass-tint));
-}
-:root[data-space="lts"] .sidebar {
-  background: color-mix(in srgb, var(--teal) 5%, var(--glass-tint));
-}
-:root[data-space="personal"] .sidebar {
-  background: color-mix(in srgb, var(--indigo) 5%, var(--glass-tint));
-}
-
 .side-search {
   text-align: left;
 }

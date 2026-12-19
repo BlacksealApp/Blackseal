@@ -108,6 +108,7 @@ async function thumbnail(file, size) {
 }
 
 const dictation = require("./dictation.cjs")(path.join(base, "build/dictation"), emit);
+const glass = require("./glass.cjs")(path.join(base, "build/glass.node"));
 const mac = require("./mac-control.cjs")(path.join(base, "build/control"));
 const providerLabel = { claude: "Claude", codex: "Codex", antigravity: "Gemini" };
 async function answerDaemon(kind, details) {
@@ -239,6 +240,7 @@ const local = {
   theme: ({ mode }) => {
     nativeTheme.themeSource = ["light", "dark"].includes(mode) ? mode : "system";
   },
+  glass: ({ on }) => glass(win, on === true, background()),
   openAtLogin: ({ on }) => {
     if (!app.isPackaged) throw Error("Opening at login works in the installed app.");
     app.setLoginItemSettings({ openAtLogin: on === true });
@@ -249,6 +251,7 @@ const local = {
 };
 async function perform(event, op, args) {
   if (event.sender !== win?.webContents) throw Error("Unknown window.");
+  if (op === "glass" || op === "theme") return local[op](args || {});
   if (!client) {
     if (op !== "hello") throw Error("Connect to Blackseal first.");
     client = createClient({ data, token: daemonToken(), base, onEvent: heard, onAsk: answerDaemon, unseal: unsealAll });

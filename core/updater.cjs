@@ -283,6 +283,7 @@ async function verify(app, commit, { log, installed } = {}) {
     path.join(res, "ui/index.html"),
     path.join(res, "build/control"),
     path.join(res, "build/dictation"),
+    path.join(res, "build/glass.node"),
   ])
     if (!fs.existsSync(f))
       throw Error("Build is missing " + path.relative(app, f) + ".");
