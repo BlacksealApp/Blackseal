@@ -19,7 +19,7 @@ function discover() {
       ),
       toml.parse,
     ).mcp_servers || {};
-  const claude = read(path.join(home, ".claude.json")).mcpServers || {};
+  const claude = read(require("./env.cjs").claudeConfig(home)).mcpServers || {};
   const desktop =
     read(
       path.join(

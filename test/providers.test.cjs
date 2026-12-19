@@ -27,3 +27,15 @@ test("a bearer token from the environment is never written into the Claude launc
     "Bearer ${BS_TEST_BEARER}",
   );
 });
+
+test("configured Claude directory scopes discovery and model options", (t) => {
+  const dir = require("./fakes.cjs").fakeHome(t);
+  process.env.CLAUDE_CONFIG_DIR = path.join(dir, "override");
+  fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR);
+  fs.writeFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), JSON.stringify({
+    mcpServers: { configured: { command: "demo" } },
+    additionalModelOptionsCache: [{ value: "synthetic" }],
+  }));
+  assert.ok(require("../core/providers.cjs").discover().some(s => s.name === "configured"));
+  assert.ok(require("../core/models.cjs").models().claude.some(m => m.id === "synthetic"));
+});

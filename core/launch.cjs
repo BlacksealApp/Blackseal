@@ -149,7 +149,7 @@ module.exports = function launcher(desk) {
   }
 
   function claudeTrusts(dir) {
-    const projects = readJson(path.join(home, ".claude.json"))?.projects || {};
+    const projects = readJson(require("./env.cjs").claudeConfig(home))?.projects || {};
     return Object.entries(projects).some(
       ([p, v]) =>
         v?.hasTrustDialogAccepted &&

@@ -62,4 +62,8 @@ function environment({ data, home = os.homedir(), env = process.env }) {
   return { binary, cli, agent, home, shell: env.SHELL || "/bin/zsh" };
 }
 
-module.exports = { environment };
+function claudeConfig(home) {
+  return path.join(process.env.CLAUDE_CONFIG_DIR || home, ".claude.json");
+}
+
+module.exports = { environment, claudeConfig };

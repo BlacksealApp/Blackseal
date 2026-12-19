@@ -100,7 +100,7 @@ function models(changed) {
       levels: ["low", "medium", "high"],
     });
   const options =
-    load(path.join(home, ".claude.json")).additionalModelOptionsCache || [];
+    load(require("./env.cjs").claudeConfig(home)).additionalModelOptionsCache || [];
   const defaults = [
     ["fable", "Fable 5.2 · latest"],
     ["opus", "Opus 5.5 · latest"],
