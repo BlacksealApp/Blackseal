@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
@@ -145,6 +145,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --accent: #2f9bff;
   --accent-hover: #52adff;
   --accent-ink: #ffffff;

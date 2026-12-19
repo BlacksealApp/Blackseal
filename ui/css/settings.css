@@ -221,3 +221,20 @@
 .set-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; }
 .mcp-agent-row { display: flex; align-items: center; gap: 8px; }
 .mcp-agent-row > span:nth-child(2) { flex: 1; min-width: 0; }
+
+.set-number { display: inline-flex; align-items: center; gap: 8px; color: var(--label-2); white-space: nowrap; }
+.set-number input {
+  width: 56px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-small);
+  background: var(--fill-4);
+  box-shadow: inset 0 0 0 0.5px var(--separator-strong);
+  color: var(--label);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+.set-number input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.set-number input:focus { box-shadow: 0 0 0 2.5px var(--focus-ring); }

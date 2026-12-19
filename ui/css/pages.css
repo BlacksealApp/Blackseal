@@ -322,7 +322,6 @@ code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 
 
 .settings-window { position: fixed; z-index: 96; left: 50%; top: 50%; width: min(780px, calc(100vw - 60px)); height: min(600px, calc(100vh - 60px)); transform: translate(-50%, -50%); border-radius: var(--r-window); display: grid; grid-template-columns: 220px 1fr; overflow: hidden; background: var(--bg); box-shadow: var(--lift-3), 0 0 0 0.5px var(--glass-edge); animation: sheet-in var(--spring-smooth-ms) var(--spring-smooth) both; }
 .settings-window.out { animation: sheet-out var(--dur-exit) var(--ease-in) both; }
-.settings-window::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 240px; background: radial-gradient(120% 50% at 0 0, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%), var(--bg-under); pointer-events: none; }
 .settings-window .lights { top: 18px; left: 18px; }
 .settings-window .lights i:first-child { cursor: default; }
 .sw-side { margin: 6px 0 6px 6px; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }

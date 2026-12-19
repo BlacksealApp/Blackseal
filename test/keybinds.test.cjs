@@ -40,7 +40,7 @@ test("set prevents conflicts, supports clearing, and reset restores defaults", (
 
   assert.throws(
     () => keybinds.set(overrides, "usage", "Cmd+K"),
-    /already used by Menu/,
+    /already used by Search and commands/,
   );
 
   overrides = keybinds.set(overrides, "commands", "");

@@ -21,8 +21,8 @@ Done since ce807c2:
 
 Next, in order:
 1. The sidebar button was covered by the window drag region because it came first in the page. It is now last. Only a real mouse click proves it, scripted clicks skip drag regions.
-2. Compare the remaining screens side by side: Notes, Usage, Activity, Workspace, New Agent and every Settings pane. Settings still has its own painted gradient.
-3. Package check with build/glass.node signed inside the app. Not run yet.
+2. Settings panes are compared and fixed: flat background, themed number boxes, search field no longer hidden, shortcut names match the screens. Notes, Activity and Usage match in layout but were only captured nearly empty. Compare them with real content, and check the missing Share button in the Notes toolbar.
+3. The packaged review build passes with build/glass.node signed and loading. Glass inside that build has not been seen on screen.
 4. Europa's 873becd on europa/handoff-search is ready to merge. It has no interface yet for "Continue in new chat".
 
 Never show test backdrops on Dash's screen. Keep test windows at desktop level and confirm no test Electron is left.

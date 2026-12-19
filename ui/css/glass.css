@@ -609,13 +609,6 @@ kbd,
     0 0 0 0.5px var(--glass-edge),
     var(--lift-3);
 }
-.settings-window::before {
-  width: 100%;
-  background:
-    radial-gradient(75% 60% at 6% 4%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 68%),
-    radial-gradient(60% 55% at 94% 94%, color-mix(in srgb, var(--teal) 12%, transparent), transparent 70%),
-    var(--bg-under);
-}
 .sw-main {
   margin: 6px 6px 6px 0;
   border-radius: 12px;
