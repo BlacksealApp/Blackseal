@@ -66,8 +66,8 @@ function openStore(data) {
   function flush() {
     clearTimeout(timer);
     timer = null;
-    put(file, JSON.stringify({ ...state, mail: undefined }));
     put(mailFile, JSON.stringify(state.mail.slice(0, MAIL_KEPT)));
+    put(file, JSON.stringify({ ...state, mail: undefined }));
   }
   function save() {
     if (timer) return;

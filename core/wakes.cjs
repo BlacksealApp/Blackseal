@@ -13,15 +13,12 @@ const TIMER_GRACE_MS = 86400000;
 
 module.exports = function wakes(desk) {
   const { state, jobs, save, sync } = desk;
-  const queue = [],
+  const queue = new Set(),
     starting = new Map();
   let pumping = false;
 
   const limits = () => ({ ...LIMITS, ...state.wakeLimits });
   const letter = (id) => state.mail.find((m) => m.id === id);
-  const enqueue = (id) => {
-    if (!queue.includes(id)) queue.push(id);
-  };
   function today() {
     const day = new Date().toDateString();
     if (state.wakeDays?.day !== day) state.wakeDays = { day, counts: {} };
@@ -40,7 +37,7 @@ module.exports = function wakes(desk) {
       if (m.heldUntil && m.heldUntil <= now && m.held) {
         delete m.held;
         delete m.heldUntil;
-        enqueue(m.id);
+        queue.add(m.id);
       }
   }
 
@@ -50,7 +47,7 @@ module.exports = function wakes(desk) {
     if (!desk.launch.chatty(p)) return null;
     const job = jobs.get(p.id);
     if (job && !job.chat && !job.advisor) return null;
-    enqueue(m.id);
+    queue.add(m.id);
     setImmediate(pump);
     return job?.chat ? "added to its current turn" : "queued to start a turn";
   }
@@ -78,14 +75,14 @@ module.exports = function wakes(desk) {
         const m = letter(id),
           p = m && agents.find(state, m.toId);
         if (!m || m.agentRead || !p) {
-          queue.splice(queue.indexOf(id), 1);
+          queue.delete(id);
           continue;
         }
         if (starting.has(p.id)) continue;
         const job = jobs.get(p.id);
         if (job && !job.chat) continue;
         if (!job && !m.user && automaticTurns() >= limits().concurrent) continue;
-        queue.splice(queue.indexOf(id), 1);
+        queue.delete(id);
         const held = job ? null : reasonToHold(p, m);
         if (held) hold(m, held.why, held.until);
         else start(p, m, !!job);
@@ -99,13 +96,18 @@ module.exports = function wakes(desk) {
     if (!joining && !m.user) today()[p.id] = (today()[p.id] || 0) + 1;
     const composed = wakeText.compose(m);
     try {
+      if (m.kind === "remind" || m.kind === "continue") {
+        m.dispatching = true;
+        desk.flush();
+      }
       await desk.chats.send(p.id, { text: composed.text, wake: { id: m.id, user: !!m.user, ...composed } });
     } catch (e) {
+      delete m.dispatching;
       if (!joining && !m.user) today()[p.id] = Math.max(0, today()[p.id] - 1);
       m.startTries = (m.startTries || 0) + 1;
       if (m.startTries < START_TRIES) {
         const again = setTimeout(() => {
-          enqueue(m.id);
+          queue.add(m.id);
           pump();
         }, RETRY_MS);
         again.unref?.();
@@ -119,6 +121,7 @@ module.exports = function wakes(desk) {
   function claimed(agentId, id, steered, turn) {
     const m = letter(id);
     if (!m) return;
+    delete m.dispatching;
     m.agentRead = true;
     delete m.held;
     if (turn) {
@@ -140,7 +143,7 @@ module.exports = function wakes(desk) {
     if (!m) return;
     m.agentRead = false;
     if (stoppedByUser) hold(m, "You stopped the turn it was joining");
-    else enqueue(id);
+    else queue.add(id);
   }
   function spend(agentId, u) {
     const w = jobs.get(agentId)?.waking;
@@ -181,9 +184,16 @@ module.exports = function wakes(desk) {
 
   function schedule(entry) {
     const cut = Date.now() - TIMER_GRACE_MS;
-    state.timers = (state.timers || []).filter((t) => t.at > cut);
+    state.timers = (state.timers || []).filter(t => t.at > cut);
     state.timers.push({ id: crypto.randomUUID(), ...entry });
-    save();
+    if (entry.kind === "remind") {
+      try {
+        desk.flush();
+      } catch (error) {
+        state.timers.pop();
+        throw error;
+      }
+    } else save();
     sync();
   }
   function fireTimers() {
@@ -195,21 +205,14 @@ module.exports = function wakes(desk) {
     state.timers = state.timers.filter((t) => t.at > now);
     for (const t of due) {
       const p = agents.find(state, t.toId);
-      if (!p) continue;
+      if (!p || letter(t.id)) continue;
       const reminder = t.kind === "remind";
       const m = {
-        id: crypto.randomUUID(),
-        kind: t.kind,
+        ...t,
         from: reminder ? p.name : "Blackseal",
         fromId: t.toId,
-        toId: t.toId,
         toName: p.name,
         title: reminder ? "Reminder for " + p.name : "Continue: " + (t.reason || "interrupted turn"),
-        body: t.body,
-        ...(t.work ? { work: t.work } : {}),
-        reason: t.reason,
-        ...(t.root ? { root: t.root, attempt: t.attempt } : {}),
-        ...(t.user ? { user: true } : {}),
         depth: t.depth || 0,
         at: now,
         read: true,
@@ -303,15 +306,20 @@ module.exports = function wakes(desk) {
     for (const id of [...queue]) {
       const m = letter(id);
       if (m?.user) continue;
-      queue.splice(queue.indexOf(id), 1);
+      queue.delete(id);
       if (m) m.held = "Automatic turns are off";
     }
   }
   function resumeWaiting() {
     state.wakesSince ??= Date.now();
     const since = Math.max(state.wakesSince, Date.now() - TIMER_GRACE_MS);
-    for (const m of state.mail)
-      if (m.wake && m.toId && !m.agentRead && !m.held && !m.auto && m.at > since) enqueue(m.id);
+    for (const m of state.mail) {
+      if (m.dispatching) {
+        delete m.dispatching;
+        hold(m, "Delivery uncertain after restart. Check the conversation before sending again.");
+      }
+      if (m.wake && m.toId && !m.agentRead && !m.held && !m.auto && m.at >= since) queue.add(m.id);
+    }
     if (state.autoWake === false) setAutomatic(false);
     setImmediate(pump);
   }
@@ -321,7 +329,7 @@ module.exports = function wakes(desk) {
     delete m.held;
     m.user = true;
     m.startTries = 0;
-    enqueue(id);
+    queue.add(id);
     pump();
   }
 
@@ -343,8 +351,11 @@ module.exports = function wakes(desk) {
     resumeWaiting,
     release,
     limits,
-    waiting: () => queue.length + starting.size,
-    stop: () => clearInterval(timer),
+    waiting: () => queue.size + starting.size,
+    stop() {
+      clearInterval(timer);
+      queue.clear();
+    },
   };
 };
 module.exports.LIMITS = LIMITS;

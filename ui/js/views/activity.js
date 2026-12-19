@@ -7,7 +7,7 @@ import { menu, toast } from "../overlay.js";
 import { agent, agents, call, desk, ui } from "../store.js";
 
 const ROWS = 120;
-const KINDS = { task: "assigned", result: "sent a result to", message: "messaged", answer: "answered" };
+const KINDS = { remind: "scheduled a reminder for", continue: "scheduled a retry for", task: "assigned", result: "sent a result to", message: "messaged", answer: "answered" };
 const CHIPS = { waiting: "Waiting", working: "Working", done: "Done", moved: "Moved" };
 
 function build() {
@@ -19,7 +19,9 @@ function build() {
     if (m.kind === "result" && used.has(m.id)) return [];
     const result = m.kind === "task" ? results.get(m.id) : null;
     if (result) used.add(result.id);
-    const state = m.kind !== "task" ? "done" : result ? "done" : m.reassigned ? "moved" : m.agentRead ? (agent(m.toId)?.status === "working" ? "working" : "done") : "waiting";
+    const tracked = ["task", "remind", "continue"].includes(m.kind);
+    const state = m.held ? "waiting" : !tracked || result ? "done" : m.reassigned ? "moved" :
+      !m.agentRead ? "waiting" : agent(m.toId)?.status === "working" ? "working" : "done";
     return [{ m, result, state }];
   });
 }

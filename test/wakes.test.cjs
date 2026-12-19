@@ -18,6 +18,7 @@ function fixture(t, { agents = ["a1"], limits, hold = false } = {}) {
     state,
     jobs: new Map(),
     save() {},
+    flush() {},
     sync() {},
     agent: (id) => state.panes.find((p) => p.id === id),
     launch: { chatty: () => true },
