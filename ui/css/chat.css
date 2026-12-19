@@ -114,3 +114,11 @@
 }
 
 .convo { padding-bottom: calc(var(--composer-h, 64px) + 48px); }
+
+.convo-notice {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

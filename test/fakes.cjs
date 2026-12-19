@@ -149,3 +149,27 @@ module.exports.modelFixtures = (home) => {
   install(home, "codex", "#!/bin/sh\nexit 1\n");
   install(home, "agy", "#!/bin/sh\n[ \"$1\" = models ] || exit 1\nprintf 'gemini-4-neon-low\\tNeon Low\\ngemini-4-neon-high\\tNeon High\\n'\n");
 };
+
+module.exports.closeProfile = (home) => {
+  assertPrivate();
+  const file = path.join(home, "data/daemon.json");
+  if (fs.existsSync(file)) {
+    const { pid } = JSON.parse(fs.readFileSync(file));
+    if (!Number.isSafeInteger(pid) || pid <= 1) throw Error("Invalid fixture PID");
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+    const wait = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; i < 100 && fs.existsSync(file); i++) Atomics.wait(wait, 0, 0, 20);
+    if (fs.existsSync(file)) throw Error("Fixture daemon did not finish shutdown");
+  }
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+
+  function assertPrivate() {
+    if (!/^\/private\/tmp\/bs-v2-[\w-]{6}$/.test(home) || fs.realpathSync(home) !== home ||
+        fs.statSync(home).mode & 0o077 || process.env.BLACKSEAL_DATA !== path.join(home, "data"))
+      throw Error("Expected a private test profile");
+  }
+};

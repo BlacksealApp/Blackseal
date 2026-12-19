@@ -208,9 +208,10 @@ async function exercise() {
 app.whenReady().then(exercise).then(() => finish(0), err => {console.error(err,errors.slice(0,5),home); finish(1);});
 function finish(code) {
   try {
-    const {pid} = JSON.parse(fs.readFileSync(path.join(data,"daemon.json")));
-    process.kill(pid,"SIGTERM");
-  } catch {}
+    require("./fakes.cjs").closeProfile(home);
+  } catch (error) {
+    console.error(error);
+    code = 1;
+  }
   app.exit(code);
 }
-

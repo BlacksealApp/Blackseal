@@ -5,13 +5,14 @@ const fs = require("node:fs"),
   path = require("node:path");
 const history = require("../core/history.cjs");
 
-function fixture() {
+function fixture(context) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bs-hist-")),
     cwd = "/work/Org",
     d = {
       claude: path.join(home, ".claude"),
       codex: path.join(home, ".codex"),
     };
+  context.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const cdir = path.join(d.claude, "projects", history.slug(cwd));
   fs.mkdirSync(cdir, { recursive: true });
   const at = "2026-12-12T08:00:00.000Z";
@@ -118,8 +119,8 @@ function fixture() {
   return { d, state };
 }
 
-test("lists only sessions in Blackseal folders", () => {
-  const { d, state } = fixture();
+test("lists only sessions in Blackseal folders", (t) => {
+  const { d, state } = fixture(t);
   const out = history.list(state, new Map(), "p0", d);
   assert.equal(out.length, 2);
   const claude = out.find((c) => c.provider === "claude");
@@ -127,8 +128,8 @@ test("lists only sessions in Blackseal folders", () => {
   assert.equal(claude.messages, 2);
 });
 
-test("reads user and assistant text only, with ranges and speaker names", () => {
-  const { d, state } = fixture();
+test("reads user and assistant text only, with ranges and speaker names", (t) => {
+  const { d, state } = fixture(t);
   state.sessions = {
     "aaaaaaaa-1111-2222-3333-444444444444": { agent: "Vesper", agentId: "p0" },
   };

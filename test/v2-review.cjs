@@ -41,12 +41,7 @@ ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
 require("../core/main.cjs");
 app.setName("Blackseal Review");
 assert.equal(app.getPath("userData"), data);
-app.on("will-quit", () => {
-  try {
-    const { pid } = JSON.parse(fs.readFileSync(path.join(data, "daemon.json")));
-    if (Number.isSafeInteger(pid) && pid > 1) process.kill(pid, "SIGTERM");
-  } catch {}
-});
+app.on("quit", () => require("./fakes.cjs").closeProfile(home));
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: "quit" }] }, { role: "editMenu" }]));
   const wc = BrowserWindow.getAllWindows()[0].webContents;
@@ -70,6 +65,7 @@ app.whenReady().then(async () => {
   await assert.rejects(js('desk.action("checkForUpdates")'), /Unavailable/);
   await js('document.querySelector(".row--agent").click()');
   await until('document.querySelector(".convo")?.innerText.includes("Received team check")');
+  assert.ok(await js(`document.querySelector('.convo-inner[role="region"]') && document.querySelector('.convo-notice[role="status"]') !== null`));
   await js('document.querySelector(".sidebar [data-go=inbox]").click()');
   await until('document.querySelector(".page")?.innerText.includes("Review notes")');
   await until('document.querySelector("[data-act=answer][data-option=Proceed]") !== null');

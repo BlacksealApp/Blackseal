@@ -142,12 +142,17 @@ test("swaps the bundle in place and removes temporary files", () => {
   assert.equal(fs.existsSync(work), false);
 });
 
-test("waits for the running app to exit before swapping", async () => {
+test("waits for the running app to exit before swapping", async (t) => {
   const { work, target, app } = apps();
   const running = cp.spawn("sleep", ["30"]);
   try {
+    const spawn = cp.spawn;
+    t.mock.method(cp, "spawn", (cmd, args, opts) => {
+      args[1] = 'sleep() { touch "$work/waiting" && /bin/sleep "$@"; }\n' + args[1];
+      return spawn(cmd, args, opts);
+    });
     updater.install({ app, work, target, pid: running.pid, reopen: false });
-    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(await until(() => fs.existsSync(path.join(work, "waiting"))));
     assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "old");
     running.kill();
     assert.ok(await until(() => !fs.existsSync(work)));

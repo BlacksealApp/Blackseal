@@ -110,8 +110,9 @@ export class Convo {
     this.nodes = new Map();
     this.html = new Map();
     this.dirty = new Set();
-    this.inner = element('<div class="convo-inner" role="log" aria-live="polite" aria-relevant="additions"></div>');
-    host.replaceChildren(this.inner);
+    this.inner = element('<div class="convo-inner" role="region" aria-label="Conversation"></div>');
+    this.notice = element('<div class="convo-notice" role="status"></div>');
+    host.replaceChildren(this.inner, this.notice);
     this.resized = new ResizeObserver(() => this.pinned && this.toEnd());
     this.resized.observe(this.inner);
     this.resized.observe(host);
@@ -129,6 +130,8 @@ export class Convo {
     this.host.scrollTo({ top: this.host.scrollHeight, behavior: calm ? "auto" : "smooth" });
   }
   show(transcript) {
+    this.notice.textContent = "";
+    this.wasBusy = transcript.busy;
     this.t = transcript;
     this.nodes.clear();
     this.html.clear();
@@ -146,6 +149,10 @@ export class Convo {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     if (!this.t) return;
+    if (this.wasBusy !== this.t.busy) {
+      this.wasBusy = this.t.busy;
+      this.notice.textContent = this.wasBusy ? "Working" : "Turn ended";
+    }
     const blocks = group(this.t),
       hidden = Math.max(0, blocks.length - this.shown),
       wanted = blocks.slice(hidden),
