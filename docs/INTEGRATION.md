@@ -28,9 +28,9 @@ Done since ce807c2:
 3. Focused tests, plain smoke and --workflows pass. Quick Look is checked through a stub. The Share menu itself has not been opened.
 
 Next, in order:
-1. The sidebar button was covered by the window drag region because it came first in the page. It is now last. Only a real mouse click proves it, scripted clicks skip drag regions.
+1. Verified December 19 after e8448e6. In the isolated arm64 Blackseal Review app with scripted replies, Workspace was open with four agents. A native pointer click at (200, 50) in the 2880 × 1840 window capture removed Search from the accessibility tree. A second click at the same point restored Search. Workspace and Show or Hide Sidebar remained available throughout. This exercises the title bar drag region in windowed mode. Fullscreen placement has a simulated event test only. The previous 293 tests and isolated workflow passed before this documentation update.
 2. Settings panes are compared and fixed: flat background, themed number boxes, search field no longer hidden, shortcut names match the screens. Notes, Activity and Usage match in layout but were only captured nearly empty. Compare them with real content.
-3. The packaged review build passes with build/glass.node signed and loading. Glass inside that build has not been seen on screen.
+3. The packaged review build passes with build/glass.node signed and loading. A packaged dark appearance capture showed a uniform gray sidebar. Desktop refraction is still unverified because a single-window capture excludes the desktop.
 4. Europa's 873becd is merged. Continue in New Conversation is in the conversation title menu and the More menu. The window follows a handoff and keeps the draft. Team settings has Start Fresh At. Activity lists handoffs, so a held one can be released.
 5. ui/css/markdown.css styles code blocks, tables, checklists and quotes everywhere. They had no styles before. Notes has a Share button. The Share menu itself has not been opened. Account limit bars in Usage have not been compared with real values.
 6. Dash wants builds in hand quickly. Run only the test for what changed, never the full suite for a small edit.
