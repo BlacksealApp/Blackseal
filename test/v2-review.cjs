@@ -54,13 +54,7 @@ ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
   if (op === "openrouter") return { summary: { source: "credits", cap: 10, spent: 3.58, remaining: 6.42, label: "Spent" } };
   if (!permitted.has(op)) throw Error("Unavailable in this temporary review build.");
   if (["addAgent", "configure"].includes(op) && ["shell", "command"].includes(args?.provider)) throw Error("Terminals are off in this review build.");
-  if (op !== "hello") return run(event, op, args);
-  const hello = async () => {
-    const response = await run(event, op, args);
-    response.state.settings.keys = { ...response.state.settings.keys, openrouter: true };
-    return response;
-  };
-  if (seeded) return hello();
+  if (op !== "hello" || seeded) return run(event, op, args);
   seeded = true;
   await run(event, op, args);
   const { id } = await run(event, "addAgent", { name: "Lumen", provider: "claude", roles: ["lead"] });
@@ -72,7 +66,7 @@ ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
     ["Release notes", "# Release notes\n\nSummarize the changes from [[Notes/Design]]."],
   ]) await run(event, "saveNote", { name: "Notes/" + name, text });
   await run(event, "send", { id, text: "team check" });
-  return hello();
+  return run(event, op, args);
 });
 if (process.argv.includes("--verify-review")) app.on("browser-window-created", (_, w) => {
   w.show = () => w.showInactive();

@@ -126,7 +126,7 @@ function account(kind) {
 function openrouter() {
   const { color } = PROVIDERS.openrouter,
     s = credit?.summary;
-  if (!desk.settings.keys?.openrouter) return "";
+  if (!desk.settings.keys?.openrouter && !(trend?.hours.openrouter && s)) return "";
   const share = s?.cap ? Math.max(0, Math.min(100, (s.spent / s.cap) * 100)) : 0;
   const body = credit?.error
     ? `<p class="ua-none">${esc(credit.error)}</p>`
