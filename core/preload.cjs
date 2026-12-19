@@ -11,5 +11,10 @@ contextBridge.exposeInMainWorld("desk", {
       return "";
     }
   },
-  listen: (fn) => ipcRenderer.on("event", (_, kind, value) => fn(kind, value)),
+  // Return an unsubscribe function, never ipcRenderer itself (it would cross the bridge).
+  listen: (fn) => {
+    const h = (_, kind, value) => fn(kind, value);
+    ipcRenderer.on("event", h);
+    return () => ipcRenderer.off("event", h);
+  },
 });

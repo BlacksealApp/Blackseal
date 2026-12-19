@@ -533,12 +533,22 @@ async function request({ token, name, args }) {
         args?.name ||
         (args?.action === "brief" ? "Briefs/" + state.panes[i].name : undefined),
     });
+  // The MCP schema types `to` as a string (name, role tag or number); consult() takes a
+  // 1-based agent number. Unknown targets fall through to consult()'s own error.
+  function consultTarget(to, sender) {
+    if (typeof to === "number") return to;
+    try {
+      return require("./agents.cjs").resolve(state, jobs, String(to ?? ""), sender) + 1;
+    } catch {
+      return NaN;
+    }
+  }
   if (name === "team" && args?.action === "consult") {
     return require("./consult.cjs").consult({
       state,
       jobs,
       sender: i,
-      to: args.to,
+      to: consultTarget(args.to, i),
       message: args.message,
       binary,
       env: j.env,
@@ -1172,8 +1182,9 @@ function tooLong(i) {
 function wakeUsage(i, u) {
   const w = jobs.get(i)?.waking;
   if (!w || w.stopped) return;
+  if (u.fresh === undefined) return; // cost-only report at the end of a turn: not a call
   w.fresh += u.fresh || 0;
-  w.calls++;
+  if (!u.repeat) w.calls++; // repeated usage for the same model message isn't a new call
   const m = state.mail.find((x) => x.id === w.id);
   if (m) m.spent = { fresh: w.fresh, calls: w.calls };
 }
@@ -1342,10 +1353,10 @@ function removeAgent(k) {
     throw Error("Keep at least one agent.");
   if (k === 0) stopAdvisors();
   stopFollow(k);
-  if (jobs.has(k)) {
-    if (access?.scope !== "organization" && access?.index === k) revoke();
-    jobs.get(k).term.kill();
-  }
+  // End this agent's Mac-control grant even when it's idle; otherwise compact() would shift
+  // the grant's index onto the next agent.
+  if (access?.scope !== "organization" && access?.index === k) revoke();
+  if (jobs.has(k)) jobs.get(k).term.kill();
   closeSession(k, true);
   previews.get(k)?.close();
   previews.delete(k);
@@ -1780,6 +1791,7 @@ function nameCodexThread(threadId, name) {
     }
   });
   child.on("error", () => clearTimeout(timer));
+  child.stdin.on("error", () => {}); // codex can exit before we write; EPIPE is harmless here
   child.stdin.write(
     JSON.stringify({
       id: 1,
@@ -2064,7 +2076,7 @@ function openSession(i, p, cwd, identity, launchKey, fast, thread, first) {
       if (kind === "landed" && c.turn) c.turn.landed.add(value?.text);
       if (kind === "limits") return saveClaudeLimits(value);
       if (kind === "usage" && p.provider === "antigravity") {
-        recordGeminiUsage(value);
+        if (!value.repeat || value.fresh > 0) recordGeminiUsage(value);
         noteContext(c.conversation, value.input);
       }
       if (kind === "usage" && jobs.get(i)?.session === c) wakeUsage(i, value);

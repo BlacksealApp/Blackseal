@@ -13,7 +13,7 @@ module.exports = function dictation(exe, emit, launch = spawn) {
     emit("voice", { i: old.i, kind: "cancel" });
   }
   function start(i) {
-    if (!Number.isInteger(i) || i < 0 || i > 3) throw Error("Choose an agent.");
+    if (!Number.isInteger(i) || i < 0 || i > 11) throw Error("Choose an agent.");
     cancel();
     const child = launch(exe, [], { stdio: ["pipe", "pipe", "ignore"] });
     const owner = (active = { i, child });

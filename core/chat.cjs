@@ -187,6 +187,7 @@ function claudeParser({ cwd, model, emit }) {
     counts: new Map(),
     finals: new Map(),
     tools: new Map(),
+    seen: new Map(), // message id → fresh tokens already reported
     streamed: false,
     window: contextWindow(model),
   };
@@ -302,16 +303,24 @@ function claudeParser({ cwd, model, emit }) {
         }
       }
       const u = m.usage;
-      if (u)
+      if (u) {
+        // Claude repeats the same message's usage on every content block (thinking, text,
+        // each tool_use). Report it once per message id: the first event counts as a model
+        // call, later ones only add any growth in tokens and are marked as repeats.
+        const fresh = (u.input_tokens || 0) + (u.output_tokens || 0);
+        const before = m.id ? st.seen.get(m.id) : undefined;
+        if (m.id) st.seen.set(m.id, Math.max(fresh, before || 0));
         emit("usage", {
           used:
             (u.input_tokens || 0) +
             (u.cache_read_input_tokens || 0) +
             (u.cache_creation_input_tokens || 0),
           // Uncached input plus output: what a turn adds beyond rereading cached context.
-          fresh: (u.input_tokens || 0) + (u.output_tokens || 0),
+          fresh: before === undefined ? fresh : Math.max(0, fresh - before),
+          ...(before !== undefined && { repeat: true }),
           window: st.window,
         });
+      }
       return;
     }
     if (e.type === "user") {
@@ -683,7 +692,9 @@ function openCodex(o, launch) {
     held = [];
   let seq = 0,
     thread = null,
-    turn = null;
+    turn = null,
+    lastTotal = null, // codex re-sends the same running total; count it once
+    lastFresh = 0;
   const write = (obj) => {
     if (!s.ended) child.stdin.write(JSON.stringify(obj) + "\n");
   };
@@ -836,13 +847,20 @@ function openCodex(o, launch) {
         );
       case "thread/tokenUsage/updated": {
         const u = p.tokenUsage || {};
+        // Uncached input plus output for this response, as for Claude.
+        const fresh =
+          Math.max(0, (u.last?.inputTokens || 0) - (u.last?.cachedInputTokens || 0)) +
+          (u.last?.outputTokens || 0);
+        // An unchanged running total is the same response reported again: emit only growth.
+        const total = u.total?.totalTokens ?? null,
+          repeat = total !== null && total === lastTotal;
+        const delta = repeat ? Math.max(0, fresh - lastFresh) : fresh;
+        if (total !== null) lastTotal = total;
+        lastFresh = repeat ? Math.max(fresh, lastFresh) : fresh;
         return s.emit("usage", {
           used: u.last?.totalTokens ?? null,
-          // Uncached input plus output for this response, as for Claude.
-          fresh:
-            (u.last?.inputTokens || 0) -
-            (u.last?.cachedInputTokens || 0) +
-            (u.last?.outputTokens || 0),
+          fresh: delta,
+          ...(repeat && { repeat: true }),
           window: u.modelContextWindow ?? null,
         });
       }
@@ -1067,6 +1085,7 @@ function openAntigravity(o, launch) {
     turnSeq = 0,
     turnUsageSeen = false;
   const steps = new Map(),
+    usageSeen = new Map(), // step id -> fresh tokens already counted
     unlanded = []; // sent texts agy hasn't picked up yet
   // A message has reached the model once agy starts a step for it; the composer only
   // gets back messages that never landed.
@@ -1102,7 +1121,15 @@ function openAntigravity(o, launch) {
           const stats = agyUsage(u.usage, id);
           if (stats) {
             turnUsageSeen = true;
-            s.emit("usage", stats);
+            // agy can report DONE for the same step more than once: count the step once.
+            const key = u.step_index != null ? id : null,
+              before = key ? usageSeen.get(key) : undefined;
+            if (key) usageSeen.set(key, Math.max(stats.fresh, before || 0));
+            s.emit("usage", {
+              ...stats,
+              fresh: before === undefined ? stats.fresh : Math.max(0, stats.fresh - before),
+              ...(before !== undefined && { repeat: true }),
+            });
           }
         }
         return;

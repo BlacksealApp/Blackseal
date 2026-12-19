@@ -245,6 +245,22 @@ test("claude stream becomes thinking, streamed text, tool rows with diffs, todos
   assert.equal(kinds.filter((k) => k === "text").length, 3);
 });
 
+test("claude usage repeated across one message's content blocks counts once", () => {
+  const got = [];
+  const parse = chat.claudeParser({ cwd: "/repo", model: "opus", emit: (k, v) => got.push([k, v]) });
+  const usage = { input_tokens: 40, output_tokens: 10, cache_read_input_tokens: 5000 };
+  // One model message streamed as thinking, text and a tool call: same id, same usage.
+  for (const content of [[{ type: "thinking", thinking: "hm" }], [{ type: "text", text: "ok" }], [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "/repo/a" } }]])
+    parse({ type: "assistant", message: { id: "msg_1", content, usage } });
+  // The same message reports more output later; only the growth is new.
+  parse({ type: "assistant", message: { id: "msg_1", content: [], usage: { ...usage, output_tokens: 25 } } });
+  // A second model call.
+  parse({ type: "assistant", message: { id: "msg_2", content: [{ type: "text", text: "done" }], usage } });
+  const u = got.filter(([k]) => k === "usage").map(([, v]) => v);
+  assert.equal(u.filter((x) => !x.repeat).length, 2, "two model calls");
+  assert.equal(u.reduce((a, x) => a + x.fresh, 0), 50 + 15 + 50, "fresh tokens counted once, plus growth");
+});
+
 test("claude interrupt ends the turn as stopped, not failed", () => {
   const got = [];
   const parse = chat.claudeParser({ emit: (k, v) => got.push([k, v]) });
@@ -660,4 +676,54 @@ test("claude chats pass plan-usage events on, since they have no status line", (
   };
   parse({ type: "rate_limit_event", rate_limit_info: info });
   assert.deepEqual(got, [["limits", info]]);
+});
+
+test("codex usage re-sent with the same running total counts once", async () => {
+  const child = fakeChild(),
+    got = [];
+  chat.open(
+    { provider: "codex", exe: "codex", args: [], cwd: "/repo", notify: (k, v) => got.push([k, v]) },
+    () => child,
+  );
+  const ev = (last, total) => ({
+    method: "thread/tokenUsage/updated",
+    params: { tokenUsage: { last, total: { totalTokens: total }, modelContextWindow: 200000 } },
+  });
+  const call1 = { inputTokens: 1200, cachedInputTokens: 1000, outputTokens: 80, totalTokens: 1280 };
+  const call2 = { inputTokens: 1500, cachedInputTokens: 1400, outputTokens: 50, totalTokens: 1550 };
+  child.feed(ev(call1, 1280), ev(call1, 1280), ev(call2, 2830));
+  await tick();
+  const u = got.filter(([k]) => k === "usage").map(([, v]) => v);
+  assert.equal(u.length, 3);
+  assert.equal(u.filter((x) => !x.repeat).length, 2);
+  assert.equal(u[1].repeat, true);
+  assert.equal(u.reduce((a, x) => a + x.fresh, 0), 280 + 150);
+});
+
+test("antigravity DONE reported twice for one step counts once", async () => {
+  const child = fakeChild(),
+    got = [];
+  const s = chat.open(
+    { provider: "antigravity", exe: "agy", args: [], cwd: "/repo", notify: (k, v) => got.push([k, v]) },
+    () => child,
+  );
+  const step = (step_index, output_tokens) => ({
+    event: "step_update",
+    step_update: {
+      conversation_id: "c1",
+      step_index,
+      step_type: "agent_response",
+      state: "DONE",
+      usage: { input_tokens: 500, cache_read_tokens: 400, output_tokens, total_tokens: 500 + output_tokens },
+    },
+  });
+  s.send?.({ text: "go" });
+  await tick();
+  child.feed(step(2, 40), step(2, 40), step(2, 55), step(4, 30));
+  await tick();
+  const u = got.filter(([k]) => k === "usage").map(([, v]) => v);
+  assert.deepEqual(
+    u.map((x) => [x.fresh, !!x.repeat]),
+    [[140, false], [0, true], [15, true], [130, false]],
+  );
 });
