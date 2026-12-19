@@ -28,48 +28,55 @@ function fixture() {
 }
 test("only the requesting pane can finish capture and the final draft is delivered once", () => {
   const { events, children, voice } = fixture();
-  assert.throws(() => voice.start(-1));
-  assert.throws(() => voice.start(12)); // 12 agents at most: indexes 0–11
-  voice.start(0);
+  for (const bad of [-1, 0, 12, undefined, "", "a b", "../x", "x".repeat(65)])
+    assert.throws(() => voice.start(bad), /Choose an agent/);
+  voice.start("a0");
   const child = children[0];
   child.report("listening");
-  voice.stop(1);
+  voice.stop("a1");
   assert.equal(child.stdin.read(), null);
-  voice.stop(0);
+  voice.stop("a0");
   assert.equal(String(child.stdin.read()), "stop\n");
   child.report("final", "Review this");
   child.emit("close");
   assert.deepEqual(events, [
-    { i: 0, kind: "listening", text: "" },
-    { i: 0, kind: "final", text: "Review this" },
+    { id: "a0", kind: "listening", text: "" },
+    { id: "a0", kind: "final", text: "Review this" },
   ]);
 });
 test("cancellation, switching and late results cannot leak speech into another pane", () => {
   const { events, children, voice } = fixture();
-  voice.start(1);
-  voice.start(2);
+  voice.start("a1");
+  voice.start("a2");
   assert.equal(children[0].killed, true);
   children[0].report("final", "Late result");
-  voice.cancel(1);
+  voice.cancel("a1");
   assert.ok(!children[1].killed);
   voice.cancel();
   children[1].report("partial", "Ignored");
   assert.deepEqual(events, [
-    { i: 1, kind: "cancel" },
-    { i: 2, kind: "cancel" },
+    { id: "a1", kind: "cancel" },
+    { id: "a2", kind: "cancel" },
   ]);
 });
 test("missing executable or denied permission clears ownership", () => {
   const { events, children, voice } = fixture();
-  voice.start(2);
+  voice.start("a2");
   children[0].emit("error", Error("missing"));
-  voice.start(0);
+  voice.start("a0");
   children[1].report("error", "Permission denied");
   assert.deepEqual(
-    events.map((e) => [e.i, e.kind]),
+    events.map((e) => [e.id, e.kind]),
     [
-      [2, "error"],
-      [0, "error"],
+      ["a2", "error"],
+      ["a0", "error"],
     ],
   );
+});
+
+test("any string agent id works, including ids that are not small indexes", () => {
+  const { events, children, voice } = fixture();
+  voice.start("9f3c-agent_11");
+  children[0].report("final", "Hello");
+  assert.deepEqual(events, [{ id: "9f3c-agent_11", kind: "final", text: "Hello" }]);
 });

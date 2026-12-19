@@ -1,6 +1,3 @@
-// Configurable keyboard shortcuts for Blackseal.
-// Canonical combo strings look like "Cmd+U", "Cmd+Shift+D", "Alt+F", "Cmd+,".
-// Empty string "" means explicitly unbound.
 
 const DEFS = [
   { id: "usage", label: "Usage", hint: "Quotas, token history, and OpenRouter budget", default: "Cmd+U", scope: "app" },
@@ -43,8 +40,12 @@ const VALID_KEYS = new Set([
 ]);
 
 const RESERVED = new Set([
-  "Cmd+Q", "Cmd+W", "Cmd+H", "Cmd+M",
+  "Cmd+Q", "Cmd+W", "Cmd+H", "Cmd+M", "Cmd+Alt+H", "Cmd+Alt+M", "Cmd+Shift+Q", "Cmd+Ctrl+Q",
   "Cmd+C", "Cmd+V", "Cmd+X", "Cmd+A", "Cmd+Z", "Cmd+Shift+Z",
+  "Cmd+Tab", "Cmd+Shift+Tab", "Cmd+Space", "Cmd+Alt+Space", "Ctrl+Space", "Cmd+Ctrl+Space",
+  "Cmd+`", "Cmd+Shift+`", "Cmd+Ctrl+F", "Cmd+Alt+D",
+  "Cmd+Shift+3", "Cmd+Shift+4", "Cmd+Shift+5", "Cmd+Shift+6",
+  "Cmd+R", "Cmd+Shift+R", "Cmd+Alt+I", "Cmd+Alt+J", "Cmd+Alt+C",
   "Cmd+1", "Cmd+2", "Cmd+3", "Cmd+4", "Cmd+5", "Cmd+6", "Cmd+7", "Cmd+8", "Cmd+9",
 ]);
 

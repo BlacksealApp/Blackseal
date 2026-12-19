@@ -1,8 +1,6 @@
 const crypto = require("node:crypto"),
-  agents = require("./agents.cjs");
-
-// Tiers order who may hand work to whom: 1 small, 2 mid, 3 large. Set per agent in its
-// settings, or read from the model name.
+  agents = require("./agents.cjs"),
+  { folder } = require("./workspace.cjs");
 function tier(p) {
   if ([1, 2, 3].includes(p?.tier)) return p.tier;
   const m = String(p?.model || "").toLowerCase();
@@ -11,55 +9,47 @@ function tier(p) {
     return 3;
   return 2;
 }
-// Least privilege, attenuated downward: handing work to a smaller model is always
-// allowed; the same tier or a higher one needs the user's grant (Settings → Delegation).
 function mayDelegate(state, from, to) {
-  const a = tier(state.panes[from]),
-    b = tier(state.panes[to]);
-  return (
-    b < a ||
-    (b === a && state.delegateSame === true) ||
-    (b > a && state.delegateUp === true)
-  );
+  const giver = agents.find(state, from),
+    a = tier(giver),
+    b = tier(agents.find(state, to));
+  if (giver.assign === "solo") return false;
+  if (b < a) return true;
+  const same = giver.assign ? giver.assign !== "below" : state.delegateSame === true;
+  const up = giver.assign ? giver.assign === "any" : state.delegateUp === true;
+  return b === a ? same : up;
 }
 const LEVEL = { 3: "top", 2: "mid", 1: "bottom" };
-const MAX_DEPTH = 2; // a delegated agent may delegate once more, no further
+const MAX_DEPTH = 2;
 
-function where(state, jobs, i) {
-  return (
-    jobs.get(i)?.cwd || state.panes[i].cwd || state.brainRoot || state.cwd
-  );
-}
+const where = (state, jobs, p) => jobs.get(p.id)?.cwd || folder(state, p).path;
 
 const REMIND = { min: 1, max: 24 * 60, perAgent: 5 };
 
-function team(state, jobs, sender, args, notify, onSend, schedule) {
+function team({ state, jobs, sender, args, changed, wake: onSend, schedule }) {
+  const me = agents.find(state, sender);
+  if (!me) throw Error("This agent was deleted.");
   if (args.action === "list")
     return {
-      you: state.panes[sender].name,
-      agents: state.panes.flatMap((p, i) => p.removed ? [] : [{
+      you: me.name,
+      agents: state.panes.map((p) => ({
         name: p.name,
         ...(p.roles?.length ? { roles: p.roles } : {}),
         provider: p.provider,
         model: p.model || "default",
         level: LEVEL[tier(p)],
-        ...(i !== sender ? { delegate: mayDelegate(state, sender, i) } : {}),
-        project:
-          (!jobs.get(i)?.advisor && jobs.get(i)?.cwd) ||
-          p.cwd ||
-          (state.focusProject && state.cwd) ||
-          state.brainRoot ||
-          state.cwd,
+        ...(p !== me ? { delegate: mayDelegate(state, sender, p.id) } : {}),
+        project: jobs.get(p.id)?.advisor ? folder(state, p).path : where(state, jobs, p),
         ...(p.worktree ? { branch: p.worktree.branch } : {}),
-        running: jobs.has(i),
-      }]),
+        running: jobs.has(p.id),
+      })),
     };
   if (args.action === "inbox") {
-    const messages = state.mail.filter((m) => m.to === sender).slice(0, 30);
+    const messages = state.mail.filter((m) => m.toId === sender).slice(0, 30);
     messages.forEach((m) => {
       m.agentRead = true;
     });
-    notify();
+    changed();
     return messages.map(({ id, kind, from, title, body, at, cwd, auto }) => ({
       id,
       ...(kind && kind !== "message" ? { kind } : {}),
@@ -71,16 +61,14 @@ function team(state, jobs, sender, args, notify, onSend, schedule) {
       project: cwd,
     }));
   }
-  const current = jobs.get(sender)?.waking; // set while this turn is an automatic one
-  // A reminder: Blackseal wakes this agent later with the message, even after its chat
-  // has closed. The only way an agent can come back to something later.
+  const current = jobs.get(sender)?.waking;
   if (args.action === "remind") {
     const minutes = Number(args.minutes);
     if (!Number.isFinite(minutes) || minutes < REMIND.min || minutes > REMIND.max)
       throw Error("Set minutes from 1 to 1440.");
     if (typeof args.message !== "string" || !args.message.trim() || args.message.length > 4000)
       throw Error("Say what to do when the reminder fires, up to 4,000 characters.");
-    const id = state.panes[sender].id;
+    const id = me.id;
     const pending = (state.timers || []).filter((t) => t.kind === "remind" && t.toId === id);
     if (pending.length >= REMIND.perAgent)
       throw Error("You already have " + REMIND.perAgent + " reminders waiting. Let one fire first.");
@@ -108,21 +96,19 @@ function team(state, jobs, sender, args, notify, onSend, schedule) {
     const q = {
       id: crypto.randomUUID(),
       kind: "question",
-      from: state.panes[sender].name,
-      fromAgent: sender,
-      fromId: state.panes[sender].id,
-      to: "user",
-      title: "Question from " + state.panes[sender].name,
+      from: me.name,
+      fromId: me.id,
+      title: "Question from " + me.name,
       body: args.message,
       options,
       blocking: args.blocking === true,
-      cwd: where(state, jobs, sender),
+      cwd: where(state, jobs, me),
       at: Date.now(),
       read: false,
       files: [],
     };
     state.mail.unshift(q);
-    notify();
+    changed();
     return {
       asked: true,
       id: q.id,
@@ -133,7 +119,7 @@ function team(state, jobs, sender, args, notify, onSend, schedule) {
   }
   if (
     !["send", "delegate"].includes(args.action) ||
-    (typeof args.to !== "string" && !Number.isInteger(args.to)) ||
+    typeof args.to !== "string" ||
     typeof args.message !== "string" ||
     !args.message.trim() ||
     args.message.length > 12000
@@ -141,53 +127,52 @@ function team(state, jobs, sender, args, notify, onSend, schedule) {
     throw Error(
       "Choose another agent by name or role tag (team list) and a message up to 12,000 characters.",
     );
-  // A name, a role tag ("reviewer" picks a free agent with that tag), or a grid number.
-  const to = agents.resolve(state, jobs, String(args.to), sender);
+  const to = agents.resolve(state, jobs, args.to, sender),
+    target = agents.find(state, to);
   const task = args.action === "delegate";
   const depth = (current?.depth || 0) + (task ? 1 : 0);
+  if (task && me.assign === "solo")
+    throw Error("You work solo: the user set you not to assign tasks. Do this yourself or ask the user.");
   if (task && !mayDelegate(state, sender, to))
     throw Error(
-      state.panes[to].name +
+      target.name +
         " is " +
-        LEVEL[tier(state.panes[to])] +
+        LEVEL[tier(target)] +
         " level and you are " +
-        LEVEL[tier(state.panes[sender])] +
-        ". Delegating to the same level or above needs the user's permission (Settings → Delegation). Send a message instead, or ask the user.",
+        LEVEL[tier(me)] +
+        ". Delegating to the same level or above needs the user's permission (Settings → Team). Send a message instead, or ask the user.",
     );
   if (task && depth > MAX_DEPTH)
     throw Error("Delegation goes two levels deep at most. Do this yourself.");
   const reply =
     typeof args.reply_to === "string"
-      ? state.mail.find((m) => m.id === args.reply_to && m.to === sender)
+      ? state.mail.find((m) => m.id === args.reply_to && m.toId === sender)
       : null;
-  // A result for a delegated task wakes the agent that delegated it, once, even from an
-  // automatic turn. Otherwise RFC 3834 applies: an automatic turn never starts another.
-  const result =
-    reply?.kind === "task" && reply.fromAgent === to && !reply.answered;
-  const auto = !!current;
+  const result = reply?.kind === "task" && reply.fromId === to && !task;
+  const auto = !!current,
+    id = crypto.randomUUID();
   const wake = args.wake !== false && (!auto || task || result);
   if (result) {
     reply.answered = true;
     reply.answeredAt = Date.now();
+    reply.resultIds = [...(reply.resultIds || []), id];
   }
   const msg = {
-    id: crypto.randomUUID(),
+    id,
     kind: task ? "task" : result ? "result" : "message",
-    from: state.panes[sender].name,
-    fromAgent: sender,
-    fromId: state.panes[sender].id,
-    to,
-    toId: state.panes[to].id,
-    toName: state.panes[to].name,
+    from: me.name,
+    fromId: me.id,
+    toId: target.id,
+    toName: target.name,
     title: task
-      ? "Task for " + state.panes[to].name
+      ? "Task for " + target.name
       : reply
         ? "Re: " + reply.title
-        : "Message for " + state.panes[to].name,
+        : "Message for " + target.name,
     body: args.message,
     ...(reply ? { replyTo: reply.id } : {}),
     depth,
-    cwd: where(state, jobs, sender),
+    cwd: where(state, jobs, me),
     at: Date.now(),
     read: false,
     agentRead: false,
@@ -196,12 +181,12 @@ function team(state, jobs, sender, args, notify, onSend, schedule) {
     files: [],
   };
   state.mail.unshift(msg);
-  notify();
+  changed();
   const woke = wake && onSend ? onSend(msg) : null;
   return {
     queued: true,
     id: msg.id,
-    to: state.panes[to].name,
+    to: target.name,
     delivery: woke
       ? "Recipient will get it now: " +
         woke +

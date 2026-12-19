@@ -1,8 +1,10 @@
-// Incremental, local-only accounting. Never scan old conversations for message bodies.
 const fs = require("node:fs"),
   path = require("node:path"),
-  os = require("node:os");
+  os = require("node:os"),
+  { StringDecoder } = require("node:string_decoder");
 const home = os.homedir();
+const MAX_IDS = 5000;
+const TAIL = 4 * 1024 * 1024;
 function files(p) {
   try {
     return fs.readdirSync(p, { withFileTypes: true });
@@ -21,6 +23,11 @@ function meter(deliver, notify, opts = {}) {
   const started = Date.now(),
     cursors = new Map(),
     ids = new Set();
+  const remember = (key) => {
+    ids.add(key);
+    if (ids.size > MAX_IDS) ids.delete(ids.values().next().value);
+  };
+  const seen = new Set();
   const stats = {
     since: started,
     codex: { input: 0, cached: 0, output: 0, calls: 0 },
@@ -57,7 +64,7 @@ function meter(deliver, notify, opts = {}) {
       const m = d.message,
         u = m?.usage;
       if (d.type !== "assistant" || !u || !m.id || ids.has(m.id)) return;
-      ids.add(m.id);
+      remember(m.id);
       bucket.input +=
         (u.input_tokens || 0) +
         (u.cache_read_input_tokens || 0) +
@@ -80,7 +87,7 @@ function meter(deliver, notify, opts = {}) {
         output = Number(d.output) || 0;
       } else return;
       if (!input && !output) return;
-      if (id) ids.add("g:" + id);
+      if (id) remember("g:" + id);
       bucket.input += input;
       bucket.cached += Math.min(cached, input);
       bucket.output += output;
@@ -95,30 +102,42 @@ function meter(deliver, notify, opts = {}) {
       return;
     }
     if (st.mtimeMs < started) return;
-    const c = cursors.get(p) || {
-      pos: 0,
-      rest: "",
-      decoder: new (require("node:string_decoder").StringDecoder)(),
-    };
+    seen.add(p);
+    let c = cursors.get(p);
+    if (!c) {
+      c = {
+        pos: Math.max(0, st.size - TAIL),
+        rest: "",
+        decoder: new StringDecoder("utf8"),
+      };
+      c.dropFirst = c.pos > 0;
+    } else if (st.size < c.pos) {
+      c = { pos: 0, rest: "", decoder: new StringDecoder("utf8"), dropFirst: false };
+    }
+    cursors.set(p, c);
     if (st.size <= c.pos) return;
     const fd = fs.openSync(p, "r");
     try {
-      const b = Buffer.alloc(Math.min(4 * 1024 * 1024, st.size - c.pos));
+      const b = Buffer.alloc(Math.min(TAIL, st.size - c.pos));
       const n = fs.readSync(fd, b, 0, b.length, c.pos);
       c.pos += n;
       const rows = (c.rest + c.decoder.write(b.subarray(0, n))).split("\n");
       c.rest = rows.pop();
+      if (c.dropFirst) {
+        rows.shift();
+        c.dropFirst = false;
+      }
       for (const line of rows) {
         try {
           ingest(provider, JSON.parse(line), c);
         } catch {}
       }
-      cursors.set(p, c);
     } finally {
       fs.closeSync(fd);
     }
   }
   function tick() {
+    seen.clear();
     const codex = path.join(
       process.env.CODEX_HOME || path.join(home, ".codex"),
       "sessions",
@@ -162,6 +181,7 @@ function meter(deliver, notify, opts = {}) {
               scan(path.join(chats, f.name), "gemini");
             } catch {}
       }
+    for (const p of cursors.keys()) if (!seen.has(p)) cursors.delete(p);
     notify(stats);
   }
   return { tick, stats, ingest };

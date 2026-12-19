@@ -10,7 +10,11 @@ function load(root) {
   if (!root || !fs.existsSync(root)) return notes;
   function visit(dir, depth) {
     if (depth > 8 || notes.length >= 600) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {}
+    for (const entry of entries) {
       if (
         entry.name.startsWith(".") ||
         entry.isSymbolicLink() ||
@@ -19,22 +23,26 @@ function load(root) {
         continue;
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) visit(file, depth + 1);
-      else if (
-        entry.isFile() &&
-        entry.name.endsWith(".md") &&
-        fs.statSync(file).size < 262144
-      ) {
-        const st = fs.statSync(file);
-        const key = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
-        const prior = previous.get(file);
-        const text =
-          prior?.key === key ? prior.text : fs.readFileSync(file, "utf8");
-        current.set(file, { key, text });
-        notes.push({
-          name: path.relative(root, file).slice(0, -3),
-          text,
-          rev: digest(text),
-        });
+      else if (entry.isFile() && entry.name.endsWith(".md")) {
+        try {
+          const st = fs.statSync(file);
+          if (st.size >= 262144) continue;
+          const key = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+          const prior = previous.get(file);
+          const found =
+            prior?.key === key
+              ? prior
+              : (() => {
+                  const raw = fs.readFileSync(file);
+                  return { key, text: raw.toString("utf8"), rev: digest(raw) };
+                })();
+          current.set(file, found);
+          notes.push({
+            name: path.relative(root, file).slice(0, -3),
+            text: found.text,
+            rev: found.rev,
+          });
+        } catch {}
       }
       if (notes.length >= 600) return;
     }
@@ -56,19 +64,23 @@ function write(root, { name, text, rev }) {
     throw Error("Choose a safe title and keep notes under 256 KB.");
   const dir = fs.realpathSync(root),
     file = path.join(dir, name + ".md");
-  if (
-    fs.realpathSync(path.dirname(file)) !== path.dirname(file) ||
-    !file.startsWith(dir + path.sep)
-  )
+  let parent;
+  try {
+    parent = fs.realpathSync(path.dirname(file));
+  } catch {
+    throw Error("Use an existing folder inside this vault.");
+  }
+  if (parent !== path.dirname(file) || !file.startsWith(dir + path.sep))
     throw Error("Use an existing folder inside this vault.");
   if (!rev) {
     fs.writeFileSync(file, text, { flag: "wx", mode: 0o600 });
     return;
   }
-  if (
-    fs.lstatSync(file).isSymbolicLink() ||
-    digest(fs.readFileSync(file)) !== rev
-  )
+  let current = null;
+  try {
+    if (!fs.lstatSync(file).isSymbolicLink()) current = digest(fs.readFileSync(file));
+  } catch {}
+  if (current !== rev)
     throw Error(
       "Note changed on disk. Copy your edits and refresh before saving.",
     );
@@ -110,17 +122,16 @@ function tool(root, args = {}) {
       throw Error(
         "Keep shared agent notes under 12,000 characters. Use a concise handoff.",
       );
-    // New notes without a folder are reusable notes, so they go in Notes/.
     const name = String(args.name || "").replace(/\.md$/i, "");
     const top = !args.rev && name && !name.includes("/") && !notes.some((n) => n.name === name);
     args = { ...args, name: top && fs.existsSync(path.join(root, "Notes")) ? "Notes/" + name : name };
     write(root, args);
-    const note = load(root).find((n) => n.name === args.name);
-    return { name: note.name, rev: note.rev, saved: true };
+    return { name: args.name, rev: digest(args.text), saved: true };
   }
   if (!["read", "brief"].includes(args.action))
     throw Error("Use list, read, brief or write.");
-  const note = notes.find((n) => n.name === (args.name || "Handoff"));
+  const wanted = String(args.name || "Handoff").replace(/\.md$/i, "");
+  const note = notes.find((n) => n.name === wanted);
   if (!note) throw Error("Note not found. Use list to choose a name.");
   if (args.action === "read")
     return {

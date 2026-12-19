@@ -40,7 +40,6 @@ const until = async (fn, ms = 5000) => {
   return false;
 };
 
-// A bare "GitHub" remote plus the user's checkout and a second clone that publishes commits.
 function repos() {
   const root = tmp(),
     remote = path.join(root, "remote.git"),
@@ -95,7 +94,6 @@ test("reports new commits, compares with the installed build and blocks unsafe c
   assert.equal(info.available, true);
   assert.equal(info.target, sh(other, "rev-parse", "HEAD"));
   assert.match(info.incoming[0], /Add a$/);
-  // Unknown installed build (an app from before stamps) always offers an update.
   assert.equal(
     (await updater.check({ source, installed: null })).available,
     true,
@@ -109,7 +107,6 @@ test("reports new commits, compares with the installed build and blocks unsafe c
   assert.match(updater.blocker(info), /uncommitted changes/);
   sh(source, "checkout", "-q", "package.json");
 
-  // Untracked files never block; they are left out of the build export.
   fs.writeFileSync(path.join(source, "notes.txt"), "x");
   info = await updater.check({ source, installed: { commit: first } });
   assert.equal(updater.blocker(info), null);
@@ -147,12 +144,17 @@ test("swaps the bundle in place and removes temporary files", () => {
 
 test("waits for the running app to exit before swapping", async () => {
   const { work, target, app } = apps();
-  const running = cp.spawn("sleep", ["1"]);
-  updater.install({ app, work, target, pid: running.pid, reopen: false });
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "old");
-  assert.ok(await until(() => !fs.existsSync(work)));
-  assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "new");
+  const running = cp.spawn("sleep", ["30"]);
+  try {
+    updater.install({ app, work, target, pid: running.pid, reopen: false });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "old");
+    running.kill();
+    assert.ok(await until(() => !fs.existsSync(work)));
+    assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "new");
+  } finally {
+    running.kill();
+  }
 });
 
 test("puts the previous app back when the new one can't be moved in", () => {
@@ -172,18 +174,21 @@ test("puts the previous app back when the new one can't be moved in", () => {
 
 test("gives up without touching the app if it doesn't quit in time", async () => {
   const { work, target, app } = apps();
-  const running = cp.spawn("sleep", ["5"]);
-  updater.install({
-    app,
-    work,
-    target,
-    pid: running.pid,
-    reopen: false,
-    waitSeconds: 0.3,
-  });
-  assert.ok(await until(() => !fs.existsSync(work)));
-  assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "old");
-  running.kill();
+  const running = cp.spawn("sleep", ["30"]);
+  try {
+    updater.install({
+      app,
+      work,
+      target,
+      pid: running.pid,
+      reopen: false,
+      waitSeconds: 0.3,
+    });
+    assert.ok(await until(() => !fs.existsSync(work)));
+    assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "old");
+  } finally {
+    running.kill();
+  }
 });
 
 test("sweeps stale update folders only", () => {
@@ -195,4 +200,72 @@ test("sweeps stale update folders only", () => {
   assert.equal(fs.existsSync(stale), false);
   assert.equal(fs.existsSync(fresh), true);
   fs.rmSync(fresh, { recursive: true });
+});
+
+test("a rollback that also fails keeps the previous app and does not reopen anything", (t) => {
+  const { root, work, target } = apps();
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  const opened = path.join(root, "opened");
+  fs.writeFileSync(
+    path.join(bin, "mv"),
+    `#!/bin/sh\ncase "$1" in *previous.app) exit 1;; esac\nexec /bin/mv "$@"\n`,
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(path.join(bin, "open"), `#!/bin/sh\ntouch "${opened}"\n`, { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = bin + ":" + saved;
+  t.after(() => (process.env.PATH = saved));
+  assert.throws(() =>
+    updater.install({
+      app: path.join(work, "missing.app"),
+      work,
+      target,
+      reopen: true,
+      wait: true,
+    }),
+  );
+  assert.equal(fs.readFileSync(path.join(work, "previous.app", "v"), "utf8"), "old");
+  assert.equal(fs.existsSync(opened), false);
+});
+
+test("a build must be signed by the same identity as the installed app", () => {
+  const sig = (...authority) =>
+    "Executable=/x\nSignature size=8979\n" + authority.map((a) => "Authority=" + a + "\n").join("");
+  const adhoc = "Executable=/x\nSignature=adhoc\nTeamIdentifier=not set\n";
+  const local = sig("Blackseal Local Signing");
+  assert.doesNotThrow(() => updater.checkSignature(local, local));
+  assert.doesNotThrow(() => updater.checkSignature(local, null));
+  assert.doesNotThrow(() => updater.checkSignature(local, adhoc));
+  assert.throws(() => updater.checkSignature(adhoc, local), /not signed/);
+  assert.throws(() => updater.checkSignature(adhoc, null), /not signed/);
+  assert.throws(() => updater.checkSignature(sig("Someone Else"), null), /not signed/);
+  assert.throws(
+    () => updater.checkSignature(sig("Developer ID Application: Other (ABC)"), local),
+    /different identity/,
+  );
+  assert.doesNotThrow(() =>
+    updater.checkSignature(
+      sig("Developer ID Application: Dash (ABC)", "Apple Root CA"),
+      sig("Developer ID Application: Dash (ABC)", "Apple Root CA"),
+    ),
+  );
+});
+
+test("build looks at the checkout again and refuses one that became dirty or moved", async () => {
+  const { source, other } = repos();
+  const first = sh(source, "rev-parse", "HEAD");
+  const info = await updater.check({ source, installed: { commit: first } });
+  assert.equal(updater.blocker(info), null);
+  fs.writeFileSync(path.join(source, "package.json"), '{"name":"blackseal","dirty":1}\n');
+  await assert.rejects(updater.build(info), /uncommitted changes/);
+  sh(source, "checkout", "-q", "package.json");
+  fs.writeFileSync(path.join(other, "z.txt"), "z");
+  sh(other, "add", ".");
+  sh(other, "commit", "-qm", "z");
+  sh(other, "push", "-q");
+  fs.writeFileSync(path.join(source, "y.txt"), "y");
+  sh(source, "add", "y.txt");
+  sh(source, "commit", "-qm", "y");
+  await assert.rejects(updater.build(info), /changed since it was checked/);
 });

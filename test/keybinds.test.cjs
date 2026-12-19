@@ -22,11 +22,9 @@ test("normalize orders modifiers canonically and rejects bare or reserved keys",
   assert.equal(keybinds.format("Alt+F"), "⌥F");
   assert.equal(keybinds.format(""), "Unset");
 
-  // Bare keys (or Shift-only) break typing and must be rejected.
   assert.throws(() => keybinds.normalize("u"), /⌘, ⌃, or ⌥/);
   assert.throws(() => keybinds.normalize("Shift+U"), /⌘, ⌃, or ⌥/);
 
-  // OS and fixed agent shortcuts are reserved.
   assert.throws(() => keybinds.normalize("Cmd+Q"), /reserved/);
   assert.throws(() => keybinds.normalize("Cmd+C"), /reserved/);
   assert.throws(() => keybinds.normalize("Cmd+1"), /reserved/);
@@ -35,30 +33,43 @@ test("normalize orders modifiers canonically and rejects bare or reserved keys",
 
 test("set prevents conflicts, supports clearing, and reset restores defaults", () => {
   let overrides = {};
-  // Rebind Usage to Cmd+Shift+U.
   overrides = keybinds.set(overrides, "usage", "Shift+Cmd+U");
   assert.equal(keybinds.resolve(overrides).usage, "Cmd+Shift+U");
 
-  // Assigning another action's active binding throws a clear conflict error.
   assert.throws(
     () => keybinds.set(overrides, "usage", "Cmd+K"),
     /already used by Menu/,
   );
 
-  // Clearing an action unbinds it and frees its previous combo.
   overrides = keybinds.set(overrides, "commands", "");
   assert.equal(keybinds.resolve(overrides).commands, "");
   overrides = keybinds.set(overrides, "usage", "Cmd+K");
   assert.equal(keybinds.resolve(overrides).usage, "Cmd+K");
 
-  // Resetting a single action fails cleanly if another action took its default.
   assert.throws(
     () => keybinds.reset(overrides, "commands"),
     /already used by Usage/,
   );
 
-  // Resetting all restores every default cleanly.
   overrides = keybinds.reset(overrides);
   assert.deepEqual(overrides, {});
   assert.deepEqual(keybinds.resolve(overrides), keybinds.DEFAULTS);
+});
+
+test("macOS and Electron system combos are reserved while Cmd+0 stays usable", () => {
+  for (const combo of [
+    "Cmd+Tab",
+    "Cmd+Space",
+    "Cmd+`",
+    "Cmd+Alt+H",
+    "Cmd+Shift+4",
+    "Cmd+Ctrl+F",
+    "Cmd+R",
+    "Cmd+Alt+I",
+    "option+cmd+h",
+  ])
+    assert.throws(() => keybinds.normalize(combo), /reserved/, combo);
+  assert.equal(keybinds.normalize("Cmd+0"), "Cmd+0");
+  assert.equal(keybinds.DEFAULTS.home, "Cmd+0");
+  for (const d of keybinds.DEFS) assert.ok(!keybinds.RESERVED.has(d.default), d.id);
 });

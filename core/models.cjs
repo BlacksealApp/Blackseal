@@ -1,4 +1,6 @@
 const fs = require("node:fs"),
+  cp = require("node:child_process"),
+  crypto = require("node:crypto"),
   path = require("node:path"),
   home = require("node:os").homedir();
 function load(file) {
@@ -8,30 +10,70 @@ function load(file) {
     return {};
   }
 }
-// Antigravity lists the models your Google plan allows with `agy models`. It's slow and
-// needs the network, so it runs in the background and the last list is used meanwhile.
-// The last list is kept on disk so agents restored at launch see it straight away.
+const LEVELS = ["low", "medium", "high", "xhigh", "max"];
+const LEVEL_SUFFIX = /-(low|medium|high|xhigh|max)$/;
+
+function withLevels(list) {
+  const families = new Map();
+  for (const m of list) {
+    const level = m.id.match(LEVEL_SUFFIX)?.[1];
+    if (!level) continue;
+    const base = m.id.replace(LEVEL_SUFFIX, "");
+    if (!families.has(base)) families.set(base, new Set());
+    families.get(base).add(level);
+  }
+  return list.map((m) => {
+    const base = m.id.replace(LEVEL_SUFFIX, "");
+    const found = families.get(base);
+    return {
+      ...m,
+      levels: found && found.size > 1 && LEVEL_SUFFIX.test(m.id) ? LEVELS.filter((l) => found.has(l)) : [],
+    };
+  });
+}
+
 const agyCache = path.join(home, ".gemini/config/blackseal-models.json");
-let agyModels = Array.isArray(load(agyCache)) ? load(agyCache) : [],
+const cached = load(agyCache);
+let agyModels = Array.isArray(cached) ? withLevels(cached) : [],
   agyAt = 0;
+
+function findAgy() {
+  const dirs = [
+    path.join(home, ".local/bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    ...(process.env.PATH || "").split(path.delimiter).filter(Boolean),
+  ];
+  return dirs.map((d) => path.join(d, "agy")).find((f) => fs.existsSync(f));
+}
+
+function saveCache(list) {
+  const tmp = `${agyCache}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(agyCache), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600, flag: "wx" });
+    fs.renameSync(tmp, agyCache);
+  } catch {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {}
+  }
+}
+
 function refreshAntigravity() {
-  const exe = [path.join(home, ".local/bin/agy"), "/opt/homebrew/bin/agy", "/usr/local/bin/agy"].find((f) =>
-    fs.existsSync(f),
-  );
+  const exe = findAgy();
   if (!exe || Date.now() - agyAt < 10 * 60e3) return;
   agyAt = Date.now();
-  require("node:child_process").execFile(exe, ["models"], { timeout: 30e3 }, (err, out) => {
+  cp.execFile(exe, ["models"], { timeout: 30e3 }, (err, out) => {
     if (err) return (agyAt = 0);
     const list = String(out)
       .split("\n")
       .map((l) => l.split("\t"))
       .filter(([id, label]) => /^[a-z0-9][a-z0-9.-]+$/.test(id || "") && label)
-      .map(([id, label]) => ({ id, label: label.trim(), levels: [] }));
-    if (!list.length) return;
-    agyModels = list;
-    try {
-      fs.writeFileSync(agyCache, JSON.stringify(list));
-    } catch {}
+      .map(([id, label]) => ({ id, label: label.trim() }));
+    if (!list.length) return (agyAt = 0);
+    agyModels = withLevels(list);
+    saveCache(list);
   });
 }
 function models() {
@@ -93,4 +135,4 @@ function models() {
   ];
   return { codex, claude, antigravity: agyModels, shell: [] };
 }
-module.exports = { models };
+module.exports = { models, withLevels };

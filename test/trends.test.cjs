@@ -1,4 +1,4 @@
-const { test } = require("node:test"),
+const { test, after } = require("node:test"),
   assert = require("node:assert/strict");
 const fs = require("node:fs"),
   os = require("node:os"),
@@ -6,8 +6,15 @@ const fs = require("node:fs"),
 const trends = require("../core/trends.cjs");
 
 const line = (o) => JSON.stringify(o);
+const made = [];
+const temp = (prefix) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  made.push(dir);
+  return dir;
+};
+after(() => made.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 function fixture(now) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bs-trend-")),
+  const home = temp("bs-trend-"),
     dir = { claude: path.join(home, "c"), codex: path.join(home, "x") };
   const at = (h) => new Date(now - h * 3600000).toISOString();
   fs.mkdirSync(path.join(dir.claude, "p"), { recursive: true });
@@ -20,13 +27,11 @@ function fixture(now) {
         timestamp: at(1),
         message: { id: "a", usage: { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 5 } },
       }),
-      // Same message id repeated: counted once.
       line({
         type: "assistant",
         timestamp: at(1),
         message: { id: "a", usage: { input_tokens: 10, output_tokens: 5 } },
       }),
-      // Outside the window.
       line({
         type: "assistant",
         timestamp: at(24 * 40),
@@ -61,19 +66,19 @@ test("scan buckets tokens by hour and skips duplicates and old rows", async () =
   assert.equal(t.hours.codex.reduce((a, b) => a + b), 8 + 10);
   const s = trends.summarize(t, [], {}, now);
   assert.equal(s.heatmap.length, 7);
-  assert.equal(s.heatmap[6][14], 20); // today 14:30
-  assert.equal(s.heatmap[5][13], 18); // yesterday 13:30
+  assert.equal(s.heatmap[6][14], 20);
+  assert.equal(s.heatmap[5][13], 18);
   assert.equal(s.daily.reduce((a, b) => a + b), 38);
 });
 
 test("limit log records changes, dedupes, persists and summarizes left", () => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "bs-lim-")), "l.json");
+  const file = path.join(temp("bs-lim-"), "l.json");
   const log = trends.limitLog(file),
     stats = (u) => ({
       claude: { limits: { primary: { window_minutes: 300, used_percent: u, resets_at: 1 } } },
     });
   log.record(stats(10), 1000);
-  log.record(stats(10), 2000); // unchanged, skipped
+  log.record(stats(10), 2000);
   log.record(stats(30), 3000);
   log.save();
   const again = trends.limitLog(file);
@@ -123,7 +128,6 @@ test("parseGeminiLimits maps agy usage --json into 5h and 7-day limits", () => {
   assert.equal(parsed.secondary.used_percent, 3.9);
   assert.equal(parsed.secondary.resets_at, Date.parse("2026-12-22T06:46:46Z") / 1000);
 
-  // Expired reset time resets to fresh 0% used.
   const expired = trends.parseGeminiLimits(
     {
       command: {
@@ -152,7 +156,7 @@ test("parseGeminiLimits maps agy usage --json into 5h and 7-day limits", () => {
 
 test("scan and summarize include Gemini tokens and rate limits alongside Claude and Codex", async () => {
   const now = new Date(2026, 11, 15, 15, 30).getTime(),
-    home = fs.mkdtempSync(path.join(os.tmpdir(), "bs-gem-trend-")),
+    home = temp("bs-gem-trend-"),
     at = (h) => new Date(now - h * 3600000).toISOString();
   const gemFile = path.join(home, "gemini-usage.jsonl");
   fs.writeFileSync(
@@ -194,4 +198,56 @@ test("scan and summarize include Gemini tokens and rate limits alongside Claude 
   assert.equal(s.limits[1].provider, "gemini");
   assert.equal(s.limits[1].label, "7-day");
   assert.equal(s.limits[1].left, 96);
+});
+
+test("hour buckets follow the local clock across a daylight saving change", () => {
+  const dir = temp("bs-dst-");
+  const claude = path.join(dir, "c", "p");
+  fs.mkdirSync(claude, { recursive: true });
+  const times = ["2026-10-31T12:30:00", "2026-11-01T23:30:00", "2026-11-02T08:15:00"];
+  const script = `
+    const fs = require("fs"), path = require("path");
+    const trends = require(${JSON.stringify(path.join(__dirname, "../core/trends.cjs"))});
+    const times = ${JSON.stringify(times)};
+    const rows = times.map((t, k) => JSON.stringify({
+      type: "assistant", timestamp: new Date(t).toISOString(),
+      message: { id: "m" + k, usage: { input_tokens: 10 * (k + 1) } },
+    }));
+    fs.writeFileSync(${JSON.stringify(path.join(claude, "s.jsonl"))}, rows.join("\\n"));
+    const now = new Date("2026-11-02T10:00:00").getTime();
+    trends.scan({ days: 7, now, dir: { claude: ${JSON.stringify(path.join(dir, "c"))}, codex: "/none", gemini: [] } })
+      .then((t) => {
+        const s = trends.summarize(t, [], {}, now);
+        console.log(JSON.stringify({ cells: s.heatmap.map((r, d) => r.map((v, h) => v ? [d, h, v] : null).filter(Boolean)).flat(), total: t.hours.claude.reduce((a, b) => a + b) }));
+      });
+  `;
+  const out = require("node:child_process").execFileSync(process.execPath, ["-e", script], {
+    env: { ...process.env, TZ: "America/New_York" },
+    encoding: "utf8",
+  });
+  assert.deepEqual(JSON.parse(out), { cells: [[4, 12, 10], [5, 23, 20], [6, 8, 30]], total: 60 });
+});
+
+test("Gemini usage lines written with spaces in the JSON are still counted", async () => {
+  const dir = temp("bs-gem-space-");
+  const file = path.join(dir, "u.jsonl");
+  const now = new Date(2026, 11, 15, 15, 30).getTime();
+  fs.writeFileSync(
+    file,
+    '{"timestamp": "' + new Date(now - 3600000).toISOString() + '", "provider": "gemini", "id": "s1", "input": 30, "output": 4}\n',
+  );
+  const t = await trends.scan({ days: 2, now, dir: { claude: "/none", codex: "/none", gemini: [file] } });
+  assert.equal(t.hours.gemini.reduce((a, b) => a + b), 34);
+});
+
+test("the limit log is capped and saves through its own temp file", () => {
+  const file = path.join(temp("bs-cap-"), "l.json");
+  const rows = Array.from({ length: 25000 }, (_, k) => ({ t: 1000 + k, provider: "claude", window: 300, used: k % 100, resets: null }));
+  fs.writeFileSync(file, JSON.stringify(rows));
+  const log = trends.limitLog(file);
+  log.record({ claude: { limits: { primary: { window_minutes: 300, used_percent: 55, resets_at: 1 } } } }, 1000 + 26000);
+  assert.ok(log.rows().length <= 20000);
+  fs.mkdirSync(file + ".tmp");
+  log.save();
+  assert.ok(Array.isArray(JSON.parse(fs.readFileSync(file, "utf8"))));
 });

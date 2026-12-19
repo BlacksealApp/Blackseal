@@ -1,7 +1,3 @@
-// OpenRouter budget and spend tracker. Queries OpenRouter's /api/v1/key and
-// optional /api/v1/credits endpoints from the main process using the saved key
-// (never exposing the key to the renderer), and combines live spend with an
-// optional user-configured USD budget cap.
 const PERIODS = ["daily", "weekly", "monthly", "total"];
 const PERIOD_LABELS = {
   daily: "Daily budget",
@@ -15,7 +11,7 @@ const num = (x) => {
   return Number.isFinite(n) ? n : 0;
 };
 const numOrNull = (x) => {
-  if (x === null || x === undefined || x === "") return null;
+  if (x === null || x === undefined || x === "" || typeof x === "boolean") return null;
   const n = Number(x);
   return Number.isFinite(n) ? n : null;
 };
@@ -26,7 +22,7 @@ function validBudget(input) {
   if (input.amount === null || input.amount === undefined || String(input.amount).trim() === "")
     return { amount: null, period };
   const n = Number(input.amount);
-  if (!Number.isFinite(n) || n <= 0 || n > 1000000)
+  if (!Number.isFinite(n) || n < 0.01 || n > 1000000)
     throw Error("Enter a budget between $0.01 and $1,000,000, or leave blank.");
   return { amount: Math.round(n * 100) / 100, period };
 }
@@ -67,7 +63,7 @@ async function fetchStatus(apiKey, fetchFn = globalThis.fetch) {
 
   let credits = null;
   const c = creditsRes?.ok ? creditsRes.body?.data || creditsRes.body : null;
-  if (c && Number.isFinite(Number(c.total_credits))) {
+  if (c && numOrNull(c.total_credits) != null) {
     const total = num(c.total_credits),
       used = num(c.total_usage);
     credits = { total, used, remaining: total - used };
@@ -142,7 +138,7 @@ function summarize(status, budget = null) {
     cap != null && cap > 0
       ? Math.round(Math.max(0, Math.min(100, (remaining / cap) * 100)) * 10) / 10
       : null;
-  const over = cap != null && remaining < 0;
+  const over = cap != null && remaining <= 0;
   const low = cap != null && (over || pctLeft <= 20);
 
   return {

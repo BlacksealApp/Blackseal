@@ -1,9 +1,5 @@
-// Rebuilds an agent's earlier CLI session for the chat desk: every message, thinking
-// block, tool call, checklist update and turn duration, with timestamps, in the same
-// event shape the live chat uses (core/chat.cjs). Works for sessions started in the
-// terminal as well as in chat, so opening an agent's chat brings back its work.
-const fs = require("node:fs");
 const history = require("./history.cjs");
+const { folder } = require("./workspace.cjs");
 const { claudeParser, codexItem } = require("./chat.cjs");
 
 const MAX_TURNS = 40;
@@ -23,8 +19,6 @@ function userText(content) {
     .join("\n");
 }
 const interrupted = (t) => /^\[Request interrupted by user/.test(t);
-
-// Wraps a turn: user message, work, and a closing "worked for" line.
 function recorder() {
   const out = [];
   let turn = null,
@@ -51,8 +45,6 @@ function recorder() {
     },
   };
 }
-
-// Keep the last MAX_TURNS turns and stay under a size the window can render quickly.
 function trim(events) {
   let starts = events
     .map((e, n) => (e.kind === "user" ? n : -1))
@@ -75,9 +67,6 @@ function trim(events) {
     });
   return kept;
 }
-
-// Reads Claude transcript records one at a time, emitting chat events as it goes. Used
-// for whole sessions (claudeEvents) and to follow one live while another process runs it.
 function claudeFeeder({ cwd, model, emit, user }) {
   let when = null,
     prev = null,
@@ -119,7 +108,6 @@ function claudeFeeder({ cwd, model, emit, user }) {
         }
         return;
       }
-      // Tool results: the transcript names the structured patch differently.
       parse({ ...d, tool_use_result: d.toolUseResult });
     },
     get usage() {
@@ -143,8 +131,6 @@ function claudeEvents(records, { cwd, model } = {}) {
   r.close();
   return { events: trim(r.out), usage: feeder.usage, model: feeder.model };
 }
-
-// Codex rollouts record each finished item; map them to app-server items.
 function codexAction(a) {
   const type =
     a.type === "list_files"
@@ -295,7 +281,6 @@ function codexEvents(records, { cwd } = {}) {
     }
   }
   r.close();
-  // Rollouts written before item records existed still show the conversation.
   if (!items) {
     const { messages } = history.parseCodex(records);
     const old = recorder();
@@ -310,94 +295,52 @@ function codexEvents(records, { cwd } = {}) {
   return { events: trim(r.out), usage, model };
 }
 
+function antigravityEvents(records) {
+  return { events: trim(records), usage: null, model: null };
+}
 function events(c, model) {
   const records = history.lines(c.file);
+  if (c.provider === "antigravity") return antigravityEvents(records);
   return c.provider === "claude"
     ? claudeEvents(records, { cwd: c.cwd, model })
     : codexEvents(records, { cwd: c.cwd });
 }
 
-// Sessions this agent may have worked in, best first: the one Blackseal saw it run, else the newest
-// one in its folder that no other agent owns, when no other agent of that provider
-// shares the folder.
-function find({ state, jobs, i, provider, cwd, d = history.dirs() }) {
+function find({ state, jobs, agent, provider, cwd, d = history.dirs() }) {
   const busy = new Set();
-  for (const [n, job] of jobs)
-    if (n !== i && job.provider === provider) {
+  for (const [id, job] of jobs)
+    if (id !== agent && job.provider === provider) {
       const s = history.liveSession(job, d);
       if (s) busy.add(s.id);
     }
   const list = history
-    .candidates([cwd], d)
+    .candidates([cwd], { ...d, antigravity: null })
     .filter((c) => c.provider === provider && !busy.has(c.id));
-  // Owned by agent id; sessions recorded before ids existed fall back to their number.
-  const me = state.panes[i]?.id;
-  const owner = (id) => {
-    const s = state.sessions?.[id];
-    return s?.agentId || (s?.number ? "#" + s.number : undefined);
-  };
-  const ours = (o) => (me && o === me) || o === "#" + (i + 1);
-  const last = state.lastSessionById?.[me];
+  const owner = (id) => state.sessions?.[id]?.agentId;
+  const last = state.lastSessionById?.[agent];
   const out = [];
-  if (last?.provider === provider)
-    out.push(...list.filter((c) => c.id === last.id));
-  out.push(...list.filter((c) => ours(owner(c.id))));
+  if (last?.provider === provider) out.push(...list.filter((c) => c.id === last.id));
+  out.push(...list.filter((c) => owner(c.id) === agent));
   const shared = state.panes.some(
-    (p, n) =>
-      n !== i &&
+    (p) =>
+      p.id !== agent &&
       p.provider === provider &&
-      (jobs.get(n)?.cwd || p.cwd || state.cwd) === cwd,
+      (jobs.get(p.id)?.cwd || folder(state, p).path) === cwd,
   );
-  if (!shared) out.push(...list.filter((c) => !owner(c.id)));
+  if (!shared) out.push(...list.filter((c) => !state.sessions?.[c.id]));
   return [...new Set(out)];
 }
 
-function load(opts) {
-  // Skip sessions with no conversation, such as Codex's internal review threads.
-  for (const c of find(opts).slice(0, 6)) {
-    let size = 0;
-    try {
-      size = fs.statSync(c.file).size;
-    } catch {
-      continue;
-    }
-    if (size > 200 * 1024 * 1024) continue;
-    const got = events(c, opts.model);
-    if (got.events.some((e) => e.kind === "user"))
-      return { id: c.id, provider: c.provider, updated: c.updated, ...got };
-  }
-  return null;
-}
-
-// An agent's saved chats, in order, so its chat list comes back after a restart.
-// Chats whose session file is gone or too large to replay are dropped.
-function threads({ ids, provider, cwd, model, d = history.dirs() }) {
-  const list = history
-    .candidates([cwd], d)
-    .filter((c) => c.provider === provider);
-  const out = [],
-    seen = new Set();
-  for (const id of ids || []) {
-    if (typeof id !== "string" || seen.has(id)) continue;
-    const c = list.find((x) => x.id === id);
-    if (!c) continue;
-    let size = 0;
-    try {
-      size = fs.statSync(c.file).size;
-    } catch {
-      continue;
-    }
-    if (size > 200 * 1024 * 1024) continue;
-    seen.add(id);
-    out.push({ id, provider, updated: c.updated, ...events(c, model) });
-  }
-  return out;
+function load(chat, d = history.dirs()) {
+  const found = history.locate(chat, d);
+  if (!found) return null;
+  const got = events({ ...chat, file: found.file }, chat.model);
+  return { updated: found.updated, ...got };
 }
 
 module.exports = {
   load,
   find,
-  threads,
   events,
   claudeEvents,
   claudeFeeder,

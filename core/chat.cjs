@@ -1,23 +1,8 @@
-// Long-lived chat sessions that behave like the CLIs: one process per conversation,
-// streamed text and thinking, tool calls with their output, messages sent mid-turn
-// steer the running turn, Stop interrupts it, and permission prompts come to the user.
-//   Claude Code: -p --input-format/--output-format stream-json (control protocol on stdio)
-//   Codex: `codex app-server` (JSON-RPC on stdio: thread/start, turn/start, turn/steer)
-// Everything is normalized to the small event vocabulary below.
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
-
-// Events emitted through notify(kind, value):
-//   session  provider conversation id         model    model actually used
-//   turn     { phase: "start" }                done     { stopped, error }
-//   text     { id, delta } | { id, text }       think    { id, delta } | { id, text, sealed, ms, done }
-//   tool     { id, name, label, status, output, lines, diff, error } | { id, append }
-//   todos    [{ text, status }]                 landed   { text }  (a sent message reached the model)
-//   ask      { id, tool, label, detail }        asked    { id }   (prompt resolved or withdrawn)
-//   usage    { used, window } | { cost }        status   text     note  text     error  text
 
 const clip = (s, n) => {
   s = String(s ?? "");
@@ -39,7 +24,6 @@ function rel(p, cwd) {
   return p.replace(os.homedir(), "~");
 }
 
-// How the CLI labels a tool call: `Bash  npm test`, `Read  core/main.cjs`, `blackseal.deliver`.
 function toolName(name) {
   const m = /^mcp__(.+?)__(.+)$/.exec(name || "");
   return m ? m[1] + "." + m[2] : name || "tool";
@@ -87,7 +71,6 @@ function describe(name, input = {}, cwd) {
   return first ? oneLine(first, 100) : "";
 }
 
-// Diff summaries (+plus −minus and the lines) from Claude edits and Codex patches.
 function summarize(lines) {
   let plus = 0,
     minus = 0;
@@ -153,7 +136,6 @@ function resultText(content) {
 const contextWindow = (model) =>
   /\[1m\]|-1m\b/i.test(model || "") ? 1000000 : 200000;
 
-// ---------------------------------------------------------------- Claude Code
 function claudeArgs(base, { session, fast, title } = {}) {
   return [
     ...base,
@@ -167,27 +149,22 @@ function claudeArgs(base, { session, fast, title } = {}) {
     "--replay-user-messages",
     "--permission-prompts",
     "host",
-    // Print mode otherwise starts in manual mode and asks about every edit and command.
-    // Auto mode matches the interactive CLI: routine actions run, and risky ones still
-    // come to the user as a prompt in the chat.
     ...(base.includes("--permission-mode")
       ? []
       : ["--permission-mode", "auto"]),
     ...(fast ? ["--settings", JSON.stringify({ fastMode: true })] : []),
     ...(session ? ["--resume", session] : []),
-    // Only new chats get a title; a resumed one keeps whatever it was named.
     ...(!session && title ? ["-n", title] : []),
   ];
 }
 
-// Maps streamed blocks and the final message blocks that repeat them to one id.
 function claudeParser({ cwd, model, emit }) {
   const st = {
     blocks: new Map(),
     counts: new Map(),
     finals: new Map(),
     tools: new Map(),
-    seen: new Map(), // message id → fresh tokens already reported
+    seen: new Map(),
     streamed: false,
     window: contextWindow(model),
   };
@@ -198,9 +175,8 @@ function claudeParser({ cwd, model, emit }) {
     return k + ":" + n;
   };
   let msg = "";
-  return function parse(e) {
+  const parse = function parse(e) {
     if (!e || typeof e !== "object") return;
-    // Chats never run a status line, so this is their only report of plan usage.
     if (e.type === "rate_limit_event" && e.rate_limit_info)
       return emit("limits", e.rate_limit_info);
     if (e.type === "stream_event") {
@@ -246,8 +222,10 @@ function claudeParser({ cwd, model, emit }) {
           /^[a-f0-9-]{32,36}$/i.test(e.session_id)
         )
           emit("session", e.session_id);
-        if (typeof e.model === "string" && /^[\w.:\[\]-]{1,80}$/.test(e.model))
+        if (typeof e.model === "string" && /^[\w.:\[\]-]{1,80}$/.test(e.model)) {
+          st.window = Math.max(st.window, contextWindow(e.model));
           emit("model", e.model);
+        }
       } else if (e.subtype === "compact_boundary")
         emit("note", "Context compacted");
       else if (e.subtype === "status" && e.status === "compacting")
@@ -257,7 +235,6 @@ function claudeParser({ cwd, model, emit }) {
       return;
     }
     if (e.type === "assistant") {
-      // Subagent traffic stays inside its Task row, as in the CLI.
       if (e.parent_tool_use_id) return;
       const m = e.message || {};
       const id = m.id || msg;
@@ -304,9 +281,6 @@ function claudeParser({ cwd, model, emit }) {
       }
       const u = m.usage;
       if (u) {
-        // Claude repeats the same message's usage on every content block (thinking, text,
-        // each tool_use). Report it once per message id: the first event counts as a model
-        // call, later ones only add any growth in tokens and are marked as repeats.
         const fresh = (u.input_tokens || 0) + (u.output_tokens || 0);
         const before = m.id ? st.seen.get(m.id) : undefined;
         if (m.id) st.seen.set(m.id, Math.max(fresh, before || 0));
@@ -315,7 +289,6 @@ function claudeParser({ cwd, model, emit }) {
             (u.input_tokens || 0) +
             (u.cache_read_input_tokens || 0) +
             (u.cache_creation_input_tokens || 0),
-          // Uncached input plus output: what a turn adds beyond rereading cached context.
           fresh: before === undefined ? fresh : Math.max(0, fresh - before),
           ...(before !== undefined && { repeat: true }),
           window: st.window,
@@ -335,6 +308,7 @@ function claudeParser({ cwd, model, emit }) {
       for (const b of Array.isArray(content) ? content : []) {
         if (b.type !== "tool_result") continue;
         const meta = st.tools.get(b.tool_use_id) || {};
+        st.tools.delete(b.tool_use_id);
         const out = resultText(b.content);
         const tool = {
           id: b.tool_use_id,
@@ -368,6 +342,11 @@ function claudeParser({ cwd, model, emit }) {
         emit("usage", { cost: e.total_cost_usd });
       const interrupted = e.subtype === "error_during_execution";
       st.streamed = false;
+      st.blocks.clear();
+      st.counts.clear();
+      st.finals.clear();
+      st.tools.clear();
+      st.seen.clear();
       emit("done", {
         stopped: interrupted,
         error:
@@ -394,6 +373,14 @@ function claudeParser({ cwd, model, emit }) {
     if (e.type === "control_cancel_request")
       emit("asked", { id: e.request_id });
   };
+  parse.sizes = () => ({
+    blocks: st.blocks.size,
+    counts: st.counts.size,
+    finals: st.finals.size,
+    tools: st.tools.size,
+    seen: st.seen.size,
+  });
+  return parse;
 }
 
 function claudeContent(text, images = []) {
@@ -406,8 +393,9 @@ function claudeContent(text, images = []) {
         .toLowerCase()
         .replace("jpg", "jpeg");
       if (!["png", "jpeg", "gif", "webp"].includes(ext)) continue;
+      const info = fs.statSync(file);
+      if (!info.isFile() || info.size > 5e6) continue;
       const data = fs.readFileSync(file);
-      if (data.length > 5e6) continue;
       content.push({
         type: "image",
         source: {
@@ -429,8 +417,6 @@ function openClaude(o, launch) {
     { cwd: o.cwd, env: o.env, stdio: "pipe" },
   );
   const s = base(o, child);
-  // Messages sent mid-turn that miss the turn are run by the CLI as the next turn, so
-  // the turn stays open until every sent message has been delivered (replayed).
   let sent = 0,
     delivered = 0,
     hold = false;
@@ -456,6 +442,7 @@ function openClaude(o, launch) {
     }
     if (e.type === "control_request" && e.request?.subtype === "can_use_tool")
       asks.set(e.request_id, e.request);
+    if (e.type === "control_cancel_request") asks.delete(e.request_id);
     if (e.type === "user" && e.isReplay) delivered++;
     if (e.type === "result") {
       const interrupted = e.subtype === "error_during_execution";
@@ -486,7 +473,6 @@ function openClaude(o, launch) {
     });
     s.forceAfter(8000);
   };
-  // Plan mode is Claude's "plan" permission mode; off returns to the launch mode.
   const launchMode = o.args.includes("--permission-mode")
     ? o.args[o.args.indexOf("--permission-mode") + 1]
     : "auto";
@@ -522,8 +508,6 @@ function openClaude(o, launch) {
   return s;
 }
 
-// ---------------------------------------------------------------------- Codex
-// Turns `-c key=value` and `--model` launch arguments into app-server overrides.
 function codexOverrides(args) {
   const toml = require("@iarna/toml");
   const config = {};
@@ -693,7 +677,7 @@ function openCodex(o, launch) {
   let seq = 0,
     thread = null,
     turn = null,
-    lastTotal = null, // codex re-sends the same running total; count it once
+    lastTotal = null,
     lastFresh = 0;
   const write = (obj) => {
     if (!s.ended) child.stdin.write(JSON.stringify(obj) + "\n");
@@ -705,6 +689,10 @@ function openCodex(o, launch) {
       write({ id, method, params });
     });
   const ctx = { cwd: o.cwd, emit: s.emit, started };
+  child.once("close", () => {
+    for (const p of pending.values()) p.reject(Error("Codex closed before it answered."));
+    pending.clear();
+  });
   createInterface({ input: child.stdout }).on("line", (line) => {
     let m;
     try {
@@ -753,8 +741,6 @@ function openCodex(o, launch) {
         detail: oneLine(p.reason || "", 300),
       });
     }
-    // MCP tool approvals (and other MCP prompts) come as elicitations. A form that only
-    // needs a yes/no is shown as a prompt; anything that needs typed input is declined.
     if (m.method === "mcpServer/elicitation/request") {
       const props = p.requestedSchema?.properties || {};
       const required = p.requestedSchema?.required || [];
@@ -773,7 +759,6 @@ function openCodex(o, launch) {
       }
       return write({ id: m.id, result: { action: "decline" } });
     }
-    // Extra sandbox access (another folder, the network) for this turn.
     if (m.method === "item/permissions/requestApproval") {
       asks.set(m.id, { permissions: p.permissions || {} });
       const fs_ = p.permissions?.fileSystem;
@@ -799,7 +784,6 @@ function openCodex(o, launch) {
         detail: oneLine(p.reason || "", 300),
       });
     }
-    // Other prompts (free-form questions) are declined rather than left hanging.
     write({
       id: m.id,
       error: {
@@ -809,11 +793,15 @@ function openCodex(o, launch) {
       },
     });
   }
-  function steer(input) {
+  function steer(input, retried = false) {
     const expected = turn;
-    call("turn/steer", { threadId: thread, expectedTurnId: expected, input })
-      // The turn ended before the message arrived: it starts the next turn instead.
-      .catch(() => startTurn(input));
+    call("turn/steer", { threadId: thread, expectedTurnId: expected, input }).catch(() => {
+      if (s.ended) return;
+      if (turn === expected) held.push(input);
+      else if (turn && !retried) steer(input, true);
+      else if (turn) held.push(input);
+      else startTurn(input);
+    });
   }
   function notification(method, p) {
     if (p.threadId && thread && p.threadId !== thread) return;
@@ -847,11 +835,9 @@ function openCodex(o, launch) {
         );
       case "thread/tokenUsage/updated": {
         const u = p.tokenUsage || {};
-        // Uncached input plus output for this response, as for Claude.
         const fresh =
           Math.max(0, (u.last?.inputTokens || 0) - (u.last?.cachedInputTokens || 0)) +
           (u.last?.outputTokens || 0);
-        // An unchanged running total is the same response reported again: emit only growth.
         const total = u.total?.totalTokens ?? null,
           repeat = total !== null && total === lastTotal;
         const delta = repeat ? Math.max(0, fresh - lastFresh) : fresh;
@@ -880,12 +866,15 @@ function openCodex(o, launch) {
         turn = null;
         for (const id of asks.keys()) s.emit("asked", { id });
         asks.clear();
+        started.clear();
         s.turnEnded();
-        // A failed turn already reported its error through `error`.
-        return s.emit("done", {
+        s.emit("done", {
           stopped: t.status === "interrupted",
           error: null,
         });
+        if (held.length && t.status !== "interrupted") startTurn(held.splice(0).flat());
+        else held.length = 0;
+        return;
       }
     }
   }
@@ -899,9 +888,6 @@ function openCodex(o, launch) {
       clientInfo: { name: "blackseal", title: "Blackseal", version: "0.4.0" },
     });
     write({ method: "initialized", params: {} });
-    // The Codex equivalent of Claude's auto mode: work inside the workspace freely, ask
-    // to go beyond it, and let Codex's reviewer decide routine requests so only risky
-    // ones reach the user. Explicit sandbox or approval settings still win.
     const params = {
       cwd: o.cwd,
       config,
@@ -933,7 +919,6 @@ function openCodex(o, launch) {
           input,
           ...(o.effort ? { effort: o.effort } : {}),
           ...(o.fast ? { serviceTier: "fast" } : {}),
-          // Codex plan mode is a collaboration mode, sent with every turn once used.
           ...(plan !== null && actual
             ? {
                 collaborationMode: {
@@ -1010,6 +995,7 @@ function openCodex(o, launch) {
       });
     s.emit("asked", { id });
   };
+  s.calls = () => pending.size;
   s.close = () => {
     if (!s.ended) child.stdin.end();
     s.forceAfter(3000, true);
@@ -1017,13 +1003,6 @@ function openCodex(o, launch) {
   return s;
 }
 
-// Shared process bookkeeping: busy state, stderr tail, exit handling, forced stop.
-// ---------------------------------------------------------------- Antigravity
-// `agy -p= --input-format stream-json --output-format stream-json` keeps one process per
-// conversation: each {"event":"user"} line on stdin runs a turn, and step_update events
-// stream the reply and tool steps. A message sent mid-turn runs as the next turn, so the
-// turn stays open until every sent message has had its result. Headless agy can't ask
-// for approval: tools outside its auto mode are declined, and the reply says so.
 const AGY_TOOLS = {
   run_command: "Bash",
   read_file: "Read",
@@ -1050,7 +1029,6 @@ function agyUsage(u, id) {
     cached = Number(u.cache_read_tokens) || 0,
     output = (Number(u.output_tokens) || 0) + (Number(u.thinking_tokens) || 0),
     total = Number(u.total_tokens) || 0;
-  // Some builds report input_tokens excluding cache_read_tokens, others inclusive.
   const includesCache =
     total > 0 &&
     cached > 0 &&
@@ -1084,11 +1062,10 @@ function openAntigravity(o, launch) {
     sessionSeen = false,
     turnSeq = 0,
     turnUsageSeen = false;
+  let landedInTurn = false;
   const steps = new Map(),
-    usageSeen = new Map(), // step id -> fresh tokens already counted
-    unlanded = []; // sent texts agy hasn't picked up yet
-  // A message has reached the model once agy starts a step for it; the composer only
-  // gets back messages that never landed.
+    usageSeen = new Map(),
+    unlanded = [];
   const land = (n = 1) => {
     for (const text of unlanded.splice(0, n)) s.emit("landed", { text });
   };
@@ -1111,7 +1088,11 @@ function openAntigravity(o, launch) {
       const u = e.step_update || {},
         id = "agy:" + u.conversation_id + ":" + u.step_index;
       if (u.step_type === "user_input") {
-        if (!steps.has(id)) steps.set(id, true), land();
+        if (!steps.has(id)) {
+          steps.set(id, true);
+          landedInTurn = true;
+          land();
+        }
         return;
       }
       if (u.step_type === "agent_response") {
@@ -1121,7 +1102,6 @@ function openAntigravity(o, launch) {
           const stats = agyUsage(u.usage, id);
           if (stats) {
             turnUsageSeen = true;
-            // agy can report DONE for the same step more than once: count the step once.
             const key = u.step_index != null ? id : null,
               before = key ? usageSeen.get(key) : undefined;
             if (key) usageSeen.set(key, Math.max(stats.fresh, before || 0));
@@ -1164,8 +1144,11 @@ function openAntigravity(o, launch) {
       }
       turnUsageSeen = false;
       pending = Math.max(0, pending - 1);
-      if (r.status === "SUCCESS") land();
+      if (r.status === "SUCCESS" && !landedInTurn) land();
+      landedInTurn = false;
       if (pending) return;
+      steps.clear();
+      usageSeen.clear();
       s.turnEnded();
       s.emit("done", {
         stopped: !!s.stopping,
@@ -1178,7 +1161,6 @@ function openAntigravity(o, launch) {
     if (!steered) s.turnStarted();
     pending++;
     unlanded.push(text);
-    // Images go as paths the agent can open with its own tools.
     const body = images.length ? text + "\n\nAttached: " + images.join(", ") : text;
     if (!s.ended)
       child.stdin.write(
@@ -1186,8 +1168,6 @@ function openAntigravity(o, launch) {
       );
     return { steered };
   };
-  // No interrupt message in agy's stream protocol: Stop ends the process, and the
-  // conversation resumes by id on the next message.
   s.interrupt = () => {
     if (!s.busy) return;
     s.stopping = true;
@@ -1195,6 +1175,7 @@ function openAntigravity(o, launch) {
     s.forceAfter(4000);
   };
   s.answer = () => {};
+  s.setPlan = null;
   s.close = () => {
     if (!s.ended) child.stdin.end();
     s.forceAfter(3000, true);
@@ -1225,7 +1206,6 @@ function base(o, child) {
     kill() {
       if (!s.ended) child.kill("SIGTERM");
     },
-    // An interrupt that doesn't land in time ends the process; the conversation resumes later.
     forceAfter(ms, always = false) {
       if (!always) s.stopping = true;
       clearTimeout(timer);
@@ -1259,16 +1239,24 @@ function base(o, child) {
   return s;
 }
 
-// open({ provider, exe, args, cwd, env, session, model, effort, fast, notify, exit })
 function open(o, launch = spawn) {
-  if (o.provider === "claude") return openClaude(o, launch);
-  if (o.provider === "codex") return openCodex(o, launch);
-  if (o.provider === "antigravity") return openAntigravity(o, launch);
-  throw Error("Choose a chat model.");
+  const s =
+    o.provider === "claude"
+      ? openClaude(o, launch)
+      : o.provider === "codex"
+        ? openCodex(o, launch)
+        : o.provider === "antigravity"
+          ? openAntigravity(o, launch)
+          : null;
+  if (!s) throw Error("Choose a chat model.");
+  const send = s.send;
+  s.send = (message) => {
+    if (s.ended) throw Error("This chat session has ended. Start a new message to reopen it.");
+    return send(message);
+  };
+  return s;
 }
 
-// One bounded turn on its own process, for consultations: the reply, then exit.
-// notify("reply" | "error", text); finish(stopped) once. Returns { kill }.
 function run({ exe, provider, args, cwd, env, text, notify, finish }, launch) {
   const texts = new Map();
   let ended = false,
@@ -1293,7 +1281,6 @@ function run({ exe, provider, args, cwd, env, text, notify, finish }, launch) {
             value.id,
             value.text ?? (texts.get(value.id) || "") + (value.delta || ""),
           );
-        // An advisor has no one to approve tools, so every request is declined.
         else if (kind === "ask") s?.answer(value.id, false);
         else if (kind === "error") notify("error", String(value));
         else if (kind === "done") {

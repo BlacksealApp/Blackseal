@@ -1,9 +1,3 @@
-// Updates /Applications/Blackseal.app from this checkout. Same steps as Check for updates in the app.
-//   npm run update                 pull, build in temporary storage, check, replace, reopen
-//   npm run update -- --check      only report whether an update is available
-//   npm run update -- --dry-run    build and check, then discard the build
-//   npm run update -- --force      rebuild even when the installed build matches
-//   npm run update -- --verbose    show build output
 const fs = require("node:fs"),
   path = require("node:path"),
   cp = require("node:child_process"),
@@ -14,8 +8,6 @@ const target = "/Applications/Blackseal.app",
   source = path.resolve(__dirname, "..");
 const short = (c) => (c ? c.slice(0, 7) : "unknown");
 
-// PID of the running app's main process. Swapping under a live app must never happen,
-// so this asks LaunchServices first and falls back to the process table.
 function runningPid() {
   const exe = path.join(target, "Contents/MacOS/Blackseal");
   try {
@@ -27,7 +19,6 @@ function runningPid() {
     }
   } catch {}
   try {
-    // The main process runs the executable with no arguments; helpers and bridges add some.
     const ps = cp.execFileSync("ps", ["-axo", "pid=,command="], {
       encoding: "utf8",
     });
@@ -63,6 +54,7 @@ function runningPid() {
   if (flags.has("--check")) return console.log("Update available.");
 
   const built = await updater.build(info, {
+    installed: fs.existsSync(target) ? target : undefined,
     step: (s) => console.log(s),
     log: flags.has("--verbose") ? (t) => process.stdout.write(t) : undefined,
   });
@@ -82,8 +74,6 @@ function runningPid() {
       "Installed " + short(built.commit) + " and reopened Blackseal.",
     );
   }
-  // The swap runs detached and waits for Blackseal to quit, so it survives even when this
-  // command was started from a Blackseal terminal that closes on quit.
   updater.install({ ...built, target, pid, waitSeconds: 600 });
   console.log(
     "Build " +

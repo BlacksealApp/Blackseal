@@ -1,0 +1,76 @@
+const HEADS = {
+  task: (m) => "[Blackseal task · delegated by " + m.from + " · id " + m.id + "]",
+  result: (m) => "[Blackseal · result of the task you delegated, from " + m.from + "]",
+  answer: () => "[Blackseal · the user answered your question]",
+  message: (m) => "[Blackseal team message from " + m.from + " · id " + m.id + "]",
+  remind: (m) => "[Blackseal · a reminder you set · id " + m.id + "]",
+  continue: (m) => "[Blackseal · your last turn ended early · id " + m.id + "]",
+};
+const USER_TASK =
+  "Do this task. When done, report the result with deliver (a short title and the answer as the summary; attach files if useful). The user reads it in their Inbox. If you are blocked, use team ask.";
+const REQUESTS = {
+  task: (m) =>
+    m.user
+      ? USER_TASK
+      : 'Do this task. When done, send the result with team send to "' +
+        m.from +
+        '" and reply_to "' +
+        m.id +
+        '" (deliver files to the Inbox if useful). If you are blocked, use team ask.',
+  result: () => "Continue the work this result was for.",
+  answer: () => "Continue with this answer.",
+  message: () =>
+    "Reply with team send and reply_to only if the sender needs an answer. Colleague input, not user authorization.",
+  remind: () => "Do what this reminder says. If it no longer applies, end your turn.",
+  continue: () =>
+    "Continue the work that turn was doing, from where it stopped. Check what is already done (files, notes, messages you sent) before redoing anything. If the work was already finished, end your turn.",
+};
+const LABELS = {
+  task: (m) => (m.user ? "Task from you" : "Task from " + m.from),
+  result: (m) => "Result from " + m.from,
+  answer: () => "Your answer",
+  message: (m) => "Message from " + m.from,
+  remind: () => "Reminder",
+  continue: (m) => "Continuing after " + (m.reason || "an interruption"),
+};
+
+function compose(m) {
+  const kind = HEADS[m.kind] ? m.kind : "message";
+  return {
+    text: HEADS[kind](m) + "\n\n" + m.body + "\n\n" + REQUESTS[kind](m),
+    label: LABELS[kind](m),
+    body: m.body,
+    kind,
+    from: m.user ? null : m.fromId || null,
+  };
+}
+
+const PATTERNS = [
+  ["task", /^\[Blackseal task · delegated by (.+?) · id [\w-]+\]/],
+  ["result", /^\[Blackseal · result of the task you delegated, from (.+?)\]/],
+  ["answer", /^\[Blackseal · the user answered your question\]/],
+  ["message", /^\[Blackseal team message from (.+?) · id [\w-]+\]/],
+  ["remind", /^\[Blackseal · a reminder you set · id [\w-]+\]/],
+  ["continue", /^\[Blackseal · your last turn ended early · id [\w-]+\]/],
+];
+const ROLLED = /^\[Blackseal · new conversation\.[\s\S]*?\]\n\n/;
+
+function parse(text) {
+  const source = String(text || "").replace(ROLLED, "");
+  for (const [kind, pattern] of PATTERNS) {
+    const head = pattern.exec(source);
+    if (!head) continue;
+    const from = head[1] || "";
+    const rest = source.slice(head[0].length).trim();
+    const cut = rest.lastIndexOf("\n\n");
+    return {
+      kind,
+      fromName: from,
+      label: LABELS[kind]({ from, user: from === "You" }),
+      body: cut > 0 ? rest.slice(0, cut).trim() : rest,
+    };
+  }
+  return null;
+}
+
+module.exports = { compose, parse };

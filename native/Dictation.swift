@@ -2,7 +2,6 @@ import Foundation
 import Speech
 import AVFoundation
 
-// One short, user-initiated recording per invocation. Only text leaves this process.
 let engine = AVAudioEngine()
 let request = SFSpeechAudioBufferRecognitionRequest()
 var task: SFSpeechRecognitionTask?
@@ -82,13 +81,20 @@ func begin() {
 
 FileHandle.standardInput.readabilityHandler = { handle in
     let data = handle.availableData
+    if data.isEmpty { handle.readabilityHandler = nil }
     DispatchQueue.main.async {
-        if data.isEmpty { exit(0) }
+        if data.isEmpty {
+            if !finishing { exit(0) }
+            return
+        }
         stop()
     }
 }
 AVCaptureDevice.requestAccess(for: .audio) { granted in
-    guard granted else { finish("Allow microphone access in Privacy & Security.") }
+    guard granted else {
+        DispatchQueue.main.async { finish("Allow microphone access in Privacy & Security.") }
+        return
+    }
     SFSpeechRecognizer.requestAuthorization { status in
         DispatchQueue.main.async {
             guard status == .authorized else { finish("Allow Speech Recognition in Privacy & Security.") }

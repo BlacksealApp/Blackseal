@@ -1,7 +1,3 @@
-// An agent can work in its own git worktree, on its own branch, so agents sharing a
-// codebase never edit the same checkout. Merging is a merge queue of one: rebase the
-// agent's branch onto the base, run the project's check, then fast-forward the base.
-// Nothing here force-pushes, resets or deletes work.
 const { execFile } = require("node:child_process"),
   { promisify } = require("node:util"),
   fs = require("node:fs"),
@@ -24,19 +20,47 @@ const slug = (name) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "") || "agent";
 
-async function create(data, dir, name) {
+const safeId = (id) => {
+  const text = String(id ?? "").replace(/[^\w-]/g, "");
+  if (!text) throw Error("An agent id is needed for a worktree.");
+  return text.slice(0, 24);
+};
+
+async function isWorktree(where, repo, branch) {
+  try {
+    const [top, common, head] = await Promise.all([
+      git(where, "rev-parse", "--show-toplevel"),
+      git(where, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+      git(where, "rev-parse", "--abbrev-ref", "HEAD"),
+    ]);
+    const mainCommon = await git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir");
+    return (
+      fs.realpathSync(top) === fs.realpathSync(where) &&
+      fs.realpathSync(common) === fs.realpathSync(mainCommon) &&
+      head === branch
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function create(data, dir, name, id) {
   const repo = await root(dir);
   if (!repo) throw Error("This project isn't a git repository.");
   const base = await git(repo, "rev-parse", "--abbrev-ref", "HEAD");
   if (base === "HEAD") throw Error("Check out a branch in the project first.");
-  const branch = "blackseal/" + slug(name);
+  const tag = slug(name) + "-" + safeId(id);
+  const branch = "blackseal/" + tag;
   const where = path.join(
     data,
     "worktrees",
     crypto.createHash("sha1").update(repo).digest("hex").slice(0, 10),
-    slug(name),
+    tag,
   );
-  if (!fs.existsSync(where)) {
+  if (fs.existsSync(where)) {
+    if (!(await isWorktree(where, repo, branch)))
+      throw Error("The folder " + where + " exists but is not this agent's worktree.");
+  } else {
     fs.mkdirSync(path.dirname(where), { recursive: true });
     let exists = true;
     try {
@@ -63,8 +87,6 @@ async function status(w) {
     overlap: ahead && behind ? await overlap(w) : [],
   };
 }
-// Files changed both on the agent's branch and on the base since they split: where a
-// merge can conflict. Shown before merging, so it's no surprise.
 async function overlap(w) {
   const mb = await git(w.path, "merge-base", w.base, "HEAD");
   const [ours, theirs] = await Promise.all([
@@ -75,15 +97,41 @@ async function overlap(w) {
   return ours.split("\n").filter((f) => f && base.has(f)).slice(0, 30);
 }
 
+const PATCH_CHARS = 400000;
+async function diff(w) {
+  const from = await git(w.path, "merge-base", w.base, "HEAD");
+  const [numbers, patch, untracked] = await Promise.all([
+    git(w.path, "diff", "--numstat", "--no-renames", "-z", from),
+    git(w.path, "diff", "--no-color", "--no-ext-diff", "--no-renames", from),
+    git(w.path, "ls-files", "--others", "--exclude-standard", "-z"),
+  ]);
+  const changed = numbers.split("\0").filter(Boolean).map((row) => {
+    const [added, removed, ...name] = row.split("\t");
+    const binary = added === "-";
+    return {
+      file: name.join("\t"),
+      added: binary ? 0 : Number(added),
+      removed: binary ? 0 : Number(removed),
+      ...(binary ? { binary } : {}),
+    };
+  });
+  const fresh = untracked.split("\0").filter(Boolean).map((file) => ({ file, added: 0, removed: 0, fresh: true }));
+  return {
+    files: [...changed, ...fresh],
+    patch: patch.slice(0, PATCH_CHARS),
+    cut: patch.length > PATCH_CHARS,
+  };
+}
+
 async function merge(w, check) {
   if (await git(w.path, "status", "--porcelain"))
     throw Error(
       "The agent has uncommitted changes. Ask it to commit on its branch first.",
     );
+  const before = await git(w.path, "rev-parse", "HEAD");
   try {
     await git(w.path, "rebase", w.base);
   } catch {
-    // Name the conflicted files, then put the branch back exactly as it was.
     let files = [];
     try {
       files = (await git(w.path, "diff", "--name-only", "--diff-filter=U"))
@@ -104,15 +152,14 @@ async function merge(w, check) {
         maxBuffer: 8 << 20,
       });
     } catch (e) {
+      await git(w.path, "reset", "--hard", before);
       const out = String((e.stdout || "") + (e.stderr || "")).trim();
       throw Error("Check failed: " + (out.split("\n").slice(-8).join("\n") || e.message));
     }
-  // Fast-forward only. If the base is checked out, merge there so its files update; git
-  // refuses rather than overwrite local changes.
   const current = await git(w.repo, "rev-parse", "--abbrev-ref", "HEAD");
   if (current === w.base) await git(w.repo, "merge", "--ff-only", w.branch);
   else await git(w.repo, "fetch", ".", w.branch + ":" + w.base);
   return { base: w.base, commit: await git(w.repo, "rev-parse", "--short", w.base) };
 }
 
-module.exports = { root, create, status, merge };
+module.exports = { root, create, status, diff, merge };

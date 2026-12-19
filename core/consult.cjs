@@ -1,40 +1,10 @@
-// A consultation is a bounded, separate advisor turn, never a pane resume.
-const { run } = require("./chat.cjs");
-async function consult({
-  state,
-  jobs,
-  sender,
-  to,
-  message,
-  binary,
-  env,
-  cwd,
-  servers,
-  status,
-  launch = run,
-}) {
-  const caller = jobs.get(sender),
-    index = to - 1,
-    target = state.panes[index];
-  if (
-    state.consults === false ||
-    sender !== 0 ||
-    !caller?.chat ||
-    ![2, 3].includes(to)
-  )
-    throw Error("Only agent 1's chat can consult agents 2 and 3.");
-  if (!target || !["claude", "codex"].includes(target.provider))
-    throw Error("Choose a configured model.");
-  if (jobs.has(index))
-    throw Error("That agent is busy. Leave its current work uninterrupted.");
-  if (typeof message !== "string" || !message.trim() || message.length > 4000)
-    throw Error("Give one self-contained question up to 4,000 characters.");
-  const exe = binary(target.provider);
-  if (!exe) throw Error("Provider unavailable.");
-  caller.used ??= new Set();
-  if (caller.used.has(index))
-    throw Error("One consultation per advisor per turn.");
-  caller.used.add(index);
+const { run } = require("./chat.cjs"),
+  agents = require("./agents.cjs");
+
+const TIMEOUT_MS = 75000;
+const ANSWER_CHARS = 3200;
+
+function advisorArgs(target, servers) {
   const args =
     target.provider === "claude"
       ? [
@@ -61,43 +31,73 @@ async function consult({
             .flatMap((s) => ["-c", "mcp_servers." + s.name + ".enabled=false"]),
         ];
   if (target.model) args.push("--model", target.model);
-  const name = target.name;
-  const turn = { advisor: true, provider: target.provider, cwd };
-  jobs.set(index, turn);
+  return args;
+}
+
+async function consult({
+  state,
+  jobs,
+  sender,
+  to,
+  message,
+  binary,
+  env,
+  cwd,
+  servers,
+  status,
+  launch = run,
+}) {
+  const caller = jobs.get(sender);
+  if (state.consults === false) throw Error("Second opinions are turned off in Settings → Team.");
+  if (!caller?.chat) throw Error("Only an agent's chat can ask for a second opinion.");
+  if (typeof to !== "string" || !to.trim()) throw Error("Name the agent to consult.");
+  const advisor = agents.resolve(state, jobs, to, sender),
+    target = agents.find(state, advisor);
+  if (!["claude", "codex"].includes(target.provider) || target.endpoint)
+    throw Error("Consult an agent that runs on Claude or Codex.");
+  if (jobs.has(advisor)) throw Error("That agent is busy. Leave its current work uninterrupted.");
+  if (typeof message !== "string" || !message.trim() || message.length > 4000)
+    throw Error("Give one self-contained question up to 4,000 characters.");
+  const exe = binary(target.provider);
+  if (!exe) throw Error("Provider unavailable.");
+  caller.consulted ??= new Set();
+  if (caller.consulted.has(advisor)) throw Error("One consultation per advisor per turn.");
+  caller.consulted.add(advisor);
+
+  const job = { advisor: true, advises: sender, provider: target.provider, cwd };
+  jobs.set(advisor, job);
   let timer;
   try {
     return await new Promise((resolve, reject) => {
       let answer = "",
         failure = "";
-      turn.term = launch({
+      job.term = launch({
         exe,
-        provider: turn.provider,
-        args,
+        provider: target.provider,
+        args: advisorArgs(target, servers),
         cwd,
         env,
         text:
-          "Give agent 1 a concise second opinion in under 180 words. Use only the question below. Do not use tools, delegate, or change files.\n\n" +
+          "Give " +
+          agents.find(state, sender).name +
+          " a concise second opinion in under 180 words. Use only the question below. Do not use tools, delegate, or change files.\n\n" +
           message,
         notify(kind, value) {
-          if (kind === "reply") answer = value.slice(0, 3200);
+          if (kind === "reply") answer = value.slice(0, ANSWER_CHARS);
           if (kind === "error") failure = value;
         },
         finish(stopped) {
-          if (stopped || failure || !answer)
-            reject(
-              Error(
-                stopped ? "Consultation stopped." : failure || "No response.",
-              ),
-            );
-          else resolve({ advisor: name, answer });
+          if (stopped) reject(Error("Consultation stopped."));
+          else if (failure || !answer) reject(Error(failure || "No response."));
+          else resolve({ advisor: target.name, answer });
         },
       });
-      timer = setTimeout(() => turn.term.kill(), 75000);
-      status("Consulting " + name + "…");
+      timer = setTimeout(() => job.term.kill(), TIMEOUT_MS);
+      status("Consulting " + target.name + "…");
     });
   } finally {
     clearTimeout(timer);
-    if (jobs.get(index) === turn) jobs.delete(index);
+    if (jobs.get(advisor) === job) jobs.delete(advisor);
     if (jobs.get(sender) === caller) status("Working…");
   }
 }

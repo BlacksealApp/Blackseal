@@ -1,12 +1,6 @@
-// Agent identity. Each agent has a permanent id (a surrogate key) that everything stored
-// points to: mail, chats, plan mode, sessions. Its name is a unique, human label the user
-// picks or gets from the pool below; agents address each other by name. Its position in
-// the grid is layout only. Roles are optional tags backed by short Brain files.
 const crypto = require("node:crypto"),
   fs = require("node:fs"),
   path = require("node:path");
-
-// Stars, moons and probes. Never a provider or model word, so a name says who, not what.
 const POOL = [
   "Vega", "Lyra", "Rigel", "Deneb", "Altair", "Sirius", "Orion", "Draco", "Cygnus",
   "Carina", "Mira", "Nova", "Atlas", "Juno", "Io", "Titan", "Rhea", "Phoebe", "Calypso",
@@ -15,7 +9,7 @@ const POOL = [
   "Triton", "Oberon", "Ariel", "Tethys",
 ];
 const RESERVED = /^(user|you|all|everyone|team|blackseal|agent \d+|\d+)$/i;
-const MAX_ROLE = 1500; // characters of a role file put in the agent's instructions
+const MAX_ROLE_CHARS = 1500;
 
 const newId = () => "a" + crypto.randomBytes(4).toString("hex");
 const key = (s) => String(s || "").trim().toLowerCase();
@@ -25,7 +19,6 @@ function taken(state, except) {
     state.panes.filter((p) => p.id !== except && !p.removed).map((p) => key(p.name)),
   );
 }
-// A free name from the pool, in a random order so new installs don't all start at Vega.
 function suggest(state, except) {
   const used = taken(state, except);
   const free = POOL.filter((n) => !used.has(key(n)));
@@ -50,114 +43,82 @@ const validRole = (r) => {
   return n;
 };
 
-// One pass on launch: ids for every agent, names frozen as they are now (they used to be
-// derived from the model), mail pointing at ids, briefs named after agents.
-function migrate(state) {
-  let changed = false;
-  // Deleted agents are compacted while nothing runs, which is always true at launch.
-  if (state.panes.some((p) => p.removed)) {
-    state.panes = state.panes.filter((p) => !p.removed);
-    changed = true;
-  }
-  // A short-lived build kept closed agents on a shelf; they rejoin the roster.
-  if (state.shelf) {
-    for (const p of state.shelf) delete p.closedAt;
-    state.panes.push(...state.shelf);
-    delete state.shelf;
-    changed = true;
-  }
-  // Google retired Gemini CLI for personal accounts; its agents move to Antigravity.
+function adoptShelf(state) {
+  if (!state.shelf) return;
+  for (const p of state.shelf) delete p.closedAt;
+  state.panes.push(...state.shelf);
+  delete state.shelf;
+}
+function moveGeminiCli(state) {
   for (const p of state.panes)
     if (p.provider === "gemini") {
       p.provider = "antigravity";
       p.model = /neon/i.test(p.model || "") ? "gemini-4-neon-high" : "";
-      changed = true;
     }
-  for (const p of state.panes)
-    if (!p.id) {
-      p.id = newId();
-      changed = true;
-    }
+}
+function completeAgents(state) {
+  for (const p of state.panes) p.id ||= newId();
   for (const p of state.panes) {
-    if (!p.name || taken(state, p.id).has(key(p.name)) || RESERVED.test(p.name.trim())) {
+    if (!p.name || taken(state, p.id).has(key(p.name)) || RESERVED.test(p.name.trim()))
       p.name = suggest(state, p.id);
-      changed = true;
-    }
-    if (!Array.isArray(p.roles)) {
-      p.roles = [];
-      changed = true;
-    }
+    if (!Array.isArray(p.roles)) p.roles = [];
+    if (!Array.isArray(p.enabled)) p.enabled = [];
+    p.cwd ??= "";
+    p.model ??= "";
   }
+}
+function pointMailAtIds(state) {
   const idAt = (i) => (Number.isInteger(i) ? state.panes[i]?.id : undefined);
   for (const m of state.mail || []) {
-    if (Number.isInteger(m.to) && !m.toId) {
-      m.toId = idAt(m.to);
-      m.toName ??= state.panes[m.to]?.name;
-      changed = true;
-    }
-    if (Number.isInteger(m.fromAgent) && !m.fromId) {
-      m.fromId = idAt(m.fromAgent);
-      changed = true;
-    }
+    if (!m.toId && idAt(m.to)) m.toId = idAt(m.to);
+    if (!m.fromId && idAt(m.fromAgent)) m.fromId = idAt(m.fromAgent);
+    if (m.toId && !m.toName) m.toName = find(state, m.toId)?.name;
+    delete m.to;
+    delete m.fromAgent;
   }
-  // Last sessions and plan mode were kept by position; key them by id.
-  if (state.lastSession && !state.lastSessionById) {
-    state.lastSessionById = {};
-    for (const [i, v] of Object.entries(state.lastSession))
-      if (state.panes[i]) state.lastSessionById[state.panes[i].id] = v;
-    delete state.lastSession;
-    changed = true;
-  }
+}
+function pointSessionsAtIds(state) {
+  state.lastSessionById ??= {};
+  for (const [i, v] of Object.entries(state.lastSession || {}))
+    if (state.panes[i]) state.lastSessionById[state.panes[i].id] ??= v;
+  delete state.lastSession;
   for (const v of Object.values(state.sessions || {}))
-    if (!v.agentId && Number.isInteger(v.number) && state.panes[v.number - 1]?.name === v.agent) {
+    if (!v.agentId && Number.isInteger(v.number) && state.panes[v.number - 1]?.name === v.agent)
       v.agentId = state.panes[v.number - 1].id;
-      changed = true;
-    }
-  // Chat lists were keyed by position; key them by id.
+}
+function pointThreadsAtIds(state) {
   for (const k of Object.keys(state.threads || {}))
     try {
       const a = JSON.parse(k);
-      if (Array.isArray(a) && Number.isInteger(a[0]) && state.panes[a[0]]) {
-        state.threads[JSON.stringify([state.panes[a[0]].id, ...a.slice(1)])] = state.threads[k];
-        delete state.threads[k];
-        changed = true;
-      }
+      if (!Array.isArray(a) || !Number.isInteger(a[0]) || !state.panes[a[0]]) continue;
+      state.threads[JSON.stringify([state.panes[a[0]].id, ...a.slice(1)])] = state.threads[k];
+      delete state.threads[k];
     } catch {}
-  return changed;
+}
+function migrate(state) {
+  adoptShelf(state);
+  moveGeminiCli(state);
+  completeAgents(state);
+  pointMailAtIds(state);
+  pointSessionsAtIds(state);
+  pointThreadsAtIds(state);
+  state.panes = state.panes.filter((p) => !p.removed);
 }
 
-// Positions are derived from ids: after a removal, mail follows its agents, and mail for
-// a removed agent keeps its name but no longer reaches anyone.
-function reindex(state) {
-  const at = new Map(
-    state.panes.map((p, i) => [p.id, i]).filter(([id], i) => !state.panes[i].removed),
-  );
-  for (const m of state.mail) {
-    if (m.toId) m.to = at.has(m.toId) ? at.get(m.toId) : "removed";
-    if (m.fromId) m.fromAgent = at.has(m.fromId) ? at.get(m.fromId) : null;
-  }
-}
+const find = (state, id) => state.panes.find((p) => p.id === id);
 
-// Who `to` means: a name, a role tag, or a grid number. Role tags pick the first of their
-// agents that is between turns, so work spreads across agents with the same role.
-function resolve(state, jobs, to, sender) {
+function resolve(state, jobs, to, senderId) {
   const t = key(to);
-  const others = state.panes
-    .map((p, i) => ({ p, i }))
-    .filter(({ p, i }) => i !== sender && !p.removed);
-  const byName = others.find(({ p }) => key(p.name) === t);
-  if (byName) return byName.i;
-  const role = others.filter(({ p }) => p.roles?.includes(t));
-  if (role.length) return (role.find(({ i }) => !jobs.has(i)) || role[0]).i;
-  if (/^\d+$/.test(t) && others.some(({ i }) => i === Number(t) - 1)) return Number(t) - 1;
-  const names = others.map(({ p }) => p.name + (p.roles?.length ? " (" + p.roles.join(", ") + ")" : ""));
+  const others = state.panes.filter((p) => p.id !== senderId);
+  const named = others.find((p) => key(p.name) === t);
+  if (named) return named.id;
+  const tagged = others.filter((p) => p.roles?.includes(t));
+  if (tagged.length) return (tagged.find((p) => !jobs.has(p.id)) || tagged[0]).id;
+  const names = others.map((p) => p.name + (p.roles?.length ? " (" + p.roles.join(", ") + ")" : ""));
   throw Error(
-    "No other agent is called or tagged \"" + to + "\". Agents: " + (names.join(", ") || "none") + ".",
+    'No other agent is called or tagged "' + to + '". Agents: ' + (names.join(", ") || "none") + ".",
   );
 }
-
-// Role files live in the Brain at Roles/<tag>.md. Only the agent's own roles are read, and
-// only their first 1,500 characters, so a role costs a few hundred tokens, once per chat.
 const rolePath = (brain, r) => path.join(brain, "Roles", r + ".md");
 function roles(brain) {
   try {
@@ -182,7 +143,7 @@ function instructions(state, p) {
     } catch {
       continue;
     }
-    if (text.length > MAX_ROLE) text = text.slice(0, MAX_ROLE).replace(/\s+\S*$/, "") + " …";
+    if (text.length > MAX_ROLE_CHARS) text = text.slice(0, MAX_ROLE_CHARS).replace(/\s+\S*$/, "") + " …";
     lines.push("Role " + r + ": " + text);
   }
   return lines.join("\n\n");
@@ -218,8 +179,6 @@ function createRole(brain, r) {
   }
   return r;
 }
-
-// Briefs are named after their agent and follow renames.
 const briefPath = (brain, name) =>
   path.join(brain, "Briefs", String(name).replace(/[\\/:]/g, "-") + ".md");
 function moveBrief(brain, from, to) {
@@ -228,7 +187,6 @@ function moveBrief(brain, from, to) {
       fs.renameSync(briefPath(brain, from), briefPath(brain, to));
   } catch {}
 }
-// Old installs kept briefs as Briefs/Agent N.md; rename them once, after their agent.
 function migrateBriefs(state) {
   state.panes.forEach((p, i) => moveBrief(state.brainRoot, "Agent " + (i + 1), p.name));
   for (const f of ["CLAUDE.md", "AGENTS.md", "Welcome.md"]) {
@@ -244,6 +202,13 @@ function migrateBriefs(state) {
   }
 }
 
+function archiveBrief(brain, name) {
+  const brief = briefPath(brain, name);
+  if (!fs.existsSync(brief)) return;
+  const dir = path.join(brain, "Briefs", "Removed");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.renameSync(brief, path.join(dir, path.basename(brief, ".md") + " " + Date.now() + ".md"));
+}
 function seedBriefs(state) {
   for (const p of state.panes)
     try {
@@ -263,7 +228,7 @@ module.exports = {
   validName,
   validRole,
   migrate,
-  reindex,
+  find,
   resolve,
   roles,
   instructions,
@@ -274,4 +239,5 @@ module.exports = {
   moveBrief,
   migrateBriefs,
   seedBriefs,
+  archiveBrief,
 };

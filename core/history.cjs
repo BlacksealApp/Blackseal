@@ -1,21 +1,21 @@
-// Read-only access to local Claude Code and Codex transcripts for the team
-// "conversations" tool. Only sessions in Blackseal folders are listed, and only
-// user and assistant text is returned (no tool calls, thinking or system text).
 const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
-  cp = require("node:child_process");
+  cp = require("node:child_process"),
+  { StringDecoder } = require("node:string_decoder");
 
 const LIST_LIMIT = 20,
   DEFAULT_COUNT = 40,
   MAX_COUNT = 200,
   MESSAGE_CHARS = 8000,
   TOTAL_CHARS = 60000,
-  CODEX_DAYS = 14;
+  CODEX_DAYS = 14,
+  MAX_BYTES = 200 * 1024 * 1024,
+  SESSIONS_KEPT = 600;
 
 function dirs(home = os.homedir()) {
   return {
-    claude: path.join(home, ".claude"),
+    claude: process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude"),
     codex: process.env.CODEX_HOME || path.join(home, ".codex"),
   };
 }
@@ -30,6 +30,7 @@ function entries(p) {
 function lines(file) {
   let text;
   try {
+    if (fs.statSync(file).size > MAX_BYTES) return [];
     text = fs.readFileSync(file, "utf8");
   } catch {
     return [];
@@ -47,12 +48,13 @@ function firstLine(file) {
   let fd;
   try {
     fd = fs.openSync(file, "r");
-    const buf = Buffer.alloc(65536);
+    const buf = Buffer.alloc(65536),
+      decoder = new StringDecoder("utf8");
     let text = "",
       pos = 0,
       n;
     while ((n = fs.readSync(fd, buf, 0, buf.length, pos)) > 0) {
-      text += buf.toString("utf8", 0, n);
+      text += decoder.write(buf.subarray(0, n));
       pos += n;
       const end = text.indexOf("\n");
       if (end >= 0) return JSON.parse(text.slice(0, end));
@@ -73,8 +75,6 @@ function clean(text) {
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
     .trim();
 }
-
-// Claude Code transcript → [{speaker, at, text}]
 function parseClaude(records) {
   const out = [];
   let title = "";
@@ -107,8 +107,6 @@ function parseClaude(records) {
   }
   return { title, messages: out.map(({ mid, ...m }) => m) };
 }
-
-// Codex rollout → [{speaker, at, text}]
 function parseCodex(records) {
   const out = [];
   let cwd = "",
@@ -149,9 +147,43 @@ function parseCodex(records) {
     messages: out,
   };
 }
+function parseAntigravity(records) {
+  const out = [];
+  for (const d of records) {
+    const text = clean(String(d.value?.text || ""));
+    if (!text || !["user", "text"].includes(d.kind)) continue;
+    out.push({
+      speaker: d.kind === "user" ? "user" : "assistant",
+      at: Number.isFinite(d.at) ? new Date(d.at).toISOString() : undefined,
+      text,
+    });
+  }
+  return {
+    title: out.find((m) => m.speaker === "user")?.text.slice(0, 80) || "",
+    messages: out,
+  };
+}
 
-// Session file currently open by a running pane.
+const codexSessions = new Map();
+const CODEX_LOOKUP_MS = 30000;
+function codexSession(pid) {
+  const hit = codexSessions.get(pid);
+  if (hit && (hit.id || Date.now() - hit.at < CODEX_LOOKUP_MS)) return hit.id;
+  let id = null;
+  try {
+    const out = cp.execFileSync("/usr/sbin/lsof", ["-p", String(pid), "-Fn"], {
+      encoding: "utf8",
+      timeout: 3000,
+    });
+    id = out.match(/rollout-[^\n]*-([0-9a-f-]{36})\.jsonl/)?.[1] || null;
+  } catch {}
+  codexSessions.set(pid, { id, at: Date.now() });
+  if (codexSessions.size > 50) codexSessions.delete(codexSessions.keys().next().value);
+  return id;
+}
 function liveSession(job, d) {
+  if (job?.session?.conversation)
+    return { provider: job.provider, id: job.session.conversation };
   const pid = job?.term?.pid;
   if (!pid) return null;
   if (job.provider === "claude") {
@@ -164,22 +196,59 @@ function liveSession(job, d) {
     return null;
   }
   if (job.provider === "codex") {
-    try {
-      const out = cp.execFileSync(
-        "/usr/sbin/lsof",
-        ["-p", String(pid), "-Fn"],
-        {
-          encoding: "utf8",
-          timeout: 3000,
-        },
-      );
-      const m = out.match(/rollout-[^\n]*-([0-9a-f-]{36})\.jsonl/);
-      if (m) return { provider: "codex", id: m[1] };
-    } catch {}
+    const id = codexSession(pid);
+    if (id) return { provider: "codex", id };
   }
   return null;
 }
 
+const SESSION_ID = /^[\w-]{8,64}$/;
+function codexRollout(id, d) {
+  const root = path.join(d.codex, "sessions");
+  const newestFirst = (dir) =>
+    entries(dir)
+      .filter((e) => e.isDirectory())
+      .map((e) => path.join(dir, e.name))
+      .sort()
+      .reverse();
+  for (const year of newestFirst(root))
+    for (const month of newestFirst(year))
+      for (const day of newestFirst(month)) {
+        const hit = entries(day).find((e) => e.name.endsWith("-" + id + ".jsonl"));
+        if (hit) return path.join(day, hit.name);
+      }
+  return null;
+}
+function locate({ session, provider, cwd }, d) {
+  if (typeof session !== "string" || !SESSION_ID.test(session)) return null;
+  const file =
+    provider === "claude"
+      ? path.join(d.claude, "projects", slug(cwd), session + ".jsonl")
+      : provider === "antigravity"
+        ? path.join(d.antigravity, session + ".jsonl")
+        : codexRollout(session, d);
+  try {
+    const st = fs.statSync(file);
+    return st.size <= MAX_BYTES ? { file, updated: st.mtimeMs } : null;
+  } catch {
+    return null;
+  }
+}
+
+function antigravityChats(folders, d) {
+  if (!d.antigravity) return [];
+  return entries(d.antigravity)
+    .filter((e) => e.isFile() && /^[\w-]{8,64}\.jsonl$/.test(e.name))
+    .map((e) => {
+      const id = e.name.slice(0, -6);
+      return {
+        provider: "antigravity",
+        id,
+        file: path.join(d.antigravity, e.name),
+        cwd: d.owned?.[id]?.cwd || folders[0] || "",
+      };
+    });
+}
 function candidates(folders, d) {
   const found = [];
   for (const cwd of folders) {
@@ -213,6 +282,7 @@ function candidates(folders, d) {
         found.push({ provider: "codex", id: m[1], file, cwd });
     }
   }
+  for (const c of antigravityChats(folders, d)) found.push(c);
   for (const c of found) {
     try {
       c.updated = fs.statSync(c.file).mtimeMs;
@@ -223,53 +293,60 @@ function candidates(folders, d) {
   return found.sort((a, b) => b.updated - a.updated);
 }
 
+const PARSERS = { claude: parseClaude, codex: parseCodex, antigravity: parseAntigravity };
+const parsed = new Map();
+const PARSED_KEPT = 40;
 function parse(c) {
-  const records = lines(c.file);
-  return c.provider === "claude" ? parseClaude(records) : parseCodex(records);
+  const key = c.file + ":" + c.updated;
+  if (!parsed.has(key)) {
+    parsed.set(key, PARSERS[c.provider](lines(c.file)));
+    if (parsed.size > PARSED_KEPT) parsed.delete(parsed.keys().next().value);
+  }
+  return parsed.get(key);
 }
 
-// state.sessions remembers which agent owned a session after it stops running.
-function catalog(state, jobs, sender, d = dirs()) {
+function forgetOldSessions(state) {
+  const keys = Object.keys(state.sessions);
+  for (const k of keys.slice(0, Math.max(0, keys.length - SESSIONS_KEPT))) delete state.sessions[k];
+}
+function catalog(state, jobs, sender, d) {
   state.sessions ??= {};
   const live = new Map();
-  state.panes.forEach((p, i) => {
-    const s = liveSession(jobs.get(i), d);
-    if (!s) return;
-    live.set(s.id, i);
+  for (const p of state.panes) {
+    const s = liveSession(jobs.get(p.id), d);
+    if (!s) continue;
+    live.set(s.id, p.id);
     state.sessions[s.id] = {
+      ...state.sessions[s.id],
       agent: p.name,
-      number: i + 1,
+      agentId: p.id,
       provider: s.provider,
     };
-  });
-  const keys = Object.keys(state.sessions);
-  for (const k of keys.slice(0, Math.max(0, keys.length - 300)))
-    delete state.sessions[k];
+  }
+  forgetOldSessions(state);
   const folders = [
     ...new Set(
       [
         state.cwd,
         state.organization,
         state.brainRoot,
-        ...state.panes.map((p, i) => jobs.get(i)?.cwd || p.cwd),
+        ...state.panes.flatMap((p) => [jobs.get(p.id)?.cwd, p.cwd, p.worktree?.path]),
         ...(state.projects || []),
       ].filter(Boolean),
     ),
   ];
-  const own = [...live].find(([, i]) => i === sender)?.[0];
-  return candidates(folders, d).map((c) => {
+  return candidates(folders, { ...d, owned: state.sessions }).map((c) => {
     const who = state.sessions[c.id];
     return {
       ...c,
-      agent: who?.agent || null,
-      number: who?.number || null,
+      agent: state.panes.find((p) => p.id === who?.agentId)?.name || who?.agent || null,
       running: live.has(c.id),
-      yours: c.id === own,
+      yours: live.get(c.id) === sender,
     };
   });
 }
 
-function list(state, jobs, sender, d) {
+function list(state, jobs, sender, d = dirs()) {
   return catalog(state, jobs, sender, d)
     .slice(0, LIST_LIMIT)
     .map((c) => {
@@ -277,12 +354,8 @@ function list(state, jobs, sender, d) {
       return {
         id: c.id,
         agent: c.agent || "unknown",
-        agent_number: c.number,
         provider: c.provider,
-        title:
-          title ||
-          messages.find((m) => m.speaker === "user")?.text.slice(0, 80) ||
-          "",
+        title: title || messages.find((m) => m.speaker === "user")?.text.slice(0, 80) || "",
         project: c.cwd,
         messages: messages.length,
         updated: new Date(c.updated).toISOString(),
@@ -292,9 +365,8 @@ function list(state, jobs, sender, d) {
     });
 }
 
-// Resolve and slice one conversation. `from`/`to` are 1-based message numbers.
-function read(state, jobs, sender, args, d) {
-  if (typeof args.id !== "string" || !/^[0-9a-f-]{8,64}$/i.test(args.id))
+function read(state, jobs, sender, args, d = dirs()) {
+  if (typeof args.id !== "string" || !/^[\w-]{8,64}$/.test(args.id))
     throw Error("Pass a conversation id from conversations list.");
   const c = catalog(state, jobs, sender, d).find((x) => x.id === args.id);
   if (!c) throw Error("No conversation with that id in Blackseal folders.");
@@ -340,7 +412,6 @@ function read(state, jobs, sender, args, d) {
   return {
     id: c.id,
     agent,
-    agent_number: c.number,
     provider: c.provider,
     title,
     project: c.cwd,
@@ -361,10 +432,12 @@ module.exports = {
   read,
   parseClaude,
   parseCodex,
+  parseAntigravity,
   slug,
   dirs,
   lines,
   candidates,
+  locate,
   liveSession,
   clean,
   NOISE,

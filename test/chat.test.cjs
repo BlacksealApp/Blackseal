@@ -5,7 +5,6 @@ const names = require("../core/names.cjs");
 const { PassThrough } = require("node:stream"),
   { EventEmitter } = require("node:events");
 
-// A stand-in child process whose stdin we can read and stdout we can feed.
 function fakeChild() {
   const child = Object.assign(new EventEmitter(), {
     pid: 1,
@@ -210,11 +209,9 @@ test("claude stream becomes thinking, streamed text, tool rows with diffs, todos
   const kinds = got.map(([k]) => k);
   assert.deepEqual(got[0], ["session", "4ba19a6f-719b-486e-941b-f2e517e5d5c1"]);
   assert.deepEqual(got[1], ["model", "claude-opus-5-5"]);
-  // Sealed thinking keeps its duration but has no text.
   const think = got.find(([k, v]) => k === "think" && v.done)[1];
   assert.equal(think.sealed, true);
   assert.equal(think.id, "m1:thinking:0");
-  // Streamed deltas and the final text share one id, so the final replaces the stream.
   const texts = got.filter(([k]) => k === "text").map(([, v]) => v);
   assert.deepEqual(
     texts.map((t) => t.id),
@@ -241,7 +238,6 @@ test("claude stream becomes thinking, streamed text, tool rows with diffs, todos
   });
   assert.deepEqual(got.find(([k]) => k === "landed")[1], { text: "also do X" });
   assert.deepEqual(got.at(-1), ["done", { stopped: false, error: null }]);
-  // The final result text is not repeated when the reply already streamed.
   assert.equal(kinds.filter((k) => k === "text").length, 3);
 });
 
@@ -249,12 +245,9 @@ test("claude usage repeated across one message's content blocks counts once", ()
   const got = [];
   const parse = chat.claudeParser({ cwd: "/repo", model: "opus", emit: (k, v) => got.push([k, v]) });
   const usage = { input_tokens: 40, output_tokens: 10, cache_read_input_tokens: 5000 };
-  // One model message streamed as thinking, text and a tool call: same id, same usage.
   for (const content of [[{ type: "thinking", thinking: "hm" }], [{ type: "text", text: "ok" }], [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "/repo/a" } }]])
     parse({ type: "assistant", message: { id: "msg_1", content, usage } });
-  // The same message reports more output later; only the growth is new.
   parse({ type: "assistant", message: { id: "msg_1", content: [], usage: { ...usage, output_tokens: 25 } } });
-  // A second model call.
   parse({ type: "assistant", message: { id: "msg_2", content: [{ type: "text", text: "done" }], usage } });
   const u = got.filter(([k]) => k === "usage").map(([, v]) => v);
   assert.equal(u.filter((x) => !x.repeat).length, 2, "two model calls");
@@ -298,7 +291,6 @@ test("claude session sends mid-turn messages into the running turn and keeps it 
     { type: "result", subtype: "success", is_error: false, result: "a" },
   );
   await tick();
-  // "second" missed that turn; the CLI runs it next, so the turn stays open.
   assert.equal(s.busy, true);
   assert.equal(got.filter(([k]) => k === "done").length, 0);
   child.feed(
@@ -726,4 +718,195 @@ test("antigravity DONE reported twice for one step counts once", async () => {
     u.map((x) => [x.fresh, !!x.repeat]),
     [[140, false], [0, true], [15, true], [130, false]],
   );
+});
+
+const fs = require("node:fs"),
+  os = require("node:os"),
+  path = require("node:path");
+const open = (provider, child, got = [], extra = {}) =>
+  chat.open(
+    { provider, exe: provider, args: [], cwd: "/repo", notify: (k, v) => got.push([k, v]), ...extra },
+    () => child,
+  );
+
+test("sending to a session that has ended throws instead of hanging in busy", () => {
+  for (const provider of ["claude", "codex", "antigravity"]) {
+    const child = fakeChild();
+    const s = open(provider, child);
+    child.emit("close", 0);
+    assert.equal(s.ended, true);
+    assert.throws(() => s.send({ text: "hello" }), /session has ended/, provider);
+    assert.equal(s.busy, false, provider);
+  }
+});
+
+test("only Claude and Codex chats can switch plan mode; Antigravity reports none", () => {
+  assert.equal(typeof open("claude", fakeChild()).setPlan, "function");
+  assert.equal(typeof open("codex", fakeChild()).setPlan, "function");
+  assert.equal(open("antigravity", fakeChild()).setPlan, null);
+});
+
+test("claude context window follows the model reported at init and never shrinks", () => {
+  const usage = (parse, got) => {
+    parse({ type: "assistant", message: { id: "m" + got.length, content: [], usage: { input_tokens: 10, output_tokens: 5 } } });
+    return got.filter(([k]) => k === "usage").at(-1)[1].window;
+  };
+  const a = [];
+  const pa = chat.claudeParser({ cwd: "/repo", model: "", emit: (k, v) => a.push([k, v]) });
+  assert.equal(usage(pa, a), 200000);
+  pa({ type: "system", subtype: "init", model: "claude-opus-5-5[1m]" });
+  assert.equal(usage(pa, a), 1000000);
+  const b = [];
+  const pb = chat.claudeParser({ cwd: "/repo", model: "opus[1m]", emit: (k, v) => b.push([k, v]) });
+  pb({ type: "system", subtype: "init", model: "claude-opus-5-5" });
+  assert.equal(usage(pb, b), 1000000);
+});
+
+test("claude parser forgets a turn's blocks, tools and ids when the turn ends", () => {
+  const parse = chat.claudeParser({ cwd: "/repo", model: "", emit: () => {} });
+  const big = "x".repeat(100000);
+  parse({ type: "stream_event", event: { type: "message_start", message: { id: "m1" } } });
+  parse({ type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "text" } } });
+  parse({
+    type: "assistant",
+    message: {
+      id: "m1",
+      content: [
+        { type: "text", text: "hi" },
+        { type: "tool_use", id: "t1", name: "Write", input: { file_path: "/repo/a", content: big } },
+        { type: "tool_use", id: "t2", name: "Bash", input: { command: "ls" } },
+      ],
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+  });
+  assert.equal(parse.sizes().tools, 2);
+  parse({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } });
+  assert.equal(parse.sizes().tools, 1);
+  parse({ type: "result", subtype: "success", result: "done" });
+  assert.deepEqual(parse.sizes(), { blocks: 0, counts: 0, finals: 0, tools: 0, seen: 0 });
+});
+
+test("images are size-checked before they are read, and folders are skipped", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-img-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const huge = path.join(dir, "huge.png"),
+    folder = path.join(dir, "folder.png"),
+    small = path.join(dir, "small.png");
+  fs.writeFileSync(huge, "");
+  fs.truncateSync(huge, 6e6);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(small, "png");
+  const reads = [];
+  const real = fs.readFileSync;
+  fs.readFileSync = (f, ...rest) => {
+    reads.push(String(f));
+    return real(f, ...rest);
+  };
+  t.after(() => (fs.readFileSync = real));
+  const child = fakeChild();
+  const s = open("claude", child);
+  s.send({ text: "look", images: [huge, folder, small] });
+  await tick();
+  fs.readFileSync = real;
+  assert.deepEqual(reads.filter((f) => f.startsWith(dir)), [small]);
+  const content = child.written[0].message.content;
+  assert.deepEqual(
+    content.map((c) => c.type),
+    ["image", "text"],
+  );
+});
+
+test("a cancelled permission request is forgotten and cannot be answered later", async () => {
+  const child = fakeChild(),
+    got = [];
+  const s = open("claude", child, got);
+  child.feed({ type: "control_request", request_id: "r1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" } } });
+  await tick();
+  child.feed({ type: "control_cancel_request", request_id: "r1" });
+  await tick();
+  s.answer("r1", true);
+  assert.equal(child.written.length, 0);
+});
+
+async function codexReady(child, got = []) {
+  const s = open("codex", child, got);
+  const reply = async (method, result) => {
+    await tick();
+    const req = child.written.find((w) => w.method === method && w.id != null && !w.done);
+    assert.ok(req, method);
+    req.done = true;
+    child.feed({ id: req.id, result });
+    await tick();
+    return req;
+  };
+  await reply("initialize", {});
+  await reply("thread/start", { thread: { id: "th1" } });
+  return { s, reply };
+}
+
+test("codex rejects calls still waiting when the process closes", async () => {
+  const child = fakeChild();
+  const { s } = await codexReady(child);
+  s.send({ text: "run" });
+  await tick();
+  assert.equal(s.calls(), 1);
+  child.emit("close", 1);
+  await tick();
+  assert.equal(s.calls(), 0);
+});
+
+test("codex keeps a rejected steer for the end of the turn instead of starting an overlapping one", async () => {
+  const child = fakeChild(),
+    got = [];
+  const { s, reply } = await codexReady(child, got);
+  s.send({ text: "first" });
+  await reply("turn/start", { turn: { id: "tu1" } });
+  s.send({ text: "second" });
+  await tick();
+  const steer = child.written.find((w) => w.method === "turn/steer");
+  child.feed({ id: steer.id, error: { message: "turn is not steerable" } });
+  await tick();
+  assert.equal(child.written.filter((w) => w.method === "turn/start").length, 1);
+  child.feed({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed" } } });
+  await tick();
+  const starts = child.written.filter((w) => w.method === "turn/start");
+  assert.equal(starts.length, 2);
+  assert.equal(starts[1].params.input[0].text, "second");
+});
+
+test("codex starts messages held before the turn id arrived when that turn ends first", async () => {
+  const child = fakeChild(),
+    got = [];
+  const { s } = await codexReady(child, got);
+  s.send({ text: "first" });
+  await tick();
+  assert.deepEqual(s.send({ text: "late" }), { steered: true });
+  child.feed({ method: "turn/completed", params: { threadId: "th1", turn: { id: "tu1", status: "completed" } } });
+  await tick();
+  const starts = child.written.filter((w) => w.method === "turn/start");
+  assert.equal(starts.length, 2);
+  assert.equal(starts[1].params.input[0].text, "late");
+});
+
+test("antigravity lands each queued message once, so Stop returns only the unlanded one", async () => {
+  const child = fakeChild(),
+    got = [];
+  const s = open("antigravity", child, got);
+  s.send({ text: "M1" });
+  s.send({ text: "M2" });
+  child.feed({ event: "step_update", step_update: { conversation_id: "c1", step_index: 0, step_type: "user_input" } });
+  child.feed({ event: "result", result: { status: "SUCCESS" } });
+  await tick();
+  assert.deepEqual(
+    got.filter(([k]) => k === "landed").map(([, v]) => v.text),
+    ["M1"],
+  );
+  child.feed({ event: "step_update", step_update: { conversation_id: "c1", step_index: 3, step_type: "user_input" } });
+  child.feed({ event: "result", result: { status: "SUCCESS" } });
+  await tick();
+  assert.deepEqual(
+    got.filter(([k]) => k === "landed").map(([, v]) => v.text),
+    ["M1", "M2"],
+  );
+  assert.equal(got.at(-1)[0], "done");
 });

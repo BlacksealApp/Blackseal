@@ -1,7 +1,3 @@
-// Builds an ad-hoc signed Blackseal.app.
-//   node scripts/package.mjs [--out DIR] [--source DIR --commit SHA --branch NAME] [--zip]
-// Output goes to a fresh temporary folder unless --out is given; nothing is written to the
-// checkout except the compiled helpers in build/. Use `npm run update` to install a build.
 import { packager } from "@electron/packager";
 import fs from "node:fs";
 import os from "node:os";
@@ -31,6 +27,7 @@ const stamp = {
   builtAt: new Date().toISOString(),
 };
 
+execFileSync(process.execPath, ["scripts/prepare.cjs"], { stdio: "inherit" });
 execFileSync("swift", ["native/Icon.swift"], { stdio: "inherit" });
 execFileSync("iconutil", ["-c", "icns", "build/Blackseal.iconset"], {
   stdio: "inherit",
@@ -47,7 +44,13 @@ const [dir] = await packager({
   icon: fs.existsSync("build/Blackseal.icns")
     ? "build/Blackseal.icns"
     : undefined,
-  ignore: [/^\/(dist|test|scripts|\.git)(\/|$)/],
+  ignore: [
+    /^\/(dist|test|scripts|docs|native|\.git)(\/|$)/,
+    /^\/uploads-[^/]*(\/|$)/,
+    /^\/design\/seal\.svg$/,
+    /\.md$/,
+    /(^|\/)\.DS_Store$/,
+  ],
   osxSign: false,
   extendInfo: {
     NSMicrophoneUsageDescription:
@@ -59,13 +62,10 @@ const [dir] = await packager({
   },
 });
 const bundle = path.join(dir, "Blackseal.app");
-// Written before signing so the signature covers it. The app reads it to find its source.
 fs.writeFileSync(
   path.join(bundle, "Contents/Resources/app/update.json"),
   JSON.stringify(stamp, null, 2) + "\n",
 );
-// One fixed identity, so macOS keeps Blackseal's permissions and keychain access across
-// updates instead of asking again after every build (see scripts/signing.mjs).
 sign(bundle);
 if (argv.includes("--zip"))
   execFileSync(

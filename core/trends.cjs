@@ -1,14 +1,13 @@
-// Usage trends for the dither charts. Reads only timestamps and token counts
-// from local Claude Code / Codex / Gemini logs (lines without usage data are
-// skipped before parsing), and keeps a small log of rate-limit samples over time.
 const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
+  crypto = require("node:crypto"),
   readline = require("node:readline");
 
 const HOUR = 3600000,
   DAY = 24 * HOUR;
 const PROVIDERS = ["claude", "codex", "gemini"];
+const MAX_ROWS = 20000;
 
 function dirs(env = process.env, home = os.homedir(), extra = {}) {
   const gemini = [path.join(home, ".gemini", "tmp")];
@@ -29,7 +28,6 @@ function list(p) {
     return [];
   }
 }
-// Every .jsonl under root (file, directory, or array of roots) modified after `since`.
 function logs(root, since, depth = 4) {
   if (!root) return [];
   if (Array.isArray(root)) return root.flatMap((r) => logs(r, since, depth));
@@ -53,7 +51,6 @@ function logs(root, since, depth = 4) {
   }
   return out;
 }
-// Token count of one log line, or null. Same rules as ledger.cjs.
 function tokens(provider, d, seen) {
   if (provider === "claude") {
     const m = d.message,
@@ -91,8 +88,6 @@ function tokens(provider, d, seen) {
   seen.last = total;
   return (u.input_tokens || 0) + (u.output_tokens || 0);
 }
-// Parses `agy usage --json` output into the same { primary, secondary, at }
-// shape as Claude and Codex limits (5h primary, 7-day secondary).
 function parseGeminiLimits(payload, now = Date.now()) {
   const groups = payload?.command?.data?.groups;
   if (!Array.isArray(groups) || !groups.length) return null;
@@ -130,12 +125,14 @@ function parseGeminiLimits(payload, now = Date.now()) {
   );
   return primary || secondary ? { primary, secondary, at: now } : null;
 }
-// Hourly token totals per provider for the last `days` days (local time),
-// as { start, hours: { claude: number[], codex: number[], gemini: number[] } }.
 async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
-  const startDay = new Date(now);
-  startDay.setHours(0, 0, 0, 0);
-  const start = startDay.getTime() - (days - 1) * DAY,
+  const today = new Date(now);
+  const firstDay = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() - (days - 1),
+  );
+  const start = firstDay.getTime(),
     n = days * 24,
     hours = {
       claude: new Array(n).fill(0),
@@ -150,7 +147,7 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
     gemini: (line) =>
       line.includes('"gemini_usage"') ||
       line.includes('"tokens"') ||
-      line.includes('"provider":"gemini"'),
+      /"provider"\s*:\s*"gemini"/.test(line),
   };
   for (const provider of PROVIDERS)
     for (const file of logs(dir[provider], start)) {
@@ -176,14 +173,22 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
           const t = Date.parse(d.timestamp);
           if (!Number.isFinite(t) || t < start || t > now) continue;
           const k = tokens(provider, d, seen);
-          if (k) hours[provider][Math.floor((t - start) / HOUR)] += k;
+          if (!k) continue;
+          const at = new Date(t);
+          const dayIndex = Math.round(
+            (new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - start) / DAY,
+          );
+          const index = dayIndex * 24 + at.getHours();
+          if (index >= 0 && index < n) hours[provider][index] += k;
         }
-      } catch {}
+      } catch {
+      } finally {
+        rl.close();
+      }
     }
   return { start, days, hours };
 }
 
-// Rate-limit samples: [{ t, provider, window, used }] kept for `keepDays`.
 function limitLog(file, { keepDays = 14 } = {}) {
   let rows = [];
   try {
@@ -201,7 +206,6 @@ function limitLog(file, { keepDays = 14 } = {}) {
         const last = rows.findLast(
           (r) => r.provider === provider && r.window === window,
         );
-        // Skip unchanged readings unless 15 minutes have passed.
         if (last && last.used === used && now - last.t < 15 * 60000) continue;
         rows.push({ t: now, provider, window, used, resets: w.resets_at ?? null });
         dirty = true;
@@ -212,19 +216,21 @@ function limitLog(file, { keepDays = 14 } = {}) {
       rows = rows.filter((r) => r.t >= cut);
       dirty = true;
     }
+    if (rows.length > MAX_ROWS) {
+      rows = rows.slice(-MAX_ROWS);
+      dirty = true;
+    }
   }
   function save() {
     if (!dirty) return;
-    fs.writeFileSync(file + ".tmp", JSON.stringify(rows), { mode: 0o600 });
-    fs.renameSync(file + ".tmp", file);
+    const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(rows), { mode: 0o600, flag: "wx" });
+    fs.renameSync(tmp, file);
     dirty = false;
   }
   return { record, save, rows: () => rows };
 }
 
-// Shapes data for ui/dither.js.
-// heatmap: rows = days (oldest first), cols = 24 hours, values = tokens.
-// daily: tokens per day. limits: per provider+window series and % left now.
 function summarize(trend, samples = [], stats, now = Date.now()) {
   const heatmap = [],
     daily = [],
@@ -241,7 +247,8 @@ function summarize(trend, samples = [], stats, now = Date.now()) {
     }
     heatmap.push(row);
     daily.push(row.reduce((a, b) => a + b, 0));
-    const t = new Date(trend.start + d * DAY + 12 * HOUR);
+    const first = new Date(trend.start);
+    const t = new Date(first.getFullYear(), first.getMonth(), first.getDate() + d, 12);
     labels.push(
       [t.getFullYear(), t.getMonth() + 1, t.getDate()]
         .map((n) => String(n).padStart(2, "0"))

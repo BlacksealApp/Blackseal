@@ -98,7 +98,7 @@ function launch(
   const args = [],
     env = {};
   if (provider === "shell") return { args: ["-l"], env };
-  if (provider === "command") return { args: [], env }; // main runs the user's command
+  if (provider === "command") return { args: [], env };
   const selected = { blackseal: bridge };
   const native = discover();
   for (const s of servers)
@@ -111,18 +111,14 @@ function launch(
       if (!config) throw Error("Missing MCP configuration for " + s.name);
       selected[s.name] = valid(config);
     }
-  // Antigravity takes MCP servers per custom agent; main writes them into the agent file.
   if (provider === "antigravity") {
     const mcp = Object.entries(selected).map(([name, c]) =>
       c.url
         ? { name, serverUrl: c.url, headers: c.headers || c.http_headers || {} }
         : { name, command: c.command, args: c.args || [], env: c.env || {} },
     );
-    // "Default" means Neon High when the plan has it; otherwise agy picks.
     const ids = require("./models.cjs").models().antigravity.map((m) => m.id);
     if (!model && ids.includes("gemini-4-neon-high")) model = "gemini-4-neon-high";
-    // agy model ids carry a level ("gemini-4-neon-high") and refuse a second one from
-    // --effort, so the slider swaps the level when that model offers it.
     if (model && effort) {
       const base = model.replace(/-(low|medium|high|xhigh|max)$/, "");
       if (!ids.length || ids.includes(base + "-" + effort)) model = base;
@@ -132,8 +128,6 @@ function launch(
     if (effort) args.push("--effort", effort);
     return { args, env, mcp };
   }
-  // Gemini CLI reads MCP servers from settings files only. Blackseal points it at a
-  // launch-scoped settings file through the system-settings override.
   if (provider === "gemini") {
     const mcpServers = {};
     for (const [name, c] of Object.entries(selected))
@@ -141,7 +135,6 @@ function launch(
         ? { httpUrl: c.url, headers: c.headers || c.http_headers }
         : { command: c.command, args: c.args || [], env: c.env || {} };
     const file = configFile.replace(/\.json$/, "") + ".gemini.json";
-    // Load GEMINI.md from included folders too, where Blackseal puts the agent's role text.
     fs.writeFileSync(
       file,
       JSON.stringify({ mcpServers, context: { loadMemoryFromIncludeDirectories: true } }),
@@ -171,17 +164,19 @@ function launch(
             args: c.args || [],
             env: c.env || {},
           };
-      if (c.bearer_token_env_var && process.env[c.bearer_token_env_var])
+      if (
+        /^\w+$/.test(c.bearer_token_env_var || "") &&
+        process.env[c.bearer_token_env_var]
+      )
         mcpServers[name].headers = {
           ...mcpServers[name].headers,
-          Authorization: "Bearer " + process.env[c.bearer_token_env_var],
+          Authorization: "Bearer ${" + c.bearer_token_env_var + "}",
         };
     }
     fs.writeFileSync(configFile, JSON.stringify({ mcpServers }), {
       mode: 0o600,
     });
     args.push(
-      // Timers inside the CLI die with its process; agents use Blackseal's team remind.
       "--disallowedTools=ScheduleWakeup,CronCreate,CronDelete,CronList,RemoteTrigger",
       "--strict-mcp-config",
       "--mcp-config",

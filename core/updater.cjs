@@ -1,8 +1,3 @@
-// Updates the one installed Blackseal.app from the one source checkout.
-// Pull into the checkout, build a clean export of the commit in temporary storage,
-// test and verify it, then swap the bundle after the running app exits and reopen it.
-// A failure before the swap leaves the installed app untouched. Nothing is written to
-// the Organization or Brain folders, and no ZIPs, launchers or extra checkouts are made.
 const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path"),
@@ -25,7 +20,6 @@ const PATH = [
 function run(cmd, args, { cwd, log, timeout = 600000, env: extra } = {}) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env, PATH };
-    // The app runs its helpers as Node; a build must use real Node and Electron.
     delete env.ELECTRON_RUN_AS_NODE;
     Object.assign(env, extra);
     const child = cp.spawn(cmd, args, { cwd, env, stdio: "pipe" });
@@ -57,7 +51,6 @@ function run(cmd, args, { cwd, log, timeout = 600000, env: extra } = {}) {
 }
 const git = (source, args, opts) => run("git", ["-C", source, ...args], opts);
 
-// The stamp records which checkout and commit an installed bundle was built from.
 function stamp(appDir) {
   try {
     const s = JSON.parse(fs.readFileSync(path.join(appDir, STAMP), "utf8"));
@@ -67,7 +60,6 @@ function stamp(appDir) {
   }
 }
 
-// Bundle that contains a packaged executable, e.g. /Applications/Blackseal.app.
 function bundleOf(execPath) {
   const m = /^(.+?\.app)\/Contents\/MacOS\/[^/]+$/.exec(execPath || "");
   return m ? m[1] : null;
@@ -152,7 +144,6 @@ async function check({ source, installed }) {
   };
 }
 
-// Refuses anything that would build something other than a published or local commit.
 function blocker(info) {
   if (info.changed.length)
     return (
@@ -175,12 +166,22 @@ function blocker(info) {
   return null;
 }
 
-// Pulls, then builds and checks the commit in a fresh temporary folder.
-// Returns { work, app, commit }. On failure the folder is removed and the error rethrown.
-async function build(info, { step = () => {}, log } = {}) {
-  const reason = blocker(info);
-  if (reason) throw Error(reason);
+async function build(info, { step = () => {}, log, installed } = {}) {
   const { source } = info;
+  const first = blocker(info);
+  if (first) throw Error(first);
+  const now = {
+    head: await git(source, ["rev-parse", "HEAD"]),
+    changed: (await git(source, ["status", "--porcelain", "--untracked-files=no"]))
+      .split("\n")
+      .filter(Boolean),
+    behind: Number(await git(source, ["rev-list", "--count", "HEAD..@{u}"])),
+    ahead: Number(await git(source, ["rev-list", "--count", "@{u}..HEAD"])),
+  };
+  const reason = blocker({ ...info, ...now });
+  if (reason) throw Error(reason);
+  if (now.head !== info.head || now.behind !== info.behind)
+    throw Error("The source checkout changed since it was checked. Check again.");
   if (info.behind) {
     step(
       "Downloading " +
@@ -198,12 +199,10 @@ async function build(info, { step = () => {}, log } = {}) {
       out = path.join(work, "out");
     fs.mkdirSync(src);
     step("Preparing build…");
-    // Only committed files go into the app; untracked files in the checkout stay out.
     const tar = path.join(work, "src.tar");
     await git(source, ["archive", "--format=tar", "-o", tar, commit], { log });
     await run("tar", ["-xf", tar, "-C", src], { log });
     fs.rmSync(tar);
-    // Reuse installed modules via copy-on-write clones, then reconcile with the lockfile.
     if (fs.existsSync(path.join(source, "node_modules")))
       await run("cp", ["-cR", path.join(source, "node_modules"), src], {
         log,
@@ -243,8 +242,7 @@ async function build(info, { step = () => {}, log } = {}) {
       "Blackseal.app",
     );
     step("Checking build…");
-    await verify(app, commit, { log });
-    // The source export is no longer needed; keep only the finished bundle.
+    await verify(app, commit, { log, installed });
     fs.rmSync(src, { recursive: true, force: true });
     return { work, app, commit };
   } catch (e) {
@@ -253,7 +251,30 @@ async function build(info, { step = () => {}, log } = {}) {
   }
 }
 
-async function verify(app, commit, { log } = {}) {
+const ALLOWED_IDENTITY = /^(Blackseal Local Signing|Developer ID Application: .+)$/;
+
+function signer(output) {
+  const text = String(output);
+  return {
+    adhoc: /^Signature=adhoc$/m.test(text),
+    leaf: [...text.matchAll(/^Authority=(.+)$/gm)].map((m) => m[1])[0] || null,
+  };
+}
+
+function checkSignature(next, current) {
+  const made = signer(next);
+  if (made.adhoc || !made.leaf)
+    throw Error("Build is not signed with a Blackseal signing identity.");
+  const had = current ? signer(current) : null;
+  if (had && !had.adhoc && had.leaf) {
+    if (made.leaf !== had.leaf)
+      throw Error("Build is signed by a different identity than the installed Blackseal.");
+  } else if (!ALLOWED_IDENTITY.test(made.leaf)) {
+    throw Error("Build is not signed with a Blackseal signing identity.");
+  }
+}
+
+async function verify(app, commit, { log, installed } = {}) {
   const exe = path.join(app, "Contents/MacOS/Blackseal"),
     res = path.join(app, "Contents/Resources/app");
   for (const f of [
@@ -268,7 +289,11 @@ async function verify(app, commit, { log } = {}) {
   if (stamp(res)?.commit !== commit)
     throw Error("Build stamp does not match " + commit.slice(0, 7) + ".");
   await run("codesign", ["--verify", "--deep", "--strict", app], { log });
-  // Starts the bundled runtime and loads the app's modules, including the native terminal module.
+  const next = await run("codesign", ["-dv", "--verbose=2", app], { log });
+  const current = installed
+    ? await run("codesign", ["-dv", "--verbose=2", installed], { log }).catch(() => null)
+    : null;
+  checkSignature(next, current);
   const probe = [
     "core/providers.cjs",
     "core/workspace.cjs",
@@ -285,8 +310,6 @@ async function verify(app, commit, { log } = {}) {
   });
 }
 
-// Shell script that waits for the app to exit, swaps bundles atomically, reopens, cleans up.
-// If moving the new app into place fails, the previous app is put back.
 const SWAP = `
 pid="$1"; new="$2"; target="$3"; work="$4"; reopen="$5"; limit="$6"
 n=0
@@ -296,14 +319,16 @@ while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; do
 done
 old="$work/previous.app"
 if [ -e "$target" ]; then mv "$target" "$old" || { rm -rf "$work"; exit 1; }; fi
-if mv "$new" "$target"; then status=0; else status=1; [ -e "$old" ] && mv "$old" "$target"; fi
-[ "$reopen" = 1 ] && open "$target"
-rm -rf "$work"
-exit $status
+if mv "$new" "$target"; then
+  [ "$reopen" = 1 ] && open "$target"
+  rm -rf "$work"
+  exit 0
+fi
+if [ ! -e "$old" ]; then rm -rf "$work"; exit 1; fi
+if mv "$old" "$target"; then rm -rf "$work"; fi
+exit 1
 `;
 
-// Spawns the swap. With pid set it runs detached so it outlives the app that started it.
-// waitSeconds bounds how long it waits for the app to quit before discarding the build.
 function install({
   app,
   work,
@@ -332,7 +357,6 @@ function install({
   cp.spawn("/bin/sh", args, { detached: true, stdio: "ignore" }).unref();
 }
 
-// Removes temporary build folders left by an interrupted update.
 function sweep(maxAgeMs = 3600000) {
   const dir = os.tmpdir();
   let names = [];
@@ -354,6 +378,7 @@ module.exports = {
   blocker,
   build,
   verify,
+  checkSignature,
   install,
   sweep,
   stamp,

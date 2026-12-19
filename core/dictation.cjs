@@ -1,27 +1,28 @@
 const { createInterface } = require("node:readline");
 const { spawn } = require("node:child_process");
 
-// The owner is fixed until capture ends. Ignore callbacks from cancelled sessions.
+const ID = /^[\w-]{1,64}$/;
+
 module.exports = function dictation(exe, emit, launch = spawn) {
   let active;
-  function cancel(i) {
-    if (!active || (i !== undefined && i !== active.i)) return;
+  function cancel(id) {
+    if (!active || (id !== undefined && id !== active.id)) return;
     const old = active;
     active = null;
     clearTimeout(old.timer);
     old.child.kill();
-    emit("voice", { i: old.i, kind: "cancel" });
+    emit("voice", { id: old.id, kind: "cancel" });
   }
-  function start(i) {
-    if (!Number.isInteger(i) || i < 0 || i > 11) throw Error("Choose an agent.");
+  function start(id) {
+    if (typeof id !== "string" || !ID.test(id)) throw Error("Choose an agent.");
     cancel();
     const child = launch(exe, [], { stdio: ["pipe", "pipe", "ignore"] });
-    const owner = (active = { i, child });
+    const owner = (active = { id, child });
     function end(kind, text) {
       if (active !== owner) return;
       active = null;
       clearTimeout(owner.timer);
-      emit("voice", { i, kind, text });
+      emit("voice", { id, kind, text });
     }
     owner.timer = setTimeout(() => {
       end("error", "Dictation timed out.");
@@ -39,7 +40,7 @@ module.exports = function dictation(exe, emit, launch = spawn) {
       const { kind, text } = event;
       if (typeof text !== "string") return;
       if (kind === "partial" || kind === "listening")
-        emit("voice", { i, kind, text });
+        emit("voice", { id, kind, text });
       if (kind === "final" || kind === "error") end(kind, text);
     });
     const unavailable = () =>
@@ -50,8 +51,8 @@ module.exports = function dictation(exe, emit, launch = spawn) {
     child.on("error", unavailable);
     child.once("close", unavailable);
   }
-  function stop(i) {
-    if (active?.i === i && active) active.child.stdin.write("stop\n");
+  function stop(id) {
+    if (active?.id === id) active.child.stdin.write("stop\n");
   }
   return { start, stop, cancel };
 };

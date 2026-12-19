@@ -93,7 +93,6 @@ test("summarize tracks custom budget, key limit, account credits and over-budget
     usageMonthly: 15,
     credits: { total: 100, used: 20, remaining: 80 },
   };
-  // Custom budget takes precedence when set.
   const custom = openrouter.summarize(base, { amount: 20, period: "monthly" });
   assert.equal(custom.source, "custom");
   assert.equal(custom.cap, 20);
@@ -103,27 +102,23 @@ test("summarize tracks custom budget, key limit, account credits and over-budget
   assert.equal(custom.low, false);
   assert.equal(custom.over, false);
 
-  // Over budget triggers both over and low.
   const over = openrouter.summarize(base, { amount: 10, period: "monthly" });
   assert.equal(over.over, true);
   assert.equal(over.low, true);
   assert.equal(over.remaining, -5);
   assert.equal(over.pctLeft, 0);
 
-  // Without custom budget, falls back to OpenRouter key limit.
   const keyLim = openrouter.summarize(base, null);
   assert.equal(keyLim.source, "key");
   assert.equal(keyLim.cap, 50);
   assert.equal(keyLim.remaining, 35);
   assert.equal(keyLim.pctLeft, 70);
 
-  // Without key limit, falls back to account credits.
   const cred = openrouter.summarize({ ...base, limit: null, limitRemaining: null }, null);
   assert.equal(cred.source, "credits");
   assert.equal(cred.remaining, 80);
   assert.equal(cred.pctLeft, 80);
 
-  // Unlimited key and no credits shows monthly spend without cap.
   const open = openrouter.summarize(
     { ...base, limit: null, limitRemaining: null, credits: null },
     null,
@@ -131,4 +126,31 @@ test("summarize tracks custom budget, key limit, account credits and over-budget
   assert.equal(open.source, "none");
   assert.equal(open.cap, null);
   assert.equal(open.spent, 15);
+});
+
+test("budgets under a cent are rejected instead of rounding to no cap", () => {
+  assert.throws(() => openrouter.validBudget({ amount: 0.001 }), /\$0\.01/);
+  assert.equal(openrouter.validBudget({ amount: 0.01 }).amount, 0.01);
+});
+
+test("null or blank credits are not reported as a zero balance", async () => {
+  for (const total of [null, "", false]) {
+    const fakeFetch = async (url) => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify(
+          url.endsWith("/key")
+            ? { data: { usage: 1 } }
+            : { data: { total_credits: total, total_usage: 0 } },
+        ),
+    });
+    assert.equal((await openrouter.fetchStatus("k", fakeFetch)).credits, null);
+  }
+});
+
+test("spending the whole budget counts as over", () => {
+  const s = openrouter.summarize({ usageMonthly: 10 }, { amount: 10, period: "monthly" });
+  assert.equal(s.remaining, 0);
+  assert.equal(s.over, true);
 });

@@ -1,0 +1,350 @@
+const crypto = require("node:crypto");
+const agents = require("./agents.cjs"),
+  wakeText = require("./wake-text.cjs"),
+  { plan, RECOVER } = require("./recover.cjs");
+
+const LIMITS = { daily: 60, concurrent: 3, plan: 70 };
+const LONGEST_TURN_MS = 2 * 60 * 60 * 1000;
+const TIMER_MS = 5000;
+const RETRY_MS = 30000;
+const START_TRIES = 4;
+const LOG_KEPT_MS = 7 * 86400000;
+const TIMER_GRACE_MS = 86400000;
+
+module.exports = function wakes(desk) {
+  const { state, jobs, save, sync } = desk;
+  const queue = [],
+    starting = new Map();
+  let pumping = false,
+    retry = null;
+
+  const limits = () => ({ ...LIMITS, ...state.wakeLimits });
+  const letter = (id) => state.mail.find((m) => m.id === id);
+  const enqueue = (id) => {
+    if (!queue.includes(id)) queue.push(id);
+  };
+  function today() {
+    const day = new Date().toDateString();
+    if (state.wakeDays?.day !== day) state.wakeDays = { day, counts: {} };
+    return state.wakeDays.counts;
+  }
+  function hold(m, why, until = null) {
+    m.held = why;
+    if (until) m.heldUntil = until;
+    else delete m.heldUntil;
+    save();
+    sync();
+  }
+  function releaseDue() {
+    const now = Date.now();
+    for (const m of state.mail)
+      if (m.heldUntil && m.heldUntil <= now && m.held) {
+        delete m.held;
+        delete m.heldUntil;
+        enqueue(m.id);
+      }
+  }
+
+  function wake(m) {
+    if (state.autoWake === false && !m.user) return null;
+    const p = agents.find(state, m.toId);
+    if (!desk.launch.chatty(p)) return null;
+    const job = jobs.get(p.id);
+    if (job && !job.chat && !job.advisor) return null;
+    enqueue(m.id);
+    setImmediate(pump);
+    return job?.chat ? "added to its current turn" : "queued to start a turn";
+  }
+
+  function reasonToHold(p, m) {
+    if (m.user) return null;
+    const { plan: ceiling, daily } = limits();
+    const used = desk.usage.planUsed(p);
+    if (used >= ceiling)
+      return { why: "Plan window " + used + "% full", until: desk.usage.planResets(p) };
+    if (desk.usage.overBudget(p)) return { why: "OpenRouter budget reached" };
+    if ((today()[p.id] || 0) >= daily)
+      return { why: "Daily limit of automatic turns reached", until: new Date().setHours(24, 0, 5, 0) };
+    return null;
+  }
+  const automaticTurns = () =>
+    [...starting.values()].filter((m) => !m.user).length +
+    [...jobs.values()].filter((j) => j.waking).length;
+
+  function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      for (const id of [...queue]) {
+        const m = letter(id),
+          p = m && agents.find(state, m.toId);
+        if (!m || m.agentRead || !p) {
+          queue.splice(queue.indexOf(id), 1);
+          continue;
+        }
+        if (starting.has(p.id)) continue;
+        const job = jobs.get(p.id);
+        if (job && !job.chat) continue;
+        if (!job && !m.user && automaticTurns() >= limits().concurrent) continue;
+        queue.splice(queue.indexOf(id), 1);
+        const held = job ? null : reasonToHold(p, m);
+        if (held) hold(m, held.why, held.until);
+        else start(p, m, !!job);
+      }
+    } finally {
+      pumping = false;
+    }
+  }
+  async function start(p, m, joining) {
+    starting.set(p.id, m);
+    if (!joining && !m.user) today()[p.id] = (today()[p.id] || 0) + 1;
+    const composed = wakeText.compose(m);
+    try {
+      await desk.chats.send(p.id, { text: composed.text, wake: { id: m.id, user: !!m.user, ...composed } });
+    } catch (e) {
+      if (!joining && !m.user) today()[p.id] = Math.max(0, today()[p.id] - 1);
+      m.startTries = (m.startTries || 0) + 1;
+      if (m.startTries < START_TRIES) {
+        enqueue(m.id);
+        clearTimeout(retry);
+        retry = setTimeout(pump, RETRY_MS);
+        retry.unref?.();
+      } else hold(m, String(e.message || e));
+    } finally {
+      starting.delete(p.id);
+      pump();
+    }
+  }
+
+  function claimed(agentId, id, steered, turn) {
+    const m = letter(id);
+    if (!m) return;
+    m.agentRead = true;
+    delete m.held;
+    if (turn) {
+      if (steered) turn.steered.push(id);
+      else turn.wake = id;
+    }
+    const job = jobs.get(agentId);
+    if (steered || !job?.chat || m.user) return;
+    job.waking = { id, kind: m.kind || "message", fresh: 0, calls: 0, depth: m.depth || 0 };
+    job.waking.timer = setTimeout(() => tooLong(agentId, job), LONGEST_TURN_MS);
+    job.waking.timer.unref?.();
+  }
+  function landed(id) {
+    const m = letter(id);
+    if (m) m.landedAt = Date.now();
+  }
+  function missed(id, stoppedByUser) {
+    const m = letter(id);
+    if (!m) return;
+    m.agentRead = false;
+    if (stoppedByUser) hold(m, "You stopped the turn it was joining");
+    else enqueue(id);
+  }
+  function spend(agentId, u) {
+    const w = jobs.get(agentId)?.waking;
+    if (!w || u.fresh === undefined) return;
+    w.fresh += u.fresh || 0;
+    if (!u.repeat) w.calls++;
+    const m = letter(w.id);
+    if (m) m.spent = { fresh: w.fresh, calls: w.calls };
+  }
+  function finished(agentId, w) {
+    clearTimeout(w.timer);
+    const cut = Date.now() - LOG_KEPT_MS;
+    state.wakeLog = (state.wakeLog || []).filter((e) => e.at > cut).slice(-500);
+    state.wakeLog.push({
+      at: Date.now(),
+      agent: agents.find(state, agentId)?.name,
+      agentId,
+      kind: w.kind,
+      fresh: w.fresh,
+      calls: w.calls,
+      stopped: w.stopped || null,
+    });
+    save();
+  }
+  function tooLong(agentId, job) {
+    if (jobs.get(agentId) !== job) return;
+    job.waking.stopped = "time";
+    const m = letter(job.waking.id);
+    if (m) m.needsTurn = true;
+    desk.chats.stop(agentId);
+    desk.chats.note(
+      agentId,
+      "Automatic turn stopped after " +
+        LONGEST_TURN_MS / 3600e3 +
+        " hours without finishing. Reply here to continue it.",
+    );
+  }
+
+  function schedule(entry) {
+    const cut = Date.now() - TIMER_GRACE_MS;
+    state.timers = (state.timers || []).filter((t) => t.at > cut);
+    state.timers.push({ id: crypto.randomUUID(), ...entry });
+    save();
+    sync();
+  }
+  function fireTimers() {
+    releaseDue();
+    pump();
+    const now = Date.now(),
+      due = (state.timers || []).filter((t) => t.at <= now);
+    if (!due.length) return;
+    state.timers = state.timers.filter((t) => t.at > now);
+    for (const t of due) {
+      const p = agents.find(state, t.toId);
+      if (!p) continue;
+      const reminder = t.kind === "remind";
+      const m = {
+        id: crypto.randomUUID(),
+        kind: t.kind,
+        from: reminder ? p.name : "Blackseal",
+        fromId: t.toId,
+        toId: t.toId,
+        toName: p.name,
+        title: reminder ? "Reminder for " + p.name : "Continue: " + (t.reason || "interrupted turn"),
+        body: t.body,
+        ...(t.work ? { work: t.work } : {}),
+        reason: t.reason,
+        ...(t.root ? { root: t.root, attempt: t.attempt } : {}),
+        ...(t.user ? { user: true } : {}),
+        depth: t.depth || 0,
+        at: now,
+        read: true,
+        agentRead: false,
+        wake: true,
+        files: [],
+      };
+      state.mail.unshift(m);
+      wake(m);
+    }
+    save();
+    sync();
+  }
+
+  function recover(p, record, turn) {
+    if (turn.userStopped || (!turn.error && !turn.stopped)) return;
+    const m = turn.wake ? letter(turn.wake) : null;
+    const next = plan(
+      { error: turn.error, stopped: turn.stopped, userStopped: turn.userStopped },
+      m?.root ? m.attempt || 0 : 0,
+    );
+    if (next.action === "note") {
+      if (m && next.giveUp) m.needsTurn = true;
+      desk.chats.note(p.id, next.text);
+      return;
+    }
+    if (next.action !== "retry") return;
+    const work = m?.work || (turn.text || "").slice(0, 4000);
+    schedule({
+      kind: "continue",
+      toId: p.id,
+      at: Date.now() + next.wait,
+      work,
+      body:
+        "The turn stopped because: " +
+        next.reason +
+        (work ? "\n\nIt was working on:\n" + work : ""),
+      reason: next.reason,
+      root: m?.root || turn.wake || "user:" + turn.at,
+      attempt: next.attempt,
+      user: !m || !!m.user,
+      depth: m?.depth || 0,
+    });
+    const when =
+      next.wait >= 60e3
+        ? "in " + Math.round(next.wait / 60e3) + " min"
+        : "in " + Math.round(next.wait / 1000) + " s";
+    const quota = next.kind === "quota";
+    desk.chats.note(
+      p.id,
+      (quota ? "Usage limit reached. " : "The turn ended early: " + next.reason + ". ") +
+        "Continuing automatically " +
+        when +
+        " (try " +
+        next.attempt +
+        " of " +
+        (quota ? RECOVER.quotaTries : RECOVER.tries) +
+        ").",
+    );
+  }
+
+  function fromUser(agentId, kind, title, body, extra = {}) {
+    const p = desk.agent(agentId);
+    const m = {
+      id: crypto.randomUUID(),
+      kind,
+      user: true,
+      from: "You",
+      toId: p.id,
+      toName: p.name,
+      title,
+      body: String(body).slice(0, 12000),
+      depth: 0,
+      at: Date.now(),
+      read: true,
+      agentRead: false,
+      wake: true,
+      files: [],
+      ...extra,
+    };
+    state.mail.unshift(m);
+    m.delivery = wake(m);
+    save();
+    sync();
+    return m;
+  }
+
+  function setAutomatic(on) {
+    state.autoWake = on;
+    if (on) return void setImmediate(pump);
+    for (const id of [...queue]) {
+      const m = letter(id);
+      if (m?.user) continue;
+      queue.splice(queue.indexOf(id), 1);
+      if (m) m.held = "Automatic turns are off";
+    }
+  }
+  function resumeWaiting() {
+    state.wakesSince ??= Date.now();
+    const since = Math.max(state.wakesSince, Date.now() - TIMER_GRACE_MS);
+    for (const m of state.mail)
+      if (m.wake && m.toId && !m.agentRead && !m.held && !m.auto && m.at > since) enqueue(m.id);
+    if (state.autoWake === false) setAutomatic(false);
+    setImmediate(pump);
+  }
+  function release(id) {
+    const m = letter(id);
+    if (!m?.held) throw Error("That message isn't waiting.");
+    delete m.held;
+    m.user = true;
+    m.startTries = 0;
+    enqueue(id);
+    pump();
+  }
+
+  const timer = setInterval(fireTimers, TIMER_MS);
+  timer.unref?.();
+  return {
+    wake,
+    pump,
+    claimed,
+    landed,
+    missed,
+    spend,
+    finished,
+    schedule,
+    fireTimers,
+    recover,
+    fromUser,
+    setAutomatic,
+    resumeWaiting,
+    release,
+    limits,
+    waiting: () => queue.length + starting.size,
+    stop: () => clearInterval(timer),
+  };
+};
+module.exports.LIMITS = LIMITS;

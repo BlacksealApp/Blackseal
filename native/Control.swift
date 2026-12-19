@@ -1,7 +1,6 @@
 import AppKit
 import ApplicationServices
 
-// A single process owns a short-lived set of AX references. No pixel capture or synthesized mouse events.
 typealias JSON = [String:Any]
 struct Problem: Error {let text:String;init(_ text:String){self.text=text}}
 func attr(_ e:AXUIElement,_ name:String)->CFTypeRef? {

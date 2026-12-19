@@ -1,0 +1,419 @@
+const fs = require("node:fs"),
+  path = require("node:path"),
+  crypto = require("node:crypto"),
+  { spawn } = require("node:child_process");
+const { launch: providerLaunch, inline } = require("./providers.cjs"),
+  agents = require("./agents.cjs"),
+  naming = require("./names.cjs"),
+  updater = require("./updater.cjs"),
+  background = require("./jobs.cjs"),
+  { writeAtomic, readJson } = require("./store.cjs");
+
+const CHATTY = ["claude", "codex", "antigravity"];
+const KEEP_LAUNCH_FILES_MS = 7 * 86400000;
+const PROBE_TIMEOUT_MS = 60000;
+const PROBE_ROUNDS = 12;
+const TIMER_TOOLS = ["schedule", "wait"];
+const LOCAL_SERVER = "http://127.0.0.1:8080";
+const SERVER_START_SECONDS = 120;
+const INSTALL = {
+  antigravity:
+    "Install Antigravity first: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy login.",
+  claude: "Install Claude Code and sign in first.",
+  codex: "Install Codex and sign in first.",
+};
+
+const quote = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+
+module.exports = function launcher(desk) {
+  const { state, env, base, data } = desk;
+  const { home, binary } = env;
+  const launchDir = path.join(data, "launch");
+  const geminiConfig = path.join(home, ".gemini", "config");
+  fs.mkdirSync(launchDir, { recursive: true, mode: 0o700 });
+
+  function sweepLaunchFiles() {
+    const inUse = background.launchPaths(path.join(desk.transcripts.claude, "jobs"));
+    background.restore(inUse, [launchDir]);
+    for (const n of fs.readdirSync(launchDir))
+      try {
+        const f = path.join(launchDir, n);
+        if (!inUse.has(f) && Date.now() - fs.statSync(f).mtimeMs > KEEP_LAUNCH_FILES_MS)
+          fs.rmSync(f, { recursive: true });
+      } catch {}
+  }
+
+  function executable(p) {
+    if (p.provider === "shell") return env.shell;
+    if (p.provider === "command") {
+      if (!p.command) throw Error("Set this agent's command in its settings.");
+      return "/bin/zsh";
+    }
+    const exe = binary(p.provider === "antigravity" ? "agy" : p.provider);
+    if (!exe) throw Error(INSTALL[p.provider] || "Install " + p.provider + " and sign in first.");
+    return exe;
+  }
+
+  function endpointTarget(e) {
+    if (e.kind !== "openrouter") return { url: e.url || LOCAL_SERVER, key: "local" };
+    const sealed = state.keys?.openrouter;
+    if (!sealed) throw Error("Add an OpenRouter key in Settings → Accounts.");
+    return { url: "https://openrouter.ai/api", key: desk.secrets.open(sealed, "your OpenRouter key") };
+  }
+  function endpointEnv(p) {
+    if (!p.endpoint) return {};
+    const t = endpointTarget(p.endpoint);
+    if (p.provider === "codex") return { BLACKSEAL_ENDPOINT_KEY: t.key };
+    if (p.provider !== "claude") return {};
+    const pinned = p.model
+      ? {
+          ANTHROPIC_MODEL: p.model,
+          ANTHROPIC_DEFAULT_OPUS_MODEL: p.model,
+          ANTHROPIC_DEFAULT_SONNET_MODEL: p.model,
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: p.model,
+          CLAUDE_CODE_SUBAGENT_MODEL: p.model,
+        }
+      : {};
+    return {
+      ANTHROPIC_BASE_URL: t.url,
+      ANTHROPIC_AUTH_TOKEN: t.key,
+      ANTHROPIC_API_KEY: "",
+      ...pinned,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      DISABLE_TELEMETRY: "1",
+      DISABLE_ERROR_REPORTING: "1",
+    };
+  }
+  function endpointArgs(p) {
+    if (!p.endpoint || p.provider !== "codex") return [];
+    const provider = inline({
+      name: p.endpoint.kind === "openrouter" ? "OpenRouter" : "Local model server",
+      base_url: endpointTarget(p.endpoint).url.replace(/\/$/, "") + "/v1",
+      wire_api: "responses",
+      env_key: "BLACKSEAL_ENDPOINT_KEY",
+    });
+    return [
+      'model_provider="blackseal"',
+      "model_providers.blackseal=" + provider,
+      "analytics.enabled=false",
+      'web_search="disabled"',
+      'approval_policy="on-request"',
+    ].flatMap((v) => ["-c", v]);
+  }
+
+  const modelServers = new Map();
+  async function reachable(url) {
+    try {
+      await fetch(url, { signal: AbortSignal.timeout(1500) });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function stopModelServer(url) {
+    const child = modelServers.get(url);
+    modelServers.delete(url);
+    try {
+      if (child) process.kill(-child.pid, "SIGTERM");
+    } catch {}
+  }
+  async function ensureModelServer(p) {
+    const e = p.endpoint;
+    if (e?.kind !== "local") return;
+    const url = e.url || LOCAL_SERVER;
+    if (await reachable(url)) return;
+    if (!e.serve)
+      throw Error(
+        "Nothing is answering at " +
+          url +
+          ". Start your model server, or add its start command in this agent's settings.",
+      );
+    if (!modelServers.has(url)) {
+      const child = spawn("/bin/zsh", ["-lc", e.serve], {
+        cwd: home,
+        env: env.cli(),
+        stdio: "ignore",
+        detached: true,
+      });
+      child.on("error", () => {});
+      child.on("exit", () => modelServers.get(url) === child && modelServers.delete(url));
+      modelServers.set(url, child);
+    }
+    for (let second = 0; second < SERVER_START_SECONDS; second++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      if (await reachable(url)) return;
+      if (!modelServers.has(url)) break;
+    }
+    stopModelServer(url);
+    throw Error("The model server didn't come up at " + url + ". Check its start command.");
+  }
+
+  function claudeTrusts(dir) {
+    const projects = readJson(path.join(home, ".claude.json"))?.projects || {};
+    return Object.entries(projects).some(
+      ([p, v]) =>
+        v?.hasTrustDialogAccepted &&
+        (dir === p || dir.startsWith(p.replace(/\/$/, "") + path.sep)),
+    );
+  }
+  function sourceFolder() {
+    return [desk.build?.source, state.updateSource, base].find((d) => d && updater.isSource(d));
+  }
+  function sharedFolders(cwd, terminal) {
+    const inside = (d) => cwd === d || cwd.startsWith(d + path.sep);
+    const source = sourceFolder();
+    const offered = [state.brainRoot, terminal && source && !claudeTrusts(source) ? null : source];
+    return [...new Set(offered)].filter((d) => d && !inside(d));
+  }
+
+  function probe(exe, dir, extra, input) {
+    return new Promise((resolve) => {
+      const child = spawn(
+        exe,
+        [
+          "--settings",
+          JSON.stringify({ trustedWorkspaces: [dir] }),
+          ...extra,
+          "--input-format",
+          "stream-json",
+          "--output-format",
+          "stream-json",
+          "-p=",
+        ],
+        { cwd: dir, env: env.cli(), stdio: "pipe" },
+      );
+      let out = "",
+        err = "";
+      const timer = setTimeout(() => child.kill(), PROBE_TIMEOUT_MS);
+      const finish = () => {
+        clearTimeout(timer);
+        resolve({ out, err });
+      };
+      child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+      child.stderr.setEncoding("utf8").on("data", (d) => (err += d));
+      child.stdin.on("error", () => {});
+      child.on("error", finish);
+      child.on("close", finish);
+      child.stdin.end(input);
+    });
+  }
+  async function findAntigravityTools(exe, stamp, file) {
+    const dir = path.join(launchDir, "agy-probe"),
+      agent = path.join(geminiConfig, "agents", "blackseal-toolcheck.md");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(path.dirname(agent), { recursive: true, mode: 0o700 });
+    const init = (await probe(exe, dir, [], "")).out
+      .split("\n")
+      .map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch {
+          return null;
+        }
+      })
+      .find((e) => e?.event === "init");
+    let tools = (init?.init?.tools || []).filter(
+      (t) => /^[a-z][a-z0-9_]*$/.test(t) && !t.startsWith("browser_"),
+    );
+    try {
+      for (let n = 0; tools.length && n < PROBE_ROUNDS; n++) {
+        fs.writeFileSync(
+          agent,
+          '---\nname: blackseal-toolcheck\ndescription: "Blackseal tool check"\nsubagent: false\ntools: ' +
+            JSON.stringify(tools) +
+            "\n---\nReply OK.\n",
+          { mode: 0o600 },
+        );
+        const r = await probe(
+          exe,
+          dir,
+          ["--agent", "blackseal-toolcheck"],
+          JSON.stringify({ event: "user", message: { role: "user", content: "Reply OK" } }) + "\n",
+        );
+        const rejected = new Set(
+          [...(r.out + r.err).matchAll(/tool \\?"([a-z0-9_]+)\\?" not found/g)].map((m) => m[1]),
+        );
+        if (!rejected.size) {
+          if (!/"status":\s*"SUCCESS"/.test(r.out)) return null;
+          writeAtomic(file, JSON.stringify({ stamp, tools }));
+          return tools;
+        }
+        tools = tools.filter((t) => !rejected.has(t));
+      }
+    } finally {
+      fs.rmSync(agent, { force: true });
+    }
+    return null;
+  }
+  let toolProbe = null;
+  function antigravityTools() {
+    const exe = binary("agy");
+    if (!exe) return Promise.resolve(null);
+    const st = fs.statSync(exe),
+      stamp = st.size + ":" + st.mtimeMs,
+      file = path.join(data, "antigravity-tools.json"),
+      known = readJson(file);
+    if (known?.stamp === stamp && known.tools?.length) return Promise.resolve(known.tools);
+    toolProbe ??= findAntigravityTools(exe, stamp, file)
+      .catch(() => null)
+      .finally(() => (toolProbe = null));
+    return toolProbe;
+  }
+
+  const agentFiles = new Map();
+  function writeAgentFile(p, tools, mcp, owner) {
+    const name = "blackseal-" + p.id,
+      file = path.join(geminiConfig, "agents", name + ".md");
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      file,
+      [
+        "---",
+        "name: " + name,
+        "description: " + JSON.stringify(p.name + ", a Blackseal agent"),
+        "subagent: false",
+        ...(tools ? ["tools: " + JSON.stringify(tools.filter((t) => !TIMER_TOOLS.includes(t)))] : []),
+        "mcpServers: " + JSON.stringify(mcp.filter((m) => m.name !== "blackseal")),
+        "---",
+        agents.instructions(state, p),
+        "",
+      ].join("\n"),
+      { mode: 0o600 },
+    );
+    agentFiles.set(file, owner);
+    return { name, file };
+  }
+  function shareBridge(bridge) {
+    const file = path.join(geminiConfig, "mcp_config.json"),
+      conf = readJson(file) || {};
+    const shared = { ...bridge, args: [bridge.args[0]] };
+    if (JSON.stringify(conf.mcpServers?.blackseal) === JSON.stringify(shared)) return;
+    conf.mcpServers = { ...conf.mcpServers, blackseal: shared };
+    writeAtomic(file, JSON.stringify(conf, null, 2) + "\n");
+  }
+
+  function enabledServers(p) {
+    return state.servers
+      .filter((s) => p.enabled.includes(s.name))
+      .map((s) =>
+        s.source
+          ? s
+          : { ...s, config: JSON.parse(desk.secrets.open(s.sealed, "the saved details for " + s.name)) },
+      );
+  }
+  function statusLine() {
+    const own =
+      readJson(path.join(desk.transcripts.claude, "settings.json"))?.statusLine?.command || "";
+    return [
+      "ELECTRON_RUN_AS_NODE=1",
+      quote(process.execPath),
+      quote(path.join(__dirname, "statusline.cjs")),
+      quote(desk.files.claudeLimits),
+      ...(own ? [quote(own)] : []),
+    ].join(" ");
+  }
+  function instruct(p) {
+    const text = agents.instructions(state, p);
+    if (p.provider === "codex") return ["-c", "developer_instructions=" + JSON.stringify(text)];
+    return p.provider === "claude" ? ["--append-system-prompt", text] : [];
+  }
+  function joinSystemPrompts(args) {
+    const flag = "--append-system-prompt",
+      texts = [],
+      rest = [];
+    for (let n = 0; n < args.length; n++)
+      if (args[n] === flag) texts.push(args[++n]);
+      else rest.push(args[n]);
+    return texts.length ? [...rest, flag, texts.join("\n\n")] : rest;
+  }
+
+  async function prepare(p, cwd, { terminal = false, title = "" } = {}) {
+    const exe = executable(p),
+      key = crypto.randomBytes(32).toString("hex"),
+      name = key.slice(0, 12),
+      cfg = path.join(launchDir, name + ".json"),
+      ticket = path.join(desk.temp, name + ".ticket");
+    const tools = p.provider === "antigravity" ? await antigravityTools() : null;
+    const run = { exe, key, cfg, ticket, cwd, agentFile: null };
+    run.cleanup = () => {
+      fs.rmSync(ticket, { force: true });
+      if (run.agentFile && agentFiles.get(run.agentFile) === run) {
+        agentFiles.delete(run.agentFile);
+        fs.rmSync(run.agentFile, { force: true });
+      }
+    };
+    try {
+      fs.writeFileSync(ticket, JSON.stringify({ key, socket: desk.bridgeSocket }), { mode: 0o600 });
+      const bridge = {
+        command: process.execPath,
+        args: [path.join(__dirname, "bridge.cjs"), ticket],
+        env: { ELECTRON_RUN_AS_NODE: "1" },
+      };
+      const started = providerLaunch(
+        p.provider,
+        enabledServers(p),
+        p.enabled,
+        bridge,
+        p.model,
+        cfg,
+        p.effort,
+        terminal && p.provider === "claude" ? statusLine() : undefined,
+      );
+      const args = [...started.args, ...instruct(p), ...endpointArgs(p)];
+      const extra = { ...started.env, ...endpointEnv(p) };
+      const folders = sharedFolders(cwd, terminal);
+      if (p.provider === "antigravity") {
+        const file = writeAgentFile(p, tools, started.mcp || [], run);
+        run.agentFile = file.file;
+        shareBridge(bridge);
+        extra.BLACKSEAL_TICKET = ticket;
+        args.push(
+          "--agent",
+          file.name,
+          "--settings",
+          JSON.stringify({
+            permissions: { allow: ["mcp(blackseal/*)"] },
+            trustedWorkspaces: [cwd],
+          }),
+          ...folders.flatMap((d) => ["--add-dir", d]),
+        );
+      } else if (p.provider === "codex" && !terminal) {
+        if (folders.length)
+          args.push("-c", "sandbox_workspace_write.writable_roots=" + JSON.stringify(folders));
+      } else if (["claude", "codex"].includes(p.provider))
+        args.push(...folders.flatMap((d) => ["--add-dir", d]));
+      if (p.provider === "command") args.push("-lc", p.command);
+      if (terminal && p.provider === "claude" && title) args.push("-n", title);
+      if (terminal && p.provider === "codex") extra.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = "blackseal";
+      run.args = joinSystemPrompts(args);
+      run.env = env.agent(extra);
+      return run;
+    } catch (e) {
+      run.cleanup();
+      throw e;
+    }
+  }
+
+  function effectiveModel(p) {
+    return p.model || (p.endpoint ? "" : naming.defaults()[p.provider]?.model || "");
+  }
+  const title = (p, first) =>
+    "[Blackseal] " +
+    p.name +
+    (first ? " · " + String(first).replace(/\s+/g, " ").trim().slice(0, 50) : "");
+
+  sweepLaunchFiles();
+  return {
+    prepare,
+    ensureModelServer,
+    effectiveModel,
+    title,
+    sourceFolder,
+    chatty: (p) => CHATTY.includes(p?.provider),
+    stop() {
+      for (const url of [...modelServers.keys()]) stopModelServer(url);
+      for (const file of agentFiles.keys()) fs.rmSync(file, { force: true });
+    },
+  };
+};
+module.exports.CHATTY = CHATTY;
