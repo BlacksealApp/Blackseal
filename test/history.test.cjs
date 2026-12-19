@@ -186,3 +186,19 @@ test("reads user and assistant text only, with ranges and speaker names", (t) =>
   );
   assert.throws(() => history.read(state, new Map(), "p1", { id: "../etc" }, d));
 });
+
+test("search returns short matches and a default read keeps only messages and final answers", (t) => {
+  const { d, state } = fixture(t);
+  const id = "01a26964-3b8b-72e3-930b-47fb02a8bade";
+  const found = history.search(state, new Map(), "p1", { query: "LINE 7" }, d);
+  assert.ok(found.matches.length >= 1 && found.matches.length <= 3);
+  assert.ok(found.matches.every((m) => m.id === id && /line/.test(m.snippet)));
+  assert.equal(history.search(state, new Map(), "p1", { query: "line nowhere" }, d).matches.length, 0);
+  assert.equal(history.search(state, new Map(), "p1", { query: "secret" }, d).matches.length, 0);
+  assert.throws(() => history.search(state, new Map(), "p1", { query: "  " }, d), /words/);
+  const full = history.read(state, new Map(), "p1", { id, from: 1, to: 50 }, d);
+  const brief = history.read(state, new Map(), "p1", { id }, d);
+  assert.equal(full.messages.length, 50);
+  assert.ok(brief.messages.every((m) => !m.note));
+  assert.equal(brief.to, 50);
+});

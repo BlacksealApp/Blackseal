@@ -72,7 +72,8 @@ module.exports = function wakes(desk) {
     if (pumping) return;
     pumping = true;
     try {
-      for (const id of [...queue]) {
+      const ahead = (id) => (letter(id)?.kind === "handoff" ? 0 : 1);
+      for (const id of [...queue].sort((a, b) => ahead(a) - ahead(b))) {
         const m = letter(id),
           p = m && agents.find(state, m.toId);
         if (!m || m.agentRead || !p) {
@@ -81,7 +82,7 @@ module.exports = function wakes(desk) {
         }
         if (starting.has(p.id)) continue;
         const job = jobs.get(p.id);
-        if (job && !job.chat) continue;
+        if (job && (!job.chat || m.kind === "handoff")) continue;
         if (!job && !m.user && automaticTurns() >= limits().concurrent) continue;
         queue.delete(id);
         const held = reasonToHold(p, m, !!job);
@@ -275,6 +276,31 @@ module.exports = function wakes(desk) {
     );
   }
 
+  function toSelf(agentId, kind, body, { user = false, depth = 0 } = {}) {
+    const p = desk.agent(agentId);
+    const m = {
+      id: crypto.randomUUID(),
+      kind,
+      user,
+      from: "Blackseal",
+      fromId: p.id,
+      toId: p.id,
+      toName: p.name,
+      title: (kind === "handoff" ? "Handoff for " : "Handoff requested from ") + p.name,
+      body: String(body).slice(0, 20000),
+      depth,
+      at: Date.now(),
+      read: true,
+      agentRead: false,
+      wake: true,
+      files: [],
+    };
+    state.mail.unshift(m);
+    if (!wake(m) && state.autoWake === false) hold(m, "Automatic turns are off");
+    save();
+    sync();
+  }
+
   function fromUser(agentId, kind, title, body, extra = {}) {
     const p = desk.agent(agentId);
     const m = {
@@ -348,6 +374,7 @@ module.exports = function wakes(desk) {
     fireTimers,
     recover,
     fromUser,
+    toSelf,
     setAutomatic,
     resumeWaiting,
     release,

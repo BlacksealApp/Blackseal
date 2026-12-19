@@ -69,6 +69,7 @@ module.exports = function tools(desk) {
           sync();
         },
       });
+    if (args.action === "handoff") return desk.chats.handoff(id, args);
     const asked = args.action === "ask";
     const result = team({
       state,
@@ -94,9 +95,9 @@ module.exports = function tools(desk) {
   }
 
   function conversations({ id }, args) {
-    const read = { list: history.list, read: history.read }[args.action];
-    if (!read) throw Error("Use action list or read.");
-    const result = read(state, jobs, id, ...(args.action === "read" ? [args] : []), desk.transcripts);
+    const read = { list: history.list, read: history.read, search: history.search }[args.action];
+    if (!read) throw Error("Use action list, search or read.");
+    const result = read(state, jobs, id, ...(args.action === "list" ? [] : [args]), desk.transcripts);
     save();
     return result;
   }
