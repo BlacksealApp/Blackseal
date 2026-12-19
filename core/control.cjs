@@ -38,10 +38,12 @@ module.exports = function control(desk) {
     if (access?.scope !== "organization" && access?.agent === agentId) revoke();
   }
 
-  const allowed = (agentId) => workspace.permits(currentAccess(), agentId);
-  async function perform(agentId, job, args) {
-    if (!allowed(agentId)) throw Error("Ask the user to turn on Mac control for you in Blackseal.");
+  async function perform(agentId, job, args, permission) {
+    const valid = () =>
+      currentAccess() === permission && workspace.permits(permission, agentId) && (!job || jobs.get(agentId) === job);
+    if (!valid()) throw Error("Ask the user to turn on Mac control for you in Blackseal.");
     const result = await desk.ask("control", args);
+    if (!valid()) throw Error("Result withheld by Blackseal.");
     if (!READS.includes(args.action)) return result;
     const preview = JSON.stringify(result);
     if (preview.length > PREVIEW_CHARS)
@@ -53,12 +55,13 @@ module.exports = function control(desk) {
       provider: p.provider,
       preview,
     });
-    if (!share || !allowed(agentId) || (job && jobs.get(agentId) !== job))
+    if (!share || !valid())
       throw Error("Result withheld by Blackseal.");
     return result;
   }
   function use(agentId, job, args = {}) {
-    const run = queue.catch(() => {}).then(() => perform(agentId, job, args));
+    const permission = currentAccess();
+    const run = queue.catch(() => {}).then(() => perform(agentId, job, args, permission));
     queue = run;
     return run;
   }
