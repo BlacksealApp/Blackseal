@@ -142,6 +142,7 @@ code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 
 .edge-plus:hover { color: var(--label); }
 .edge-plus:active { transform: scale(0.92); }
 
+.term-host { display: flex; flex: 1; min-height: 0; }
 .term-wrap { flex: 1; min-height: 0; padding: var(--toolbar-h) var(--s4) var(--s4); display: flex; }
 .term { flex: 1; overflow: auto; padding: 18px 20px; border-radius: var(--r-card); background: var(--bg-2); box-shadow: inset 0 0 0 0.5px var(--separator); font: var(--t-mono); color: var(--label); }
 :root[data-theme="dark"] .term { background: var(--term-bg); }

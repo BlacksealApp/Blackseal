@@ -172,6 +172,8 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .tile-body::-webkit-scrollbar-thumb { background-color: transparent; }
 .tile:hover .tile-body::-webkit-scrollbar-thumb { background-color: var(--fill-1); }
 .tile-body > * { flex: none; }
+.tile-body[data-kind="terminal"] { padding: 0; overflow: hidden; }
+.tile-body > .term-native { flex: 1; margin: 0; }
 .tile-body > .m-directive { width: auto; max-width: none !important; }
 .tile-body > .m-directive,
 .tile-body > .m-result,

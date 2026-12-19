@@ -7,18 +7,12 @@ import { stateWord } from "../avatar.js";
 
 const open = new Map();
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-function palette() {
-  const dark = document.documentElement.dataset.theme === "dark";
-  const base = { background: "rgba(0,0,0,0)", foreground: css("--term-fg") || (dark ? "#e8e6e1" : "#1d1d1f"), cursor: css("--accent") || "#2575fc", selectionBackground: dark ? "#ffffff30" : "#00000020" };
-  return dark
-    ? { ...base, black: "#37373d", brightBlack: "#929297", red: "#ff8a75", green: "#7fd49a", yellow: "#e6bd83", blue: "#95b6ea", magenta: "#c9afe8", cyan: "#8cc7c5", white: "#e8e6e1" }
-    : { ...base, black: "#1d1d1f", brightBlack: "#6e6e73", red: "#b3261e", green: "#1a7f37", yellow: "#8a5a00", blue: "#1f5fbf", magenta: "#7b3fb5", cyan: "#0b7285", white: "#6e6e73", brightWhite: "#3a3a3c", brightYellow: "#8a5a00", brightGreen: "#1a7f37", brightBlue: "#1f5fbf", brightCyan: "#0b7285", brightRed: "#b3261e", brightMagenta: "#7b3fb5" };
-}
+const palette = { background: "#0b0e14", foreground: "#e4eaf5", cursor: "#95b6ea", selectionBackground: "#ffffff30", black: "#37373d", brightBlack: "#929297", red: "#ff8a75", green: "#7fd49a", yellow: "#e6bd83", blue: "#95b6ea", magenta: "#c9afe8", cyan: "#8cc7c5", white: "#e8e6e1" };
 export function mountTerminal(host, id) {
   const a = agent(id);
   const root = element(`<div class="term-wrap term-native"><div class="term-head term-native-bar"><span class="tn-left"><span class="tn-dot" style="background:${PROVIDERS[a.kind]?.color || "var(--prov-shell)"}"></span><b>${esc(a.command || PROVIDERS[a.kind]?.via || "Terminal")}</b><span class="tn-cwd">${esc(baseName(a.folder.path))}</span><span class="tn-osc"></span></span><span class="tn-right"></span></div><div class="term term-pty"></div></div>`);
   host.replaceChildren(root);
-  const term = new window.Terminal({ fontFamily: css("--mono") || "ui-monospace, Menlo, monospace", fontSize: 12.5, lineHeight: 1.3, scrollback: 8000, cursorBlink: true, cursorStyle: "bar", allowTransparency: true, theme: palette() });
+  const term = new window.Terminal({ fontFamily: css("--mono") || "ui-monospace, Menlo, monospace", fontSize: 12.5, lineHeight: 1.3, scrollback: 8000, cursorBlink: true, cursorStyle: "bar", allowTransparency: true, theme: palette });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new window.WebLinksAddon.WebLinksAddon((_, url) => attempt(() => call("openLink", { url }))));
@@ -29,32 +23,40 @@ export function mountTerminal(host, id) {
     fit.fit();
     resize(id, term.cols, term.rows);
   };
-  const sized = new ResizeObserver(size);
+  const sized = new ResizeObserver(() => requestAnimationFrame(size));
   sized.observe($(".term", root));
-  const themed = new MutationObserver(() => (term.options.theme = palette()));
-  themed.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const view = { term, root, id, size };
   if (!open.has(id)) open.set(id, new Set());
   open.get(id).add(view);
-  attempt(async () => {
-    const { text, running } = await call("terminal", { id });
-    if (text) term.write(text);
-    view.running = running;
-    head(view);
-    if (running) term.focus();
-  });
+  attach(view);
   requestAnimationFrame(size);
   return () => {
     sized.disconnect();
-    themed.disconnect();
-    open.get(id)?.delete(view);
+    const views = open.get(id);
+    views.delete(view);
+    if (!views.size) open.delete(id);
     term.dispose();
     host.replaceChildren();
   };
 }
+function attach(view) {
+  const { id, term } = view;
+  const ticket = Symbol();
+  view.ticket = ticket;
+  attempt(async () => {
+    const { text, running } = await call("terminal", { id });
+    if (view.ticket !== ticket || !open.get(id)?.has(view)) return;
+    term.reset();
+    if (text) term.write(text);
+    view.running = running;
+    head(view);
+    if (running && open.size === 1) term.focus();
+  });
+}
+on("ready", () => open.forEach((views) => views.forEach(attach)));
 function head(view) {
   const a = agent(view.id);
-  if (!a) return;
+  if (!a || view.running === undefined) return;
   const chatting = a.running && !view.running;
   $(".tn-osc", view.root).textContent = view.running ? stateWord({ status: "working" }) : chatting ? "Working in the conversation" : "Not running";
   $(".tn-right", view.root).innerHTML = view.running
