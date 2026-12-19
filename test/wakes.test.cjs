@@ -270,3 +270,21 @@ test("a reminder for a deleted agent is dropped", async (t) => {
   assert.equal(f.sent.length, 0);
   assert.equal(f.state.timers.length, 0);
 });
+
+test("automatic dispatch checks plan, spending and pause even when joining, while user requests pass", t => {
+  for (let mask = 0; mask < 32; mask++) {
+    const f = fixture(t);
+    const busy = !!(mask & 1), user = !!(mask & 2);
+    if (busy) f.desk.jobs.set("a1", { chat: true });
+    f.plan.used = mask & 4 ? 70 : 69;
+    f.plan.budget = !!(mask & 8);
+    const m = f.letter("a1", { user });
+    f.wakes.wake(m);
+    f.state.autoWake = !(mask & 16);
+    f.wakes.pump();
+    const allowed = user || !(mask & 28);
+    assert.equal(f.sent.length, Number(allowed), "dispatch " + mask);
+    assert.equal(!!m.held, !allowed, "hold " + mask);
+    assert.equal(f.state.wakeDays?.counts.a1 || 0, Number(allowed && !busy && !user));
+  }
+});

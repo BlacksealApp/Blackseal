@@ -52,14 +52,15 @@ module.exports = function wakes(desk) {
     return job?.chat ? "added to its current turn" : "queued to start a turn";
   }
 
-  function reasonToHold(p, m) {
+  function reasonToHold(p, m, joining) {
     if (m.user) return null;
+    if (state.autoWake === false) return { why: "Automatic turns are off" };
     const { plan: ceiling, daily } = limits();
     const used = desk.usage.planUsed(p);
     if (used >= ceiling)
       return { why: "Plan window " + used + "% full", until: desk.usage.planResets(p) };
     if (desk.usage.overBudget(p)) return { why: "OpenRouter budget reached" };
-    if ((today()[p.id] || 0) >= daily)
+    if (!joining && (today()[p.id] || 0) >= daily)
       return { why: "Daily limit of automatic turns reached", until: new Date().setHours(24, 0, 5, 0) };
     return null;
   }
@@ -83,7 +84,7 @@ module.exports = function wakes(desk) {
         if (job && !job.chat) continue;
         if (!job && !m.user && automaticTurns() >= limits().concurrent) continue;
         queue.delete(id);
-        const held = job ? null : reasonToHold(p, m);
+        const held = reasonToHold(p, m, !!job);
         if (held) hold(m, held.why, held.until);
         else start(p, m, !!job);
       }
