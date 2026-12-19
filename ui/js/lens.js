@@ -43,13 +43,18 @@ function buildLensMap(w, h, r, edge) {
   return c.toDataURL();
 }
 
-const reduced = matchMedia("(prefers-reduced-transparency: reduce)");
-const root = document.documentElement, filters = new Map();
-const defs = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-defs.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
-defs.setAttribute("aria-hidden", "true");
-document.body.append(defs);
-let serial = 0;
+let reduced, defs, resize, serial = 0;
+const filters = new Map();
+function initialize() {
+  reduced = matchMedia("(prefers-reduced-transparency: reduce)");
+  defs = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  defs.style.cssText = "position:absolute;width:0;height:0;pointer-events:none";
+  defs.setAttribute("aria-hidden", "true");
+  document.body.append(defs);
+  resize = new ResizeObserver(resized);
+  new MutationObserver(lenses).observe(document.documentElement, { attributes: true, attributeFilter: ["data-transparency"] });
+  reduced.addEventListener("change", lenses);
+}
 
 function render(el, entry) {
   const w = el.offsetWidth, h = el.offsetHeight;
@@ -64,7 +69,7 @@ function apply(el, entry) {
   el.classList.toggle("lens-ready", entry.ready);
   if (entry.ready) el.style.setProperty("--lens", "url(#" + entry.filter.id + ")");
 }
-const resize = new ResizeObserver(entries => {
+function resized(entries) {
   for (const { target: el } of entries) {
     const entry = filters.get(el);
     if (!entry) continue;
@@ -73,9 +78,10 @@ const resize = new ResizeObserver(entries => {
     clearTimeout(entry.timer);
     entry.timer = setTimeout(() => render(el, entry), 120);
   }
-});
+}
 export function lenses() {
-  const off = reduced.matches || root.dataset.transparency === "reduce";
+  if (!defs) initialize();
+  const off = reduced.matches || document.documentElement.dataset.transparency === "reduce";
   for (const [el, entry] of filters) {
     if (el.isConnected && !off) continue;
     clearTimeout(entry.timer);
@@ -97,5 +103,3 @@ export function lenses() {
     resize.observe(el);
   }
 }
-new MutationObserver(lenses).observe(root, { attributes: true, attributeFilter: ["data-transparency"] });
-reduced.addEventListener("change", lenses);
