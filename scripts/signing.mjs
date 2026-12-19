@@ -52,10 +52,18 @@ export function ensureIdentity() {
     ]);
     run(openssl, [
       "pkcs12", "-export", "-inkey", key, "-in", cert,
-      "-name", NAME, "-out", p12, "-passout", "env:BLACKSEAL_P12_PASS",
-    ], { env: { ...process.env, BLACKSEAL_P12_PASS: pass } });
+      "-name", NAME, "-out", p12, "-passout", "stdin",
+    ], { input: pass + "\n", stdio: "pipe" });
     const keychain = path.join(os.homedir(), "Library/Keychains/login.keychain-db");
-    run("security", ["import", p12, "-k", keychain, "-P", pass, "-T", "/usr/bin/codesign"]);
+    fs.symlinkSync(keychain, path.join(dir, "login.keychain-db"));
+    try {
+      run("/usr/bin/security", ["-i"], {
+        cwd: dir, stdio: "pipe",
+        input: "import id.p12 -k ./login.keychain-db -P " + pass + " -T /usr/bin/codesign\n",
+      });
+    } catch {
+      throw Error("Signing identity import failed.");
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
