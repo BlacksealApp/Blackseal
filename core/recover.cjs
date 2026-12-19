@@ -4,7 +4,6 @@ const RECOVER = {
   quotaTries: 3,
   quotaDefault: 30 * 60e3,
   quotaSlack: 60e3,
-  quotaMax: 6 * 3600e3,
 };
 
 const QUOTA =
@@ -14,8 +13,9 @@ function resetWait(text, now = Date.now()) {
   const rel = text.match(/resets? in\s+(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?/i);
   if (rel && (rel[1] || rel[2] || rel[3]))
     return ((+rel[1] || 0) * 3600 + (+rel[2] || 0) * 60 + (+rel[3] || 0)) * 1000;
-  const at = text.match(/resets?(?: at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  const at = text.match(/(?:resets?(?: at)?|try again at)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
   if (at) {
+    if (+at[1] < 1 || +at[1] > 12 || +(at[2] || 0) > 59) return 0;
     let h = +at[1] % 12;
     if (/pm/i.test(at[3])) h += 12;
     const d = new Date(now);
@@ -29,7 +29,7 @@ function resetWait(text, now = Date.now()) {
 function classify(error, now = Date.now()) {
   const e = String(error || "");
   if (QUOTA.test(e)) {
-    const wait = Math.min(RECOVER.quotaMax, resetWait(e, now) || RECOVER.quotaDefault);
+    const wait = resetWait(e, now) || RECOVER.quotaDefault;
     return { kind: "quota", wait: wait + RECOVER.quotaSlack };
   }
   if (FATAL.test(e)) return { kind: "fatal" };
