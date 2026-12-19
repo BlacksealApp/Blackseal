@@ -1,0 +1,82 @@
+const { app, BrowserWindow, ipcMain, safeStorage, globalShortcut, Notification, Menu } = require("electron");
+const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
+const { setTimeout: wait } = require("node:timers/promises");
+const { install } = require("./fakes.cjs");
+const home = fs.mkdtempSync("/private/tmp/bs-v2-"), data = path.join(home, "data");
+fs.mkdirSync(data);
+assert.ok(app.isPackaged && fs.realpathSync(data) === data && !(fs.statSync(home).mode & 0o077));
+for (const key of Object.keys(process.env)) {
+  if (!["LANG", "USER", "LOGNAME", "__CF_USER_TEXT_ENCODING"].includes(key)) delete process.env[key];
+}
+Object.assign(process.env, {
+  HOME: home, TMPDIR: home, BLACKSEAL_DATA: data, SHELL: "/bin/sh",
+  PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+});
+app.setPath("sessionData", data);
+install(home, "claude", fs.readFileSync(path.join(__dirname, "v2-provider.cjs"), "utf8"));
+for (const name of ["agy", "codex"]) install(home, name, "#!/bin/sh\nexit 1\n");
+const vault = new Map();
+safeStorage.isEncryptionAvailable = () => true;
+safeStorage.encryptString = value => {
+  const id = require("node:crypto").randomBytes(32);
+  vault.set(id.toString("hex"), value);
+  return id;
+};
+safeStorage.decryptString = id => vault.get(id.toString("hex"));
+Notification.isSupported = globalShortcut.register = () => false;
+const handle = ipcMain.handle.bind(ipcMain);
+const permitted = new Set(("hello snapshot brief notes chats usage openChat newChat renameChat removeChat send stop assign answer markRead archive removeMail " +
+  "saveNote renameNote removeNote restoreNote pref theme badge used controlReady reconnect preview previewFile role suggestName renameAgent look").split(" "));
+let seeded = false;
+ipcMain.handle = (channel, run) => handle(channel, async (event, op, args) => {
+  if (channel !== "action") return run(event, op, args);
+  if (!permitted.has(op)) throw Error("Unavailable in this temporary review build.");
+  if (op !== "hello" || seeded) return run(event, op, args);
+  seeded = true;
+  await run(event, op, args);
+  const { id } = await run(event, "addAgent", { name: "Lumen", provider: "claude" });
+  await run(event, "send", { id, text: "team check" });
+  return run(event, op, args);
+});
+require("../core/main.cjs");
+app.setName("Blackseal Review");
+assert.equal(app.getPath("userData"), data);
+app.on("will-quit", () => {
+  try {
+    const { pid } = JSON.parse(fs.readFileSync(path.join(data, "daemon.json")));
+    if (Number.isSafeInteger(pid) && pid > 1) process.kill(pid, "SIGTERM");
+  } catch {}
+});
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: app.name, submenu: [{ role: "quit" }] }, { role: "editMenu" }]));
+  const wc = BrowserWindow.getAllWindows()[0].webContents;
+  wc.on("did-finish-load", () => wc.insertCSS('body::after{content:"REVIEW · TEMPORARY DATA · SCRIPTED REPLIES";position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:99999;pointer-events:none;font:600 10px system-ui;letter-spacing:1px;background:#ffdb86;color:#342206;border-radius:8px;padding:3px 9px}'));
+  if (!process.argv.includes("--verify-review")) return;
+  const js = code => wc.executeJavaScript(code);
+  async function until(code) {
+    for (let i = 0; i < 120; i++) {
+      await wait(100);
+      if (await js(code)) return;
+    }
+    throw Error(code);
+  }
+  await until('getComputedStyle(document.body, "::after").content.includes("REVIEW")');
+  await until('document.querySelector(".row--agent")?.innerText.includes("Lumen")');
+  const { agents, workspace } = await js('desk.action("snapshot")');
+  assert.equal(agents.length, 1);
+  assert.ok(workspace.organization.startsWith(home + "/"));
+  await assert.rejects(js('desk.action("checkForUpdates")'), /Unavailable/);
+  await js('document.querySelector(".row--agent").click()');
+  await until('document.querySelector(".convo")?.innerText.includes("Received team check")');
+  await js('document.querySelector(".sidebar [data-go=inbox]").click()');
+  await until('document.querySelector(".page")?.innerText.includes("Review notes")');
+  await until('document.querySelector("[data-act=answer][data-option=Proceed]") !== null');
+  await js('document.querySelector("[data-act=answer][data-option=Proceed]").click()');
+  await until('document.querySelector(".toast")?.innerText.includes("Answer sent")');
+  await js('document.querySelector(".sidebar [data-go=notes]").click()');
+  await until('document.querySelector("[data-act=newNote]") !== null');
+  await js('desk.action("saveNote", { name: "Notes/Review", text: "Review checklist" })');
+  assert.ok((await js('desk.action("notes")')).some(n => n.text.includes("Review checklist")));
+  console.log("Review profile, guarded updater, chat, question and delivery passed");
+  app.quit();
+}).catch(error => { console.error(error); app.exitCode = 1; app.quit(); });
