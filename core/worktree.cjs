@@ -5,7 +5,7 @@ const { execFile } = require("node:child_process"),
   crypto = require("node:crypto");
 const run = promisify(execFile);
 const git = async (cwd, ...args) =>
-  (await run("git", args, { cwd, maxBuffer: 8 << 20 })).stdout.trim();
+  (await run("git", args, { cwd, maxBuffer: 8 << 20 })).stdout.replace(/\n$/, "");
 
 async function root(dir) {
   try {
@@ -28,12 +28,12 @@ const safeId = (id) => {
 
 async function isWorktree(where, repo, branch) {
   try {
-    const [top, common, head] = await Promise.all([
+    const [top, common, head, mainCommon] = await Promise.all([
       git(where, "rev-parse", "--show-toplevel"),
       git(where, "rev-parse", "--path-format=absolute", "--git-common-dir"),
       git(where, "rev-parse", "--abbrev-ref", "HEAD"),
+      git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"),
     ]);
-    const mainCommon = await git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir");
     return (
       fs.realpathSync(top) === fs.realpathSync(where) &&
       fs.realpathSync(common) === fs.realpathSync(mainCommon) &&

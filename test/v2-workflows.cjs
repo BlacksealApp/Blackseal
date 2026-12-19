@@ -22,7 +22,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   };
   const idle = () => until('document.querySelector(".composer:not(.working)")');
   const { id } = await action("addAgent", { name: "Lumen", provider: "claude" });
-  await click(".row--agent");
+  await click('.row--agent[data-agent="' + id + '"]');
   await js('window.events = []; window.off = desk.listen((kind, value) => events.push({kind, value})); void 0');
   await until('document.querySelector(".convo")?.convo?.t');
   await send("hold-first");
@@ -137,11 +137,13 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   await menu("Choose Folder…");
   await includes(".sidebar", "Sample Project");
   assert.equal((await action("snapshot", {})).workspace.folder, path.join(home, "Sample Project"));
+  await require("./v2-project.cjs")({ home, action, click, type, until, menu, capture });
+  await click(".inspector [data-act=inspector]");
   await click(".sidebar [data-act=folderMenu]");
   await menu("Organization");
   await includes(".sidebar", "Organization");
   console.log("Preferences and project switch with isolated folder picker passed");
-  await click(".row--agent");
+  await click('.row--agent[data-agent="' + id + '"]');
   await until('document.querySelector(".convo")?.convo?.t && document.querySelector(".composer:not(.working)")');
   await click(".conv-title");
   await menu("New Conversation");
@@ -158,7 +160,7 @@ module.exports = async function workflows({ js, until, click, type, home, wc, wi
   const loaded = new Promise(resolve => wc.once("did-finish-load", resolve));
   wc.reload();
   await loaded;
-  await click(".row--agent");
+  await click('.row--agent[data-agent="' + id + '"]');
   await includes(".convo", "Received hold-closed");
   assert.equal(await js('document.querySelector(".composer textarea").value'), "Unsent after reload");
   await js('window.reconnects = []; desk.listen((event, value) => { if (event === "connection") reconnects.push(value.connected); }); void 0');

@@ -118,3 +118,19 @@ test("diff of a worktree whose folder is gone fails clearly instead of returning
   fs.rmSync(w.path, { recursive: true, force: true });
   await assert.rejects(worktree.diff(w));
 });
+
+test("worktree review preserves exact untracked names and trailing patch whitespace", async t => {
+  const { repo, data } = fixture(t);
+  const w = await worktree.create(data, repo, "Vega", "v1");
+  const file = path.join(w.path, "a.txt");
+  for (const edge of [" ", "\t", "\n", "  ", "\u00a0"]) {
+    const name = edge + "sample" + edge;
+    const fresh = path.join(w.path, name);
+    fs.writeFileSync(fresh, "");
+    fs.writeFileSync(file, "line" + edge + "\n");
+    const diff = await worktree.diff(w);
+    assert.deepEqual(diff.files.filter(f => f.fresh).map(f => f.file), [name]);
+    assert.equal(diff.patch, cp.execFileSync("git", ["diff", "--no-color", "--no-ext-diff", "--no-renames", "HEAD"], { cwd: w.path, encoding: "utf8" }).replace(/\n$/, ""));
+    fs.unlinkSync(fresh);
+  }
+});
