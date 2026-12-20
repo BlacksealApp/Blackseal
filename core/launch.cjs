@@ -25,6 +25,12 @@ const INSTALL = {
   codex: "Install Codex and sign in first.",
 };
 
+function bridgeCommand(ticket, data, built = path.join(__dirname, "../build/blackseal")) {
+  if (!WINDOWS && fs.existsSync(built) && !fs.existsSync(path.join(data, "no-rust")))
+    return { command: built, args: ["bridge", ticket], env: {} };
+  return { command: process.execPath, args: [path.join(__dirname, "bridge.cjs"), ticket], env: { ELECTRON_RUN_AS_NODE: "1" } };
+}
+
 const quote = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
 
 module.exports = function launcher(desk) {
@@ -362,11 +368,7 @@ module.exports = function launcher(desk) {
       const exposeDelegate = !terminal && CHATTY.includes(p.provider) && state.autoWake !== false &&
         state.panes.some(other => other.id !== p.id && CHATTY.includes(other.provider) && mayDelegate(state, p.id, other.id));
       fs.writeFileSync(ticket, JSON.stringify({ key, socket: desk.bridgeSocket, delegate: exposeDelegate, usagePilot: state.usagePilot === true }), { mode: 0o600 });
-      const bridge = {
-        command: process.execPath,
-        args: [path.join(__dirname, "bridge.cjs"), ticket],
-        env: { ELECTRON_RUN_AS_NODE: "1" },
-      };
+      const bridge = bridgeCommand(ticket, desk.data);
       const started = providerLaunch(
         p.provider,
         await enabledServers(p, resources, cwd),
@@ -444,3 +446,4 @@ module.exports = function launcher(desk) {
   };
 };
 module.exports.CHATTY = CHATTY;
+module.exports.bridgeCommand = bridgeCommand;

@@ -7,7 +7,7 @@ const test = require("node:test"),
 
 const CORE = path.join(__dirname, "../core");
 const random = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
-const PIECES = ["a", "\u2028", "\u2029", "\u0085", "\r", "\n", '"', "\\", "\u2603", "\u{1F600}", "\0", " ", "{}"];
+const PIECES = ["a", "\u2028", "\u2029", "\u0085", "\r", "\n", '"', "\\", "\u2603", "\u{1F600}", "\0", " ", "{}", "\ud800"];
 const textOf = (next) => Array.from({ length: Math.floor(next() * 8) }, () => PIECES[Math.floor(next() * PIECES.length)]).join("");
 const NOISE = ["null", "", "7", '"x"', "true", "{", "[1", "\u2028"];
 
@@ -47,9 +47,7 @@ test("backend code never splits records with the Node line reader", () => {
   assert.deepEqual(found, []);
 });
 
-const BRIDGES = { javascript: [process.execPath, path.join(CORE, "bridge.cjs")] };
-const built = path.join(__dirname, "../build/blackseal");
-if (fs.existsSync(built)) BRIDGES.rust = [built, "bridge"];
+const BRIDGES = require("./bridges.cjs");
 
 for (const [name, [command, ...args]] of Object.entries(BRIDGES))
   test(`the ${name} bridge answers every request once, whatever else arrives`, async () => {

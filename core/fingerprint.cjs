@@ -8,7 +8,7 @@ function fingerprint(base) {
   const hash = crypto.createHash("sha1");
   const files = fs
     .readdirSync(path.join(base, "core"))
-    .filter((n) => n.endsWith(".cjs"))
+    .filter((n) => /\.(cjs|json)$/.test(n))
     .sort()
     .map((n) => path.join(base, "core", n));
   for (const f of [...files, path.join(base, "ui/js/transcript.js")]) hash.update(fs.readFileSync(f));

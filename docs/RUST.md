@@ -1,6 +1,6 @@
 # Rust and Tauri plan
 
-Status: waiting for Dash's go-ahead. Do not start a phase until the Decisions section is filled in.
+Status: started 2026-12-20. Phase 1 is done and the Rust bridge from phase 3 is in. Phase 2 is next. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
 
 This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one Docket item named `Rust N/7`.
 
@@ -19,19 +19,39 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | | Now | Target | Gain |
 |---|---|---|---|
 | App CPU while agents work, window open | 73–93% of a core | under 1% | about 80x |
-| Agent service memory | 163 MB | 10 MB | 16x |
-| Tool bridge memory, per running Claude agent | 65 MB | 3 MB | 20x |
-| App memory, without providers and bridges | 634 MB | 130 MB | 5x |
-| Installed app | about 388 MB | 30 MB | 13x |
-| Cold start, send-to-provider delay, chat switch | measure in phase 1 | set in phase 1 | |
+| Agent service memory | 32 MB | 10 MB | 3x |
+| Tool bridge memory, per running agent | 14 MB | 1.1 MB, measured | 13x |
+| Tool bridge, start to first answer | 65 ms | 1.9 ms, measured | 34x |
+| Window memory | 317 MB, idle | 130 MB | 2.4x |
+| Installed app | 372 MB | 30 MB | 12x |
+| Cold start, send-to-provider delay, chat switch | measure in phase 2 | set in phase 2 | |
 | Production lines: core, ui, native, scripts | 27,197 | 13,600 | half |
 
+Memory is what macOS charges to each process. The first version of this table counted shared system memory too, which overstated the bridge (65 MB), the service (163 MB) and the app (634 MB). Measure again with `node scripts/measure.cjs`.
+
 Targets are estimates until measured. Two costs are outside Blackseal and will not change: provider reply time, and the Claude and Codex processes (a sampled Claude process used 180–250 MB). Fewer idle provider processes is the only lever there. The system web view sets the floor on window memory.
+
+## Rollback
+
+Smallest step first. None of these touch chats or settings.
+
+1. **Rust bridge only.** Agents started afterwards use the JavaScript bridge. Delete the file to go back to Rust.
+
+       touch ~/Library/Application\ Support/Blackseal/no-rust
+
+2. **Whole app.** Quit Blackseal and stop its agents, then put back the 0.4.0 app from before this work.
+
+       mv /Applications/Blackseal.app ~/.Trash/Blackseal-rust.app
+       ditto ~/Library/Application\ Support/Blackseal\ Backups/before-rust/Blackseal.app /Applications/Blackseal.app
+
+3. **Code.** The tag `before-rust` is commit 3eb8ba2. Use `git revert` for one change, or branch from the tag.
+
+A copy of the data from 2026-12-20 is in `Blackseal Backups/before-rust/data`. Restoring it loses everything since, so use it only if data is damaged. Saved file formats do not change before phase 7.
 
 ## Shape
 
     crates/core     pure state machines, no I/O, no async, no clock: step(state, event) -> (state, effects)
-    crates/daemon   one binary: `blackseal daemon` and `blackseal bridge`; runs effects
+    crates/blackseal   one binary: `blackseal bridge` now, `blackseal daemon` later; runs effects
     crates/app      Tauri 2 window, menus, Mac features
     proofs/         Lean protocol models
     ui/             existing HTML, CSS and scripts, moved to strict TypeScript
@@ -49,7 +69,7 @@ Types
 - Interface types are generated from the Rust types. TypeScript strict, no `any`.
 
 Comments
-- None in Rust, TypeScript, CSS or Swift. `test/no-comments.test.cjs` covers the last three now; extend it to Rust and TypeScript.
+- None in Rust, TypeScript, CSS or Swift. `test/no-comments.test.cjs` covers all but TypeScript. Add that in phase 6.
 - No TODO, FIXME, skipped test or "known issue" note. License text is the exception.
 
 Bugs
@@ -89,23 +109,24 @@ Cost
 ## Phases
 
 ### 1. Clear the ground (current app)
-- [ ] Settle the uncommitted work from Docket 29 with Astra. Start from a clean commit.
-- [ ] Record the missing baselines with one script that can measure both apps.
-- [ ] Fix the drawing cost. Suspects, not yet confirmed: `unit-orbit-run` animates `stroke-dashoffset` in `ui/css/agents.css`, and `rim` animates a conic gradient in `ui/css/components.css`. Both repaint every frame while an agent works. Use transform or opacity.
-- [ ] Delete dead code. Leads: `core/wallpaper.cjs` is never required; about 204 of 778 CSS class names have no literal match in scripts. Some are built at run time, so check each.
+- [x] Settle the uncommitted work.
+- [x] One script that measures the app and both bridges: `scripts/measure.cjs`. Cold start, send delay and chat switch move to phase 2, where the contract tests can drive a separate copy.
+- [x] Fix the drawing cost. One 10 Hz clock drives every endless animation. In a test window with all of them running, drawing fell from about 51% to 4% of a core. Measure the installed app after Dash updates.
+- [x] Delete unused styles: 1,212 lines.
+- [x] Fix the bugs found on the way. See `docs/SPEC.md`.
 
 Check: CPU sample before and after, and the covering tests.
 
 ### 2. Contract and foundation
-- [ ] Install Rust, Verus and Lean. Pin versions.
-- [ ] Cargo workspace, strict lints, comment check.
-- [ ] `docs/SPEC.md` from the wire protocol, the operations in `core/ops.cjs`, saved files and the table above.
+- [x] Install Rust 1.100.1, Lean 4.37.1 and Verus 0.2026.12.13. They are in `~/.cargo/bin`, `~/.elan/bin` and `~/.local/share/verus`; shell profiles are unchanged.
+- [x] Cargo workspace, strict lints, comment check.
+- [ ] Extend `docs/SPEC.md` from the wire protocol, the operations in `core/ops.cjs`, saved files and the table above.
 - [ ] Contract tests in Rust that drive a service over its socket with fake providers. Pass against the JavaScript service first.
 
 Check: contract suite green on the current service.
 
 ### 3. Bridge and storage
-- [ ] `blackseal bridge` replaces `core/bridge.cjs`. Ships first: small, isolated, saves about 60 MB per running Claude agent.
+- [x] `blackseal bridge` replaces `core/bridge.cjs` on the Mac, which stays as the fallback until phase 5. Saves about 13 MB per running agent.
 - [ ] Wire framing, store, files, brain, workspace, worktree, history, search index.
 
 Check: contract suite, round trip on a copy of real data, crash tests for I7.
@@ -150,13 +171,15 @@ Check: upgrade and rollback on a copy of real data, then Dash's approval.
 
 ## Decisions
 
-Waiting for Dash:
-1. What "half the codebase" counts.
-2. Windows timing.
-3. Feature freeze during phases 3 to 5.
-4. Uncommitted changes: decided, committed and pushed on 2026-12-20.
-5. Permission to install Rust, Verus and Lean.
+Dash, 2026-12-20:
+1. "Half" counts production code only: core, ui, native and scripts. Tests do not count.
+2. Windows stays on Electron until the Mac version is done. Docket 13 and 16 are paused.
+3. No new features during phases 3 to 5.
+4. Earlier uncommitted work is committed.
+5. Rust, Verus and Lean may be installed.
+6. Every step is committed and has an easy rollback.
 
 ## Log
 
 - 2026-12-20, Opus1: measured the baseline and wrote this plan. No code changed, nothing installed.
+- 2026-12-20, Opus1: finished phase 1, set up the workspace and lints, and moved the bridge to Rust. Unit tests pass, and a full app build runs the Rust bridge and verifies its signature. Not run: smoke and end-to-end tests, Windows, a real agent on the Rust bridge. Next: the rest of `docs/SPEC.md` and the contract tests.

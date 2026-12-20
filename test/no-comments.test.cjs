@@ -6,8 +6,8 @@ const test = require("node:test"),
   { execFileSync } = require("node:child_process");
 
 const ROOT = path.join(__dirname, "..");
-const EXTENSIONS = new Set([".cjs", ".mjs", ".js", ".css", ".html", ".swift"]);
-const SKIPPED_FOLDERS = new Set(["node_modules", "build"]);
+const EXTENSIONS = new Set([".cjs", ".mjs", ".js", ".css", ".html", ".swift", ".rs"]);
+const SKIPPED_FOLDERS = new Set(["node_modules", "build", "target"]);
 const REGEX_AFTER_WORD = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await",
 ]);
@@ -137,6 +137,28 @@ function htmlComments(source) {
   return found;
 }
 
+function rustComments(source) {
+  const found = [];
+  const token = /\/\/|\/\*|\b(?:br|cr|r)(#*)"[^]*?"\1|"(?:\\[^]|[^"\\])*"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^\\'])'/gu;
+  for (let m; (m = token.exec(source)); ) {
+    if (m[0] !== "//" && m[0] !== "/*") continue;
+    found.push(source.slice(0, m.index).split("\n").length);
+    if (m[0] === "//") token.lastIndex = (source.indexOf("\n", m.index) + 1 || source.length + 1) - 1;
+    else {
+      const edge = /\/\*|\*\//g;
+      edge.lastIndex = m.index;
+      let depth = 0,
+        e;
+      do {
+        e = edge.exec(source);
+        if (e) depth += e[0] === "/*" ? 1 : -1;
+      } while (e && depth);
+      token.lastIndex = e ? edge.lastIndex : source.length;
+    }
+  }
+  return found;
+}
+
 function swiftComments(source) {
   const found = [];
   const lineOf = (n) => source.slice(0, n).split("\n").length;
@@ -196,6 +218,7 @@ const SCANNERS = {
   ".css": cssComments,
   ".html": htmlComments,
   ".swift": swiftComments,
+  ".rs": rustComments,
 };
 const commentLines = (file, source) => SCANNERS[path.extname(file)](source);
 
@@ -232,6 +255,8 @@ test("the scanner finds comments in every language", () => {
   assert.deepEqual(commentLines("a.css", "a{}\n/* c */\nb{}"), [2]);
   assert.deepEqual(commentLines("a.html", "<p></p>\n<!-- c -->\n<script>\nlet a; // c\n</script>\n<style>\n/* c */\n</style>"), [2, 4, 7]);
   assert.deepEqual(commentLines("a.swift", "let a = 1\n// c\n/* a /* nested */ still */\nlet b = 2"), [2, 3]);
+  assert.deepEqual(commentLines("a.rs", "let a = 1;\n/// c\n/* a /* nested */ still */\nlet b = '\"'; // c\n"), [2, 3, 4]);
+  assert.deepEqual(commentLines("a.rs", "fn f<'a>(x: &'a str) { let u = \"http://x\"; let r = r#\"// \" /* \"#; let c = '\\''; }"), []);
 });
 
 test("the scanner ignores strings, regexes, templates and URLs that only look like comments", () => {

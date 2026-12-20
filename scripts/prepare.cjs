@@ -58,6 +58,20 @@ if (MAC) {
     { stdio: "inherit" },
   );
 }
+if (MAC) {
+  const cargo = [...process.env.PATH.split(":"), require("node:os").homedir() + "/.cargo/bin"]
+    .map((dir) => dir + "/cargo")
+    .find((file) => fs.existsSync(file));
+  fs.rmSync("build/blackseal", { force: true });
+  if (cargo) {
+    const bin = require("node:path").dirname(cargo);
+    cp.execFileSync(cargo, ["build", "--release", "--locked", "--target-dir", "target"], {
+      stdio: "inherit",
+      env: { ...process.env, PATH: bin + ":" + process.env.PATH },
+    });
+    fs.copyFileSync("target/release/blackseal", "build/blackseal");
+  } else console.log("Rust is not installed, so Blackseal will use its JavaScript bridge.");
+}
 if (!fs.existsSync("node_modules/electron/dist/" + (MAC ? "Electron.app" : "electron.exe")))
   cp.execFileSync(process.execPath, ["node_modules/electron/install.js"], {
     stdio: "inherit",

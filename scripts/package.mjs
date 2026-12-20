@@ -50,10 +50,11 @@ const [dir] = await packager({
     ? "build/Blackseal.icns"
     : undefined,
   ignore: [
-    /^\/(dist|test|scripts|docs|native|\.git)(\/|$)/,
+    /^\/(dist|test|scripts|docs|native|crates|proofs|target|\.git)(\/|$)/,
     /^\/uploads-[^/]*(\/|$)/,
     /^\/design\/seal\.svg$/,
     /\.md$/,
+    /^\/(Cargo\.(toml|lock)|rust-toolchain\.toml)$/,
     /(^|\/)\.DS_Store$/,
   ],
   osxSign: false,

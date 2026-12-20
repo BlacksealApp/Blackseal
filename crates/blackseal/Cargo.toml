@@ -1,0 +1,11 @@
+[package]
+name = "blackseal"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+
+[lints]
+workspace = true

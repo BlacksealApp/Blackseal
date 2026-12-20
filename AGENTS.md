@@ -44,6 +44,8 @@ Frontend, `ui/`:
 | Shared pieces | `js/dom.js` `js/format.js` `js/overlay.js` `js/layout.js` `js/icons.js` |
 | Styles | `css/<area>.css`, colors and sizes in `css/tokens.css` |
 
+Rust, `crates/blackseal`: `bridge.rs` (MCP tools for agents). `core/bridge.cjs` is the fallback. Tool definitions for both are in `core/bridge-tools.json`. Plan and rollback in `docs/RUST.md`, invariants in `docs/SPEC.md`.
+
 Other: `native/` Swift and Objective-C helpers, `scripts/` build and update, `test/fakes.cjs` shared fakes.
 
 ## Code

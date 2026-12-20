@@ -61,11 +61,12 @@ const [dir] = await packager({
   icon: ICON,
   win32metadata: { CompanyName: "Blackseal", FileDescription: "Blackseal", ProductName: "Blackseal" },
   ignore: [
-    /^\/(dist|test|scripts|docs|native|build|\.git)(\/|$)/,
+    /^\/(dist|test|scripts|docs|native|crates|proofs|target|build|\.git)(\/|$)/,
     /^\/uploads-[^/]*(\/|$)/,
     /^\/design\/seal\.svg$/,
     /^\/node_modules\/node-pty\/prebuilds\/darwin-/,
     /\.(md|pdb)$/,
+    /^\/(Cargo\.(toml|lock)|rust-toolchain\.toml)$/,
     /(^|\/)\.DS_Store$/,
   ],
 });
