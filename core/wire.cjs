@@ -2,35 +2,73 @@ const { StringDecoder } = require("node:string_decoder");
 
 const MAX_FRAME = 120 * 1024 * 1024;
 
-function frames(socket, onMessage, limit = MAX_FRAME) {
+function splitter(onLine) {
   const decoder = new StringDecoder("utf8");
   let parts = [],
     size = 0;
-  socket.on("data", (chunk) => {
-    let text = decoder.write(chunk);
-    for (let end; (end = text.indexOf("\n")) >= 0; text = text.slice(end + 1)) {
-      parts.push(text.slice(0, end));
-      const line = parts.join("");
-      parts = [];
-      size = 0;
-      if (!line) continue;
-      let message;
-      try {
-        message = JSON.parse(line);
-      } catch {
-        return socket.destroy();
-      }
-      onMessage(message);
-      if (socket.destroyed) return;
+  const flush = (tail) => {
+    const line = parts.join("") + tail;
+    parts = [];
+    size = 0;
+    return onLine(line) !== false;
+  };
+  return {
+    push(chunk) {
+      const text = typeof chunk === "string" ? chunk : decoder.write(chunk);
+      let from = 0;
+      for (let end; (end = text.indexOf("\n", from)) >= 0; from = end + 1) if (!flush(text.slice(from, end))) return 0;
+      if (from < text.length) parts.push(text.slice(from));
+      return (size += text.length - from);
+    },
+    end() {
+      const rest = decoder.end();
+      if (size || rest) flush(rest);
+    },
+  };
+}
+function records(stream, onRecord) {
+  const { push, end } = splitter((line) => {
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      return;
     }
-    if (!text) return;
-    parts.push(text);
-    size += text.length;
-    if (size > limit) socket.destroy();
+    if (record && typeof record === "object") onRecord(record);
+  });
+  stream.on("data", push);
+  stream.on("end", end);
+}
+async function* linesOf(stream) {
+  let ready = [];
+  const { push, end } = splitter((line) => void ready.push(line));
+  for await (const chunk of stream) {
+    push(chunk);
+    yield* ready;
+    ready = [];
+  }
+  end();
+  yield* ready;
+}
+function frames(socket, onMessage, limit = MAX_FRAME) {
+  const { push } = splitter((line) => {
+    if (!line) return;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      socket.destroy();
+      return false;
+    }
+    onMessage(message);
+    return !socket.destroyed;
+  });
+  socket.on("data", (chunk) => {
+    if (push(chunk) > limit) socket.destroy();
   });
 }
 const send = (socket, message) => {
   if (!socket.destroyed && socket.writable) socket.write(JSON.stringify(message) + "\n");
 };
 
-module.exports = { frames, send, MAX_FRAME };
+module.exports = { frames, linesOf, records, send, MAX_FRAME };

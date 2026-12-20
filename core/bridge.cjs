@@ -1,5 +1,5 @@
-const readline = require("node:readline"),
-  net = require("node:net");
+const net = require("node:net"),
+  { records } = require("./wire.cjs");
 const ticketFile = process.argv[2] || process.env.BLACKSEAL_TICKET;
 let ticket = {};
 try {
@@ -146,15 +146,10 @@ function call(name, args) {
   });
 }
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
-readline.createInterface({ input: process.stdin }).on("line", async (line) => {
-  let req;
-  try {
-    req = JSON.parse(line);
-  } catch {
-    return;
-  }
-  const { id, method, params = {} } = req;
+const object = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+records(process.stdin, async ({ id, method, params: given }) => {
   if (id == null) return;
+  const params = object(given);
   let result;
   if (method === "initialize")
     result = {
@@ -170,7 +165,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     tools.some((t) => t.name === params.name)
   ) {
     try {
-      const args = params.arguments || {};
+      const args = object(params.arguments);
       result = params.name === "delegate"
         ? await call("team", { action: "delegate", wait: args.background !== true, inline: args.inline === true, to: args.to, message: args.message })
         : await call(params.name, args);

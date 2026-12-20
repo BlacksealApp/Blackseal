@@ -2,7 +2,7 @@ const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
   crypto = require("node:crypto"),
-  readline = require("node:readline");
+  { linesOf } = require("./wire.cjs");
 
 const HOUR = 3600000,
   DAY = 24 * HOUR;
@@ -173,12 +173,8 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
           : provider === "gemini"
             ? geminiIds
             : {};
-      const rl = readline.createInterface({
-        input: fs.createReadStream(file, { encoding: "utf8" }),
-        crlfDelay: Infinity,
-      });
       try {
-        for await (const line of rl) {
+        for await (const line of linesOf(fs.createReadStream(file))) {
           if (!match[provider](line)) continue;
           let d;
           try {
@@ -186,7 +182,7 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
           } catch {
             continue;
           }
-          const t = Date.parse(d.timestamp);
+          const t = Date.parse(d?.timestamp);
           if (!Number.isFinite(t) || t < start || t > now) continue;
           const k = tokens(provider, d, seen);
           if (!k) continue;
@@ -206,10 +202,7 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
           }
           reread[provider][index] += Math.min(k, cachedTokens(provider, d));
         }
-      } catch {
-      } finally {
-        rl.close();
-      }
+      } catch {}
     }
   return { start, days, hours, claudeUsage, reread };
 }

@@ -1,4 +1,4 @@
-const { createInterface } = require("node:readline");
+const { records } = require("./wire.cjs");
 const { spawn } = require("node:child_process");
 
 const ID = /^[\w-]{1,64}$/;
@@ -29,15 +29,8 @@ module.exports = function dictation(exe, emit, launch = spawn) {
       child.kill();
     }, 90000);
     child.stdin.on("error", () => {});
-    createInterface({ input: child.stdout }).on("line", (line) => {
+    records(child.stdout, ({ kind, text }) => {
       if (active !== owner) return;
-      let event;
-      try {
-        event = JSON.parse(line);
-      } catch {
-        return;
-      }
-      const { kind, text } = event || {};
       if (typeof text !== "string") return;
       if (kind === "partial" || kind === "listening")
         emit("voice", { id, kind, text });

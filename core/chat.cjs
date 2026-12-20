@@ -1,5 +1,5 @@
 const { spawn } = require("./platform.cjs");
-const { createInterface } = require("node:readline");
+const { records } = require("./wire.cjs");
 const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
@@ -482,13 +482,7 @@ function openClaude(o, launch) {
   const write = (obj) => {
     if (!s.ended) child.stdin.write(JSON.stringify(obj) + "\n");
   };
-  createInterface({ input: child.stdout }).on("line", (line) => {
-    let e;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      return;
-    }
+  records(child.stdout, (e) => {
     if (e.type === "control_request" && e.request?.subtype === "can_use_tool")
       asks.set(e.request_id, e.request);
     if (e.type === "control_cancel_request") asks.delete(e.request_id);
@@ -747,13 +741,7 @@ function openCodex(o, launch) {
     for (const p of pending.values()) p.reject(Error("Codex closed before it answered."));
     pending.clear();
   });
-  createInterface({ input: child.stdout }).on("line", (line) => {
-    let m;
-    try {
-      m = JSON.parse(line);
-    } catch {
-      return;
-    }
+  records(child.stdout, (m) => {
     if (m.id != null && !m.method) {
       const p = pending.get(m.id);
       if (!p) return;
@@ -1135,13 +1123,7 @@ function openAntigravity(o, launch) {
   const land = (n = 1) => {
     for (const text of unlanded.splice(0, n)) s.emit("landed", { text });
   };
-  createInterface({ input: child.stdout }).on("line", (line) => {
-    let e;
-    try {
-      e = JSON.parse(line);
-    } catch {
-      return;
-    }
+  records(child.stdout, (e) => {
     if (e.event === "init") {
       if (e.conversation_id && !sessionSeen) {
         sessionSeen = true;
