@@ -169,16 +169,12 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .tile-body > .term-native { flex: 1; margin: 0; }
 .tile-body > .m-directive { width: auto; max-width: none !important; }
 .tile-body > .m-directive,
-.tile-body > .m-result,
-.tile-body > .m-delivery,
 .tile-body > .m:has(> .q-card) { margin-left: -30px; }
 .tile-body .q-card { margin-bottom: 0; }
 .tile-empty { margin: 4px 0 0; font: var(--t-body); color: var(--label-3); }
 
 .tile > .composer { position: relative; inset: auto; width: auto; flex: none; margin: 8px 10px 10px; transform: none; }
 .tile > .composer .mode-chip { display: none; }
-
-.side-edge-zone { width: 14px; padding-right: 4px; }
 
 .ws-row { flex: 1; min-height: 0; display: flex; background: var(--bg-2); }
 .ws-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

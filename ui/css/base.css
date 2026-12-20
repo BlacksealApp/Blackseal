@@ -22,7 +22,6 @@ input, textarea { user-select: text; -webkit-user-select: text; cursor: text; }
 :focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-small); }
 [hidden] { display: none !important; }
 svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .selectable, .selectable * { user-select: text; -webkit-user-select: text; cursor: auto; }
 ::selection {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
@@ -74,7 +73,6 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 .lights:hover i:nth-child(1), .window:hover > .lights i:nth-child(1) { background: #ff5f57; }
 .lights:hover i:nth-child(2), .window:hover > .lights i:nth-child(2) { background: #febc2e; }
 .lights:hover i:nth-child(3), .window:hover > .lights i:nth-child(3) { background: #28c840; }
-body.electron .lights { visibility: hidden; }
 
 .window { --toggle-left: 86px; --toggle-size: 28px; }
 .fullscreen .window { --toggle-left: 12px; }

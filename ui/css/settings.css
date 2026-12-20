@@ -80,14 +80,6 @@
   transform: scale(1.1);
 }
 
-.acc-name {
-  margin-left: 6px;
-  min-width: 76px;
-  text-align: right;
-  font: var(--t-sub);
-  color: var(--label-2);
-}
-
 .mcp-prov-badge {
   display: inline-flex;
   align-items: center;
@@ -100,17 +92,6 @@
   font: var(--t-caption);
   font-weight: 500;
   vertical-align: middle;
-  white-space: nowrap;
-}
-
-.mcp-agent-row.is-disabled {
-  opacity: 0.45;
-}
-
-.mcp-req {
-  margin-left: 4px;
-  font: var(--t-caption);
-  color: var(--label-3);
   white-space: nowrap;
 }
 
@@ -191,13 +172,6 @@
 }
 
 .kb-search input::placeholder {
-  color: var(--label-3);
-}
-
-.kb-empty {
-  padding: 20px 12px;
-  text-align: center;
-  font: var(--t-callout);
   color: var(--label-3);
 }
 

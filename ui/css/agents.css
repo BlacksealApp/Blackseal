@@ -131,15 +131,6 @@
 .us-btn .lucide { width: 12px; height: 12px; flex: none; opacity: 0.8; }
 .us-btn span { overflow: hidden; text-overflow: ellipsis; }
 .us-branch span { font-family: var(--font-mono); font-size: calc(10.5px * var(--ts)); }
-.us-diff {
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: calc(10px * var(--ts));
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
 .us-spacer { flex: 1; min-width: 8px; }
 .us-ctx {
   display: inline-flex;
@@ -213,12 +204,6 @@
   font-variant-numeric: tabular-nums;
 }
 .m-directive .m-att { justify-content: flex-start; }
-
-.dir-re {
-  font: var(--t-callout);
-  color: var(--label-2);
-  overflow-wrap: anywhere;
-}
 .dir-mark {
   width: 6px;
   height: 6px;
@@ -281,28 +266,6 @@
   opacity: 0.55;
 }
 .uh-title .ib:hover { opacity: 1; }
-.uh-state {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font: var(--t-caption);
-  background: var(--fill-3);
-  color: var(--label-2);
-  white-space: nowrap;
-  flex: none;
-}
-.uh-state--working {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.uh-state--needs-you {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.uh-state .spin { width: 10px; height: 10px; }
 .uh-sub {
   margin: 0;
   font: var(--t-sub);
