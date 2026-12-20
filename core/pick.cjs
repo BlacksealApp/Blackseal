@@ -147,7 +147,7 @@ async function pick(desk, text) {
     cwd: desk.advisorFolder,
     text,
     candidates: field,
-    spawn: require("node:child_process").spawn,
+    spawn: require("./platform.cjs").spawn,
   }).catch(() => null);
   return answer ? { id: field[answer.index].id, why: answer.why || quick.why } : quick;
 }

@@ -1,3 +1,4 @@
+import { WINDOWS, primary } from "../system.js";
 import { $, esc, icon, paint } from "../dom.js";
 import { act, go } from "../app.js";
 import { SIGILS, SWATCHES, avatar, colorOf, sigilOf } from "../avatar.js";
@@ -214,7 +215,7 @@ export function assignTask(to) {
     toast("Assigned to " + agent(r.to).name, { icon: "arrow-up-right", action: { label: "Open", run: () => go("agent", r.to) } });
   };
   $("[data-send]", s).addEventListener("click", () => attempt(send));
-  $("textarea", s).addEventListener("keydown", (e) => e.key === "Enter" && e.metaKey && attempt(send));
+  $("textarea", s).addEventListener("keydown", (e) => e.key === "Enter" && primary(e) && attempt(send));
 }
 
 export function openBeside(id) {
@@ -235,7 +236,7 @@ const contextMenu = (a) => {
     { icon: "layout-grid", label: open ? "Close in Workspace" : "Open in Workspace", run: () => (open ? closePanel(a.id) : openBeside(a.id)) },
     "-",
     a.chatty && { icon: "arrow-up-right", label: "Assign a Task…", run: () => assignTask(a) },
-    a.chatty && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => allowControl(a.id) },
+    !WINDOWS && a.chatty && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => allowControl(a.id) },
     "-",
     { icon: "info", label: "Agent Info", kbd: kbd("inspector"), run: () => ((ui.inspector = true), go("agent", a.id)) },
     { icon: "pencil", label: "Edit Agent…", run: () => editAgent(a) },

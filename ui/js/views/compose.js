@@ -1,3 +1,4 @@
+import { DEVICE, WINDOWS } from "../system.js";
 import { $, $$, element, esc, icon, patchChildren, spinner } from "../dom.js";
 import { act, draw, go, placeThumb, run } from "../app.js";
 import { avatar } from "../avatar.js";
@@ -58,7 +59,7 @@ export function dictation(id) {
   return `<div class="dict-bar glass" role="status"><span class="dict-dot" aria-hidden="true"></span><span class="dict-text">${esc(d.text || (d.state === "working" ? "Finishing…" : "Listening…"))}</span><button type="button" class="btn btn--pill btn--primary" data-act="dictate" data-id="${id}">Insert</button><button type="button" class="btn btn--pill" data-act="dictateCancel">Discard</button></div>`;
 }
 const micButton = (id) =>
-  `<button type="button" class="ib${ui.dictating?.id === id ? " on" : ""}" data-act="dictate" data-id="${id}" data-tip="Dictate" aria-label="Dictate" aria-pressed="${ui.dictating?.id === id}"${hint("dictate")}>${icon("mic")}</button>`;
+  WINDOWS ? "" : `<button type="button" class="ib${ui.dictating?.id === id ? " on" : ""}" data-act="dictate" data-id="${id}" data-tip="Dictate" aria-label="Dictate" aria-pressed="${ui.dictating?.id === id}"${hint("dictate")}>${icon("mic")}</button>`;
 export { micButton };
 
 const contextShare = (a) => {
@@ -137,8 +138,8 @@ async function attachMenu(t) {
   menu(t, [
     { icon: "paperclip", label: "Add Files…", kbd: kbd("attach"), run: () => pickFiles(id) },
     { icon: "notebook", label: "Add a Note…", run: () => noteMenu(t, id) },
-    id !== TASK && "-",
-    id !== TASK && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => run("allowControlFor", t) },
+    !WINDOWS && id !== TASK && "-",
+    !WINDOWS && id !== TASK && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => run("allowControlFor", t) },
   ]);
 }
 async function noteMenu(t, id) {
@@ -337,7 +338,7 @@ function zone(shown) {
   if (!shown) return;
   const a = current();
   const where = a ? `Add to your message to ${esc(a.name)}` : ui.page === "home" ? "Add to the task" : "Drop on an agent";
-  $(".content").append(element(`<div class="drop-zone on"><div class="dz-card">${icon("file-plus-2")}<b>${where}</b><span>Files stay on your Mac until you send them.</span></div></div>`));
+  $(".content").append(element(`<div class="drop-zone on"><div class="dz-card">${icon("file-plus-2")}<b>${where}</b><span>Files stay on your ${DEVICE} until you send them.</span></div></div>`));
 }
 const clearDrop = () => $$(".row--agent.drop, .tile.drop").forEach((el) => el.classList.remove("drop"));
 document.addEventListener("dragenter", (e) => hasFiles(e) && !dragged && depth++ === 0 && zone(true));

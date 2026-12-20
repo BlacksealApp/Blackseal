@@ -7,12 +7,12 @@ const net = require("node:net"),
 async function protect(config, temp, resources, cwd, env) {
   const id = crypto.randomBytes(18).toString("base64url");
   if (!config.url) {
-    const file = path.join(temp, id);
+    const file = require("./platform.cjs").socketAddress(path.join(temp, id));
     const active = new Set();
     const server = net.createServer({ allowHalfOpen: true }, (socket) => {
       socket.on("error", () => socket.destroy());
       try {
-        const child = require("node:child_process").spawn(
+        const child = require("./platform.cjs").spawn(
           config.command,
           config.args || [],
           {

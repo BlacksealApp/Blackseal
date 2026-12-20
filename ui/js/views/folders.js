@@ -1,3 +1,4 @@
+import { DEVICE, REVEAL, SEPARATOR, WINDOWS } from "../system.js";
 import { $, esc, icon } from "../dom.js";
 import { act } from "../app.js";
 import { baseName } from "../format.js";
@@ -31,7 +32,7 @@ function folderMenu(t) {
       if (path) await useFolder(path);
     } },
     { icon: "git-branch", label: "Clone from GitHub…", run: cloneSheet },
-    { icon: "folder-search", label: "Show in Finder", run: () => call("revealFolder", { path: desk.workspace.folder }) },
+    { icon: "folder-search", label: REVEAL, run: () => call("revealFolder", { path: desk.workspace.folder }) },
   ]);
 }
 async function setAgentFolder(id, path) {
@@ -52,12 +53,12 @@ export function chooseFolderMenu(t, current, pick, align = "start") {
 }
 async function cloneSheet() {
   const s = sheet(
-    `<form class="sheet-body"><h2>Clone from GitHub</h2><p class="lead">Uses the GitHub account signed in on this Mac.</p>
+    `<form class="sheet-body"><h2>Clone from GitHub</h2><p class="lead">Uses the GitHub account signed in on this ${DEVICE}.</p>
       <div class="field"><input name="repo" list="repos" placeholder="owner/repository" autocomplete="off" spellcheck="false" aria-label="Repository"><datalist id="repos"></datalist></div>
       <div class="list"><div class="li"><span class="label"><b>Save in</b></span><button type="button" class="popup popup--plain" data-where>${icon("folder")}<span></span></button></div></div></form>
       <div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-clone>Clone</button></div>`,
   );
-  let parent = desk.workspace.folder.split("/").slice(0, -1).join("/");
+  let parent = desk.workspace.folder.split(SEPARATOR).slice(0, -1).join(WINDOWS ? "\\" : "/");
   const show = () => ($("[data-where] span", s).textContent = short(parent));
   show();
   $("[data-where]", s).addEventListener("click", async () => {

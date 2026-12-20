@@ -1,3 +1,4 @@
+import { DEVICE } from "./system.js";
 import { capital, readable } from "./format.js";
 
 const api = window.desk;
@@ -6,7 +7,7 @@ export const PROVIDERS = {
   codex: { name: "Codex", via: "Codex CLI", icon: "braces", install: "codex", color: "var(--prov-codex)" },
   gemini: { name: "Gemini", via: "Antigravity", icon: "diamond", install: "antigravity", color: "var(--prov-gemini)" },
   openrouter: { name: "OpenRouter", via: "Access key", icon: "route", color: "var(--prov-openrouter)" },
-  local: { name: "Local Model", via: "Server on this Mac", icon: "cpu", color: "var(--prov-local)" },
+  local: { name: "Local Model", via: "Server on this " + DEVICE, icon: "cpu", color: "var(--prov-local)" },
   command: { name: "Command", via: "Any command line tool", icon: "square-terminal", color: "var(--prov-shell)" },
   shell: { name: "Shell", via: "Terminal", icon: "terminal", color: "var(--prov-shell)" },
 };

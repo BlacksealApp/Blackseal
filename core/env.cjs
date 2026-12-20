@@ -1,6 +1,6 @@
-const fs = require("node:fs"),
-  os = require("node:os"),
+const os = require("node:os"),
   path = require("node:path");
+const { WINDOWS, defaultShell, locate, toolFolders, withPath } = require("./platform.cjs");
 
 const PRIVATE = [
   "ANTHROPIC_API_KEY",
@@ -15,35 +15,21 @@ const PRIVATE = [
 ];
 const LOOKUP_MS = 10000;
 
-function environment({ data, home = os.homedir(), env = process.env }) {
+function environment({ data, home = os.homedir(), env = process.env, windows = WINDOWS }) {
   const search = [
     path.join(data, "runtime/node_modules/.bin"),
-    home + "/.local/bin",
-    home + "/.npm-global/bin",
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    ...(env.PATH || "").split(":").filter(Boolean),
-    "/usr/bin",
-    "/bin",
+    ...toolFolders({ home, env, windows }),
   ];
   const found = new Map();
-  const executable = (file) => {
-    try {
-      fs.accessSync(file, fs.constants.X_OK);
-      return fs.statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  };
   function binary(name) {
     const hit = found.get(name);
     if (hit && Date.now() - hit.at < LOOKUP_MS) return hit.file;
-    const file = search.map((d) => path.join(d, name)).find(executable);
+    const file = locate(name, search, windows);
     found.set(name, { file, at: Date.now() });
     return file;
   }
   function cli(extra = {}) {
-    const out = { ...env, PATH: [...new Set(search)].join(":"), ...extra };
+    const out = { ...withPath(env, [...new Set(search)].join(windows ? ";" : ":")), ...extra };
     delete out.ELECTRON_RUN_AS_NODE;
     delete out.BLACKSEAL_DATA;
     return out;
@@ -59,7 +45,7 @@ function environment({ data, home = os.homedir(), env = process.env }) {
       ...extra,
     };
   }
-  return { binary, cli, agent, home, shell: env.SHELL || "/bin/zsh" };
+  return { binary, cli, agent, home, shell: defaultShell(env, windows) };
 }
 
 function claudeConfig(home) {

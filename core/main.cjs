@@ -19,6 +19,7 @@ const fs = require("node:fs"),
 const { createClient } = require("./client.cjs"),
   { valid } = require("./providers.cjs"),
   { writeAtomic } = require("./store.cjs"),
+  { WINDOWS } = require("./platform.cjs"),
   updater = require("./updater.cjs");
 
 const base = path.join(__dirname, "..");
@@ -29,6 +30,7 @@ const THUMB_SIZES = [96, 320, 900];
 const PRIVATE_OPS = new Set(["secrets", "shutdown", "retire", "saveKey", "addServer", "grant", "updateSource"]);
 
 app.setName("Blackseal");
+if (WINDOWS) app.setAppUserModelId("dev.blackseal.workspace");
 if (process.env.BLACKSEAL_DATA) app.setPath("userData", process.env.BLACKSEAL_DATA);
 const data = app.getPath("userData");
 
@@ -63,7 +65,7 @@ async function chooseFolder(title, start, message) {
 }
 
 function seal(text) {
-  if (!safeStorage.isEncryptionAvailable()) throw Error("Unlock your Mac Keychain first.");
+  if (!safeStorage.isEncryptionAvailable()) throw Error(WINDOWS ? "Windows couldn't open its secure storage. Sign in again." : "Unlock your Mac Keychain first.");
   return safeStorage.encryptString(text).toString("base64");
 }
 const unseal = (sealed) => safeStorage.decryptString(Buffer.from(sealed, "base64"));
@@ -121,7 +123,7 @@ async function answerDaemon(kind, details) {
     buttons: ["Keep Private", "Share Once"],
     defaultId: 0,
     cancelId: 0,
-    message: "Share this Mac data with " + details.name + "?",
+    message: (WINDOWS ? "Share this data with " : "Share this Mac data with ") + details.name + "?",
     detail:
       (providerLabel[details.provider] || details.name) +
       " receives this and may keep it in its history.\n\n" +
@@ -167,11 +169,18 @@ function heard(event, value) {
 async function openFile(op, args) {
   const file = await client.call(op, args);
   if (!file || file.exists === false) throw Error("That file was moved or deleted.");
-  if (args.look) return win.previewFile(file.path);
+  if (args.look && !WINDOWS) return win.previewFile(file.path);
   return args.reveal || !file.opens ? shell.showItemInFolder(file.path) : shell.openPath(file.path);
 }
+function share(filePaths) {
+  if (WINDOWS) return shell.showItemInFolder(filePaths[0]);
+  new ShareMenu({ filePaths }).popup({ window: win });
+}
+function macOnly(feature) {
+  if (WINDOWS) throw Error(feature + " isn't available on Windows yet.");
+}
 const controlReady = () => ({
-  trusted: systemPreferences.isTrustedAccessibilityClient(false),
+  trusted: !WINDOWS && systemPreferences.isTrustedAccessibilityClient(false),
   shortcut: globalShortcut.isRegistered(EMERGENCY),
 });
 
@@ -208,10 +217,9 @@ const local = {
     const files = await Promise.all(Array.from({ length: Math.min(count, 50) }, (_, n) => client.call("mailFile", { id, n })));
     const filePaths = files.filter((f) => f?.exists).map((f) => f.path);
     if (!filePaths.length) throw Error("That file was moved or deleted.");
-    new ShareMenu({ filePaths }).popup({ window: win });
+    share(filePaths);
   },
-  shareNote: async ({ name }) =>
-    new ShareMenu({ filePaths: [await client.call("noteFile", { name })] }).popup({ window: win }),
+  shareNote: async ({ name }) => share([await client.call("noteFile", { name })]),
   openPreviewFile: x => openFile("previewFile", x),
   revealFolder: async ({ path: dir }) => {
     if (typeof dir !== "string" || !fs.statSync(dir).isDirectory()) throw Error("That folder is gone.");
@@ -224,10 +232,12 @@ const local = {
   },
   controlReady,
   allowControl: async () => {
+    macOnly("Computer control");
     systemPreferences.isTrustedAccessibilityClient(true);
     await shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
   },
   grant: ({ id, all }) => {
+    macOnly("Computer control");
     const ready = controlReady();
     if (!ready.trusted) throw Error("Turn on Accessibility for Blackseal in System Settings first.");
     if (!ready.shortcut) throw Error("⌘⇧Esc is taken by another app, so Mac control can't be stopped safely.");
@@ -244,7 +254,10 @@ const local = {
     const checked = valid(config);
     return client.call("addServer", { name, config: checked, sealed: seal(JSON.stringify(checked)) });
   },
-  voiceStart: ({ id }) => dictation.start(id),
+  voiceStart: ({ id }) => {
+    macOnly("Dictation");
+    return dictation.start(id);
+  },
   voiceStop: ({ id }) => dictation.stop(id),
   voiceCancel: ({ id }) => dictation.cancel(id),
   badge: ({ count }) => app.dock?.setBadge(count > 0 ? String(count) : ""),
@@ -296,10 +309,14 @@ function create() {
     minWidth: 860,
     minHeight: 580,
     show: false,
-    titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 18, y: 27 },
-    transparent: true,
-    backgroundColor: "#00000000",
+    ...(WINDOWS
+      ? { autoHideMenuBar: true, backgroundColor: background() }
+      : {
+          titleBarStyle: "hiddenInset",
+          trafficLightPosition: { x: 18, y: 27 },
+          transparent: true,
+          backgroundColor: "#00000000",
+        }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -323,7 +340,7 @@ function create() {
   win.webContents.session.setPermissionRequestHandler((_, __, done) => done(false));
   win.loadFile(path.join(base, "ui/index.html"));
   win.on("close", (e) => {
-    if (quitting) return;
+    if (quitting || WINDOWS) return;
     e.preventDefault();
     win.hide();
   });
@@ -358,15 +375,12 @@ function menu() {
       label: "Blackseal",
       submenu: [
         { role: "about" },
-        { label: "Check for Updates…", click: () => checkForUpdates() },
+        ...(WINDOWS ? [] : [{ label: "Check for Updates…", click: () => checkForUpdates() }]),
         { type: "separator" },
-        { label: "Settings…", accelerator: "Command+,", click: () => (show(), emit("navigate", { page: "settings" })) },
+        { label: "Settings…", accelerator: "CommandOrControl+,", click: () => (show(), emit("navigate", { page: "settings" })) },
         { type: "separator" },
-        { role: "hide" },
-        { role: "hideOthers" },
-        { role: "unhide" },
-        { type: "separator" },
-        { label: "Quit and Stop All Agents", accelerator: "Command+Alt+Q", click: () => stopEverything() },
+        ...(WINDOWS ? [] : [{ role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, { type: "separator" }]),
+        { label: "Quit and Stop All Agents", accelerator: "CommandOrControl+Alt+Q", click: () => stopEverything() },
         { role: "quit", label: "Quit Blackseal" },
       ],
     },
@@ -374,7 +388,7 @@ function menu() {
     {
       label: "View",
       submenu: [
-        { role: "resetZoom", accelerator: "Command+Alt+0" },
+        { role: "resetZoom", accelerator: "CommandOrControl+Alt+0" },
         { role: "zoomIn" },
         { role: "zoomOut" },
         { type: "separator" },
@@ -382,7 +396,7 @@ function menu() {
         ...(app.isPackaged ? [] : [{ role: "reload" }, { role: "toggleDevTools" }]),
       ],
     },
-    { role: "windowMenu" },
+    WINDOWS ? { label: "Window", submenu: [{ role: "minimize" }] } : { role: "windowMenu" },
   ]);
 }
 
@@ -410,16 +424,17 @@ else
     ipcMain.handle("component-inspection", inspectComponent);
     ipcMain.on("write", (e, id, text) => e.sender === win?.webContents && client?.notify("write", { id, text }));
     ipcMain.on("resize", (e, id, cols, rows) => e.sender === win?.webContents && client?.notify("resize", { id, cols, rows }));
-    globalShortcut.register(EMERGENCY, () => {
-      mac.stop();
-      client?.call("revoke").catch(() => {});
-    });
+    if (!WINDOWS)
+      globalShortcut.register(EMERGENCY, () => {
+        mac.stop();
+        client?.call("revoke").catch(() => {});
+      });
     create();
     app.on("activate", show);
     app.on("second-instance", show);
     updater.sweep();
   });
-app.on("window-all-closed", () => {});
+app.on("window-all-closed", () => WINDOWS && app.quit());
 app.on("before-quit", () => {
   quitting = true;
   dictation.cancel();

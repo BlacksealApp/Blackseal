@@ -5,6 +5,7 @@ const fs = require("node:fs"),
 const { createDesk } = require("./desk.cjs"),
   { frames, send } = require("./wire.cjs"),
   { writeAtomic } = require("./store.cjs"),
+  { WINDOWS, socketAddress, socketsIn, tempRoot } = require("./platform.cjs"),
   { PROTOCOL, fingerprint } = require("./fingerprint.cjs");
 
 const IDLE_EXIT_MS = 10 * 60 * 1000;
@@ -36,7 +37,7 @@ function listen(server, file) {
     server.once("error", reject);
     server.listen(file, () => {
       server.off("error", reject);
-      fs.chmodSync(file, 0o600);
+      if (!WINDOWS) fs.chmodSync(file, 0o600);
       resolve();
     });
   });
@@ -47,7 +48,7 @@ async function claim(server, file) {
   } catch (e) {
     if (e.code !== "EADDRINUSE") throw e;
     if (await answers(file)) return false;
-    fs.rmSync(file, { force: true });
+    if (!WINDOWS) fs.rmSync(file, { force: true });
     await listen(server, file);
   }
   return true;
@@ -71,7 +72,7 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
   const desktop = () => [...clients].at(-1);
   function ask(kind, details) {
     const c = desktop();
-    if (!c) return Promise.reject(Error("Open Blackseal on this Mac first."));
+    if (!c) return Promise.reject(Error("Open Blackseal on this computer first."));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle(id, { error: "No answer from Blackseal." }), ASK_MS);
@@ -160,8 +161,8 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
     });
   });
 
-  const temp = fs.mkdtempSync(path.join("/tmp", "bs-"));
-  if (!(await claim(server, socketFile))) {
+  const temp = fs.mkdtempSync(path.join(tempRoot(), "bs-"));
+  if (!(await claim(server, socketAddress(socketFile)))) {
     fs.rmSync(temp, { recursive: true, force: true });
     return null;
   }
@@ -222,14 +223,13 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
 }
 
 async function sweepTemp() {
-  for (const n of fs.readdirSync("/tmp")) {
+  for (const n of fs.readdirSync(tempRoot())) {
     if (!TEMP.test(n)) continue;
-    const dir = path.join("/tmp", n);
+    const dir = path.join(tempRoot(), n);
     try {
       const st = fs.statSync(dir);
-      if (st.uid !== process.getuid() || Date.now() - st.mtimeMs < TEMP_KEPT_MS) continue;
-      const sockets = fs.readdirSync(dir).filter((f) => f.endsWith(".sock"));
-      const alive = await Promise.all(sockets.map((f) => answers(path.join(dir, f))));
+      if ((!WINDOWS && st.uid !== process.getuid()) || Date.now() - st.mtimeMs < TEMP_KEPT_MS) continue;
+      const alive = await Promise.all(socketsIn(dir).map(answers));
       if (!alive.some(Boolean)) fs.rmSync(dir, { recursive: true, force: true });
     } catch {}
   }

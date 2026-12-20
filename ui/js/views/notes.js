@@ -1,3 +1,4 @@
+import { REVEAL } from "../system.js";
 import { $, $$, element, esc, icon } from "../dom.js";
 import { act, draw, go, page } from "../app.js";
 import { avatar } from "../avatar.js";
@@ -373,7 +374,7 @@ act({
       ...folders().map((f) => ({ label: f, sub: count(notes.filter((n) => folderOf(n) === f).length, "note"), check: ui.notes.folder === f, run: () => useFolder(f) })),
       "-",
       { icon: "hard-drive", label: "Change Vault Folder…", sub: short(desk.workspace.brain), run: changeVault },
-      { icon: "folder-search", label: "Show in Finder", run: () => call("revealFolder", { path: desk.workspace.brain }) },
+      { icon: "folder-search", label: REVEAL, run: () => call("revealFolder", { path: desk.workspace.brain }) },
     ]),
   editNote: async () => {
     if (ui.notes.source) await finishEditing();

@@ -1,3 +1,4 @@
+import { WINDOWS } from "../system.js";
 import { $, element, esc } from "../dom.js";
 import { act } from "../app.js";
 import { baseName } from "../format.js";
@@ -17,6 +18,11 @@ export function mountTerminal(host, id) {
   term.loadAddon(fit);
   term.loadAddon(new window.WebLinksAddon.WebLinksAddon((_, url) => attempt(() => call("openLink", { url }))));
   term.open($(".term", root));
+  if (WINDOWS)
+    term.attachCustomKeyEventHandler((e) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey) return true;
+      return !(e.code === "KeyV" || (e.code === "KeyC" && term.hasSelection()));
+    });
   term.onData((text) => write(id, text));
   const size = () => {
     if (!root.isConnected || !root.offsetWidth) return;

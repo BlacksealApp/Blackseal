@@ -4,7 +4,7 @@ const fs = require("node:fs"),
 
 const SHOWN = /\.(png|jpe?g|gif|webp|heic|svg|pdf|html?|mp4|mov|m4v)$/i;
 const OPENS = /\.(png|jpe?g|gif|webp|heic|pdf|mp4|mov|m4v|mp3|wav|m4a|md|txt|csv|docx|xlsx|pptx|key|pages|numbers|glb|gltf|usdz|blend|stl)$/i;
-const SKIPPED = /(^|\/)(node_modules|\.git|\.next|dist|build|__pycache__)(\/|$)/;
+const SKIPPED = /(^|[\\/])(node_modules|\.git|\.next|dist|build|__pycache__)([\\/]|$)/;
 const WALK_LIMIT = 4000;
 const WALK_DEPTH = 3;
 const RECENT = 9;
@@ -12,7 +12,7 @@ const SETTLE_MS = 400;
 const MAX_ATTACHED = 20;
 const MAX_BYTES = 50e6;
 
-const SECRET_FOLDERS = [".ssh", ".gnupg", ".aws", ".config/gh", "Library/Keychains"];
+const SECRET_FOLDERS = [".ssh", ".gnupg", ".aws", ".config/gh", "Library/Keychains", "AppData/Roaming/GitHub CLI", "AppData/Roaming/gnupg"];
 const SECRET_FILES = [
   ".claude/.credentials.json",
   ".codex/auth.json",
@@ -28,7 +28,7 @@ function isSecret(file, { home = os.homedir(), folders = [] } = {}) {
     SECRET_FOLDERS.some((d) => under(path.join(home, d))) ||
     folders.some(under) ||
     SECRET_FILES.some((d) => f === path.join(home, d).toLowerCase()) ||
-    /(^|\/)\.env(\.|$)/.test(f) ||
+    /(^|[\\/])\.env(\.|$)/.test(f) ||
     /\.ticket$/.test(f)
   );
 }

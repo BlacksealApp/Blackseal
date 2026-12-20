@@ -1,6 +1,6 @@
 const fs = require("node:fs"),
   path = require("node:path"),
-  { execFile } = require("node:child_process"),
+  { WINDOWS, execFile } = require("./platform.cjs"),
   { promisify, isDeepStrictEqual } = require("node:util");
 const agents = require("./agents.cjs"),
   brain = require("./brain.cjs"),
@@ -13,6 +13,7 @@ const agents = require("./agents.cjs"),
   { discover, valid } = require("./providers.cjs");
 
 const exec = promisify(execFile);
+const GET_GH = "Install the GitHub CLI first: " + (WINDOWS ? "winget install GitHub.cli" : "brew install gh") + ", then gh auth login.";
 const MAX_AGENTS = 24;
 const MAX_MESSAGE = 100000;
 const PROVIDERS = ["claude", "codex", "antigravity", "openrouter", "local", "command", "shell"];
@@ -145,7 +146,7 @@ module.exports = function operations(desk) {
     },
     repos: async () => {
       const gh = desk.env.binary("gh");
-      if (!gh) throw Error("Install the GitHub CLI first: brew install gh, then gh auth login.");
+      if (!gh) throw Error(GET_GH);
       try {
         const { stdout } = await exec(
           gh,
@@ -285,7 +286,7 @@ module.exports = function operations(desk) {
       const target = path.join(folderAt(parent), repo.split("/")[1]);
       if (fs.existsSync(target)) throw Error("Folder already exists. Open it instead.");
       const gh = desk.env.binary("gh");
-      if (!gh) throw Error("Install the GitHub CLI first: brew install gh, then gh auth login.");
+      if (!gh) throw Error(GET_GH);
       try {
         await exec(gh, ["repo", "clone", repo, target], { env: desk.env.cli(), timeout: 180000 });
       } catch {
@@ -467,7 +468,7 @@ module.exports = function operations(desk) {
         Object.assign(entry, { source, original: name, kind: found.config.url ? "HTTP" : "stdio" });
       } else {
         const checked = valid(config);
-        if (typeof sealed !== "string") throw Error("Unlock your Mac Keychain first.");
+        if (typeof sealed !== "string") throw Error(WINDOWS ? "Windows couldn't open its secure storage. Sign in again." : "Unlock your Mac Keychain first.");
         desk.secrets.learn({ [sealed]: JSON.stringify(checked) });
         Object.assign(entry, { sealed, kind: checked.url ? "HTTP" : "stdio" });
       }

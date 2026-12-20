@@ -1,14 +1,17 @@
+import { WINDOWS, primary } from "./system.js";
 import { layersOpen, sheetOpen } from "./overlay.js";
 import { run } from "./app.js";
 import { desk } from "./store.js";
 
-const SYMBOLS = { Cmd: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Enter: "↩", Tab: "⇥", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
-const ORDER = ["Ctrl", "Alt", "Shift", "Cmd"];
+const SYMBOLS = WINDOWS
+  ? { Cmd: "Ctrl", Ctrl: "Win", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }
+  : { Cmd: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Enter: "↩", Tab: "⇥", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
+const ORDER = WINDOWS ? ["Cmd", "Ctrl", "Alt", "Shift"] : ["Ctrl", "Alt", "Shift", "Cmd"];
 export function symbols(combo) {
   if (!combo) return "";
   const parts = combo.split("+"),
     key = parts.pop();
-  return [...ORDER.filter((m) => parts.includes(m)), key].map((p) => SYMBOLS[p] || p).join("");
+  return [...ORDER.filter((m) => parts.includes(m)), key].map((p) => SYMBOLS[p] || p).join(WINDOWS ? "+" : "");
 }
 export const kbd = (id) => symbols(desk.settings.keybinds?.[id]);
 export const hint = (id) => (kbd(id) ? ` data-kbd="${kbd(id)}"` : "");
@@ -16,16 +19,17 @@ export const hint = (id) => (kbd(id) ? ` data-kbd="${kbd(id)}"` : "");
 const CODES = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`" };
 export function comboOf(e) {
   const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : CODES[e.code] || e.code;
-  const mods = [e.metaKey && "Cmd", e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
+  const mods = [primary(e) && "Cmd", (WINDOWS ? e.metaKey : e.ctrlKey) && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
   return [...mods, key].join("+");
 }
 const inTerminal = (e) => e.target.closest?.(".xterm");
+const typedInTerminal = (e) => inTerminal(e) && (WINDOWS ? !(e.ctrlKey && e.shiftKey) : !e.metaKey);
 addEventListener(
   "keydown",
   (e) => {
     if (e.isComposing || (!e.metaKey && !e.ctrlKey && !e.altKey && !/^F\d+$/.test(e.key))) return;
     if (document.querySelector("[data-recording]")) return;
-    if (inTerminal(e) && !e.metaKey) return;
+    if (typedInTerminal(e) || (WINDOWS && e.getModifierState("AltGraph"))) return;
     const combo = comboOf(e);
     const id = /^Cmd\+[1-9]$/.test(combo) ? "agentNumber" : Object.keys(desk.settings.keybinds || {}).find((k) => desk.settings.keybinds[k] === combo);
     const close = combo === "Cmd+W";

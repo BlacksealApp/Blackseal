@@ -1,4 +1,4 @@
-const { execFile } = require("node:child_process"),
+const { execFile, shellCommand } = require("./platform.cjs"),
   { promisify } = require("node:util"),
   fs = require("node:fs"),
   path = require("node:path"),
@@ -9,7 +9,7 @@ const git = async (cwd, ...args) =>
 
 async function root(dir) {
   try {
-    return await git(dir, "rev-parse", "--show-toplevel");
+    return path.normalize(await git(dir, "rev-parse", "--show-toplevel"));
   } catch {
     return null;
   }
@@ -146,7 +146,9 @@ async function merge(w, check) {
   }
   if (check)
     try {
-      await run("/bin/zsh", ["-lc", check], {
+      const shell = shellCommand(check);
+      await run(shell.exe, shell.args, {
+        ...shell.options,
         cwd: w.path,
         timeout: 15 * 60 * 1000,
         maxBuffer: 8 << 20,

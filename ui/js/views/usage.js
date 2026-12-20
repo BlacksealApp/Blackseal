@@ -1,4 +1,5 @@
 import { taskUsage } from "../task-usage.js";
+import { DEVICE } from "../system.js";
 import { esc, icon } from "../dom.js";
 import { act, draw, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
@@ -57,7 +58,7 @@ function compare(range, only) {
   const n = RANGES[range][1] * 24,
     total = trend.days * 24;
   const span = (from, to) => providers().reduce((a, k) => a + (only && only !== k ? 0 : trend.hours[k].slice(Math.max(0, from), to).reduce((x, y) => x + y, 0)), 0);
-  if (range === "month") return count(trend.days, "day") + " on this Mac";
+  if (range === "month") return count(trend.days, "day") + " on this " + DEVICE;
   const now = range === "today" ? new Date().getHours() + 1 : n,
     current = span(total - n, total - n + now),
     before = span(total - 2 * n, total - 2 * n + now);
@@ -164,7 +165,7 @@ function background() {
   return `<details class="card u-bg-details"><summary><span>Background Work This Week</span><span class="u-bg-sum">${count(week.length, "turn")} · ${compact(week.reduce((n, w) => n + w.fresh, 0))} tokens</span></summary><table class="u-bg-table"><thead><tr><th>Started by</th><th>Turns</th><th>Average</th><th>Largest</th></tr></thead><tbody>${rows.join("")}</tbody></table></details>`;
 }
 page("usage", {
-  html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading"><span class="shimmer">Reading usage on this Mac…</span></div>`}
+  html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading"><span class="shimmer">Reading usage on this ${DEVICE}…</span></div>`}
     <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${team()}${taskUsage()}${background()}</div>`,
   enter: () => refresh(true),
 });

@@ -1,6 +1,6 @@
 const fs = require("node:fs"),
   path = require("node:path"),
-  cp = require("node:child_process");
+  { execFile } = require("./platform.cjs");
 
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -8,7 +8,7 @@ function owner(exe, sessionId, env) {
   return new Promise((resolve) => {
     if (!SESSION.test(sessionId || "")) return resolve(null);
     if (!exe) return resolve(undefined);
-    cp.execFile(
+    execFile(
       exe,
       ["agents", "--json"],
       { timeout: 8000, env, maxBuffer: 4 * 1024 * 1024 },
@@ -39,7 +39,7 @@ function ownerIn(json, sessionId) {
 function stop(exe, id, env) {
   return new Promise((resolve) => {
     if (!exe || !/^[0-9a-f]{6,64}$/i.test(id || "")) return resolve(false);
-    cp.execFile(exe, ["stop", id], { timeout: 15000, env }, (error) =>
+    execFile(exe, ["stop", id], { timeout: 15000, env }, (error) =>
       resolve(!error),
     );
   });

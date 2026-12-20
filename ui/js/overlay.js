@@ -1,3 +1,4 @@
+import { primary } from "./system.js";
 import { $, $$, element, esc, icon } from "./dom.js";
 import { readable } from "./format.js";
 
@@ -154,7 +155,7 @@ document.addEventListener(
     if (!top) return;
     if (!stack.length) keepFocusInside(top.el, e);
     if (top.recording?.()) return;
-    if (e.key === "Escape" || (e.metaKey && e.key === "w")) {
+    if (e.key === "Escape" || (primary(e) && e.key === "w")) {
       e.preventDefault();
       e.stopImmediatePropagation();
       top.close();

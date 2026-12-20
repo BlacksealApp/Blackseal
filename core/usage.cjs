@@ -1,7 +1,7 @@
 const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto"),
-  { execFile } = require("node:child_process");
+  { execFile } = require("./platform.cjs");
 const { claudeWindow, resetSeconds, saveLimits } = require("./claude-limits.cjs");
 const trends = require("./trends.cjs"),
   openrouterApi = require("./openrouter.cjs"),

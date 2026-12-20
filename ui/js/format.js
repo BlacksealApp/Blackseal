@@ -1,3 +1,4 @@
+import { SEPARATOR } from "./system.js";
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -28,7 +29,7 @@ export const money = (n) => "$" + Number(n || 0).toFixed(2);
 export const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 export const dots = (...parts) => parts.filter(Boolean).join(" · ");
 export const capital = (text) => String(text || "").charAt(0).toUpperCase() + String(text || "").slice(1);
-export const baseName = (file) => String(file || "").split("/").filter(Boolean).pop() || "";
+export const baseName = (file) => String(file || "").split(SEPARATOR).filter(Boolean).pop() || "";
 export const extension = (file) => (/\.([a-z0-9]{1,5})$/i.exec(file || "")?.[1] || "file").toLowerCase();
 export function duration(ms) {
   if (ms == null) return "";

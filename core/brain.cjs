@@ -38,7 +38,7 @@ function load(root) {
                 })();
           current.set(file, found);
           notes.push({
-            name: path.relative(root, file).slice(0, -3),
+            name: path.relative(root, file).slice(0, -3).split(path.sep).join("/"),
             text: found.text,
             rev: found.rev,
             at: found.at,
