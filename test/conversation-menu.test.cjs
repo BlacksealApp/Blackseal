@@ -7,7 +7,7 @@ function fixture(file) {
   const chats = [{ id: "first", title: "Earlier", at: 1 }, { id: "second", title: "Current", at: 2 }];
   const state = { chat: chats[1] };
   const context = {
-    document: { addEventListener() {} }, PROVIDERS: { codex: { via: "Codex" } },
+    WINDOWS: false, document: { addEventListener() {} }, PROVIDERS: { codex: { via: "Codex" } },
     ui: { panels: [] }, page() {}, act: handlers => Object.assign(actions, handlers),
     current: () => a, agent: () => a, chatOf: () => ({ chat: state.chat }),
     ago: () => "just now", kbd: () => "", canContinue: () => false, questions: () => [],

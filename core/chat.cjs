@@ -176,6 +176,26 @@ function claudeParser({ cwd, model, emit }) {
     return k + ":" + n;
   };
   let msg = "";
+  function measure(id, u) {
+    const fresh = (u.input_tokens || 0) + (u.output_tokens || 0);
+    const before = id ? st.seen.get(id)?.fresh : undefined;
+    if (id) st.seen.set(id, { fresh: Math.max(fresh, before || 0), usage: u });
+    emit("usage", {
+      request: {
+        id,
+        uncached: u.input_tokens == null ? null : u.input_tokens + (u.cache_creation_input_tokens || 0),
+        cached: u.cache_read_input_tokens,
+        output: u.output_tokens,
+      },
+      used:
+        (u.input_tokens || 0) +
+        (u.cache_read_input_tokens || 0) +
+        (u.cache_creation_input_tokens || 0),
+      fresh: before === undefined ? fresh : Math.max(0, fresh - before),
+      ...(before !== undefined && { repeat: true }),
+      window: st.window,
+    });
+  }
   const parse = function parse(e) {
     if (!e || typeof e !== "object") return;
     if (e.type === "rate_limit_event" && e.rate_limit_info)
@@ -184,6 +204,8 @@ function claudeParser({ cwd, model, emit }) {
       if (e.parent_tool_use_id) return;
       const ev = e.event || {};
       if (ev.type === "message_start") msg = ev.message?.id || msg;
+      if (ev.type === "message_delta" && ev.usage?.output_tokens > 0 && st.seen.has(msg))
+        measure(msg, { ...st.seen.get(msg).usage, output_tokens: ev.usage.output_tokens });
       if (ev.type === "content_block_start") {
         const b = ev.content_block || {};
         const type = b.type === "redacted_thinking" ? "thinking" : b.type;
@@ -280,27 +302,7 @@ function claudeParser({ cwd, model, emit }) {
             );
         }
       }
-      const u = m.usage;
-      if (u) {
-        const fresh = (u.input_tokens || 0) + (u.output_tokens || 0);
-        const before = m.id ? st.seen.get(m.id) : undefined;
-        if (m.id) st.seen.set(m.id, Math.max(fresh, before || 0));
-        emit("usage", {
-          request: {
-            id: m.id,
-            uncached: u.input_tokens == null ? null : u.input_tokens + (u.cache_creation_input_tokens || 0),
-            cached: u.cache_read_input_tokens,
-            output: u.output_tokens,
-          },
-          used:
-            (u.input_tokens || 0) +
-            (u.cache_read_input_tokens || 0) +
-            (u.cache_creation_input_tokens || 0),
-          fresh: before === undefined ? fresh : Math.max(0, fresh - before),
-          ...(before !== undefined && { repeat: true }),
-          window: st.window,
-        });
-      }
+      if (m.usage) measure(m.id, m.usage);
       return;
     }
     if (e.type === "user") {

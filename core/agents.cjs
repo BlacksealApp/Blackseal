@@ -1,6 +1,7 @@
 const crypto = require("node:crypto"),
   fs = require("node:fs"),
   path = require("node:path");
+const { computerNote } = require("./platform.cjs");
 const POOL = [
   "Vega", "Lyra", "Rigel", "Deneb", "Altair", "Sirius", "Orion", "Draco", "Cygnus",
   "Carina", "Mira", "Nova", "Atlas", "Juno", "Io", "Titan", "Rhea", "Phoebe", "Calypso",
@@ -139,6 +140,7 @@ const WORKFLOW =
 function instructions(state, p) {
   const lines = [
     "You are " + p.name + ", an agent in Blackseal. Address teammates by name (team list).",
+    computerNote(),
     "You only run when a message arrives. Nothing wakes you on its own: background sleeps and timers stop when your turn ends. To come back to something later, use team remind; to wait on a teammate, end your turn and their reply wakes you. Never promise to check back unless you set a reminder.",
     [USAGE, state.usagePilot && CODE_SEARCH, CHAT_SEARCH].filter(Boolean).join(" "),
     WORKFLOW,

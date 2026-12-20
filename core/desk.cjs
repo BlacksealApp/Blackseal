@@ -223,6 +223,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
           codex: has("codex"),
           antigravity: has("agy"),
           github: has("gh"),
+          node: has("node"),
         },
         servers: state.servers.map(publicServer),
         available: discover().map(({ name, provider, config }) => ({

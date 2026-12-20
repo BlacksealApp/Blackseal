@@ -43,9 +43,9 @@ run(process.execPath, "scripts/icons.mjs");
 if (process.platform === "darwin") {
   fs.mkdirSync("build", { recursive: true });
   run("swift", "native/Icon.swift");
-  const pictures = [16, 32, 128, 256].map((size) => ({
+  const pictures = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256].map((size) => ({
     size,
-    data: fs.readFileSync(`build/Blackseal.iconset/icon_${size}x${size}.png`),
+    data: fs.readFileSync(`build/Blackseal.windows/${size}.png`),
   }));
   writeIcon(pictures, ICON);
 }

@@ -21,7 +21,7 @@ function desktop() {
   }
   const file = require.resolve("../core/main.cjs");
   const load = compileFunction(readFileSync(file, "utf8") + "\nwin = fake; return { heard, local };", ["require", "__dirname", "fake"]);
-  const api = load(id => id === "electron" ? { app, Notification } : id === "./updater.cjs" ? { stamp() {} } : id.startsWith("node:") ? require(id) : () => ({}), path.dirname(file), win);
+  const api = load(id => id === "electron" ? { app, Notification } : id === "./updater.cjs" ? { stamp() {} } : id === "./component-inspection.cjs" ? { selections: () => ({}), endpoint() {} } : id.startsWith("node:") ? require(id) : () => ({}), path.dirname(file), win);
   return { ...api, win, notices, writes, events, app };
 }
 

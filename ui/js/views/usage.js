@@ -68,6 +68,12 @@ function compare(range, only) {
   if (!change) return "Same as " + against;
   return icon(change > 0 ? "arrow-up-right" : "arrow-down-right") + Math.abs(change) + "% " + (change > 0 ? "more" : "less") + " than " + against;
 }
+function split(range, only, total) {
+  if (!trend.reread || !total) return "";
+  const from = trend.days * 24 - RANGES[range][1] * 24;
+  const again = PLANS.reduce((n, k) => n + (only && only !== k ? 0 : trend.reread[k].slice(from).reduce((a, b) => a + b, 0)), 0);
+  return `<p class="u-split"><b>${compact(Math.max(0, total - again))}</b> new · <b>${compact(again)}</b> reread from cache. Each request resends the conversation so far, so this grows faster than what you type. Includes Claude, Codex and Gemini used outside Blackseal.</p>`;
+}
 function chart() {
   const { range, provider: only } = ui.usage,
     { bars, axis } = slots(range),
@@ -84,7 +90,7 @@ function chart() {
     return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}</small></button>`;
   }).join("");
   const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2])}${bar(bars[d * 2 + 1])}</div>`).join("") : bars.map(bar).join("");
-  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range][0]}</span><b>${compact(total)}</b><span class="u-unit">tokens</span><span class="u-delta">${compare(range, only)}</span></div></div>
+  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range][0]}</span><b>${compact(total)}</b><span class="u-unit">tokens</span><span class="u-delta">${compare(range, only)}</span></div>${split(range, only, total)}</div>
     <div class="u-chart" role="img" aria-label="${RANGES[range][0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div></div>`;
 }
 document.addEventListener("pointerover", e => {
@@ -146,12 +152,20 @@ function team() {
   for (const [day, list] of Object.entries(desk.spend || {}))
     if (days.has(day))
       for (const [id, v] of Object.entries(list)) {
-        const s = spent.get(id) || { fresh: 0, calls: 0, cost: 0 };
-        spent.set(id, { fresh: s.fresh + v.fresh, calls: s.calls + v.calls, cost: s.cost + (v.cost || 0) });
+        const s = spent.get(id) || { total: 0, calls: 0, cost: 0 };
+        spent.set(id, { total: s.total + (v.total ?? v.fresh), calls: s.calls + v.calls, cost: s.cost + (v.cost || 0) });
       }
-  const rows = agents().map((a) => ({ a, s: spent.get(a.id) || { fresh: 0, calls: 0, cost: 0 } })).sort((x, y) => y.s.fresh - x.s.fresh);
+  const rows = agents().map((a) => ({ a, s: spent.get(a.id) || { total: 0, calls: 0, cost: 0 } })).sort((x, y) => y.s.total - x.s.total);
   if (!rows.length) return "";
-  return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(({ a, s }) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, a.label))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.fresh)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`).join("")}</div>`;
+  const row = ({ a, s }) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, a.label))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`;
+  return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
+}
+function elsewhere(counted) {
+  if (!trend) return "";
+  const all = slots(ui.usage.range).bars.reduce((n, b) => n + sumOf(b.values), 0),
+    rest = all - counted;
+  if (rest < Math.max(1000, all * 0.01)) return "";
+  return `<div class="li with-icon u-agent-row" data-key="elsewhere"><span class="sq-icon" style="--c:var(--gray)">${icon("monitor")}</span><span class="label"><b>Everything Else</b><small class="u-agent-sub">Terminals, apps outside Blackseal, deleted agents and work before this update</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(rest)} tokens</b></span></div>`;
 }
 function background() {
   const week = (desk.wakeLog || []).filter((w) => w.at > Date.now() - 7 * DAY_MS);

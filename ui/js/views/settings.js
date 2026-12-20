@@ -28,8 +28,9 @@ const KEY_GROUPS = [["app", "Anywhere"], ["chat", "With an Agent Open"], ["pane"
 const ADDRESS = "Uses its own sign-in. Blackseal never sees the password.";
 const SETUP = {
   claude: { install: WINDOWS ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash", login: "claude", link: "https://code.claude.com/docs/en/setup" },
-  codex: { install: "npm install -g @openai/codex", login: "codex login", link: "https://github.com/openai/codex" },
-  gemini: { install: "", login: "agy", link: "https://antigravity.google" },
+  codex: { install: WINDOWS ? "irm https://chatgpt.com/codex/install.ps1 | iex" : "npm install -g @openai/codex", login: "codex login", link: "https://github.com/openai/codex" },
+  gemini: { install: WINDOWS ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash", login: "agy login", link: "https://antigravity.google/docs/cli" },
+  node: { install: WINDOWS ? "winget install -e --id OpenJS.NodeJS.LTS" : "brew install node", login: "", link: "https://nodejs.org/en/download" },
 };
 let win = null,
   section = "general",
@@ -69,7 +70,7 @@ const PAGES = {
       group(
         li("Accent Color", swatches) +
           li("Text Size", seg("size", "textSize", [["small", "Small"], ["default", "Default"], ["large", "Large"]], size, "", "Text Size")) +
-          toggle(WINDOWS ? "Transparency" : "Liquid Glass", root.dataset.transparency !== "reduce", "transparency", "Turn off for solid backgrounds.") +
+          toggle("Liquid Glass", root.dataset.transparency !== "reduce", "transparency", matchMedia("(prefers-reduced-transparency: reduce)").matches ? `Off because transparency is turned off in ${WINDOWS ? "Windows Settings" : "System Settings"}.` : "Turn off for solid backgrounds.") +
           toggle("Reduce Motion", root.dataset.motion === "reduce", "motion", "Fades instead of movement."),
       );
   },
@@ -82,13 +83,15 @@ const PAGES = {
         ready = !!installed[p.install];
       const used = agents().filter((a) => a.kind === kind).length;
       const state = ready ? `<span class="chip chip--ok">${icon("check")}Installed</span>` : `<button class="btn btn--primary" data-set="setup" data-v="${kind}">Set Up…</button>`;
-      return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(dots(p.via, used ? count(used, "agent") : ""))}</small></span>${state}</div>${form.setup === kind && !ready ? guide(kind) : ""}`;
+      if (WINDOWS && !ready) return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(p.via)}</small></span><button class="btn btn--plain" data-link="${SETUP[kind].link}">Instructions</button></div>${commands(kind, true)}`;
+      return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(dots(p.via, used ? count(used, "agent") : ""))}</small></span>${state}</div>${WINDOWS ? used ? "" : commands(kind, false) : form.setup === kind && !ready ? guide(kind) : ""}`;
     };
     const keyRow = form.key
       ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
       : "";
     const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this ${DEVICE}</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
     return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
+      (WINDOWS && ["claude", "codex", "gemini"].some((kind) => !installed[PROVIDERS[kind].install]) ? steps() : "") +
       group(["claude", "codex", "gemini"].map(row).join("")) +
       group(
         `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? WINDOWS ? "Key saved and encrypted by Windows" : "Key saved in your Mac’s Keychain" : "Many models with one key, paid as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change…" : "Add Key…"}</button></div>${keyRow}` +
@@ -135,7 +138,7 @@ const PAGES = {
       );
   },
   tools() {
-    const { servers = [], available = [] } = desk.tools,
+    const { servers = [], available = [], installed = {} } = desk.tools,
       taken = new Set(servers.map((s) => s.source + ":" + (s.original || s.name))),
       free = available.filter((a) => !taken.has(a.source + ":" + a.name));
     const who = agents().filter((a) => a.chatty);
@@ -143,7 +146,7 @@ const PAGES = {
     const list = servers.map((s) => {
       const chosen = who.filter((a) => a.enabled.includes(s.name)).map((a) => a.name);
       const users = !chosen.length ? "No agents yet" : chosen.length === who.length ? "All agents" : chosen.slice(0, 3).join(", ") + (chosen.length > 3 ? ` and ${chosen.length - 3} more` : "");
-      return `<div class="li with-icon"><span class="sq-icon" style="--c:var(--cyan)">${icon("plug")}</span><span class="label"><b>${esc(s.name)}${s.source ? `<span class="mcp-prov-badge">${esc(PROVIDERS[s.source]?.via || s.source)}</span>` : ""}</b><small>${esc(dots(s.kind === "HTTP" ? "Web address" : "Runs on this Mac", users))}</small></span><button class="btn" data-set="serverAccess" data-v="${esc(s.name)}" aria-expanded="${form.access === s.name}">${form.access === s.name ? "Done" : "Agents…"}</button><button class="btn" data-set="removeServer" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}">Remove</button></div>${form.access === s.name ? access(s) : ""}`;
+      return `<div class="li with-icon"><span class="sq-icon" style="--c:var(--cyan)">${icon("plug")}</span><span class="label"><b>${esc(s.name)}${s.source ? `<span class="mcp-prov-badge">${esc(PROVIDERS[s.source]?.via || s.source)}</span>` : ""}</b><small>${esc(dots(s.kind === "HTTP" ? "Web address" : "Runs on this " + DEVICE, users))}</small></span><button class="btn" data-set="serverAccess" data-v="${esc(s.name)}" aria-expanded="${form.access === s.name}">${form.access === s.name ? "Done" : "Agents…"}</button><button class="btn" data-set="removeServer" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}">Remove</button></div>${form.access === s.name ? access(s) : ""}`;
     }).join("");
     const json = form.server === "json";
     const add = form.server
@@ -153,7 +156,8 @@ const PAGES = {
       : "";
     const actions = form.server ? "" : `<div class="set-actions"><button class="btn btn--primary" data-set="addServer">${icon("plus")}Add Server…</button>${free.length ? `<button class="btn" data-set="importMenu" aria-haspopup="menu">Import…</button>` : ""}</div>`;
     const empty = servers.length || form.server ? "" : li("No servers yet", "", `Add one, or import a server already set up on this ${DEVICE}.`);
-    return `<p class="set-intro">Every agent already has team messages, shared notes and file delivery. Add MCP servers here for anything else.</p>${group(empty + list + add)}${actions}`;
+    const node = `<div class="li with-icon"><span class="sq-icon" style="--c:var(--green)">${icon("square-terminal")}</span><span class="label"><b>Node.js</b><small>Only needed for servers that start with npx</small></span>${installed.node ? `<span class="chip chip--ok">${icon("check")}Installed</span>` : `<button class="btn" data-set="setup" data-v="node">Set Up…</button>`}</div>${form.setup === "node" && !installed.node ? guide("node") : ""}`;
+    return `<p class="set-intro">Every agent already has team messages, shared notes and file delivery. Add MCP servers here for anything else.</p>${group(empty + list + add)}${actions}${group(node)}`;
   },
   keyboard() {
     const { keybinds = {}, keybindDefs = [] } = desk.settings,
@@ -172,10 +176,19 @@ const PAGES = {
   updates: () =>
     `<div class="group"><div class="upd card"><span class="app-icon-sm"></span><div><b>Blackseal ${esc(desk.version || "")}</b><p>${esc(form.update || "Updates build in the background. If a build fails, this version stays as it is.")}</p></div><button class="btn" data-set="update">Check Now</button></div></div>`,
 };
+const steps = () => group(`<div class="li set-guide set-steps"><ol>
+  <li><b>Open PowerShell.</b> Press the Windows key, type PowerShell and press Enter.</li>
+  <li><b>Install the ones you use.</b> Copy an Install line below, paste it into PowerShell and press Enter. You don’t need Node.js.</li>
+  <li><b>Sign in.</b> Close PowerShell, open it again and run the Sign in line.</li>
+  <li><b>Come back here</b> and choose Check Again.</li></ol><button class="btn btn--primary" data-set="recheck">Check Again</button></div>`);
+const commands = (kind, install) => {
+  const line = (name, code) => `<span>${name}</span><code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}" aria-label="Copy ${name} command for ${esc(PROVIDERS[kind].name)}">Copy</button>`;
+  return `<div class="li set-commands">${install ? line("Install", SETUP[kind].install) : ""}${line("Sign in", SETUP[kind].login)}</div>`;
+};
 const guide = (kind) => {
   const s = SETUP[kind];
   const step = (n, text, code) => `<li><span>${text}</span>${code ? `<code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}">Copy</button>` : ""}</li>`;
-  return `<div class="li set-guide"><ol>${s.install ? step(1, WINDOWS ? "In PowerShell, run" : "In Terminal, run", s.install) : step(1, "Install Antigravity and its command line tool.")}${step(2, "Sign in by running", s.login)}${step(3, "Come back here. Blackseal finds it by itself.")}</ol><button class="btn btn--plain" data-link="${s.link}">Open instructions</button></div>`;
+  return `<div class="li set-guide"><ol>${step(1, WINDOWS ? "Open PowerShell from the Start menu and run" : "In Terminal, run", s.install)}${s.login ? step(2, "Open a new window and sign in with", s.login) : ""}${step(s.login ? 3 : 2, "Come back here and choose Check Again.")}</ol><button class="btn btn--primary" data-set="recheck" data-v="${kind}">Check Again</button><button class="btn btn--plain" data-link="${s.link}">Open instructions</button></div>`;
 };
 
 function show() {
@@ -321,6 +334,16 @@ const SET = {
   ownAccent: (t) => openAccentPicker(t, show),
   transparency: () => attribute("transparency", root.dataset.transparency === "reduce" ? "" : "reduce"),
   motion: () => attribute("motion", root.dataset.motion === "reduce" ? "" : "reduce"),
+  recheck: async (t) => {
+    const { installed } = await call("findTools");
+    if (!t.dataset.v) {
+      const ready = ["claude", "codex", "gemini"].filter((kind) => installed[PROVIDERS[kind].install]).map((kind) => PROVIDERS[kind].name);
+      return toast(ready.length ? "Found " + ready.join(", ") : "Nothing found yet. Finish an install, then check again.", { icon: ready.length ? "check" : "search" });
+    }
+    const tool = t.dataset.v === "gemini" ? "antigravity" : t.dataset.v;
+    if (installed[tool]) return toast((PROVIDERS[t.dataset.v]?.name || "Node.js") + " is ready", { icon: "check" });
+    toast("Not found yet. Finish the install, then check again.", { icon: "search" });
+  },
   setup: (t) => put({ setup: form.setup === t.dataset.v ? null : t.dataset.v }),
   copyText: (t) => navigator.clipboard.writeText(t.dataset.v).then(() => toast("Copied", { icon: "copy" })),
   openKey: () => put({ key: true }),

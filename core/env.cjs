@@ -1,6 +1,6 @@
 const os = require("node:os"),
   path = require("node:path");
-const { WINDOWS, defaultShell, locate, toolFolders, withPath } = require("./platform.cjs");
+const { WINDOWS, defaultShell, locate, registryFolders, toolFolders, withPath } = require("./platform.cjs");
 
 const PRIVATE = [
   "ANTHROPIC_API_KEY",
@@ -14,17 +14,33 @@ const PRIVATE = [
   "BLACKSEAL_DATA",
 ];
 const LOOKUP_MS = 10000;
+const REGISTRY_MS = 60000;
 
-function environment({ data, home = os.homedir(), env = process.env, windows = WINDOWS }) {
-  const search = [
+function environment({ data, home = os.homedir(), env = process.env, windows = WINDOWS, registry = registryFolders }) {
+  const own = [
     path.join(data, "runtime/node_modules/.bin"),
     ...toolFolders({ home, env, windows }),
   ];
+  let search = own,
+    checked = 0;
   const found = new Map();
+  function refresh() {
+    if (!windows) return;
+    checked = Date.now();
+    search = [...own, ...registry(env)];
+  }
+  function recheck() {
+    found.clear();
+    refresh();
+  }
   function binary(name) {
     const hit = found.get(name);
     if (hit && Date.now() - hit.at < LOOKUP_MS) return hit.file;
-    const file = locate(name, search, windows);
+    let file = locate(name, search, windows);
+    if (!file && windows && Date.now() - checked > REGISTRY_MS) {
+      refresh();
+      file = locate(name, search, windows);
+    }
     found.set(name, { file, at: Date.now() });
     return file;
   }
@@ -45,7 +61,7 @@ function environment({ data, home = os.homedir(), env = process.env, windows = W
       ...extra,
     };
   }
-  return { binary, cli, agent, home, shell: defaultShell(env, windows) };
+  return { binary, cli, agent, recheck, home, shell: defaultShell(env, windows) };
 }
 
 function claudeConfig(home) {

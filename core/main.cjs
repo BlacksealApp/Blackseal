@@ -9,6 +9,7 @@ const {
   nativeTheme,
   Notification,
   safeStorage,
+  screen,
   ShareMenu,
   shell,
   systemPreferences,
@@ -19,7 +20,7 @@ const fs = require("node:fs"),
 const { createClient } = require("./client.cjs"),
   { valid } = require("./providers.cjs"),
   { writeAtomic } = require("./store.cjs"),
-  { WINDOWS } = require("./platform.cjs"),
+  { WINDOWS, liveBlur } = require("./platform.cjs"),
   updater = require("./updater.cjs");
 
 const base = path.join(__dirname, "..");
@@ -264,7 +265,18 @@ const local = {
   theme: ({ mode }) => {
     nativeTheme.themeSource = ["light", "dark"].includes(mode) ? mode : "system";
   },
-  glass: ({ on }) => glass(win, on === true, background()),
+  glass: ({ on }) => (WINDOWS ? material(on === true) : glass(win, on === true, background())),
+  window: ({ act }) => {
+    if (act === "close") win.close();
+    else if (act === "minimize") win.minimize();
+    else if (act === "maximize") win.isMaximized() ? win.unmaximize() : win.maximize();
+    else throw Error("Unknown window action.");
+  },
+  wallpaper: async () => {
+    if (!WINDOWS) return null;
+    place();
+    return wallpaper.load();
+  },
   openAtLogin: ({ on }) => {
     if (!app.isPackaged) throw Error("Opening at login works in the installed app.");
     app.setLoginItemSettings({ openAtLogin: on === true });
@@ -277,7 +289,7 @@ const inspectComponent = require("./component-inspection.cjs").endpoint({ window
 
 async function perform(event, op, args) {
   if (event.sender !== win?.webContents) throw Error("Unknown window.");
-  if (op === "glass" || op === "theme") return local[op](args || {});
+  if (["glass", "theme", "wallpaper", "window"].includes(op)) return local[op](args || {});
   if (!client) {
     if (op !== "hello") throw Error("Connect to Blackseal first.");
     client = createClient({ data, token: daemonToken(), base, onEvent: heard, onAsk: answerDaemon, unseal: unsealAll });
@@ -300,6 +312,21 @@ const checkForUpdates = require("./update-window.cjs")({
   quit: () => app.quit(),
 });
 
+const ACRYLIC = WINDOWS && liveBlur();
+let clear = ACRYLIC;
+function material(on) {
+  if (!ACRYLIC) return false;
+  clear = on;
+  win.setBackgroundMaterial(on ? "acrylic" : "none");
+  win.setBackgroundColor(on ? "#00000000" : background());
+  return on;
+}
+function place() {
+  if (!win || win.isDestroyed()) return;
+  const { x, y, width, height } = win.getContentBounds(),
+    { bounds } = screen.getDisplayMatching(win.getBounds());
+  emit("place", { x: x - bounds.x, y: y - bounds.y, width: Math.max(bounds.width, width), height: Math.max(bounds.height, height) });
+}
 const background = () => (nativeTheme.shouldUseDarkColors ? "#161617" : "#f5f5f7");
 function create() {
   inspection.clear();
@@ -310,7 +337,11 @@ function create() {
     minHeight: 580,
     show: false,
     ...(WINDOWS
-      ? { autoHideMenuBar: true, backgroundColor: background() }
+      ? {
+          autoHideMenuBar: true,
+          frame: false,
+          ...(ACRYLIC ? { backgroundMaterial: "acrylic", backgroundColor: "#00000000" } : { backgroundColor: background() }),
+        }
       : {
           titleBarStyle: "hiddenInset",
           trafficLightPosition: { x: 18, y: 27 },
@@ -325,6 +356,13 @@ function create() {
       spellcheck: true,
     },
   });
+  if (WINDOWS) {
+    for (const event of ["move", "resize", "maximize", "unmaximize", "restore"]) win.on(event, place);
+    const syncFocus = () => emit("focused", win.isFocused());
+    for (const event of ["focus", "blur"]) win.on(event, syncFocus);
+    win.webContents.on("did-finish-load", syncFocus);
+    win.on("focus", () => emit("wallpaper"));
+  }
   const syncFullscreen = () => emit("fullscreen", win.isFullScreen());
   win.on("enter-full-screen", syncFullscreen);
   win.on("leave-full-screen", syncFullscreen);
@@ -430,6 +468,12 @@ else
         client?.call("revoke").catch(() => {});
       });
     create();
+    if (WINDOWS) {
+      nativeTheme.on("updated", () => {
+        if (win && !win.isDestroyed() && !clear) win.setBackgroundColor(background());
+      });
+      screen.on("display-metrics-changed", place);
+    }
     app.on("activate", show);
     app.on("second-instance", show);
     updater.sweep();

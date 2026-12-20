@@ -102,6 +102,12 @@ module.exports = function operations(desk) {
   }
 
   const reads = {
+    findTools: () => {
+      desk.env.recheck();
+      const { tools } = desk.snapshot();
+      sync();
+      return { installed: tools.installed };
+    },
     snapshot: () => desk.snapshot(),
     brief: ({ id }) =>
       brain.tool(state.brainRoot, { action: "brief", name: "Briefs/" + desk.agent(id).name }),
