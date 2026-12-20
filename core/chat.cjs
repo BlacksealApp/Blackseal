@@ -29,6 +29,19 @@ function toolName(name) {
   const m = /^mcp__(.+?)__(.+)$/.exec(name || "");
   return m ? m[1] + "." + m[2] : name || "tool";
 }
+function delegateReceipt(emit, output) {
+  let reply = output;
+  for (let i = 0; i < 3; i++) {
+    if (typeof reply === "string") {
+      try { reply = JSON.parse(reply); }
+      catch { return; }
+    }
+    if (!reply || reply.isError || reply.is_error) return;
+    if (typeof reply.receipt === "string") return emit("receipt", reply.receipt);
+    if (!Array.isArray(reply.content) && !Array.isArray(reply)) return;
+    reply = resultText(reply.content || reply);
+  }
+}
 function describe(name, input = {}, cwd) {
   input = input && typeof input === "object" ? input : {};
   switch (name) {
@@ -345,12 +358,7 @@ function claudeParser({ cwd, model, emit }) {
           bytes: b.content == null ? undefined : Buffer.byteLength(out),
           lines: countLines(out),
         };
-        if (meta.name === "mcp__blackseal__delegate" && !b.is_error) {
-          try {
-            const receipt = JSON.parse(out)?.receipt;
-            if (typeof receipt === "string") emit("receipt", receipt);
-          } catch {}
-        }
+        if (meta.name === "mcp__blackseal__delegate" && !b.is_error) delegateReceipt(emit, out);
         if (meta.name === "Bash") tool.testSummary = testSummary(out, e.tool_use_result?.exitCode, b.is_error);
         if (b.is_error) tool.error = oneLine(out, 200);
         const patch = e.tool_use_result?.structuredPatch;
@@ -662,6 +670,8 @@ function codexItem(item, phase, { cwd, emit, started }) {
         tool.status = "error";
         tool.error = oneLine(item.error.message, 200);
       } else if (done && item.result) {
+        if (item.server === "blackseal" && item.tool === "delegate" && tool.status === "done")
+          delegateReceipt(emit, item.result);
         const out = resultText(item.result.content);
         tool.output = clip(out, 8000);
         if (item.result.content != null) tool.bytes = Buffer.byteLength(out);
@@ -1180,6 +1190,11 @@ function openAntigravity(o, launch) {
         if (!steps.has(id) || done || failed) {
           steps.set(id, true);
           const out = u.tool_info?.output;
+          const bridgeCall = raw === "call_mcp_tool" &&
+            (params.ServerName ?? params.server_name ?? params.server) === "blackseal" &&
+            (params.ToolName ?? params.tool_name ?? params.tool) === "delegate";
+          if (done && !failed && (bridgeCall || name === "blackseal.delegate" || raw === "mcp_blackseal_delegate"))
+            delegateReceipt(s.emit, out);
           s.emit("tool", {
             id,
             name,

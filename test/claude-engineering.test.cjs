@@ -91,3 +91,12 @@ test("separate worker processes are billed individually even when the role repea
   m.returned();
   assert.equal(m.stats("blackseal").totalEstimate, 0.875);
 });
+
+test("solo comparisons require one caller and no secondary model", () => {
+  const m = meter();
+  stream(m, "parent", 1);
+  assert.ok(m.stats("blackseal-solo").complete);
+  stream(m, "worker", 2);
+  assert.equal(m.stats("blackseal-solo").complete, false);
+  assert.equal(m.stats("solo").complete, false);
+});

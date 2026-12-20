@@ -359,7 +359,7 @@ module.exports = function launcher(desk) {
       }
     };
     try {
-      const exposeDelegate = !terminal && p.provider === "claude" && state.autoWake !== false &&
+      const exposeDelegate = !terminal && CHATTY.includes(p.provider) && state.autoWake !== false &&
         state.panes.some(other => other.id !== p.id && CHATTY.includes(other.provider) && mayDelegate(state, p.id, other.id));
       fs.writeFileSync(ticket, JSON.stringify({ key, socket: desk.bridgeSocket, delegate: exposeDelegate, usagePilot: state.usagePilot === true }), { mode: 0o600 });
       const bridge = {

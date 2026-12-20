@@ -9,7 +9,7 @@ function fixture(file) {
   const context = {
     WINDOWS: false, document: { addEventListener() {} }, PROVIDERS: { codex: { via: "Codex" } },
     ui: { panels: [] }, page() {}, act: handlers => Object.assign(actions, handlers),
-    current: () => a, agent: () => a, chatOf: () => ({ chat: state.chat }),
+    $: () => null, current: () => a, agent: () => a, chatOf: () => ({ chat: state.chat }),
     ago: () => "just now", kbd: () => "", canContinue: () => false, questions: () => [],
     menu: (anchor, items) => menus.push(items.filter(Boolean)),
     confirm: options => confirmations.push(options), toast() {},
@@ -29,7 +29,7 @@ test("history removes an unopened conversation without navigating away", async (
   earlier.action.run();
   assert.equal(f.opened.length, 0);
   await f.confirmations[0].actions[0].run();
-  assert.deepEqual(f.calls.at(-1), { op: "removeChat", id: "agent", chat: "first" });
+  assert.deepEqual(f.calls.at(-2), { op: "removeChat", id: "agent", chat: "first" });
   assert.equal(f.opened.length, 0);
   assert.equal(f.state.chat.id, "second");
 });
@@ -50,7 +50,17 @@ test("shift-clicking the trash button removes without confirming", async () => {
   await f.actions.history({});
   await f.menus[0].find(item => item.label === "Earlier").action.run({ shiftKey: true });
   assert.equal(f.confirmations.length, 0);
-  assert.deepEqual(f.calls.at(-1), { op: "removeChat", id: "agent", chat: "first" });
+  assert.deepEqual(f.calls.at(-2), { op: "removeChat", id: "agent", chat: "first" });
+});
+
+test("history reopens after removing or cancelling", async () => {
+  const f = fixture("agent.js");
+  await f.actions.history({});
+  await f.menus[0].find(item => item.label === "Earlier").action.run({ shiftKey: true });
+  assert.equal(f.menus.length, 2);
+  f.menus[1].find(item => item.label === "Earlier").action.run();
+  await f.confirmations[0].actions[1].run();
+  assert.equal(f.menus.length, 3);
 });
 
 test("agent menus contain agent actions and leave conversation actions on the conversation", () => {

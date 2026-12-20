@@ -99,22 +99,30 @@ function mountChat(host, id) {
   };
 }
 
-async function history(t) {
+async function history(t, scroll) {
   const a = current();
   if (!a) return;
   const list = await call("chats", { id: a.id }),
     open = chatOf(a.id)?.chat;
-  menu(t, [
-    { header: "Conversations" },
-    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id), action: { icon: "trash-2", label: `Remove “${c.title}”…`, danger: true, instant: true, run: (e) => removeChat(a.id, c, e?.shiftKey) } })),
-    "-",
+  const removeHere = (chat, instant) => {
+    const top = $("#layer .menu-scroll")?.scrollTop || 0;
+    return removeChat(a.id, chat, instant, () => current()?.id === a.id && history(t.isConnected === false ? $(".conv-title") : t, top));
+  };
+  const shown = menu(t, [
     { icon: "square-pen", label: "New Conversation", kbd: kbd("newChat"), run: () => run("newChat", { dataset: { id: a.id } }) },
     { icon: "notebook", label: "New Conversation from " + a.name + "’s Brief", run: () => fromBrief(a.id) },
+    "-",
+    { header: "Conversations" },
+    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id), action: { icon: "trash-2", label: `Remove “${c.title}”…`, danger: true, instant: true, run: (e) => removeHere(c, e?.shiftKey) } })),
+    open && "-",
     open && !open.readOnly && canContinue(a) && continueItem(a),
-    open && list.length > 1 && "-",
     open && { icon: "pencil", label: "Rename Conversation…", run: () => renameChat(a.id, open) },
-    open && { icon: "trash-2", label: "Remove Conversation…", danger: true, run: () => removeChat(a.id, open) },
+    open && { icon: "trash-2", label: "Remove Conversation…", danger: true, run: () => removeHere(open) },
   ]);
+  if (scroll !== undefined && shown?.style) {
+    shown.style.animation = "none";
+    $(".menu-scroll", shown).scrollTop = scroll;
+  }
 }
 async function fromBrief(id) {
   await newChat(id);
@@ -134,11 +142,12 @@ function renameChat(id, chat) {
   $("form", s).addEventListener("submit", save);
   $("input", s).select();
 }
-function removeChat(id, chat, instant) {
+function removeChat(id, chat, instant, after) {
   const remove = async () => {
     await call("removeChat", { id, chat: chat.id });
     if (chatOf(id)?.chat.id === chat.id) await openChat(id);
     toast("Conversation removed", { icon: "trash-2" });
+    await after?.();
   };
   if (instant) return remove();
   confirm({
@@ -146,7 +155,7 @@ function removeChat(id, chat, instant) {
     text: `“${chat.title}” leaves Blackseal. The original record stays with ${PROVIDERS[agent(id).kind]?.via || "the provider"}.`,
     actions: [
       { label: "Remove", style: "btn--danger btn--filled", run: remove },
-      { label: "Cancel" },
+      { label: "Cancel", run: after },
     ],
   });
 }

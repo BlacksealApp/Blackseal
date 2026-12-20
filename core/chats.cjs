@@ -610,7 +610,7 @@ module.exports = function chats(desk) {
       }
       else emit("draft", { agent: id, chat: c.record.id, text: m.text, client: m.client || null });
   }
-  function returnWork(p, c, turn, reply) {
+  function returnWork(p, c, turn, reply, items) {
     const { record } = c;
     if (!record.delegatedTask || record.manualReturn || !turn?.wake || !reply?.text?.trim()) return;
     const source = state.mail.find(m => m.id === turn.wake);
@@ -625,7 +625,8 @@ module.exports = function chats(desk) {
       if (m.kind === "question" && !m.answer) return;
       if (m.kind === "task" && (!m.answered || m.resultIds?.some(id => state.mail.some(r => r.id === id && !r.agentRead)))) return;
     }
-    const answer = reply.text.trim();
+    const evidence = require("./test-summary.cjs").report(items);
+    const answer = [reply.text.trim(), evidence].filter(Boolean).join("\n");
     require("./team.cjs").team({
       state, jobs, sender: p.id, changed: save,
       args: { action: "send", to: target.name, reply_to: task.id,
@@ -646,7 +647,7 @@ module.exports = function chats(desk) {
     if (canReturn && record.delegatedTask) {
       const items = transcript(record).items;
       const last = items.findLast(it => ["text", "user", "tool"].includes(it.kind));
-      if (last?.kind === "text") returnWork(p, c, c.turn, last);
+      if (last?.kind === "text") returnWork(p, c, c.turn, last, items);
     }
     if (job?.session === c) jobs.delete(id);
     giveBack(id, c, stoppedByUser);

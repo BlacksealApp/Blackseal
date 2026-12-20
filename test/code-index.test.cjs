@@ -178,3 +178,19 @@ test("pilot bridge publishes literal, semantic and continuation arguments", t =>
   assert.equal(properties("conversations").semantic.type, "boolean");
   for (const name of ["code", "conversations"]) assert.equal(properties(name).cursor.type, "string");
 });
+
+test("inspect combines a bounded literal excerpt and test paths without duplicate charges", async t => {
+  const { turn, call, put, read } = fixture(t);
+  put("a.js", "one\ntwo\nthree\nfour\nfive\nfunction apple() {}\nend");
+  const args = {action:"inspect", file:"a.js", query:"apple", count:4};
+  const first = await call(args);
+  assert.equal(first.start,3);
+  assert.equal(first.text,"three\nfour\nfive\nfunction apple() {}");
+  assert.deepEqual(first.related,["test/a.test.js"]);
+  assert.equal((await read("a.js",{start:3,count:4})).unchanged,true);
+  assert.equal(turn.task.readLines,4);
+  assert.equal((await call({...args,count:1})).text,"function apple() {}");
+  await assert.rejects(call({...args,query:"absent"}), /not found/);
+  await assert.rejects(call({...args,file:"ignored.js"}), /tracked/);
+  await assert.rejects(call({...args,file:"link.js"}), /unavailable/);
+});

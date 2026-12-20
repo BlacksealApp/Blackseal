@@ -949,3 +949,29 @@ test("only successful compact delegate tool replies acknowledge delivery", () =>
   }
   assert.deepEqual(receipts, ["c"]);
 });
+
+test("Codex acknowledges only completed Blackseal delegate results", () => {
+  const receipts = [];
+  const ctx = { cwd: "/repo", started: new Map(), emit: (k,v) => { if (k === "receipt") receipts.push(v); } };
+  const item = {type:"mcpToolCall", server:"blackseal", tool:"delegate", id:"m", status:"completed",
+    result:{content:[{type:"text",text:JSON.stringify({receipt:"ok"})}]}};
+  for (const change of [{server:"other"}, {tool:"team"}, {status:"failed"}, {result:{...item.result, isError:true}}, {}])
+    chat.codexItem({...item,...change}, "completed", ctx);
+  assert.deepEqual(receipts, ["ok"]);
+});
+
+test("Antigravity handles plain and wrapped delegate receipts and ignores failed tools", async () => {
+  const child = fakeChild(), got = [];
+  const s = open("antigravity", child, got);
+  s.send({text:"work"});
+  const step = (index, name, output, state="DONE", parameters={}) => ({event:"step_update",step_update:{
+    conversation_id:"c",step_index:index,step_type:"tool",state,tool_name:name,tool_info:{output,parameters}
+  }});
+  const raw = JSON.stringify({receipt:"one"});
+  child.feed(step(1,"mcp__blackseal__delegate",raw),step(2,"blackseal.delegate",{content:[{type:"text",text:JSON.stringify({receipt:"two"})}]}),
+    step(3,"mcp_blackseal_delegate",raw,"ERROR"),step(4,"run_command",raw),step(5,"blackseal.delegate","not json"),
+    step(6,"call_mcp_tool",raw,"DONE",{ServerName:"other",ToolName:"delegate"}),
+    step(7,"call_mcp_tool",JSON.stringify({receipt:"three"}),"DONE",{ServerName:"blackseal",ToolName:"delegate"}));
+  await tick();
+  assert.deepEqual(got.filter(([k])=>k==="receipt").map(([,v])=>v),["one","two","three"]);
+});

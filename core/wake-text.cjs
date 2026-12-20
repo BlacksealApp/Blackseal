@@ -15,7 +15,7 @@ const REQUESTS = {
     m.user
       ? USER_TASK
       : m.autoReturn
-        ? "Work in this fresh chat with your normal tools. The caller owns the Docket. Your final answer goes back automatically. Give changed paths, checks and blockers in under 1,500 characters. Do not send a duplicate. Use team ask if blocked."
+        ? "Work in this fresh chat with your normal tools. The caller owns the Docket. Your final answer goes back automatically. Give changed paths, key decisions, exact checks with results and blockers in under 1,500 characters. Do not send a duplicate. Use team ask if blocked."
       : 'Do this task. Report the work in chat and send the result with team send to "' +
         m.from +
         '" and reply_to "' +

@@ -199,3 +199,29 @@ test("delivery access stops when the saved file or a parent is redirected", asyn
     assert.ok(!(await read())?.exists, redirect);
   }
 });
+
+test("OpenRouter keeps the selected model and exposes the compact delegation and code tools on both harnesses", async t => {
+  const {desk} = makeDesk(t, home => {
+    fakeClaude(home);
+    install(home, "codex", "#!/bin/sh\nexit 1\n");
+  });
+  const {ops} = desk;
+  desk.state.keys = {openrouter:"sealed-fixture"};
+  desk.secrets.learn({"sealed-fixture":"test-value"});
+  await ops.run("setting",{usagePilot:true});
+  await ops.run("addAgent",{name:"Lyra",provider:"claude",tier:1,model:"haiku"});
+  const id = await add(ops,{tier:3});
+  for (const harness of ["claude","codex"]) {
+    await ops.run("configure",{id,provider:"openrouter",harness,model:"maker/model"});
+    const launch = await desk.launch.prepare(desk.agent(id),desk.state.cwd);
+    try {
+      const ticket = JSON.parse(fs.readFileSync(launch.ticket,"utf8"));
+      assert.equal(ticket.delegate,true);
+      assert.equal(ticket.usagePilot,true);
+      assert.ok(launch.args.includes("maker/model"));
+      assert.ok(launch.args.some(arg=>arg.includes("Batch independent lookups")));
+      assert.ok(!JSON.stringify(launch.args).includes("test-value"));
+      assert.equal(launch.env[harness==="codex"?"BLACKSEAL_ENDPOINT_KEY":"ANTHROPIC_AUTH_TOKEN"],"test-value");
+    } finally { launch.cleanup(); }
+  }
+});

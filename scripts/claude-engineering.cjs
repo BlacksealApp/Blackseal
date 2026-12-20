@@ -10,9 +10,10 @@ const spec =
   'const test = require("node:test");\nconst assert = require("node:assert/strict");\nconst covered = require("./covered.cjs");\ntest("separate", () => assert.equal(covered([[0, 2], [4, 5]]), 3));\n';
 const task =
   "covered.cjs double counts overlapping intervals. Fix it for unsorted, nested, duplicate, touching and empty half-open intervals with finite endpoints start <= end. Preserve the input, use O(n log n) time or better, and add regression tests in covered.test.cjs. Run node --test covered.test.cjs. Use only project files and no dependencies. Report changes and checks in under 60 words.";
-const modes = ["solo", "native", "blackseal"];
+const modes = ["solo", "native", "blackseal", "blackseal-solo"];
 const instructions = {
   solo: "",
+  "blackseal-solo": "",
   native:
     "Delegate implementation and tests to one Sonnet subagent using Agent, then review the result. ",
   blackseal:
@@ -145,7 +146,9 @@ function meter() {
       results.size === processes.size &&
       done("parent") &&
       sameModel &&
-      (mode === "solo" ? !tools.includes("Agent") : delegated);
+      (mode === "solo" || mode === "blackseal-solo"
+        ? !worker && !done("worker") && !tools.includes("Agent") && !tools.includes("mcp__blackseal__delegate")
+        : delegated);
     const counters = { input: 0, writes: 0, reads: 0, output: 0 };
     for (const result of values)
       for (const u of Object.values(result.modelUsage || {})) {
@@ -211,7 +214,7 @@ function checkLong(folder) {
   return result.status === 0 && result.stdout.trim() === "PASS";
 }
 async function trial(mode, long = false) {
-  if (!modes.includes(mode)) throw Error("Choose solo, native or blackseal");
+  if (!modes.includes(mode)) throw Error("Choose " + modes.join(", "));
   const root = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "bs-eng-")),
     ),
@@ -254,7 +257,7 @@ async function trial(mode, long = false) {
   const platform = core("platform"),
     original = platform.spawn;
   try {
-    if (mode === "blackseal") {
+    if (mode === "blackseal" || mode === "blackseal-solo") {
       platform.spawn = (exe, args, opts) => {
         if (!args.includes("--replay-user-messages"))
           return original(exe, args, opts);
@@ -274,6 +277,7 @@ async function trial(mode, long = false) {
         ask: async () => false,
         emit: (k, v) => {
           if (k === "finished") {
+            if (mode === "blackseal-solo" && v.name === "Vega") ended = true;
             if (v.ended !== "done") failed = true;
             if (
               v.name === "Vega" &&
@@ -330,7 +334,7 @@ async function trial(mode, long = false) {
           model: "sonnet",
         });
       const { id } = await add("Vega", 3);
-      await add("Lyra", 2);
+      if(mode === "blackseal") await add("Lyra", 2);
       started = performance.now();
       send = (text) => desk.ops.run("send", { id, text });
     } else {
@@ -379,6 +383,7 @@ async function trial(mode, long = false) {
     ) {
       if (
         desk &&
+        mode === "blackseal" &&
         usage.done() &&
         !desk.jobs.size &&
         !desk.state.mail.some((m) => m.kind === "task")
@@ -425,7 +430,7 @@ async function trial(mode, long = false) {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 }
-module.exports = { check, setup, meter };
+module.exports = { check, setup, meter, task };
 if (require.main === module)
   trial(process.argv[2], process.argv.includes("--long"))
     .then((row) => console.log(JSON.stringify(row)))

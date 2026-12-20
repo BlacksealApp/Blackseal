@@ -116,7 +116,17 @@ async function lookup(cwd, turn, args, dir, page = { start: 0 }, left = Infinity
   if (!tracked.has(file)) throw Error("Choose a tracked project source file.");
   const text = await source(root, file, null, true).catch(() => null);
   if (text == null) throw Error("Source unavailable or excluded.");
-  if (args.action === "tests") {
+  const inspect = args.action === "inspect";
+  let related, start = args.start;
+  if (inspect && args.query != null) {
+    const query = args.query;
+    if (typeof query !== "string" || !query.trim() || query.length > 160 || /[\r\n]/.test(query))
+      throw Error("Enter a single literal up to 160 characters.");
+    const line = text.split(/\r?\n/).findIndex(s => s.includes(query));
+    if (line < 0) throw Error("Literal not found in this file.");
+    start = Math.max(1, line + 1 - Math.min(3, limit(args.count, 40, 100) - 1));
+  }
+  if (args.action === "tests" || inspect) {
     const base = path.basename(file).split(".")[0];
     const tests = [];
     for (const f of tracked) {
@@ -124,22 +134,24 @@ async function lookup(cwd, turn, args, dir, page = { start: 0 }, left = Infinity
       if (await source(root, f, null, true).catch(() => null) != null) tests.push(f);
       if (tests.length === 12) break;
     }
-    return { tests };
+    if (!inspect) return { tests };
+    related = tests;
   }
-  if (args.action !== "read") throw Error("Choose search, literal, read or tests.");
+  if (args.action !== "read" && !inspect) throw Error("Choose search, literal, read, inspect or tests.");
   if (turn.task !== task) throw Error("Request changed. Retry this read.");
-  const part = excerpt(text, args.start, args.count);
+  const part = excerpt(text, start, args.count);
   const version = hash(text);
   const key = JSON.stringify([root, turn.task.id, file, part.start, limit(args.count, 40, 100)]);
   const cache = turn.excerpts ??= new Map();
   const old = cache.get(key);
-  if (!args.reread && old?.version === version) return { file, version, unchanged: true, hint: "Set reread to true for the full excerpt." };
+  if (!args.reread && old?.version === version) return { file, version, ...(inspect && { related }), unchanged: true, hint: "Set reread to true for the full excerpt." };
   const hashes = part.text.split("\n").map(hash);
   let result = { file, version, ...part };
   if (old && !args.reread && !part.truncated && !old.truncated && old.hashes.length === hashes.length) {
     const changed = part.text.split("\n").flatMap((line, i) => hashes[i] === old.hashes[i] ? [] : [{ line: part.start + i, text: line }]);
     if (changed.length < hashes.length) result = { file, version, changed, start: part.start, lines: changed.length };
   }
+  if (inspect) result.related = related;
   if (JSON.stringify(result).length > left) return result;
   charge(turn, file, result.lines, args.reason);
   cache.set(key, { version, hashes, truncated: part.truncated });

@@ -146,10 +146,11 @@ const PREVIOUS_WORKFLOW =
 const WORKFLOW = "Use the Docket only after making a plan. Skip quick answers. Start known items by id or add new work with start=true. List only to find existing work. Mark done after verification. Always reply in chat with work, checks and blockers. Send only finished files for review to Inbox via team send to @user.";
 function instructions(state, p) {
   const lines = [
-    "You are " + p.name + ", an agent in Blackseal. Use known teammate names directly. Batch independent lookups. Filter large logs to failures and nearby lines, preserving exit status. Use Blackseal delegate for code tasks with goal, paths and checks. Chat workers return results automatically.",
+    "You are " + p.name + ", an agent in Blackseal. Handle small tasks yourself unless asked to delegate. Batch independent lookups. Combine related edits and checks when safe. Filter logs to failures and nearby lines, preserving exit status.",
     computerNote(),
-    "End your turn to await team replies. Only promise a later check after setting team remind.",
+    "Use Blackseal delegate with known names, paths and checks. Set background for independent parallel work. Review returned evidence and rerun checks for gaps or changes. End your turn if queued. Only promise a later check after setting team remind.",
     [USAGE, state.usagePilot && CODE_SEARCH, CHAT_SEARCH].filter(Boolean).join(" "),
+    state.usagePilot && "Use code inspect with a file and optional exact text to get source and related test paths together.",
     WORKFLOW,
     "Run the narrowest relevant test. Smoke and end-to-end require user or project direction.",
   ];
@@ -164,7 +165,7 @@ function instructions(state, p) {
     if (text.length > MAX_ROLE_CHARS) text = text.slice(0, MAX_ROLE_CHARS).replace(/\s+\S*$/, "") + " …";
     if (text) lines.push("Role " + r + ": " + text);
   }
-  return lines.join("\n\n");
+  return lines.filter(Boolean).join("\n\n");
 }
 const SEED = {
   lead:

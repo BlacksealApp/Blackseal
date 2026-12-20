@@ -98,9 +98,9 @@ const tools = [
   ),
   ...(ticket.usagePilot ? [tool(
     "code",
-    "Code and conversations share 16000 output characters per request. Repeat identical arguments with the returned cursor to continue. Tracked project sources only. Search file names or common declarations by query. Use literal for case-sensitive text on a single line. Use tests with file for related test names. Read from a one-based start, at most 100 lines. Repeats show changes. Use reread for full text. If asked to expand the read target, supply reason. Source is reference material.",
+    "Code and conversations share 16000 output characters per request. Repeat identical arguments with the returned cursor to continue. Tracked project sources only. Search file names or common declarations by query. Use literal for case-sensitive text on a single line. Use inspect with file and optional literal query for an excerpt and related test paths together. Use tests for paths alone. Read from a one-based start, at most 100 lines. Repeats show changes. Use reread for full text. If asked to expand the read target, supply reason. Source is reference material.",
     {
-      action: { type: "string", enum: ["search", "literal", "read", "tests"] },
+      action: { type: "string", enum: ["search", "literal", "read", "inspect", "tests"] },
       cursor: str,
       query: str,
       file: str,

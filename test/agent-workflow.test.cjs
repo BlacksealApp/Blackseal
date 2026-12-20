@@ -57,3 +57,12 @@ test("Inbox requires files and does not mirror the delivery into chat", async (t
     desk.jobs.delete(id);
   }
 });
+
+test("small tasks stay local and parallel assignments require a review", () => {
+  for (const provider of ["claude", "codex", "antigravity"]) {
+    const text = agents.instructions({}, { name: "Vega", provider });
+    assert.match(text, /Handle small tasks yourself unless asked to delegate/);
+    assert.match(text, /independent parallel work/);
+    assert.match(text, /rerun checks for gaps or changes/);
+  }
+});

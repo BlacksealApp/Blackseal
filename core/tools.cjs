@@ -100,7 +100,7 @@ module.exports = function tools(desk) {
       notice: (msg) => desk.chats.showMail(msg.toId, msg),
       schedule: desk.wakes.schedule,
     });
-    if (args.action === "delegate" && args.wait === true && job.chat && job.provider === "claude")
+    if (args.action === "delegate" && args.wait === true && job.chat && desk.launch.chatty(desk.agent(id)))
       return desk.wakes.waitForResult(job, result);
     if (asked)
       desk.emit("arrived", {
@@ -143,7 +143,7 @@ module.exports = function tools(desk) {
         if (name === "conversations") return conversations(caller, args, page);
         if (!state.usagePilot || !task) throw Error("Code lookup requires an active pilot chat.");
         const result = await require("./code-index.cjs").lookup(caller.job.cwd, turn, args, desk.transcripts?.indexDir, page, left);
-        if (args.action === "read") {
+        if (args.action === "read" || args.action === "inspect") {
           save();
           sync();
         }
