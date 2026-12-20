@@ -1,7 +1,7 @@
 const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto"),
-  { spawn } = require("node:child_process");
+  { WINDOWS, shellCommand, spawn, stopGroup } = require("./platform.cjs");
 const { launch: providerLaunch, inline, valid } = require("./providers.cjs"),
   agents = require("./agents.cjs"),
   naming = require("./names.cjs"),
@@ -17,8 +17,9 @@ const TIMER_TOOLS = ["schedule", "wait"];
 const LOCAL_SERVER = "http://127.0.0.1:8080";
 const SERVER_START_SECONDS = 120;
 const INSTALL = {
-  antigravity:
-    "Install Antigravity first: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy login.",
+  antigravity: WINDOWS
+    ? "Install Antigravity from https://antigravity.google first, then run agy login."
+    : "Install Antigravity first: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy login.",
   claude: "Install Claude Code and sign in first.",
   codex: "Install Codex and sign in first.",
 };
@@ -47,7 +48,7 @@ module.exports = function launcher(desk) {
     if (p.provider === "shell") return env.shell;
     if (p.provider === "command") {
       if (!p.command) throw Error("Set this agent's command in its settings.");
-      return "/bin/zsh";
+      return shellCommand(p.command).exe;
     }
     const exe = binary(p.provider === "antigravity" ? "agy" : p.provider);
     if (!exe) throw Error(INSTALL[p.provider] || "Install " + p.provider + " and sign in first.");
@@ -114,7 +115,7 @@ module.exports = function launcher(desk) {
     const child = modelServers.get(url);
     modelServers.delete(url);
     try {
-      if (child) process.kill(-child.pid, "SIGTERM");
+      if (child) stopGroup(child);
     } catch {}
   }
   async function ensureModelServer(p) {
@@ -129,7 +130,9 @@ module.exports = function launcher(desk) {
           ". Start your model server, or add its start command in this agent's settings.",
       );
     if (!modelServers.has(url)) {
-      const child = spawn("/bin/zsh", ["-lc", e.serve], {
+      const shell = shellCommand(e.serve);
+      const child = spawn(shell.exe, shell.args, {
+        ...shell.options,
         cwd: home,
         env: env.cli(),
         stdio: "ignore",
@@ -389,12 +392,16 @@ module.exports = function launcher(desk) {
           }),
           ...folders.flatMap((d) => ["--add-dir", d]),
         );
-      } else if (p.provider === "codex" && !terminal) {
+      } else if (p.provider === "codex") {
         if (folders.length)
           args.push("-c", "sandbox_workspace_write.writable_roots=" + JSON.stringify(folders));
-      } else if (["claude", "codex"].includes(p.provider))
+      } else if (p.provider === "claude")
         args.push(...folders.flatMap((d) => ["--add-dir", d]));
-      if (p.provider === "command") args.push("-lc", p.command);
+      if (p.provider === "command") {
+        const shell = shellCommand(p.command);
+        args.push(...shell.args);
+        run.options = shell.options;
+      }
       if (terminal && p.provider === "claude" && title) args.push("-n", title);
       if (terminal && p.provider === "codex") extra.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = "blackseal";
       run.args = joinSystemPrompts(args);

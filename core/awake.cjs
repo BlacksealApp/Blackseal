@@ -1,4 +1,4 @@
-const { spawn } = require("node:child_process");
+const { awakeCommand, spawn } = require("./platform.cjs");
 
 module.exports = function awake(desk, launch = spawn) {
   let child = null;
@@ -9,7 +9,8 @@ module.exports = function awake(desk, launch = spawn) {
       return;
     }
     if (child) return;
-    const started = launch("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" });
+    const { exe, args } = awakeCommand(process.pid);
+    const started = launch(exe, args, { stdio: "ignore" });
     child = started;
     started.once("error", () => { if (child === started) child = null; });
     started.once("exit", () => {

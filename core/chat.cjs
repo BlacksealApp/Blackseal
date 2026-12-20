@@ -1,4 +1,4 @@
-const { spawn } = require("node:child_process");
+const { spawn } = require("./platform.cjs");
 const { createInterface } = require("node:readline");
 const fs = require("node:fs"),
   os = require("node:os"),

@@ -1,3 +1,4 @@
+import { DEVICE, WINDOWS } from "../system.js";
 import { $, $$, esc, icon, paint } from "../dom.js";
 import { act, placeThumb, seg } from "../app.js";
 import { avatar } from "../avatar.js";
@@ -19,14 +20,14 @@ export const SECTIONS = [
   ["keyboard", "Keyboard", "keyboard", "gray"],
   ["dictation", "Dictation", "mic", "red"],
   ["updates", "Software Update", "refresh-cw", "gray"],
-];
+].filter(([id]) => !WINDOWS || !["control", "dictation", "updates"].includes(id));
 const ACCENTS = [["cobalt", "Cobalt", "#007AFF"], ["indigo", "Steel Indigo", "#5856D6"], ["teal", "Glacial Teal", "#00A3A3"], ["sage", "Forest Sage", "#22A858"], ["copper", "Amber Copper", "#E8711A"], ["obsidian", "Obsidian", "#3A4352"]];
 const BUDGETS = [5, 10, 25, 50, 100];
 const PERIODS = { daily: "day", weekly: "week", monthly: "month", total: "total" };
 const KEY_GROUPS = [["app", "Anywhere"], ["chat", "With an Agent Open"], ["pane", "With an Agent Open"], ["composer", "While Writing"]];
 const ADDRESS = "Uses its own sign-in. Blackseal never sees the password.";
 const SETUP = {
-  claude: { install: "curl -fsSL https://claude.ai/install.sh | bash", login: "claude", link: "https://code.claude.com/docs/en/setup" },
+  claude: { install: WINDOWS ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash", login: "claude", link: "https://code.claude.com/docs/en/setup" },
   codex: { install: "npm install -g @openai/codex", login: "codex login", link: "https://github.com/openai/codex" },
   gemini: { install: "", login: "agy", link: "https://antigravity.google" },
 };
@@ -54,7 +55,7 @@ const PAGES = {
           toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
         "Notifications",
       ) +
-      group(toggle("Keep This Mac Awake", prefs.keepAwake, "pref:keepAwake", "Only while an agent is working. The display can still sleep."), "Long Runs") +
+      group(toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "Only while an agent is working. The display can still sleep."), "Long Runs") +
       `<p class="set-note">Agents keep working when you close the window or quit Blackseal. To stop them all, choose Quit and Stop All Agents from the Blackseal menu.</p>`;
   },
   appearance() {
@@ -68,7 +69,7 @@ const PAGES = {
       group(
         li("Accent Color", swatches) +
           li("Text Size", seg("size", "textSize", [["small", "Small"], ["default", "Default"], ["large", "Large"]], size, "", "Text Size")) +
-          toggle("Liquid Glass", root.dataset.transparency !== "reduce", "transparency", "Turn off for solid backgrounds.") +
+          toggle(WINDOWS ? "Transparency" : "Liquid Glass", root.dataset.transparency !== "reduce", "transparency", "Turn off for solid backgrounds.") +
           toggle("Reduce Motion", root.dataset.motion === "reduce", "motion", "Fades instead of movement."),
       );
   },
@@ -86,11 +87,11 @@ const PAGES = {
     const keyRow = form.key
       ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
       : "";
-    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this Mac</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
+    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this ${DEVICE}</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
     return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
       group(["claude", "codex", "gemini"].map(row).join("")) +
       group(
-        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved in your Mac’s Keychain" : "Many models with one key, paid as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change…" : "Add Key…"}</button></div>${keyRow}` +
+        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? WINDOWS ? "Key saved and encrypted by Windows" : "Key saved in your Mac’s Keychain" : "Many models with one key, paid as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change…" : "Add Key…"}</button></div>${keyRow}` +
           (key ? li("Spending Limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget"), "Automatic turns pause when it’s reached.") + li("Remove Key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
           server,
         "Other Models",
@@ -150,7 +151,7 @@ const PAGES = {
         <div class="mcp-add-foot"><button type="button" class="btn" data-set="closeForm">Cancel</button><button class="btn btn--primary">Add Server</button></div></form></div>`
       : "";
     const actions = form.server ? "" : `<div class="set-actions"><button class="btn btn--primary" data-set="addServer">${icon("plus")}Add Server…</button>${free.length ? `<button class="btn" data-set="importMenu" aria-haspopup="menu">Import…</button>` : ""}</div>`;
-    const empty = servers.length || form.server ? "" : li("No servers yet", "", "Add one, or import a server already set up on this Mac.");
+    const empty = servers.length || form.server ? "" : li("No servers yet", "", `Add one, or import a server already set up on this ${DEVICE}.`);
     return `<p class="set-intro">Every agent already has team messages, shared notes and file delivery. Add MCP servers here for anything else.</p>${group(empty + list + add)}${actions}`;
   },
   keyboard() {
@@ -160,7 +161,7 @@ const PAGES = {
     for (const [scope, title] of KEY_GROUPS) groups.set(title, [...(groups.get(title) || []), ...keybindDefs.filter((d) => d.scope === scope)]);
     const rows = (defs) => defs.filter((d) => (d.label + " " + symbols(keybinds[d.id])).toLowerCase().includes(q)).map((d) => li(esc(d.label), `<button class="kbd-rec${form.recording === d.id ? " rec" : ""}" data-set="record" data-v="${d.id}"${form.recording === d.id ? " data-recording" : ""} aria-label="Shortcut for ${esc(d.label)}">${form.recording === d.id ? "Press keys…" : esc(symbols(keybinds[d.id]) || "Not set")}</button>${keybinds[d.id] ? `<button class="ib" data-set="clearKey" data-v="${d.id}" aria-label="Clear shortcut for ${esc(d.label)}" data-tip="Clear">${icon("x")}</button>` : ""}`, "", " kb-row")).join("");
     const shown = [...groups].map(([title, defs]) => [title, rows(defs)]).filter(([, html]) => html);
-    return `${group(toggle("Esc Stops Replies", desk.settings.escStops, "escStops", "When off, Esc returns to the workspace and lets the agent keep working."))}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>⌘1</kbd> to <kbd>⌘9</kbd>`) + li("Close panel", `<kbd>⌘W</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
+    return `${group(toggle("Esc Stops Replies", desk.settings.escStops, "escStops", "When off, Esc returns to the workspace and lets the agent keep working."))}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>${symbols("Cmd+1")}</kbd> to <kbd>${symbols("Cmd+9")}</kbd>`) + li("Close panel", `<kbd>${symbols("Cmd+W")}</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
   },
   dictation: () =>
     group(
@@ -173,7 +174,7 @@ const PAGES = {
 const guide = (kind) => {
   const s = SETUP[kind];
   const step = (n, text, code) => `<li><span>${text}</span>${code ? `<code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}">Copy</button>` : ""}</li>`;
-  return `<div class="li set-guide"><ol>${s.install ? step(1, "In Terminal, run", s.install) : step(1, "Install Antigravity and its command line tool.")}${step(2, "Sign in by running", s.login)}${step(3, "Come back here. Blackseal finds it by itself.")}</ol><button class="btn btn--plain" data-link="${s.link}">Open instructions</button></div>`;
+  return `<div class="li set-guide"><ol>${s.install ? step(1, WINDOWS ? "In PowerShell, run" : "In Terminal, run", s.install) : step(1, "Install Antigravity and its command line tool.")}${step(2, "Sign in by running", s.login)}${step(3, "Come back here. Blackseal finds it by itself.")}</ol><button class="btn btn--plain" data-link="${s.link}">Open instructions</button></div>`;
 };
 
 function show() {

@@ -1,3 +1,5 @@
+const { WINDOWS } = require("./platform.cjs");
+
 module.exports = function secrets() {
   const opened = new Map();
   return {
@@ -8,7 +10,7 @@ module.exports = function secrets() {
     open(sealed, what) {
       const plain = opened.get(sealed);
       if (plain === undefined)
-        throw Error("Open Blackseal and unlock your Mac Keychain to use " + what + ", or save it again.");
+        throw Error((WINDOWS ? "Open Blackseal to use " : "Open Blackseal and unlock your Mac Keychain to use ") + what + ", or save it again.");
       return plain;
     },
     missing: (state) =>

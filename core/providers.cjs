@@ -22,10 +22,7 @@ function discover() {
   const claude = read(require("./env.cjs").claudeConfig(home)).mcpServers || {};
   const desktop =
     read(
-      path.join(
-        home,
-        "Library/Application Support/Claude/claude_desktop_config.json",
-      ),
+      require("./platform.cjs").claudeDesktopConfig({ home }),
     ).mcpServers || {};
   const found = [];
   for (const [provider, map] of Object.entries({ codex, claude, desktop })) {

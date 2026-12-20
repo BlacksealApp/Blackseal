@@ -1,3 +1,4 @@
+import { symbols } from "../keys.js";
 import { $, $$, element, esc, icon } from "../dom.js";
 import { act, draw, drawNow, go, page, placeThumb, seg } from "../app.js";
 import { avatar, stateWord } from "../avatar.js";
@@ -59,7 +60,7 @@ function tile(box, n) {
     terminal = viewOf(a) === "terminal";
   const state = ["needs-you", "stopped"].includes(a.status) ? `<span class="tile-state">${stateWord(a)}</span>` : "";
   return `<section class="tile card" data-key="tile-${a.id}" data-tile="${a.id}" aria-label="${esc(a.name)}" style="--x:${box.x};--y:${box.y};--w:${box.w};--h:${box.h}">
-    <div class="tile-head" data-ctx="agent" data-agent="${a.id}">${avatar(a, "avatar--sm")}<b>${esc(a.name)}</b>${state}<span class="flex"></span>${n < 9 && agents().findIndex((x) => x.id === a.id) < 9 ? `<kbd class="tile-kbd">⌘${agents().findIndex((x) => x.id === a.id) + 1}</kbd>` : ""}${terminal ? "" : `<button class="ib" data-act="newChat" data-id="${a.id}" data-tip="New Conversation" aria-label="New conversation with ${esc(a.name)}">${icon("square-pen")}</button>`}<button class="ib" data-act="openAgent" data-id="${a.id}" data-tip="Full Screen" aria-label="Open ${esc(a.name)} full screen">${icon("maximize-2")}</button><button class="ib" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></div>
+    <div class="tile-head" data-ctx="agent" data-agent="${a.id}">${avatar(a, "avatar--sm")}<b>${esc(a.name)}</b>${state}<span class="flex"></span>${n < 9 && agents().findIndex((x) => x.id === a.id) < 9 ? `<kbd class="tile-kbd">${symbols("Cmd+")}${agents().findIndex((x) => x.id === a.id) + 1}</kbd>` : ""}${terminal ? "" : `<button class="ib" data-act="newChat" data-id="${a.id}" data-tip="New Conversation" aria-label="New conversation with ${esc(a.name)}">${icon("square-pen")}</button>`}<button class="ib" data-act="openAgent" data-id="${a.id}" data-tip="Full Screen" aria-label="Open ${esc(a.name)} full screen">${icon("maximize-2")}</button><button class="ib" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></div>
     <div class="tile-body scroll" data-live data-key="${a.id}-${terminal ? "term" : "chat"}" data-kind="${terminal ? "terminal" : "chat"}"></div>
     ${terminal ? "" : composer(a)}
   </section>`;

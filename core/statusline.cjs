@@ -16,7 +16,6 @@ process.stdin.on("end", () => {
         input,
         encoding: "utf8",
         timeout: 5000,
-        shell: "/bin/sh",
       }),
     );
   } catch {}

@@ -5,6 +5,11 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { sign } from "./signing.mjs";
 
+if (process.platform === "win32") {
+  await import("./package-windows.mjs");
+  process.exit();
+}
+
 const argv = process.argv.slice(2);
 const opt = (name) => {
   const i = argv.indexOf("--" + name);

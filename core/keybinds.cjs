@@ -1,5 +1,6 @@
+const { WINDOWS } = require("./platform.cjs");
 
-const DEFS = [
+const ALL = [
   { id: "usage", label: "Usage", hint: "Quotas, token history, and OpenRouter budget", default: "Cmd+U", scope: "app" },
   { id: "commands", label: "Search and commands", hint: "Find agents, notes and actions", default: "Cmd+K", scope: "app" },
   { id: "mail", label: "Inbox", hint: "Open finished work and questions", default: "Cmd+I", scope: "app" },
@@ -9,7 +10,7 @@ const DEFS = [
   { id: "home", label: "Home", hint: "Go to Home", default: "Cmd+0", scope: "app" },
   { id: "newAgent", label: "New agent", hint: "Create an agent", default: "Cmd+Shift+N", scope: "app" },
   { id: "newNote", label: "New note", hint: "Create a shared note", default: "Cmd+Alt+N", scope: "app" },
-  { id: "sidebar", label: "Show or hide sidebar", hint: "Toggle the sidebar", default: "Cmd+Ctrl+S", scope: "app" },
+  { id: "sidebar", label: "Show or hide sidebar", hint: "Toggle the sidebar", default: WINDOWS ? "Cmd+Alt+S" : "Cmd+Ctrl+S", scope: "app" },
   { id: "newChat", label: "New conversation", hint: "Start fresh with the open agent", default: "Cmd+N", scope: "chat" },
   { id: "chats", label: "Conversation history", hint: "Open past conversations with the open agent", default: "Cmd+J", scope: "chat" },
   { id: "jump", label: "Jump to latest", hint: "Scroll to the newest message", default: "Cmd+Alt+ArrowDown", scope: "chat" },
@@ -21,6 +22,7 @@ const DEFS = [
   { id: "plan", label: "Plan first", hint: "Toggle planning before changes", default: "Cmd+Shift+P", scope: "composer" },
   { id: "fastMode", label: "Fast mode", hint: "Toggle fast mode in the chat composer", default: "Alt+F", scope: "composer" },
 ];
+const DEFS = ALL.filter((d) => !WINDOWS || d.id !== "dictate");
 
 const BY_ID = Object.fromEntries(DEFS.map((d) => [d.id, d]));
 const DEFAULTS = Object.fromEntries(DEFS.map((d) => [d.id, d.default]));
@@ -122,17 +124,18 @@ function normalize(combo) {
   if (!key) throw Error("Include a key with the modifier.");
   const isFn = /^F\d{1,2}$/.test(key);
   if (!isFn && !mods.has("Cmd") && !mods.has("Ctrl") && !mods.has("Alt"))
-    throw Error("Include ⌘, ⌃, or ⌥ in the shortcut.");
+    throw Error(WINDOWS ? "Include Ctrl or Alt in the shortcut." : "Include ⌘, ⌃, or ⌥ in the shortcut.");
   const ordered = MODS.filter((m) => mods.has(m));
   const out = [...ordered, key].join("+");
   if (RESERVED.has(out))
-    throw Error(format(out) + " is reserved by macOS or Blackseal.");
+    throw Error(format(out) + " is reserved by " + (WINDOWS ? "Windows" : "macOS") + " or Blackseal.");
   return out;
 }
 
 function format(combo) {
   if (!combo) return "Unset";
   const parts = combo.split("+");
+  if (WINDOWS) return parts.map((p) => ({ Cmd: "Ctrl", Ctrl: "Win" })[p] || p).join("+");
   const sym = {
     Ctrl: "⌃",
     Alt: "⌥",

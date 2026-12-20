@@ -1,5 +1,5 @@
 const pty = require("node-pty"),
-  { spawn } = require("node:child_process");
+  { spawn, terminalTarget } = require("./platform.cjs");
 const history = require("./history.cjs"),
   workspace = require("./workspace.cjs");
 
@@ -95,7 +95,8 @@ module.exports = function terminals(desk) {
     }
     let term;
     try {
-      term = pty.spawn(run.exe, run.args, {
+      const { exe, args } = terminalTarget(run);
+      term = pty.spawn(exe, args, {
         name: "xterm-256color",
         cols: size(cols, 100),
         rows: size(rows, 30),

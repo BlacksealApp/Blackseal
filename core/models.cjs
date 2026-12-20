@@ -1,5 +1,5 @@
 const fs = require("node:fs"),
-  cp = require("node:child_process"),
+  { execFile, locate, toolFolders } = require("./platform.cjs"),
   crypto = require("node:crypto"),
   path = require("node:path"),
   home = require("node:os").homedir();
@@ -37,15 +37,7 @@ const cached = load(agyCache);
 let agyModels = Array.isArray(cached) ? withLevels(cached) : [],
   agyAt = 0;
 
-function findAgy() {
-  const dirs = [
-    path.join(home, ".local/bin"),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    ...(process.env.PATH || "").split(path.delimiter).filter(Boolean),
-  ];
-  return dirs.map((d) => path.join(d, "agy")).find((f) => fs.existsSync(f));
-}
+const findAgy = () => locate("agy", toolFolders({ home }));
 
 function saveCache(list) {
   const tmp = `${agyCache}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -64,7 +56,7 @@ function refreshAntigravity(changed) {
   const exe = findAgy();
   if (!exe || Date.now() - agyAt < 10 * 60e3) return;
   agyAt = Date.now();
-  cp.execFile(exe, ["models"], { timeout: 30e3 }, (err, out) => {
+  execFile(exe, ["models"], { timeout: 30e3 }, (err, out) => {
     if (err) return (agyAt = 0);
     const list = String(out)
       .split("\n")

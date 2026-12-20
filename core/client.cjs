@@ -3,7 +3,8 @@ const fs = require("node:fs"),
   path = require("node:path"),
   { spawn } = require("node:child_process");
 const { frames, send } = require("./wire.cjs"),
-  { PROTOCOL, fingerprint } = require("./fingerprint.cjs");
+  { PROTOCOL, fingerprint } = require("./fingerprint.cjs"),
+  { socketAddress } = require("./platform.cjs");
 
 const START_MS = 20000;
 const POLL_MS = 60;
@@ -25,6 +26,7 @@ function launch({ data, token, exe = process.helperExecPath || process.execPath,
   const child = spawn(exe, [script, data], {
     cwd: "/",
     detached: true,
+    windowsHide: true,
     stdio: ["pipe", log, log],
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
   });
@@ -37,7 +39,7 @@ function launch({ data, token, exe = process.helperExecPath || process.execPath,
 
 function dial(file) {
   return new Promise((resolve, reject) => {
-    const s = net.connect(file);
+    const s = net.connect(socketAddress(file));
     s.once("connect", () => {
       s.off("error", reject);
       resolve(s);

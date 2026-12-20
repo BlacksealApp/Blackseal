@@ -142,6 +142,20 @@ npm run package -- --zip
 
 The preview uses ad-hoc signing, without Apple Developer ID signing or notarization. For distribution, sign and notarize a reviewed build, or build locally. Do not disable Gatekeeper.
 
+## Build on Windows
+
+The same source builds the Windows app. Install Node.js with npm, then run the same commands from the checkout:
+
+```sh
+npm ci
+npm start
+npm run package -- --zip
+```
+
+`npm run package` builds for the system it runs on. On Windows it creates an unsigned x64 app; pass `--arch arm64` for ARM. `npm run package:windows` makes the Windows app from a Mac. Glass, dictation, Mac Control and in-app updates are not available on Windows.
+
+Run **Check Blackseal.cmd** beside `Blackseal.exe` to test a build. It uses separate data and saves a report and pictures in `check results`.
+
 ### Updates
 
 Keep one installed app, one source checkout and your Brain folder. Use **Settings → Software Update** or run `npm run update` from the checkout.

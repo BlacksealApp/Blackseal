@@ -77,7 +77,8 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 body.electron .lights { visibility: hidden; }
 
 .window { --toggle-left: 86px; --toggle-size: 28px; }
-.fullscreen .window { --toggle-left: 12px; }
+:is(.fullscreen, :root[data-platform="windows"]) .window { --toggle-left: 12px; }
+:root[data-platform="windows"] .window > .lights { display: none; }
 .window > .side-toggle {
   position: absolute;
   top: calc(var(--inset) + (var(--toolbar-h) - var(--toggle-size)) / 2);

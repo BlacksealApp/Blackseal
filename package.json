@@ -26,6 +26,7 @@
     "prestart": "node scripts/icons.mjs",
     "start": "electron .",
     "package": "node scripts/package.mjs",
+    "package:windows": "node scripts/package-windows.mjs",
     "update": "node scripts/update.cjs",
     "pretest": "node scripts/icons.mjs",
     "test": "node --test test/*.test.cjs"
