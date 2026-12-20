@@ -59,6 +59,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
     files: { claudeLimits: path.join(data, "claude-limits.json") },
     transcripts: {
       ...history.dirs(env.home),
+      indexDir: path.join(data, "search-index"),
       antigravity: path.join(data, "chats", "antigravity"),
     },
     agent(id) {
@@ -232,6 +233,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       roles: agents.roles(state.brainRoot),
       docket: state.docket,
       settings: {
+        usagePilot: state.usagePilot === true,
         autoWake: state.autoWake !== false,
         resumeAfterReset: desk.wakes.resumes(),
         wakeLimits: desk.wakes.limits(),
@@ -251,6 +253,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       control: desk.control.access(),
       timers: (state.timers || []).map((t) => ({ id: t.id, kind: t.kind, toId: t.toId, at: t.at, body: t.body, reason: t.reason, reset: desk.wakes.forReset(t) })),
       wakeLog: state.wakeLog || [],
+      taskUsage: state.taskUsage || [],
       spend: state.spend || {},
       build: desk.build ? { commit: desk.build.commit, builtAt: desk.build.builtAt, version } : { version },
     };

@@ -113,7 +113,7 @@ module.exports = function wakes(desk) {
         m.dispatching = true;
         desk.flush();
       }
-      await desk.chats.send(p.id, { text: composed.text, wake: { id: m.id, user: !!m.user, ...composed } });
+      await desk.chats.send(p.id, { text: composed.text, wake: { id: m.id, usageId: m.usageId, mode: m.mode, user: !!m.user, ...composed } });
     } catch (e) {
       delete m.dispatching;
       m.startTries = (m.startTries || 0) + 1;
@@ -269,6 +269,8 @@ module.exports = function wakes(desk) {
         (work ? "\n\nIt was working on:\n" + work : ""),
       reason: next.reason,
       root: m?.root || turn.wake || "user:" + turn.at,
+      usageId: turn.task?.id,
+      mode: turn.task?.mode,
       attempt: next.attempt,
       user: !m || !!m.user,
       depth: m?.depth || 0,

@@ -40,6 +40,7 @@ export const ui = {
   dictating: null,
   todosOpen: false,
   fast: {},
+  taskModes: {},
 };
 export function remember() {
   const { agent, panels, used, view: views, sidebarHidden, docket } = ui;

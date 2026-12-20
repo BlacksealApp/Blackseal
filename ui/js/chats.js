@@ -157,7 +157,9 @@ export async function send(id) {
   for (const v of views.get(id) || []) v.toEnd();
   let result;
   try {
-    result = await call("send", { id, chat: original, client, fast: !!ui.fast[id], ...compose(before) });
+    const mode = desk.settings.usagePilot ? ui.taskModes[id] : undefined;
+    result = await call("send", { id, chat: original, client, mode, fast: !!ui.fast[id], ...compose(before) });
+    if (mode === ui.taskModes[id]) delete ui.taskModes[id];
   } catch (e) {
     if (sent.has(client)) emit("draft", { agent: id, client, text: before.text });
     throw e;

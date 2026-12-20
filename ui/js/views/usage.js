@@ -1,3 +1,4 @@
+import { taskUsage } from "../task-usage.js";
 import { esc, icon } from "../dom.js";
 import { act, draw, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
@@ -164,7 +165,7 @@ function background() {
 }
 page("usage", {
   html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading"><span class="shimmer">Reading usage on this Mac…</span></div>`}
-    <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${team()}${background()}</div>`,
+    <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${team()}${taskUsage()}${background()}</div>`,
   enter: () => refresh(true),
 });
 on("finished", () => ui.page === "usage" && refresh());

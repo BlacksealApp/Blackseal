@@ -202,3 +202,35 @@ test("search returns short matches and a default read keeps only messages and fi
   assert.ok(brief.messages.every((m) => !m.note));
   assert.equal(brief.to, 50);
 });
+
+test("history filters refresh same-length edits and cannot grant access", t => {
+  const { d, state } = fixture(t);
+  d.indexDir = path.join(d.claude, "index");
+  const find = query => history.search(state, new Map(), "p1", { query }, d).matches;
+  assert.ok(find("Share the roster").length);
+  const disk = path.join(d.indexDir, fs.readdirSync(d.indexDir)[0]);
+  assert.doesNotMatch(fs.readFileSync(disk, "utf8"), /roster|Share|jsonl/);
+  const file = path.join(d.claude, "projects", history.slug("/work/Org"), "aaaaaaaa-1111-2222-3333-444444444444.jsonl");
+  const time = fs.statSync(file).mtime;
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("Share the roster", "Print the roster"));
+  fs.utimesSync(file, time, time);
+  assert.ok(find("Print the roster").length);
+  assert.equal(find("Share the roster").length, 0);
+  fs.unlinkSync(file);
+  assert.equal(find("Print the roster").length, 0);
+});
+
+test("semantic search ranks rephrased decisions and respects filters and live sessions", t => {
+  const { d, state } = fixture(t);
+  const id = "aaaaaaaa-1111-2222-3333-444444444444";
+  const file = path.join(d.claude, "projects", history.slug(state.cwd), id + ".jsonl");
+  fs.writeFileSync(file, ["We agreed to keep transcripts offline.", "Keep transcripts.", "motor vehicle"].map(content => JSON.stringify({ type: "user", message: { content } })).join("\n"));
+  d.indexDir = path.join(d.claude, "index");
+  const query = "What storage decision did we make about local chats?";
+  const find = (args, jobs = new Map()) => history.search(state, jobs, "p1", { query, semantic: true, ...args }, d, { automobile: ["vehicle"] }).matches;
+  assert.equal(find({ semantic: false }).length, 0);
+  assert.match(find({})[0].snippet, /agreed/);
+  assert.equal(find({ agent: "Nobody" }).length, 0);
+  assert.equal(find({}, new Map([["p1", { provider: "claude", session: { conversation: id } }]])).length, 0);
+  assert.equal(find({ query: "automobile" })[0].snippet, "motor vehicle");
+});

@@ -64,10 +64,12 @@ page("activity", {
       const summary = dots(count(entries.length, "event"), counts.done + " completed", counts.working && counts.working + " in progress", counts.waiting && counts.waiting + " waiting", counts.moved && counts.moved + " moved");
       return `${offset ? '<h2 class="list-h">Earlier</h2>' : ""}<p class="act-meta">${summary}</p><div class="list">${rows.map(item).join("")}</div>`;
     };
+    const scope = (desk.taskUsage || []).filter(t => t.reason && (!q || t.reason.includes(q))).slice(0, 20)
+      .map(t => `<p class="act-meta">${esc(agent(t.agent)?.name || "Agent")} expanded scope for ${esc(t.reason)} · ${t.readFiles} files · ${t.readLines} lines · ${ago(t.expandedAt)}</p>`).join("");
     const body = found.length
       ? group(today, 0) + group(earlier, today.length)
-      : `<div class="empty"><div class="e-icon">${icon("arrow-left-right")}</div><h3>${q ? "No matches" : "No activity yet"}</h3><p>${q ? "Try another search." : "Tasks, results and messages between agents show up here."}</p></div>`;
-    return `<div class="narrow"><div class="act-head"><h2 class="list-h">${today.length ? "Today" : earlier.length ? "Earlier" : "Activity"}</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${body}</div>`;
+      : scope ? "" : `<div class="empty"><div class="e-icon">${icon("arrow-left-right")}</div><h3>${q ? "No matches" : "No activity yet"}</h3><p>${q ? "Try another search." : "Tasks, results and messages between agents show up here."}</p></div>`;
+    return `<div class="narrow"><div class="act-head"><h2 class="list-h">${today.length ? "Today" : earlier.length ? "Earlier" : "Activity"}</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${scope}${body}</div>`;
   },
 });
 act({

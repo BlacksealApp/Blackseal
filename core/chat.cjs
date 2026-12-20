@@ -4,6 +4,7 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
 
+const testSummary = require("./test-summary.cjs");
 const clip = (s, n) => {
   s = String(s ?? "");
   return s.length > n
@@ -285,6 +286,12 @@ function claudeParser({ cwd, model, emit }) {
         const before = m.id ? st.seen.get(m.id) : undefined;
         if (m.id) st.seen.set(m.id, Math.max(fresh, before || 0));
         emit("usage", {
+          request: {
+            id: m.id,
+            uncached: u.input_tokens == null ? null : u.input_tokens + (u.cache_creation_input_tokens || 0),
+            cached: u.cache_read_input_tokens,
+            output: u.output_tokens,
+          },
           used:
             (u.input_tokens || 0) +
             (u.cache_read_input_tokens || 0) +
@@ -314,8 +321,10 @@ function claudeParser({ cwd, model, emit }) {
           id: b.tool_use_id,
           status: b.is_error ? "error" : "done",
           output: clip(out, 8000),
+          bytes: b.content == null ? undefined : Buffer.byteLength(out),
           lines: countLines(out),
         };
+        if (meta.name === "Bash") tool.testSummary = testSummary(out, e.tool_use_result?.exitCode, b.is_error);
         if (b.is_error) tool.error = oneLine(out, 200);
         const patch = e.tool_use_result?.structuredPatch;
         if (Array.isArray(patch) && patch.length) tool.diff = diffFrom(patch);
@@ -585,7 +594,9 @@ function codexItem(item, phase, { cwd, emit, started }) {
       if (done) {
         const out = item.aggregatedOutput || "";
         tool.output = clip(out, 8000);
+        if (typeof item.aggregatedOutput === "string") tool.bytes = Buffer.byteLength(out);
         tool.lines = countLines(out);
+        tool.testSummary = testSummary(out, item.exitCode, tool.status === "error");
         if (item.exitCode) {
           tool.status = "error";
           tool.error = "exit " + item.exitCode;
@@ -621,6 +632,7 @@ function codexItem(item, phase, { cwd, emit, started }) {
       } else if (done && item.result) {
         const out = resultText(item.result.content);
         tool.output = clip(out, 8000);
+        if (item.result.content != null) tool.bytes = Buffer.byteLength(out);
         tool.lines = countLines(out);
       }
       return emit("tool", tool);
@@ -844,6 +856,12 @@ function openCodex(o, launch) {
         if (total !== null) lastTotal = total;
         lastFresh = repeat ? Math.max(fresh, lastFresh) : fresh;
         return s.emit("usage", {
+          request: {
+            id: total,
+            uncached: u.last?.inputTokens == null || u.last.cachedInputTokens == null ? null : u.last.inputTokens - u.last.cachedInputTokens,
+            cached: u.last?.cachedInputTokens,
+            output: u.last?.outputTokens,
+          },
           used: u.last?.totalTokens ?? null,
           fresh: delta,
           ...(repeat && { repeat: true }),
@@ -1039,6 +1057,12 @@ function agyUsage(u, id) {
   return {
     id,
     input,
+    request: {
+      id,
+      uncached: u.input_tokens == null || u.cache_read_tokens == null ? null : input - Math.min(cached, input),
+      cached: u.cache_read_tokens == null ? null : Math.min(cached, input),
+      output: u.output_tokens == null ? null : output,
+    },
     cached: Math.min(cached, input),
     output,
     used: input,
@@ -1102,6 +1126,7 @@ function openAntigravity(o, launch) {
           const stats = agyUsage(u.usage, id);
           if (stats) {
             turnUsageSeen = true;
+            if (u.step_index == null) stats.request.id = null;
             const key = u.step_index != null ? id : null,
               before = key ? usageSeen.get(key) : undefined;
             if (key) usageSeen.set(key, Math.max(stats.fresh, before || 0));
@@ -1122,12 +1147,14 @@ function openAntigravity(o, launch) {
           failed = /ERROR|FAIL|CANCEL/.test(u.state || "");
         if (!steps.has(id) || done || failed) {
           steps.set(id, true);
+          const out = u.tool_info?.output;
           s.emit("tool", {
             id,
             name,
             label: agyLabel(raw, params, o.cwd),
             status: failed ? "error" : done ? "done" : "running",
-            ...(done || failed ? { output: clip(String(u.tool_info?.output ?? ""), 12000) } : {}),
+            ...(done || failed ? { output: clip(String(out ?? ""), 12000), testSummary: testSummary(String(out ?? ""), null, failed) } : {}),
+            ...((done || failed) && typeof out === "string" ? { bytes: Buffer.byteLength(out), lines: countLines(out) } : {}),
           });
         }
       }

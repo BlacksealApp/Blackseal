@@ -17,8 +17,13 @@ const starts = (home, which) =>
 test("a message starts the agent's process, replies, and the chat is listed with its title", async (t) => {
   const { desk, events, home, id, ops } = await setup(t);
   const sent = await ops.run("send", { id, text: "hello there" });
+  const item = desk.docket.tool(id, { action: "add", start: true, text: "Check task usage" });
   await until(() => finished(events));
   const [chat] = desk.chats.list(id);
+  const [task] = desk.snapshot().taskUsage;
+  assert.equal(task.docket, item.id);
+  assert.equal(task.agent, id);
+  assert.equal(task.background, false);
   assert.equal(chat.id, sent.chat);
   assert.equal(chat.title, "hello there");
   assert.equal(chat.started, true);
@@ -168,7 +173,7 @@ test("a handoff continues in a new conversation that carries the brief and owed 
   desk.state.mail.unshift({ id: "task-1", kind: "task", toId: id, from: "Opus", body: "job", agentRead: true });
   const team = (args) => desk.tools.call({ token, name: "team", args });
   await assert.rejects(team({ action: "handoff", goal: "only a goal" }), /next step/);
-  await team({ action: "handoff", goal: "Ship search", done: "Parser", next: "Write tests" });
+  await team({ action: "handoff", goal: "Ship search", done: "Parser", paths: "parser.js", checks: "Syntax passed", next: "Write tests" });
   await until(() => finished(events, 2));
   const chats = desk.chats.list(id);
   assert.equal(chats.length, 2);
@@ -177,7 +182,7 @@ test("a handoff continues in a new conversation that carries the brief and owed 
   assert.equal(chats.find((c) => c.current).title, "Ship search");
   const got = fakeLog(home).filter((l) => l.got).at(-1).got;
   assert.match(got, /^\[Blackseal · handoff from your previous conversation/);
-  for (const part of ["Ship search", "Parser", "Write tests", "reply_to task-1", "Earlier conversation id: "])
+  for (const part of ["Ship search", "Parser", "parser.js", "Syntax passed", "Write tests", "reply_to task-1", "Earlier conversation id: "])
     assert.ok(got.includes(part), part);
 });
 
@@ -251,4 +256,20 @@ test("a handoff that cannot start keeps the old conversation current", async (t)
   assert.equal(chats.length, 1);
   assert.equal(chats[0].id, first);
   assert.equal(chats[0].current, true);
+});
+
+test("task modes reach a single provider request, hide the prompt in chat and roll back", async t => {
+  const { desk, id, ops, events, home } = await setup(t);
+  await ops.run("setting", { usagePilot: true });
+  await ops.run("send", { id, text: "change label slow", mode: "quick" });
+  assert.throws(() => desk.chats.askHandoff(id), /busy/);
+  assert.equal(desk.snapshot().taskUsage[0].mode, "quick");
+  await until(() => finished(events));
+  assert.match(fakeLog(home).find(l => l.got).got, /Quick Fix.*150 lines/);
+  assert.equal(desk.chats.transcriptOf(id).items.find(i => i.kind === "user").text, "change label slow");
+  await ops.run("setting", { usagePilot: false });
+  await ops.run("send", { id, text: "plain", mode: "quick" });
+  await until(() => finished(events, 2));
+  assert.equal(fakeLog(home).filter(l => l.got).at(-1).got, "plain");
+  assert.equal(desk.snapshot().taskUsage[0].mode, undefined);
 });

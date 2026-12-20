@@ -106,7 +106,7 @@ async function history(t) {
     open = chatOf(a.id)?.chat;
   menu(t, [
     { header: "Conversations" },
-    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id) })),
+    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id), action: { icon: "trash-2", label: `Remove “${c.title}”…`, danger: true, run: () => removeChat(a.id, c) } })),
     "-",
     { icon: "square-pen", label: "New Conversation", kbd: kbd("newChat"), run: () => run("newChat", { dataset: { id: a.id } }) },
     { icon: "notebook", label: "New Conversation from " + a.name + "’s Brief", run: () => fromBrief(a.id) },
@@ -141,7 +141,7 @@ function removeChat(id, chat) {
     actions: [
       { label: "Remove", style: "btn--danger btn--filled", run: async () => {
         await call("removeChat", { id, chat: chat.id });
-        await openChat(id);
+        if (chatOf(id)?.chat.id === chat.id) await openChat(id);
         toast("Conversation removed", { icon: "trash-2" });
       } },
       { label: "Cancel" },

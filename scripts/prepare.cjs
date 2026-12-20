@@ -2,6 +2,7 @@ const fs = require("node:fs"),
   cp = require("node:child_process");
 cp.execFileSync(process.execPath, ["scripts/icons.mjs"], { stdio: "inherit" });
 fs.mkdirSync("build", { recursive: true });
+cp.execFileSync("swiftc", ["-O", "native/Search.swift", "-o", "build/search"], { stdio: "inherit" });
 fs.chmodSync(
   "node_modules/node-pty/prebuilds/darwin-" + process.arch + "/spawn-helper",
   0o755,

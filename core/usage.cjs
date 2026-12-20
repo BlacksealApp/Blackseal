@@ -242,6 +242,7 @@ module.exports = function usage(desk) {
     openrouter,
     forgetOpenrouter,
     spend,
+    tasks: require("./task-usage.cjs"),
     planUsed,
     claudeFull: () => readClaude()?.primary?.used_percent >= 100,
     planResets,

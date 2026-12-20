@@ -355,7 +355,7 @@ module.exports = function launcher(desk) {
       }
     };
     try {
-      fs.writeFileSync(ticket, JSON.stringify({ key, socket: desk.bridgeSocket }), { mode: 0o600 });
+      fs.writeFileSync(ticket, JSON.stringify({ key, socket: desk.bridgeSocket, usagePilot: state.usagePilot === true }), { mode: 0o600 });
       const bridge = {
         command: process.execPath,
         args: [path.join(__dirname, "bridge.cjs"), ticket],

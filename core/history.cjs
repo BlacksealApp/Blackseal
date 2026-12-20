@@ -1,3 +1,5 @@
+const { key: rowKey } = require("./search-budget.cjs");
+const { index, stamp } = require("./search-index.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
@@ -290,19 +292,22 @@ function candidates(folders, d) {
   for (const c of antigravityChats(folders, d)) found.push(c);
   for (const c of found) {
     try {
-      c.updated = fs.statSync(c.file).mtimeMs;
+      const stat = fs.lstatSync(c.file, { bigint: true });
+      if (!stat.isFile() || stat.size > MAX_BYTES) continue;
+      c.version = stamp(stat);
+      c.updated = Number(stat.mtimeNs) / 1e6;
     } catch {
       c.updated = 0;
     }
   }
-  return found.sort((a, b) => b.updated - a.updated);
+  return found.filter(c => c.version).sort((a, b) => b.updated - a.updated);
 }
 
 const PARSERS = { claude: parseClaude, codex: parseCodex, antigravity: parseAntigravity };
 const parsed = new Map();
 const PARSED_KEPT = 40;
 function parse(c) {
-  const key = c.file + ":" + c.updated;
+  const key = c.file + ":" + (c.version || c.updated);
   if (!parsed.has(key)) {
     parsed.set(key, PARSERS[c.provider](lines(c.file)));
     if (parsed.size > PARSED_KEPT) parsed.delete(parsed.keys().next().value);
@@ -380,7 +385,7 @@ function snippet(text, word) {
     at = Math.max(0, flat.toLowerCase().indexOf(word) - SNIPPET_CHARS / 3);
   return (at ? "…" : "") + flat.slice(at, at + SNIPPET_CHARS) + (at + SNIPPET_CHARS < flat.length ? "…" : "");
 }
-function search(state, jobs, sender, args, d = dirs()) {
+function search(state, jobs, sender, args, d = dirs(), related, page) {
   const words =
     typeof args.query === "string" && args.query.length <= 200
       ? args.query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -390,14 +395,32 @@ function search(state, jobs, sender, args, d = dirs()) {
   const since = args.days > 0 ? Date.now() - args.days * 86400000 : 0;
   const matches = [];
   let more = false;
-  for (const c of catalog(state, jobs, sender, d)) {
+  const chats = catalog(state, jobs, sender, d);
+  const rank = args.semantic && require("./semantic.cjs").ranker(args.query, related);
+  const filter = index(d.indexDir, "history-v1", chats.map(c => c.file));
+  for (const c of chats) {
     const agent = c.agent || "unknown";
     if (c.yours || c.updated < since || (wanted && agent.toLowerCase() !== wanted)) continue;
+    if (filter && !filter.accepts(c.file, c.version, rank?.possible || words, () => parse(c).messages.map(m => m.text))) continue;
+    const ranked = [];
     let found = 0;
     const { messages } = parse(c);
     for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i],
-        text = m.text.toLowerCase();
+      if (page?.seen.size && page.seen.has(rowKey({ id: c.id, n: i + 1 }))) continue;
+      const m = messages[i];
+      if (rank) {
+        const hit = rank(m.text);
+        if (hit) {
+          ranked.push({ ...hit, id: c.id, n: i + 1, agent, speaker: speakerOf(m, agent), at: m.at });
+          ranked.sort((a,b) => b.score - a.score);
+          if (ranked.length > MATCHES_PER_CHAT) {
+            ranked.pop();
+            more = true;
+          }
+        }
+        continue;
+      }
+      const text = m.text.toLowerCase();
       if (!words.every((w) => text.includes(w))) continue;
       if (found === MATCHES_PER_CHAT || matches.length === MATCHES) {
         more = true;
@@ -413,8 +436,13 @@ function search(state, jobs, sender, args, d = dirs()) {
         snippet: snippet(m.text, words[0]),
       });
     }
-    if (matches.length === MATCHES) break;
+    if (rank) {
+      matches.push(...ranked);
+      matches.sort((a,b) => b.score - a.score);
+      if (matches.length > MATCHES) matches.length = MATCHES;
+    } else if (matches.length === MATCHES) break;
   }
+  filter?.flush();
   return {
     matches,
     ...(more || matches.length === MATCHES ? { more: "There may be more. Add words, an agent or days." } : {}),

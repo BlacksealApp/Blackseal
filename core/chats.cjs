@@ -20,6 +20,7 @@ const FOLLOW_MS = 1000;
 const FOLLOW_FAILURES = 20;
 const FOLLOW_CHUNK = 8 * 1024 * 1024;
 const CONTEXT = { keep: 30 * 86400000 };
+const scope = require("./scope.cjs");
 const SAVED_KINDS = new Set(["text", "think", "tool", "todos", "note", "error", "user", "turn"]);
 
 const newChatId = () => "c" + crypto.randomBytes(5).toString("hex");
@@ -146,7 +147,9 @@ module.exports = function chats(desk) {
 
   const presentable = (e) => {
     if (e.kind !== "user") return e;
-    const wake = wakeText.parse(e.value.text);
+    const text = scope.strip(e.value.text);
+    if (text !== e.value.text) e = { ...e, value: { ...e.value, text } };
+    const wake = wakeText.parse(text);
     if (!wake) return e;
     const from = state.panes.find((p) => p.name === wake.fromName)?.id || null;
     return {
@@ -268,6 +271,7 @@ module.exports = function chats(desk) {
       p.effort || "",
       p.endpoint || null,
       fast === true,
+      state.usagePilot === true,
       p.enabled,
     ]);
 
@@ -434,6 +438,8 @@ module.exports = function chats(desk) {
       part("goal", "Goal", true),
       part("decisions", "Decisions", false),
       part("done", "Done", false),
+      part("paths", "Changed paths", false),
+      part("checks", "Checks", false),
       part("next", "Next", true),
     ]
       .filter(Boolean)
@@ -444,7 +450,11 @@ module.exports = function chats(desk) {
   function askHandoff(id) {
     const p = desk.agent(id);
     if (jobs.has(id)) throw Error(p.name + " is busy. Try again when the reply is done.");
-    if (!current(id)?.session) throw Error("Nothing to hand off yet.");
+    const record = current(id);
+    if (!record?.session) throw Error("Nothing to hand off yet.");
+    const t = transcript(record);
+    if (t.busy || t.asks.length || t.items.some(i => i.kind === "tool" && i.status === "running"))
+      throw Error("Finish the active tool or approval first.");
     desk.wakes.toSelf(id, "wrapup", "The user wants to continue this work in a new conversation.", { user: true });
   }
   function owed(id) {
@@ -531,6 +541,8 @@ module.exports = function chats(desk) {
       c.turn = { at: Date.now(), wake: null, steered: [], error: null, text: c.lastText || "" };
       return void say(id, record, "start", {});
     }
+    if (kind === "usage" || kind === "tool") desk.usage.tasks?.record(c, kind, value);
+    if (kind === "note" && value === "Context compacted") c.turn?.excerpts?.clear();
     if (kind === "limits") return desk.usage.claudeLimits(value);
     if (kind === "landed") return landed(id, c, value.text);
     if (kind === "error" && c.turn) c.turn.error = String(value);
@@ -568,6 +580,7 @@ module.exports = function chats(desk) {
       hit = c.sent[at];
     if (!hit) return;
     c.sent.splice(at, 1);
+    if (c.turn && hit.task) c.turn.task = hit.task;
     if (hit.wake) desk.wakes.landed(hit.wake);
     say(id, c.record, "landed", { key: hit.key });
   }
@@ -825,9 +838,15 @@ module.exports = function chats(desk) {
     record.model = p.model || "";
     record.at = Date.now();
 
-    const result = c.session.send({ text: message.text, images: message.images });
+    const mode = scope.select(state.usagePilot, message.mode || message.wake?.mode);
+    const text = scope.prompt(mode) + message.text;
+    const result = c.session.send({ text, images: message.images });
+    const task = desk.usage.tasks?.begin(state, id, message.wake?.usageId || crypto.randomUUID(), !!message.wake);
+    if (mode && task) task.mode = mode;
+    if (c.turn && !result.steered) c.turn.task = task;
     c.log?.user(message.text);
     const entry = say(id, record, "user", {
+      taskId: task?.id,
       text: message.wake?.body ?? message.shown ?? message.text,
       pending: true,
       steered: result.steered,
@@ -836,7 +855,7 @@ module.exports = function chats(desk) {
         ? { wake: { kind: message.wake.kind, label: message.wake.label, from: message.wake.from } }
         : {}),
     });
-    c.sent.push({ key: entry.key, text: message.text, wake: message.wake?.id, client: message.client });
+    c.sent.push({ task, key: entry.key, text, wake: message.wake?.id, client: message.client });
     if (!jobs.has(id))
       jobs.set(id, {
         key: c.key,

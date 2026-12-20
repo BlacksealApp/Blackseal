@@ -131,13 +131,16 @@ function roles(brain) {
     return [];
   }
 }
+const USAGE = "Start with the project map. Find a symbol, read a small excerpt, then check the nearest test. Reuse unchanged excerpts. Explain any wider read. At handoff include changed paths, checks and the next action.";
+const CODE_SEARCH = "When available, use the code tool for search (symbols and paths), literal (case-sensitive text), read (short ranges) and tests (related files). Otherwise use rg -n and read matching lines.";
+const CHAT_SEARCH = "For earlier decisions, use conversations search with keywords first. Try semantic=true for paraphrases. Read only around a match using id and from/to. Both tools share a request budget. If more context is needed, repeat the same arguments with the returned cursor.";
 const WORKFLOW =
   "Use the Docket only after making a plan. Skip it for quick answers. For planned work, list items, start the matching item or add it with start=true, and mark it done after verification. Always reply in chat with the work, checks and any blockers. Send only finished files for review to Inbox via team send to @user with a short note. Keep drafts and progress out of Inbox.";
 function instructions(state, p) {
   const lines = [
     "You are " + p.name + ", an agent in Blackseal. Address teammates by name (team list).",
     "You only run when a message arrives. Nothing wakes you on its own: background sleeps and timers stop when your turn ends. To come back to something later, use team remind; to wait on a teammate, end your turn and their reply wakes you. Never promise to check back unless you set a reminder.",
-    "Keep your context small. Search first, then read only the files and line ranges the task needs; don't read a whole codebase, folder or long log to get oriented. If the project has an AGENTS.md or code map, start there.",
+    [USAGE, state.usagePilot && CODE_SEARCH, CHAT_SEARCH].filter(Boolean).join(" "),
     WORKFLOW,
     "Check a change with the narrowest test that covers it. Run smoke or end-to-end suites only when the user or the project's instructions ask.",
   ];
@@ -148,9 +151,9 @@ function instructions(state, p) {
     } catch {
       continue;
     }
-    text = text.replace(WORKFLOW, "").trim();
+    text = text.replaceAll(WORKFLOW, "").replaceAll(USAGE, "").replaceAll(CODE_SEARCH, "").replaceAll(CHAT_SEARCH, "").trim();
     if (text.length > MAX_ROLE_CHARS) text = text.slice(0, MAX_ROLE_CHARS).replace(/\s+\S*$/, "") + " …";
-    lines.push("Role " + r + ": " + text);
+    if (text) lines.push("Role " + r + ": " + text);
   }
   return lines.join("\n\n");
 }
@@ -230,7 +233,7 @@ function seedBriefs(state) {
       fs.mkdirSync(path.join(state.brainRoot, "Briefs"), { recursive: true, mode: 0o700 });
       fs.writeFileSync(
         briefPath(state.brainRoot, p.name),
-        `# Fresh-chat brief: ${p.name}\n\nType: fresh-chat brief\n\n${WORKFLOW}\n\n## Goal\n\n## Decisions\n\n## Files and commands\n\n## Next step\n\nKeep this brief under 3,400 characters. Reusable knowledge belongs in Notes/. Omit secrets and full transcripts.\n`,
+        `# Fresh-chat brief: ${p.name}\n\nType: fresh-chat brief\n\n${WORKFLOW}\n\n${USAGE}\n\n${CODE_SEARCH} ${CHAT_SEARCH}\n\n## Goal\n\n## Decisions\n\n## Changed paths\n\n## Checks\n\n## Next step\n\nKeep this brief under 3,400 characters. Reusable knowledge belongs in Notes/. Omit secrets and full transcripts.\n`,
         { flag: "wx", mode: 0o600 },
       );
     } catch {}

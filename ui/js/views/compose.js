@@ -81,6 +81,8 @@ export function composer(a) {
       <button type="button" class="ib" data-act="attachMenu" data-id="${a.id}" data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${icon("paperclip")}</button>
       <textarea rows="1" data-grow="220" data-input="draft" data-id="${a.id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(d.text)}</textarea>
       ${modes.filter(Boolean).join("")}
+      ${desk.settings.usagePilot && ui.taskModes[a.id] ? `<button type="button" class="btn btn--plain" data-act="modes" data-id="${a.id}">${taskModes[ui.taskModes[a.id]]}</button>` : ""}
+      ${contextShare(a) != null ? `<button type="button" class="btn btn--plain" data-act="modes" data-id="${a.id}" aria-label="Context ${contextShare(a)}% full">${contextShare(a)}%</button>` : ""}
       <button type="button" class="ib modes-btn${contextShare(a) >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model and Modes" aria-label="Model and Modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>
       ${micButton(a.id)}
       <button type="submit" class="send go" aria-label="Send" data-tip="${busy ? `Send now. ${esc(a.name)} reads it at the next step.` : "Send"}"${ready ? "" : " disabled"}>${icon("arrow-up")}</button>
@@ -160,6 +162,7 @@ export function modelMenu(t, a, align = "end") {
     ...list.map((m) => ({ label: m.label, check: a.model === m.id, run: () => call("model", { id: a.id, model: m.id }) })),
   ], align);
 }
+const taskModes = { quick: "Quick Fix", standard: "Standard", deep: "Deep Work" };
 function modesHtml(a) {
   const chat = chatOf(a.id),
     use = chat?.t.usage || a.context,
@@ -168,11 +171,14 @@ function modesHtml(a) {
     effort = a.effort || a.runs?.effort;
   const gemini = a.kind === "gemini";
   return `<div class="modes">
+    ${desk.settings.usagePilot ? `<div class="li li--col"><span class="label"><b>Next request</b><small>Quick Fix aims for 3 files or 150 lines. Standard aims for 8 or 500. Deep Work has no target. Native reads are unmeasured. Effort stays unchanged.</small></span>
+      <div class="seg" role="tablist" aria-label="Task mode"><span ${ui.taskModes[a.id] ? "" : "hidden"} class="thumb" data-own="style"></span>${Object.entries(taskModes).map(([key, label]) => `<button role="tab" data-act="taskMode" data-id="${a.id}" data-v="${key}" aria-selected="${ui.taskModes[a.id] === key}">${label}</button>`).join("")}</div></div>` : ""}
     <div class="li"><span class="label"><b>Model</b></span><button class="popup" data-act="modelMenu" data-id="${a.id}"><span>${esc(a.label)}</span>${icon("chevrons-up-down")}</button></div>
     ${gemini ? "" : `<div class="li li--col"><span class="label"><b>Effort</b><small>More effort thinks longer and uses more of your limit.</small></span>
       <div class="seg" role="tablist" aria-label="Effort"><span class="thumb" data-own="style"></span>${levels.map((l) => `<button role="tab" data-act="effort" data-id="${a.id}" data-v="${l}" aria-selected="${effort === l}">${effortName(l)}</button>`).join("")}</div></div>
     <div class="li"><span class="label"><b>Plan First</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan First" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
     <div class="li"><span class="label"><b>Fast</b><small>Quicker replies that use your limit faster.</small></span>${kbd("fastMode") ? `<kbd>${kbd("fastMode")}</kbd>` : ""}<button class="switch" role="switch" data-act="fast" data-id="${a.id}" aria-label="Fast" aria-checked="${!!ui.fast[a.id]}"></button></div>`}
+    ${canContinue(a) ? `<button class="btn btn--plain" data-act="focusedHandoff" data-id="${a.id}">Continue with a handoff in a fresh chat</button>` : ""}
     <div class="ctx"><div class="ctx-head"><b>Context</b><span>${share === null ? "Not measured yet" : share + "% full"}</span></div>
       <div class="ctx-bar${share >= 80 ? " full" : ""}"><i style="width:${share || 0}%"></i></div>
       ${use?.used ? `<div class="ctx-foot"><span>${compact(use.used)}${use.window ? " of " + compact(use.window) : ""} tokens${use.cost ? " · about " + money(use.cost) : ""}</span><button class="btn btn--plain" data-act="newChat" data-id="${a.id}">New Conversation</button></div>` : ""}</div>
@@ -214,7 +220,7 @@ const quoteOf = (t) => {
   const { text, id } = grabbed(t);
   if (text) attach(id, [quote(text)]);
 };
-export const canContinue = (a) => a.chatty && a.status !== "working" && !!chatOf(a.id)?.t.items.length;
+export const canContinue = (a) => a.chatty && !isBusy(a) && !chatOf(a.id)?.t.asks?.length && !!chatOf(a.id)?.t.items.length;
 export const continueItem = (a) => ({
   icon: "arrow-right",
   label: "Continue in New Conversation",
@@ -239,6 +245,16 @@ act({
   },
   modelMenu: (t) => modelMenu(t, agent(t.dataset.id)),
   modes,
+  focusedHandoff: (t) => continueChat(agent(t.dataset.id)),
+  taskMode: (t) => {
+    const { id, v } = t.dataset;
+    if (ui.taskModes[id] === v) delete ui.taskModes[id];
+    else ui.taskModes[id] = v;
+    for (const b of $$("[data-act=taskMode]", openModes.el)) b.setAttribute("aria-selected", String(ui.taskModes[id] === b.dataset.v));
+    $(".thumb", t.parentElement).hidden = !ui.taskModes[id];
+    placeThumb(t.parentElement);
+    draw();
+  },
   effort: (t) => call("model", { id: t.dataset.id, effort: t.dataset.v }),
   planFirst: (t) => togglePlan(agent(t.dataset.id)),
   fast: (t) => toggleFast(agent(t.dataset.id)),

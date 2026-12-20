@@ -110,6 +110,10 @@ module.exports = function operations(desk) {
       return path.join(state.brainRoot, name + ".md");
     },
     chats: ({ id }) => desk.chats.list(id),
+    inspectComponent: ({ packet }) => {
+      if (process.env.BLACKSEAL_COMPONENT_INSPECTION !== "1" || !fs.existsSync(path.join(desk.base, ".git"))) throw Error("Component inspection is disabled.");
+      return require("./component-inspection.cjs").resolve(desk.base, packet);
+    },
     usage: () => desk.usage.trend(),
     openrouter: ({ force }) => desk.usage.openrouter(force === true),
     suggestName: ({ id }) => agents.suggest(state, id),
@@ -168,7 +172,7 @@ module.exports = function operations(desk) {
     askHandoff: ({ id }) => desk.chats.askHandoff(id),
     renameChat: ({ id, chat, title }) => desk.chats.rename(id, chat, title),
     removeChat: ({ id, chat }) => desk.chats.remove(id, chat),
-    send: ({ id, chat, text, shown, images, files: attached, fast, client }) => {
+    send: ({ id, chat, text, shown, images, files: attached, fast, client, mode }) => {
       if (typeof text !== "string" || !text.trim() || text.length > MAX_MESSAGE)
         throw Error("Enter a message up to 100,000 characters.");
       return desk.chats.send(id, {
@@ -179,6 +183,7 @@ module.exports = function operations(desk) {
         images: (Array.isArray(images) ? images : [])
           .filter((f) => typeof f === "string" && /\.(png|jpe?g|gif|webp)$/i.test(f) && isFile(f))
           .slice(0, 10),
+        mode: require("./scope.cjs").select(state.usagePilot, mode),
         fast: fast === true,
         client,
       });
@@ -408,6 +413,7 @@ module.exports = function operations(desk) {
       else state.prefs[key] = value;
     },
     setting: (x) => {
+      if ("usagePilot" in x) state.usagePilot = x.usagePilot === true;
       if ("autoWake" in x) desk.wakes.setAutomatic(x.autoWake === true);
       if ("resumeAfterReset" in x) desk.wakes.setResumes(x.resumeAfterReset === true);
       if ("consults" in x) {

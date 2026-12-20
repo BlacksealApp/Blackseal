@@ -232,6 +232,7 @@ test("claude stream becomes thinking, streamed text, tool rows with diffs, todos
     "blackseal.deliver",
   );
   assert.deepEqual(got.find(([k, v]) => k === "usage" && v.used)[1], {
+    request: { id: "m1", uncached: 100, cached: 1000, output: undefined },
     used: 1100,
     fresh: 10,
     window: 1000000,

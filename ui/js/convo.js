@@ -52,6 +52,7 @@ function stepHtml(it) {
   const state = it.status === "running" ? spinner() : it.status === "error" || it.error ? `<span class="step-bad">failed</span>` : "";
   const head = `<b>${esc(toolName(it.name))}</b> <span>${esc(it.label || "")}</span>${state}`;
   if (!output.trim()) return `<li>${head}</li>`;
+  if (it.testSummary) return `<li><details class="step"><summary>${head} · ${esc(it.testSummary)}</summary><pre class="selectable">${esc(output)}</pre></details></li>`;
   const cut = output.length > OUTPUT_SHOWN ? output.slice(0, OUTPUT_SHOWN) + "\n…" : output;
   return `<li><details class="step"><summary>${head}</summary><pre class="selectable">${esc(cut)}</pre></details></li>`;
 }

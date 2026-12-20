@@ -1,3 +1,4 @@
+import { taskUsage } from "../task-usage.js";
 import { $, esc, icon } from "../dom.js";
 import { act, draw } from "../app.js";
 import { avatar } from "../avatar.js";
@@ -19,7 +20,7 @@ function row(d) {
     who = d.state === "doing" && agent(d.who);
   return `<li class="dk-item dk-item--${d.state}" data-key="docket-${d.id}">
     <button type="button" class="dk-check" role="checkbox" data-act="docketCheck" data-id="${d.id}" aria-checked="${d.state === "done"}" aria-label="${esc(d.text)}">${d.state === "done" ? icon("check") : ""}</button>
-    <span class="dk-body"><span class="dk-text">${esc(d.text)}</span>${note ? `<small>${esc(note)}</small>` : ""}</span>
+    <div class="dk-body"><span class="dk-text">${esc(d.text)}</span>${note ? `<small>${esc(note)}</small>` : ""}${taskUsage(d.id)}</div>
     ${who ? avatar(who, "avatar--xs", { still: true }) : ""}
     <button type="button" class="ib" data-act="docketMenu" data-id="${d.id}" aria-haspopup="menu" aria-label="More for ${esc(d.text)}">${icon("ellipsis")}</button>
   </li>`;

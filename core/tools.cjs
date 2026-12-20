@@ -98,10 +98,11 @@ module.exports = function tools(desk) {
     return result;
   }
 
-  function conversations({ id }, args) {
+  async function conversations({ id }, args, page) {
     const read = { list: history.list, read: history.read, search: history.search }[args.action];
     if (!read) throw Error("Use action list, search or read.");
-    const result = read(state, jobs, id, ...(args.action === "list" ? [] : [args]), desk.transcripts);
+    const related = args.action === "search" && args.semantic ? await require("./semantic.cjs").expand(desk.base, args.query) : undefined;
+    const result = read(state, jobs, id, ...(args.action === "list" ? [] : [args]), desk.transcripts, related, page);
     save();
     return result;
   }
@@ -116,8 +117,24 @@ module.exports = function tools(desk) {
           args.name || (args.action === "brief" ? "Briefs/" + desk.agent(caller.id).name : undefined),
       });
     if (name === "team") return teamTool(caller, args);
-    if (name === "conversations") return conversations(caller, args);
+
     if (name === "docket") return desk.docket.tool(caller.id, args);
+    if (name === "code" || name === "conversations") {
+      const turn = caller.job.session?.turn;
+      const task = turn?.task;
+      const owner = task || turn || caller.job.session || caller.job;
+      return require("./search-budget.cjs").run(owner, name, args, async (page, left) => {
+        if (caller.job.session?.turn !== turn || turn?.task !== task) throw Error("Request changed.");
+        if (name === "conversations") return conversations(caller, args, page);
+        if (!state.usagePilot || !task) throw Error("Code lookup requires an active pilot chat.");
+        const result = await require("./code-index.cjs").lookup(caller.job.cwd, turn, args, desk.transcripts?.indexDir, page, left);
+        if (args.action === "read") {
+          save();
+          sync();
+        }
+        return result;
+      });
+    }
     if (name === "desktop") return desk.control.use(caller.id, jobs.get(caller.id), args);
     throw Error("Unknown tool");
   }

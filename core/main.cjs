@@ -22,6 +22,7 @@ const { createClient } = require("./client.cjs"),
   updater = require("./updater.cjs");
 
 const base = path.join(__dirname, "..");
+const inspection = require("./component-inspection.cjs").selections({ base, allowChartPreview: process.env.BLACKSEAL_CHART_PREVIEW === "1", enabled: !app.isPackaged && process.env.BLACKSEAL_COMPONENT_INSPECTION === "1" });
 const EMERGENCY = "CommandOrControl+Shift+Escape";
 const THUMBS_KEPT = 300;
 const THUMB_SIZES = [96, 320, 900];
@@ -259,6 +260,8 @@ const local = {
   checkForUpdates: () => void checkForUpdates(),
   reconnect: () => client.connect().then(() => null),
 };
+const inspectComponent = require("./component-inspection.cjs").endpoint({ window: () => win, client: () => client, store: inspection });
+
 async function perform(event, op, args) {
   if (event.sender !== win?.webContents) throw Error("Unknown window.");
   if (op === "glass" || op === "theme") return local[op](args || {});
@@ -286,6 +289,7 @@ const checkForUpdates = require("./update-window.cjs")({
 
 const background = () => (nativeTheme.shouldUseDarkColors ? "#161617" : "#f5f5f7");
 function create() {
+  inspection.clear();
   win = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -308,6 +312,8 @@ function create() {
   win.on("enter-full-screen", syncFullscreen);
   win.on("leave-full-screen", syncFullscreen);
   win.webContents.on("did-finish-load", syncFullscreen);
+  win.webContents.on("did-start-navigation", () => inspection.clear());
+  win.webContents.on("render-process-gone", () => inspection.clear());
   win.once("ready-to-show", () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {
     local.openLink({ url }).catch?.(() => {});
@@ -401,6 +407,7 @@ else
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(menu());
     ipcMain.handle("action", perform);
+    ipcMain.handle("component-inspection", inspectComponent);
     ipcMain.on("write", (e, id, text) => e.sender === win?.webContents && client?.notify("write", { id, text }));
     ipcMain.on("resize", (e, id, cols, rows) => e.sender === win?.webContents && client?.notify("resize", { id, cols, rows }));
     globalShortcut.register(EMERGENCY, () => {

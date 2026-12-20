@@ -27,8 +27,8 @@ const REQUESTS = {
     "Continue from the next step. If something is missing, search the earlier conversation with the conversations tool before reading it.",
   wrapup: (m) =>
     m.user
-      ? "Call team with action handoff (goal, decisions, done, next), then end your turn. Don't start other work."
-      : "If work is left, call team with action handoff (goal, decisions, done, next), then end your turn. If nothing is left, just end your turn.",
+      ? "Call team with action handoff (goal, decisions, done, paths, checks, next), then end your turn. Don't start other work."
+      : "If work is left, call team with action handoff (goal, decisions, done, paths, checks, next), then end your turn. If nothing is left, just end your turn.",
   remind: () => "Do what this reminder says. If it no longer applies, end your turn.",
   continue: () =>
     "Continue the work that turn was doing, from where it stopped. Check what is already done (files, notes, messages you sent) before redoing anything. If the work was already finished, end your turn.",

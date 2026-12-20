@@ -18,12 +18,21 @@ test("new briefs and roles share the plan-first workflow once per prompt", async
   assert.match(brief.text, /Docket only after making a plan/);
   assert.match(brief.text, /Always reply in chat/);
   assert.match(brief.text, /only finished files for review to Inbox/);
+  assert.match(brief.text, /Reuse unchanged excerpts/);
+  for (const phrase of ["literal", "conversations search", "semantic=true", "returned cursor"]) {
+    assert.ok(brief.text.includes(phrase));
+    assert.equal(agents.instructions({ ...desk.state, usagePilot: true }, desk.agent(id)).split(phrase).length, 2);
+  }
+  assert.match(agents.instructions({ ...desk.state, usagePilot: false }, desk.agent(id)), /semantic=true/);
   agents.createRole(root, "custom");
   for (const role of ["frontend", "custom"])
     assert.ok(brain.tool(root, { action: "read", name: "Roles/" + role }).text.includes(agents.WORKFLOW));
   for (const roles of [[], ["frontend", "custom"]]) {
     const prompt = agents.instructions(desk.state, { ...desk.agent(id), roles });
     assert.equal(prompt.split(agents.WORKFLOW).length, 2);
+    assert.equal(prompt.split("Reuse unchanged excerpts").length, 2);
+    assert.doesNotMatch(prompt, /the code tool/);
+    assert.match(agents.instructions({ ...desk.state, usagePilot: true }, { ...desk.agent(id), roles }), /the code tool/);
   }
 });
 

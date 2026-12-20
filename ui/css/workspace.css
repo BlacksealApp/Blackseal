@@ -226,3 +226,12 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .dk-done { display: flex; align-items: center; justify-content: space-between; margin: 10px 4px 2px 8px; font: var(--t-sub); color: var(--label-3); }
 .dk-empty { margin: 6px 8px; font: var(--t-callout); color: var(--label-3); }
 .dk-edit { width: 260px; margin: 0; }
+.task-usage { font: var(--t-sub); color: var(--label-2); font-variant-numeric: tabular-nums; }
+.task-usage.card { padding: 14px; margin-top: 12px; }
+.task-usage summary { cursor: pointer; }
+.task-usage details { margin-top: 6px; }
+.task-usage details div { margin-top: 3px; }
+.inspection-body { display: grid; gap: var(--s3); }
+.inspection-body label { display: grid; gap: var(--s2); }
+.inspection-body pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.inspection-body textarea { min-height: 72px; resize: vertical; }

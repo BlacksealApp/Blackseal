@@ -41,7 +41,14 @@ module.exports = function docket(desk) {
   function mark(id, to, by = null) {
     const item = find(id);
     if (!STATES.includes(to)) throw Error("Choose open, doing or done.");
-    if (to === "doing" && by) item.who = by;
+    if (to === "doing" && by) {
+      item.who = by;
+      const task = desk.jobs?.get(by)?.session?.turn?.task;
+      if (task) {
+        if (task.docket && task.docket !== item.id) task.links = [...new Set([...(task.links || []), task.docket])];
+        task.docket = item.id;
+      }
+    }
     if (item.state === to) return item;
     item.state = to;
     delete item.doneAt;

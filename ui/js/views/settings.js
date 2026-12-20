@@ -101,6 +101,7 @@ const PAGES = {
       { concurrent, plan } = s.wakeLimits;
     const number = (name, value, min, max, unit) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
     return group(
+      toggle("Task Modes Pilot", s.usagePilot, "usagePilot", "Choose a read target for the next request in Model and Modes. Switch off to restore the original workflow.") +
       toggle("Agents Work on Their Own", s.autoWake, "autoWake", "They start when another agent sends them a task or an answer. Messages you send always go through.") +
         (s.autoWake
           ? li("At the Same Time", number("concurrent", concurrent, 1, 12, "agents"), "How many can run without you.") +
@@ -302,6 +303,7 @@ function fromJson(text) {
 }
 const setting = (name) => call("setting", { [name]: !desk.settings[name] });
 const SET = {
+  usagePilot: () => setting("usagePilot"),
   section: (t) => {
     section = t.dataset.v;
     form = { search: form.search };
