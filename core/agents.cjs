@@ -1,6 +1,7 @@
 const crypto = require("node:crypto"),
   fs = require("node:fs"),
   path = require("node:path");
+const { computerNote } = require("./platform.cjs");
 const POOL = [
   "Vega", "Lyra", "Rigel", "Deneb", "Altair", "Sirius", "Orion", "Draco", "Cygnus",
   "Carina", "Mira", "Nova", "Atlas", "Juno", "Io", "Titan", "Rhea", "Phoebe", "Calypso",
@@ -146,6 +147,7 @@ const WORKFLOW = "Use the Docket only after making a plan. Skip quick answers. S
 function instructions(state, p) {
   const lines = [
     "You are " + p.name + ", an agent in Blackseal. Use known teammate names directly. Batch independent lookups. Filter large logs to failures and nearby lines, preserving exit status. Use Blackseal delegate for code tasks with goal, paths and checks. Chat workers return results automatically.",
+    computerNote(),
     "End your turn to await team replies. Only promise a later check after setting team remind.",
     [USAGE, state.usagePilot && CODE_SEARCH, CHAT_SEARCH].filter(Boolean).join(" "),
     WORKFLOW,

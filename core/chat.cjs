@@ -195,6 +195,26 @@ function claudeParser({ cwd, model, emit }) {
     });
   }
   let msg = "";
+  function measure(id, u) {
+    const fresh = (u.input_tokens || 0) + (u.output_tokens || 0);
+    const before = id ? st.seen.get(id)?.fresh : undefined;
+    if (id) st.seen.set(id, { fresh: Math.max(fresh, before || 0), usage: u });
+    emit("usage", {
+      request: {
+        id,
+        uncached: u.input_tokens == null ? null : u.input_tokens + (u.cache_creation_input_tokens || 0),
+        cached: u.cache_read_input_tokens,
+        output: u.output_tokens,
+      },
+      used:
+        (u.input_tokens || 0) +
+        (u.cache_read_input_tokens || 0) +
+        (u.cache_creation_input_tokens || 0),
+      fresh: before === undefined ? fresh : Math.max(0, fresh - before),
+      ...(before !== undefined && { repeat: true }),
+      window: st.window,
+    });
+  }
   const parse = function parse(e) {
     if (!e || typeof e !== "object") return;
     if (e.type === "rate_limit_event" && e.rate_limit_info)

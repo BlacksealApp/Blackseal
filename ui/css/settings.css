@@ -264,3 +264,13 @@
 }
 .set-number input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .set-number input:focus { box-shadow: 0 0 0 2.5px var(--focus-ring); }
+.set-guide { flex-wrap: wrap; gap: 10px; }
+.set-guide ol { flex: 1 0 100%; margin: 0; display: grid; gap: 12px; }
+.set-guide li > span { display: block; }
+.set-guide code { display: inline-block; max-width: calc(100% - 76px); margin: 6px 8px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--fill-3); overflow-wrap: anywhere; vertical-align: middle; }
+.set-guide li .btn { margin-top: 6px; vertical-align: middle; }
+.set-actions + .group { margin-top: 18px; }
+.set-commands { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; }
+.set-commands > span { color: var(--label-2); }
+.set-commands code { padding: 6px 8px; border-radius: 8px; background: var(--fill-3); font-size: calc(11px * var(--ts)); overflow-wrap: anywhere; }
+.set-steps ol { padding-left: 18px; gap: 8px; }

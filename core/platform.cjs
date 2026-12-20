@@ -63,11 +63,38 @@ function toolFolders({ home, env = process.env, windows = WINDOWS }) {
   return [
     path.join(home, ".local", "bin"),
     ...under("APPDATA", "npm"),
+    ...under("LOCALAPPDATA", "Programs", "OpenAI", "Codex", "bin"),
+    ...under("LOCALAPPDATA", "agy", "bin"),
     ...under("LOCALAPPDATA", "Microsoft", "WinGet", "Links"),
     ...inherited,
+    ...under("LOCALAPPDATA", "pnpm"),
+    ...under("LOCALAPPDATA", "Volta", "bin"),
+    path.join(home, ".bun", "bin"),
+    path.join(home, "scoop", "shims"),
     ...under("ProgramFiles", "nodejs"),
     ...under("ProgramFiles", "Git", "cmd"),
+    ...under("ProgramFiles", "GitHub CLI"),
   ];
+}
+function foldersFrom(text, env = process.env) {
+  const value = /^\s+Path\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/im.exec(text)?.[1] || "";
+  return value
+    .split(";")
+    .map((dir) => dir.replace(/%([^%]+)%/g, (all, name) => variable(env, name) ?? all).replace(/^"|"$/g, ""))
+    .filter(Boolean);
+}
+function registryFolders(env = process.env) {
+  const keys = ["HKCU\\Environment", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"];
+  return keys.flatMap((key) => {
+    try {
+      return foldersFrom(
+        cp.execFileSync("reg.exe", ["query", key, "/v", "Path"], { encoding: "utf8", timeout: 3000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }),
+        env,
+      );
+    } catch {
+      return [];
+    }
+  });
 }
 function runnable(file) {
   try {
@@ -174,6 +201,13 @@ function awakeCommand(pid, windows = WINDOWS) {
   return { exe: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded] };
 }
 
+function computerNote(windows = WINDOWS, version = os.version()) {
+  const here = "Blackseal's background service runs on this computer, and so do you: your files, commands and apps are the ones here, not those on the user's other devices.";
+  return windows
+    ? `You run on a Windows PC (${version}). ${here} Use Windows paths and commands. Blackseal can't control the mouse, keyboard or other apps on Windows, and Mac apps and macOS features don't exist here, so never offer them.`
+    : `You run on a Mac. ${here}`;
+}
+const liveBlur = (windows = WINDOWS, release = os.release()) => windows && Number(release.split(".")[2]) >= 22621;
 function claudeDesktopConfig({ home, env = process.env, windows = WINDOWS }) {
   const root = windows
     ? variable(env, "APPDATA") || path.join(home, "AppData", "Roaming")
@@ -185,9 +219,13 @@ module.exports = {
   WINDOWS,
   awakeCommand,
   claudeDesktopConfig,
+  computerNote,
   defaultShell,
   execFile,
+  foldersFrom,
+  liveBlur,
   locate,
+  registryFolders,
   shellCommand,
   socketAddress,
   socketsIn,

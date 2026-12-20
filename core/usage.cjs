@@ -12,7 +12,7 @@ const TICK_MS = 4500;
 const GEMINI_EVERY_MS = 180000;
 const GEMINI_MIN_MS = 120000;
 const OPENROUTER_FRESH_MS = 60000;
-const SCAN_FRESH_MS = 300000;
+const SCAN_FRESH_MS = 60000;
 const TREND_DAYS = 28;
 const SPEND_DAYS = 35;
 
@@ -162,11 +162,26 @@ module.exports = function usage(desk) {
     fs.rmSync(files.openrouter, { force: true });
   }
 
+  const requests = new Map();
+  function whole(p, u) {
+    const r = u.request;
+    if (!r) return u.fresh || 0;
+    const all = (r.uncached || 0) + (r.cached || 0) + (r.output || 0);
+    if (r.id == null) return all;
+    const key = p.id + ":" + r.id,
+      before = (u.repeat && requests.get(key)) || 0;
+    requests.delete(key);
+    requests.set(key, Math.max(all, before));
+    if (requests.size > 2000) requests.delete(requests.keys().next().value);
+    return Math.max(0, all - before);
+  }
   function spend(p, u) {
-    if (!u.fresh && !u.cost) return;
+    const total = whole(p, u);
+    if (!u.fresh && !u.cost && !total) return;
     state.spend ??= {};
     const today = (state.spend[dayKey()] ??= {}),
-      mine = (today[p.id] ??= { fresh: 0, calls: 0, cost: 0 });
+      mine = (today[p.id] ??= { fresh: 0, total: 0, calls: 0, cost: 0 });
+    mine.total = (mine.total ?? mine.fresh) + total;
     mine.fresh += u.fresh || 0;
     if (u.fresh !== undefined && !u.repeat) mine.calls++;
     const oldest = dayKey(new Date(Date.now() - SPEND_DAYS * 86400000));
@@ -212,6 +227,7 @@ module.exports = function usage(desk) {
       ...trends.summarize(result, limitsLog.rows(), stats),
       hours: result.hours,
       claudeUsage: result.claudeUsage,
+      reread: result.reread,
       days: result.days,
     };
   }

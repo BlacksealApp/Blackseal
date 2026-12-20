@@ -113,3 +113,49 @@ test("the interface maps Ctrl to the main shortcut key on Windows", () => {
   `);
   assert.deepEqual(got, { combo: "Cmd+Shift+K", shown: "Ctrl+Shift+K", name: "app", platform: "windows" });
 });
+
+test("tools installed while Blackseal is running are found from the registry and official folders", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bs-find-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const local = path.join(home, "Local");
+  const put = (...parts) => {
+    const file = path.join(...parts);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "", { mode: 0o755 });
+    return file;
+  };
+  const codex = put(local, "Programs", "OpenAI", "Codex", "bin", "codex.exe"),
+    agy = put(local, "agy", "bin", "agy.exe"),
+    late = path.join(home, "late");
+  let listed = [];
+  const env = require("../core/env.cjs").environment({ data: home, home, env: { LOCALAPPDATA: local, PATH: "" }, windows: true, registry: () => listed });
+  assert.equal(env.binary("codex"), codex);
+  assert.equal(env.binary("agy"), agy);
+  assert.equal(env.binary("claude"), undefined);
+  const claude = put(late, "claude.exe");
+  listed = [late];
+  env.recheck();
+  assert.equal(env.binary("claude"), claude);
+  assert.ok(env.cli().PATH.split(";").includes(late));
+  assert.deepEqual(platform.foldersFrom("\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %LocalAppData%\\x;C:\\My Tools;\r\n", { LOCALAPPDATA: "C:\\L" }), ["C:\\L\\x", "C:\\My Tools"]);
+});
+
+test("agents are told which computer they run on", () => {
+  const pc = platform.computerNote(true, "Windows 11 Pro");
+  assert.match(pc, /Windows PC \(Windows 11 Pro\)/);
+  assert.match(pc, /can't control the mouse/);
+  const mac = platform.computerNote(false);
+  assert.match(mac, /You run on a Mac/);
+  assert.doesNotMatch(mac, /Windows/);
+});
+
+test("live blur is only used on Windows versions that draw it", () => {
+  const { liveBlur } = require("../core/platform.cjs");
+  for (const [windows, release, expected] of [
+    [true, "10.0.26100", true],
+    [true, "10.0.22621", true],
+    [true, "10.0.22000", false],
+    [true, "10.0.19045", false],
+    [false, "27.2.0", false],
+  ]) assert.equal(liveBlur(windows, release), expected, release);
+});

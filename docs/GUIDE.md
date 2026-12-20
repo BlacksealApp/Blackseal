@@ -152,7 +152,7 @@ npm start
 npm run package -- --zip
 ```
 
-`npm run package` builds for the system it runs on. On Windows it creates an unsigned x64 app; pass `--arch arm64` for ARM. `npm run package:windows` makes the Windows app from a Mac. Glass, dictation, Mac Control and in-app updates are not available on Windows.
+`npm run package` builds for the system it runs on. On Windows it creates an unsigned x64 app; pass `--arch arm64` for ARM. `npm run package:windows` makes the Windows app from a Mac. Dictation, Mac Control and in-app updates are not available on Windows. Liquid Glass uses your desktop wallpaper there; it follows the Windows **Transparency effects** setting.
 
 Run **Check Blackseal.cmd** beside `Blackseal.exe` to test a build. It uses separate data and saves a report and pictures in `check results`.
 

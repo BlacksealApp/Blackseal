@@ -163,7 +163,7 @@ function launch(
       "--mcp-config",
       configFile,
       "--append-system-prompt",
-      "Use team send to @user for finished files and blackseal.desktop when the user requests Mac control.",
+      "Use team send to @user for finished files" + (process.platform === "win32" ? "." : " and blackseal.desktop when the user requests Mac control."),
     );
     if (statusLine) {
       const settings = configFile.replace(/\.json$/, "") + ".settings.json";

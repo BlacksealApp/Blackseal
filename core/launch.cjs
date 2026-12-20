@@ -19,7 +19,7 @@ const LOCAL_SERVER = "http://127.0.0.1:8080";
 const SERVER_START_SECONDS = 120;
 const INSTALL = {
   antigravity: WINDOWS
-    ? "Install Antigravity from https://antigravity.google first, then run agy login."
+    ? "Install Antigravity first: in PowerShell run irm https://antigravity.google/cli/install.ps1 | iex, then agy login."
     : "Install Antigravity first: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy login.",
   claude: "Install Claude Code and sign in first.",
   codex: "Install Codex and sign in first.",

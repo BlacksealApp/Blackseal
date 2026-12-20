@@ -255,6 +255,19 @@ test("claude usage repeated across one message's content blocks counts once", ()
   assert.equal(u.reduce((a, x) => a + x.fresh, 0), 50 + 15 + 50, "fresh tokens counted once, plus growth");
 });
 
+test("claude output counts the finished reply, not the count from when it began", () => {
+  const got = [];
+  const parse = chat.claudeParser({ cwd: "/repo", model: "opus", emit: (k, v) => got.push([k, v]) });
+  const usage = { input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 20000, cache_creation_input_tokens: 500 };
+  parse({ type: "stream_event", event: { type: "message_start", message: { id: "m1" } } });
+  parse({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: "ok" }], usage } });
+  parse({ type: "stream_event", event: { type: "message_delta", usage: { output_tokens: 400 } } });
+  const u = got.filter(([k]) => k === "usage").map(([, v]) => v);
+  assert.equal(u.reduce((n, x) => n + x.fresh, 0), 903);
+  assert.deepEqual(u.at(-1).request, { id: "m1", uncached: 503, cached: 20000, output: 400 });
+  assert.equal(u.filter((x) => !x.repeat).length, 1);
+});
+
 test("claude interrupt ends the turn as stopped, not failed", () => {
   const got = [];
   const parse = chat.claudeParser({ emit: (k, v) => got.push([k, v]) });

@@ -88,6 +88,11 @@ function tokens(provider, d, seen) {
   seen.last = total;
   return (u.input_tokens || 0) + (u.output_tokens || 0);
 }
+function cachedTokens(provider, d) {
+  if (provider === "claude") return d.message.usage.cache_read_input_tokens || 0;
+  if (provider === "gemini") return Number(d.tokens?.cached ?? d.cached) || 0;
+  return d.payload.info.last_token_usage.cached_input_tokens || 0;
+}
 function parseGeminiLimits(payload, now = Date.now()) {
   const groups = payload?.command?.data?.groups;
   if (!Array.isArray(groups) || !groups.length) return null;
@@ -134,6 +139,11 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
   );
   const start = firstDay.getTime(),
     n = days * 24,
+    reread = {
+      claude: new Array(n).fill(0),
+      codex: new Array(n).fill(0),
+      gemini: new Array(n).fill(0),
+    },
     hours = {
       claude: new Array(n).fill(0),
       codex: new Array(n).fill(0),
@@ -194,13 +204,14 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
             claudeUsage.reads[index] += u.cache_read_input_tokens || 0;
             claudeUsage.output[index] += u.output_tokens || 0;
           }
+          reread[provider][index] += Math.min(k, cachedTokens(provider, d));
         }
       } catch {
       } finally {
         rl.close();
       }
     }
-  return { start, days, hours, claudeUsage };
+  return { start, days, hours, claudeUsage, reread };
 }
 
 function limitLog(file, { keepDays = 14 } = {}) {
