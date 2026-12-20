@@ -51,8 +51,7 @@
 }
 .avatar.unit-badge .unit-orbit rect {
   stroke-dashoffset: 0;
-  animation: unit-orbit-run 2.4s linear infinite;
-  animation-delay: var(--orbit-delay, 0ms);
+  animation: unit-orbit-run 2.4s linear infinite paused;
 }
 @keyframes unit-orbit-run {
   from { stroke-dashoffset: 0; }
@@ -63,7 +62,6 @@
 }
 :root[data-motion="reduce"] .avatar.unit-badge .unit-orbit rect { animation: none; stroke-dasharray: 100 0; opacity: 0.45; }
 
-.avatar.unit-badge.working::after,
 .avatar.unit-badge.is-needs::after {
   display: none !important;
 }

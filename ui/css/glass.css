@@ -3,7 +3,7 @@
 .bs-orbit-core { opacity: .52; }
 .bs-orbit-arc {
   transform-origin: 8px 8px;
-  animation: bs-orbit-rot 1.35s linear infinite;
+  animation: bs-orbit-rot 1.35s linear infinite paused;
 }
 @keyframes bs-orbit-rot { to { transform: rotate(360deg); } }
 
@@ -165,7 +165,7 @@
 }
 .dict-dot {
   width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex-shrink: 0;
-  animation: dict-pulse 1.2s ease-in-out infinite;
+  animation: dict-pulse 1.2s ease-in-out infinite paused;
 }
 @keyframes dict-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dict-dot { animation: none; } }

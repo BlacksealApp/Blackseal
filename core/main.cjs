@@ -114,6 +114,7 @@ async function thumbnail(file, size) {
 
 const dictation = require("./dictation.cjs")(path.join(base, "build/dictation"), emit);
 const glass = require("./glass.cjs")(path.join(base, "build/glass.node"));
+const wallpaper = require("./wallpaper.cjs")({ nativeImage });
 const mac = require("./mac-control.cjs")(path.join(base, "build/control"));
 const providerLabel = { claude: "Claude", codex: "Codex", antigravity: "Gemini" };
 async function answerDaemon(kind, details) {

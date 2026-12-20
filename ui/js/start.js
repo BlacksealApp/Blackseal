@@ -5,6 +5,7 @@ import "./glass.js";
 import "./backdrop.js";
 import "./caption.js";
 import "./keys.js";
+import { createMotion } from "./motion.js";
 import "./component-inspection.js";
 import "./views/activity.js";
 import "./views/agent.js";
@@ -18,6 +19,8 @@ import { openSettings } from "./views/settings.js";
 import "./views/toolbar.js";
 import "./views/navigation.js";
 import "./views/inspector.js";
+
+createMotion(document);
 
 on("fullscreen", (on) => document.documentElement.classList.toggle("fullscreen", on));
 const banner = $("#connection");
