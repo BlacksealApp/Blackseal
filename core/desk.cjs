@@ -51,6 +51,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
     state,
     save,
     flush: store.flush,
+    settle: store.settle,
     jobs: new Map(),
     emit,
     ask,

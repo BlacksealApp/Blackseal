@@ -114,7 +114,16 @@ function openStore(data) {
       }
     }, SAVE_DELAY_MS);
   }
-  return { state, save, flush, recovered, mailDamage, fresh: !saved };
+  function settle() {
+    if (!timer) return;
+    try {
+      flush();
+    } catch (e) {
+      save();
+      throw Error("Could not save the workspace: " + e.message);
+    }
+  }
+  return { state, save, settle, flush, recovered, mailDamage, fresh: !saved };
 }
 
 module.exports = { openStore, loadState, writeAtomic, readJson, MAIL_KEPT };

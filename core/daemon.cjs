@@ -117,6 +117,7 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
     try {
       const run = Object.hasOwn(direct, op) ? direct[op](args || {}) : desk.ops.run(op, args);
       const result = await run;
+      desk.settle();
       if (id !== undefined) send(client, { id, result: result ?? null });
     } catch (e) {
       if (id !== undefined) send(client, { id, error: String(e.message || e) });
@@ -182,6 +183,7 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
         let reply;
         try {
           const value = await desk.tools.call(call);
+          desk.settle();
           reply = { content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] };
         } catch (e) {
           reply = { isError: true, content: [{ type: "text", text: String(e.message || e) }] };

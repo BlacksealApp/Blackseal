@@ -1,0 +1,109 @@
+const fs = require("node:fs"),
+  net = require("node:net"),
+  path = require("node:path");
+const { launch } = require("../core/client.cjs"),
+  { frames, send } = require("../core/wire.cjs"),
+  { socketAddress } = require("../core/platform.cjs"),
+  { fakeHome, fakeClaude, until } = require("./fakes.cjs");
+
+const token = "c".repeat(64);
+const SERVICES = { javascript: { exe: process.execPath, script: path.join(__dirname, "../core/daemon.cjs") } };
+const rust = path.join(__dirname, "../build/blackseal");
+if (process.env.BLACKSEAL_RUST_SERVICE === "1") SERVICES.rust = { exe: rust, script: "daemon" };
+
+function apply(model, event, value) {
+  if (event === "state") Object.assign(model, value);
+  if (event === "live") {
+    const { agent, ...now } = value;
+    model.live = { ...model.live, [agent]: now };
+  }
+  if (event === "mail") {
+    const gone = new Set([...value.drop, ...value.set.map((m) => m.id)]);
+    model.mail = [...model.mail.filter((m) => !gone.has(m.id)), ...value.set];
+  }
+}
+
+function service(t, kind) {
+  const open = new Set();
+  let pid = null;
+  const home = fakeHome(t, async () => {
+    for (const socket of open) socket.destroy();
+    if (pid) await api.kill("SIGTERM");
+  });
+  fakeClaude(home);
+  const data = path.join(home, "data"),
+    address = socketAddress(path.join(data, "daemon.sock"));
+  const dial = () =>
+    new Promise((resolve) => {
+      const socket = net.connect(address);
+      socket.once("connect", () => resolve(socket)).once("error", () => resolve(null));
+    });
+  const api = {
+    home,
+    data,
+    raw: dial,
+    async connect() {
+      let socket = await dial();
+      if (!socket) {
+        launch({ data, token, ...SERVICES[kind] });
+        socket = await until(dial);
+      }
+      open.add(socket);
+      socket.on("error", () => {});
+      const replies = new Map(),
+        waiting = new Map(),
+        events = [];
+      let next = 0,
+        welcomed;
+      const welcome = new Promise((done) => (welcomed = done));
+      const closed = new Promise((done) => socket.once("close", done));
+      const c = { socket, events, replies, closed, model: null };
+      frames(socket, (m) => {
+        if (m.welcome) {
+          pid = m.welcome.pid;
+          c.model = structuredClone(m.welcome.state);
+          return welcomed();
+        }
+        if (m.event) {
+          events.push(m);
+          return apply(c.model, m.event, structuredClone(m.value));
+        }
+        if (m.ask) return send(socket, { answer: m.ask, value: true });
+        replies.set(m.id, (replies.get(m.id) || 0) + 1);
+        waiting.get(m.id)?.(m);
+      });
+      c.call = (op, args) =>
+        new Promise((done) => {
+          const id = ++next;
+          waiting.set(id, done);
+          closed.then(() => done({ id, lost: true }));
+          send(socket, { id, op, args });
+        });
+      c.must = async (op, args) => {
+        const reply = await c.call(op, args);
+        if (reply.error || reply.lost) throw Error(op + ": " + (reply.error || "connection lost"));
+        return reply.result;
+      };
+      send(socket, { hello: { token } });
+      await Promise.race([welcome, closed.then(() => Promise.reject(Error("Refused")))]);
+      return c;
+    },
+    async kill(signal = "SIGKILL") {
+      const old = pid;
+      pid = null;
+      try {
+        process.kill(old, signal);
+      } catch {}
+      await until(() => {
+        try {
+          process.kill(old, 0);
+        } catch {
+          return true;
+        }
+      });
+    },
+  };
+  return api;
+}
+
+module.exports = { SERVICES, service };

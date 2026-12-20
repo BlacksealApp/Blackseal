@@ -56,7 +56,8 @@ function frames(socket, onMessage, limit = MAX_FRAME) {
     let message;
     try {
       message = JSON.parse(line);
-    } catch {
+    } catch {}
+    if (!message || typeof message !== "object") {
       socket.destroy();
       return false;
     }

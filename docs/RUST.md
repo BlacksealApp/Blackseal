@@ -121,7 +121,8 @@ Check: CPU sample before and after, and the covering tests.
 - [x] Install Rust 1.100.1, Lean 4.37.1 and Verus 0.2026.12.13. They are in `~/.cargo/bin`, `~/.elan/bin` and `~/.local/share/verus`; shell profiles are unchanged.
 - [x] Cargo workspace, strict lints, comment check.
 - [ ] Extend `docs/SPEC.md` from the wire protocol, the operations in `core/ops.cjs`, saved files and the table above.
-- [ ] Contract tests in Rust that drive a service over its socket with fake providers. Pass against the JavaScript service first.
+- [x] Contract tests that drive a service over its socket: `test/contract.test.cjs`. They are JavaScript, so one suite checks both services. The JavaScript service passes; set `BLACKSEAL_RUST_SERVICE=1` to add the Rust one.
+- [ ] Contract tests for chat streams with fake providers, and for I1.
 
 Check: contract suite green on the current service.
 
