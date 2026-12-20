@@ -167,7 +167,7 @@ test("renderer navigation invalidates a preview before sharing", async () => {
   assert.equal(pilot.sent.length, 0);
 });
 
-test("daemon operation requires the explicit development gate", async (t) => {
+test("daemon operation requires the explicit development gate", { skip: !fs.existsSync(path.join(BASE, ".git")) }, async (t) => {
   const before = process.env.BLACKSEAL_COMPONENT_INSPECTION;
   t.after(() => {
     if (before === undefined) delete process.env.BLACKSEAL_COMPONENT_INSPECTION;
