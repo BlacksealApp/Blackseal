@@ -2,10 +2,12 @@ const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
   crypto = require("node:crypto"),
-  { linesOf } = require("./wire.cjs");
+  { linesOf } = require("./wire.cjs"),
+  { ask } = require("./native.cjs");
 
 const HOUR = 3600000,
-  DAY = 24 * HOUR;
+  DAY = 24 * HOUR,
+  QUARTER = HOUR / 4;
 const PROVIDERS = ["claude", "codex", "gemini"];
 const MAX_ROWS = 20000;
 
@@ -23,7 +25,7 @@ function dirs(env = process.env, home = os.homedir(), extra = {}) {
 }
 function list(p) {
   try {
-    return fs.readdirSync(p, { withFileTypes: true });
+    return fs.readdirSync(p, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
   } catch {
     return [];
   }
@@ -130,49 +132,18 @@ function parseGeminiLimits(payload, now = Date.now()) {
   );
   return primary || secondary ? { primary, secondary, at: now } : null;
 }
-async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
-  const today = new Date(now);
-  const firstDay = new Date(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate() - (days - 1),
-  );
-  const start = firstDay.getTime(),
-    n = days * 24,
-    reread = {
-      claude: new Array(n).fill(0),
-      codex: new Array(n).fill(0),
-      gemini: new Array(n).fill(0),
-    },
-    hours = {
-      claude: new Array(n).fill(0),
-      codex: new Array(n).fill(0),
-      gemini: new Array(n).fill(0),
-    },
-    claudeUsage = {
-      input: new Array(n).fill(0),
-      writes: new Array(n).fill(0),
-      reads: new Array(n).fill(0),
-      output: new Array(n).fill(0),
-    },
-    claudeIds = new Set(),
-    geminiIds = new Set();
+async function readLogs({ start, end, ...dir }) {
   const match = {
     claude: (line) => line.includes('"usage"'),
     codex: (line) => line.includes('"token_count"'),
-    gemini: (line) =>
-      line.includes('"gemini_usage"') ||
-      line.includes('"tokens"') ||
-      /"provider"\s*:\s*"gemini"/.test(line),
+    gemini: (line) => line.includes('"timestamp"'),
   };
-  for (const provider of PROVIDERS)
+  const totals = {};
+  for (const provider of PROVIDERS) {
+    const seen = provider === "codex" ? {} : new Set(),
+      quarters = new Map();
     for (const file of logs(dir[provider], start)) {
-      const seen =
-        provider === "claude"
-          ? claudeIds
-          : provider === "gemini"
-            ? geminiIds
-            : {};
+      delete seen.last;
       try {
         for await (const line of linesOf(fs.createReadStream(file))) {
           if (!match[provider](line)) continue;
@@ -183,26 +154,56 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
             continue;
           }
           const t = Date.parse(d?.timestamp);
-          if (!Number.isFinite(t) || t < start || t > now) continue;
+          if (!Number.isFinite(t)) continue;
           const k = tokens(provider, d, seen);
-          if (!k) continue;
-          const at = new Date(t);
-          const dayIndex = Math.round(
-            (new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - start) / DAY,
-          );
-          const index = dayIndex * 24 + at.getHours();
-          if (index < 0 || index >= n) continue;
-          hours[provider][index] += k;
-          if (provider === "claude") {
-            const u = d.message.usage;
-            claudeUsage.input[index] += u.input_tokens || 0;
-            claudeUsage.writes[index] += u.cache_creation_input_tokens || 0;
-            claudeUsage.reads[index] += u.cache_read_input_tokens || 0;
-            claudeUsage.output[index] += u.output_tokens || 0;
-          }
-          reread[provider][index] += Math.min(k, cachedTokens(provider, d));
+          if (!k || t < start || t > end) continue;
+          const u = provider === "claude" ? d.message.usage : {},
+            quarter = Math.floor(t / QUARTER);
+          if (!quarters.has(quarter)) quarters.set(quarter, [0, 0, 0, 0, 0, 0]);
+          const sums = quarters.get(quarter);
+          [
+            k,
+            Math.min(k, cachedTokens(provider, d)),
+            u.input_tokens,
+            u.cache_creation_input_tokens,
+            u.cache_read_input_tokens,
+            u.output_tokens,
+          ].forEach((part, i) => (sums[i] += part || 0));
         }
       } catch {}
+    }
+    totals[provider] = [...quarters];
+  }
+  return totals;
+}
+async function scan({ days = 28, now = Date.now(), dir = dirs(), program = null, cache } = {}) {
+  const today = new Date(now),
+    start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (days - 1)).getTime(),
+    request = { start, end: now, ...dir },
+    zeros = () => new Array(days * 24).fill(0),
+    each = () => ({ claude: zeros(), codex: zeros(), gemini: zeros() }),
+    hours = each(),
+    reread = each(),
+    claudeUsage = { input: zeros(), writes: zeros(), reads: zeros(), output: zeros() };
+  const totals =
+    (program &&
+      (await ask(program, "usage", { ...request, cache }).catch((error) => {
+        console.error("The Rust usage scan failed, so the JavaScript one is running: " + error.message);
+      }))) ||
+    (await readLogs(request));
+  for (const provider of PROVIDERS)
+    for (const [quarter, [total, again, input, writes, reads, output]] of totals[provider]) {
+      const at = new Date(quarter * QUARTER),
+        day = Math.round((new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - start) / DAY),
+        index = day * 24 + at.getHours();
+      if (index < 0 || index >= days * 24) continue;
+      hours[provider][index] += total;
+      reread[provider][index] += again;
+      if (provider !== "claude") continue;
+      claudeUsage.input[index] += input;
+      claudeUsage.writes[index] += writes;
+      claudeUsage.reads[index] += reads;
+      claudeUsage.output[index] += output;
     }
   return { start, days, hours, claudeUsage, reread };
 }

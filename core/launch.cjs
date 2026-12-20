@@ -8,6 +8,7 @@ const { launch: providerLaunch, inline, valid } = require("./providers.cjs"),
   naming = require("./names.cjs"),
   updater = require("./updater.cjs"),
   background = require("./jobs.cjs"),
+  native = require("./native.cjs"),
   { writeAtomic, readJson } = require("./store.cjs");
 
 const CHATTY = ["claude", "codex", "antigravity"];
@@ -25,9 +26,9 @@ const INSTALL = {
   codex: "Install Codex and sign in first.",
 };
 
-function bridgeCommand(ticket, data, built = path.join(__dirname, "../build/blackseal")) {
-  if (!WINDOWS && fs.existsSync(built) && !fs.existsSync(path.join(data, "no-rust")))
-    return { command: built, args: ["bridge", ticket], env: {} };
+function bridgeCommand(ticket, data, built) {
+  const command = native.find(data, built);
+  if (command) return { command, args: ["bridge", ticket], env: {} };
   return { command: process.execPath, args: [path.join(__dirname, "bridge.cjs"), ticket], env: { ELECTRON_RUN_AS_NODE: "1" } };
 }
 

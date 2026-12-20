@@ -6,6 +6,7 @@ const { claudeWindow, resetSeconds, saveLimits } = require("./claude-limits.cjs"
 const trends = require("./trends.cjs"),
   openrouterApi = require("./openrouter.cjs"),
   { meter } = require("./ledger.cjs"),
+  native = require("./native.cjs"),
   { writeAtomic, readJson } = require("./store.cjs");
 
 const TICK_MS = 4500;
@@ -216,6 +217,8 @@ module.exports = function usage(desk) {
         .scan({
           days: TREND_DAYS,
           dir: trends.dirs(process.env, env.home, { geminiUsage: files.geminiUsage }),
+          program: native.find(data),
+          cache: path.join(data, "usage-cache"),
         })
         .catch((error) => {
           scan = null;

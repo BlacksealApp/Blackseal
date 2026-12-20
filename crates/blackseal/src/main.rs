@@ -1,13 +1,19 @@
 mod bridge;
+mod usage;
 
 use std::{env, path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
-    if args.next().is_some_and(|command| command == "bridge") {
-        let ticket = args.next().or_else(|| env::var_os("BLACKSEAL_TICKET"));
-        return bridge::run(ticket.map(PathBuf::from).as_deref());
+    match args.next().as_deref().and_then(|command| command.to_str()) {
+        Some("bridge") => {
+            let ticket = args.next().or_else(|| env::var_os("BLACKSEAL_TICKET"));
+            bridge::run(ticket.map(PathBuf::from).as_deref())
+        }
+        Some("usage") => usage::run(),
+        _ => {
+            eprintln!("Usage: blackseal bridge <ticket> | usage");
+            ExitCode::from(2)
+        }
     }
-    eprintln!("Usage: blackseal bridge <ticket>");
-    ExitCode::from(2)
 }
