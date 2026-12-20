@@ -66,7 +66,7 @@ const itemHtml = (it) => {
   const checkable = it.check !== undefined;
   const primary = `<button class="mi${it.danger ? " danger" : ""}" role="${checkable ? "menuitemradio" : "menuitem"}"${checkable ? ` aria-checked="${!!it.check}"` : ""}${it.disabled ? " disabled" : ""}>${checkable ? `<span class="check">${it.check ? icon("check") : ""}</span>` : ""}${it.avatar || (it.icon ? icon(it.icon) : "")}<span class="mi-body"><span class="t">${esc(it.label)}</span>${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ""}</span>${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ""}</button>`;
   if (!it.action) return primary;
-  return `<div class="mi-row" role="none">${primary}<button class="mi-action${it.action.danger ? " danger" : ""}" role="menuitem" aria-label="${esc(it.action.label)}" title="${esc(it.action.label)}"${it.action.disabled ? " disabled" : ""}>${icon(it.action.icon)}</button></div>`;
+  return `<div class="mi-row" role="none">${primary}<button class="mi-action${it.action.danger ? " danger" : ""}${it.action.instant ? " instant" : ""}" role="menuitem" aria-label="${esc(it.action.label)}" title="${esc(it.action.label)}"${it.action.disabled ? " disabled" : ""}>${icon(it.action.icon)}</button></div>`;
 };
 export function menu(anchor, items, align = "start") {
   const listed = items.filter(Boolean);
@@ -96,7 +96,7 @@ export function menu(anchor, items, align = "start") {
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       closeLayers(parent);
-      attempt(action.run);
+      attempt(() => action.run(e));
     });
   });
   el.addEventListener("keydown", (e) => {
@@ -130,6 +130,10 @@ document.addEventListener(
   },
   true,
 );
+
+const trackShift = (e) => document.documentElement.classList.toggle("shift-held", e.shiftKey);
+for (const type of ["keydown", "keyup", "pointermove"]) document.addEventListener(type, trackShift, true);
+globalThis.addEventListener?.("blur", () => document.documentElement.classList.remove("shift-held"));
 
 function keepFocusInside(el, e) {
   if (e.key !== "Tab") return;

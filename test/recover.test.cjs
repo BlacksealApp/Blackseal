@@ -111,3 +111,13 @@ test("a turn that stopped without an error is resumed as transient", () => {
   assert.equal(p.action, "retry");
   assert.match(p.reason, /stopped before finishing/);
 });
+
+test("spelled quota durations include every unit before the overnight retry", () => {
+  for (const [text, seconds] of [
+    ["Resets in 2 hours 15 minutes 30 seconds", 8130],
+    ["reset in 1 hour, 1 minute and 1 second", 3661],
+    ["Resets in 45 minutes 10 seconds", 2710],
+    ["resets in 1h28m53s", 5333],
+    ["resets in 2 months", 0],
+  ]) assert.equal(resetWait(text), seconds * 1000, text);
+});

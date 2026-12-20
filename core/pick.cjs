@@ -80,16 +80,7 @@ function askRouter({ exe, env, cwd, text, candidates, spawn }) {
       {
         exe,
         provider: "claude",
-        args: [
-          "--tools",
-          "",
-          "--strict-mcp-config",
-          "--mcp-config",
-          '{"mcpServers":{}}',
-          "--no-session-persistence",
-          "--model",
-          "haiku",
-        ],
+        args: require("./consult.cjs").advisorArgs({ provider: "claude", model: "haiku" }, []),
         cwd,
         env,
         text:

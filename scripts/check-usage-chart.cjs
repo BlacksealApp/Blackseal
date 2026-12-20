@@ -15,7 +15,7 @@ app.whenReady().then(async () => {
   const css = ["tokens", "base", "components", "screens", "workspace"].map(name => fs.readFileSync(path.join(base, "ui/css", name + ".css"), "utf8")).join("\n");
   const read = file => fs.readFileSync(path.join(base, "ui/js", file), "utf8");
   const usage = read("views/usage.js");
-  const chart = usage.slice(usage.indexOf("function chart()"), usage.indexOf('document.addEventListener("pointerover"'));
+  const chart = usage.slice(usage.indexOf("function claudeBreakdown("), usage.indexOf('document.addEventListener("pointerover"'));
   const inspect = read("component-inspection.js");
   const preview = inspect.slice(inspect.indexOf("async function chartPreview"), inspect.indexOf("async function preview("));
   await win.loadURL("data:text/html;charset=UTF-8," + encodeURIComponent('<style>' + css + '</style><main class="usage"></main>'));
@@ -25,14 +25,15 @@ app.whenReady().then(async () => {
     return { component: "usage", bounds: { x, y, width, height }, styles: { gap: getComputedStyle(el).gap } };
   })()`);
   await contents.executeJavaScript(`(() => {
-    const ui = { usage: { range: "today" } }, RANGES = { today: ["Today"] }, PROVIDERS = { test: { name: "Test", color: "blue" } };
+    const ui = { usage: { range: "today" } }, trend = { claudeUsage: { input: [1], writes: [2], reads: [3], output: [4] } }, RANGES = { today: ["Today", 1] }, PROVIDERS = { test: { name: "Test", color: "blue" } };
     const providers = () => ["test"], slots = () => ({ bars: [1,2,4].map(test => ({ title: "Demo", values: { test } })), axis: [] });
-    const sumOf = v => v.test, dots = String, compact = String, esc = String, compare = () => "";
+    const sumOf = v => v.test, dots = (...parts) => parts.join(" · "), compact = String, esc = String, compare = () => "";
     ${chart}
     const el = document.querySelector(".usage");
     el.style.cssText = "display:grid;gap:36px;width:700px";
     el.innerHTML = chart() + "<div>Fixture</div>";
   })()`);
+  assert.match(await contents.executeJavaScript('document.querySelector(".u-claude-usage").textContent'), /1 input · 2 cache writes · 3 cache reads · 4 output/);
   const store = selections({ base, enabled: true, allowChartPreview: true });
   const before = resolve(base, store.get(store.select(await measure()).id));
   assert.equal(before.styles.gap, "36px");

@@ -834,6 +834,10 @@
   text-align: center;
   gap: 12px;
 }
+.u-claude-usage {
+  color: var(--label-3);
+  font: var(--t-caption);
+}
 .u-hero-v2 .legend {
   display: flex;
   flex-wrap: wrap;

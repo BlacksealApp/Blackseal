@@ -107,13 +107,19 @@ function migrate(state) {
 
 const find = (state, id) => state.panes.find((p) => p.id === id);
 
-function resolve(state, jobs, to, senderId) {
+function resolve(state, jobs, to, senderId, inline = false) {
   const t = key(to);
   const others = state.panes.filter((p) => p.id !== senderId);
   const named = others.find((p) => key(p.name) === t);
   if (named) return named.id;
   const tagged = others.filter((p) => p.roles?.includes(t));
   if (tagged.length) return (tagged.find((p) => !jobs.has(p.id)) || tagged[0]).id;
+  if (inline && /^(haiku|sonnet|opus)$/.test(t)) {
+    const matching = others.filter(p => p.provider === "claude" && !p.endpoint &&
+      String(p.model || "").toLowerCase().split(/[^a-z]+/).includes(t));
+    if (matching.length === 1) return matching[0].id;
+    if (matching.length > 1) throw Error("Choose a teammate by name: " + matching.map(p => p.name).join(", "));
+  }
   const names = others.map((p) => p.name + (p.roles?.length ? " (" + p.roles.join(", ") + ")" : ""));
   throw Error(
     'No other agent is called or tagged "' + to + '". Agents: ' + (names.join(", ") || "none") + ".",
@@ -134,15 +140,16 @@ function roles(brain) {
 const USAGE = "Start with the project map. Find a symbol, read a small excerpt, then check the nearest test. Reuse unchanged excerpts. Explain any wider read. At handoff include changed paths, checks and the next action.";
 const CODE_SEARCH = "When available, use the code tool for search (symbols and paths), literal (case-sensitive text), read (short ranges) and tests (related files). Otherwise use rg -n and read matching lines.";
 const CHAT_SEARCH = "For earlier decisions, use conversations search with keywords first. Try semantic=true for paraphrases. Read only around a match using id and from/to. Both tools share a request budget. If more context is needed, repeat the same arguments with the returned cursor.";
-const WORKFLOW =
+const PREVIOUS_WORKFLOW =
   "Use the Docket only after making a plan. Skip it for quick answers. For planned work, list items, start the matching item or add it with start=true, and mark it done after verification. Always reply in chat with the work, checks and any blockers. Send only finished files for review to Inbox via team send to @user with a short note. Keep drafts and progress out of Inbox.";
+const WORKFLOW = "Use the Docket only after making a plan. Skip quick answers. Start known items by id or add new work with start=true. List only to find existing work. Mark done after verification. Always reply in chat with work, checks and blockers. Send only finished files for review to Inbox via team send to @user.";
 function instructions(state, p) {
   const lines = [
-    "You are " + p.name + ", an agent in Blackseal. Address teammates by name (team list).",
-    "You only run when a message arrives. Nothing wakes you on its own: background sleeps and timers stop when your turn ends. To come back to something later, use team remind; to wait on a teammate, end your turn and their reply wakes you. Never promise to check back unless you set a reminder.",
+    "You are " + p.name + ", an agent in Blackseal. Use known teammate names directly. Batch independent lookups. Filter large logs to failures and nearby lines, preserving exit status. Use Blackseal delegate for code tasks with goal, paths and checks. Chat workers return results automatically.",
+    "End your turn to await team replies. Only promise a later check after setting team remind.",
     [USAGE, state.usagePilot && CODE_SEARCH, CHAT_SEARCH].filter(Boolean).join(" "),
     WORKFLOW,
-    "Check a change with the narrowest test that covers it. Run smoke or end-to-end suites only when the user or the project's instructions ask.",
+    "Run the narrowest relevant test. Smoke and end-to-end require user or project direction.",
   ];
   for (const r of p.roles || []) {
     let text = "";
@@ -151,7 +158,7 @@ function instructions(state, p) {
     } catch {
       continue;
     }
-    text = text.replaceAll(WORKFLOW, "").replaceAll(USAGE, "").replaceAll(CODE_SEARCH, "").replaceAll(CHAT_SEARCH, "").trim();
+    text = text.replaceAll(PREVIOUS_WORKFLOW, "").replaceAll(WORKFLOW, "").replaceAll(USAGE, "").replaceAll(CODE_SEARCH, "").replaceAll(CHAT_SEARCH, "").trim();
     if (text.length > MAX_ROLE_CHARS) text = text.slice(0, MAX_ROLE_CHARS).replace(/\s+\S*$/, "") + " …";
     if (text) lines.push("Role " + r + ": " + text);
   }

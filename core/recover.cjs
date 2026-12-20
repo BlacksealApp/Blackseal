@@ -18,9 +18,13 @@ const RESET_AT = new RegExp(
   "i",
 );
 function resetWait(text, now = Date.now()) {
-  const rel = text.match(/resets? in\s+(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?\s*(?:(\d+)\s*s)?/i);
-  if (rel && (rel[1] || rel[2] || rel[3]))
-    return ((+rel[1] || 0) * 3600 + (+rel[2] || 0) * 60 + (+rel[3] || 0)) * 1000;
+  const rel = text.match(/resets? in\s+((?:\d+\s*(?:h(?:ours?|rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)(?![a-z])[\s,]*(?:and\s+)?){1,3})/i);
+  if (rel) {
+    let seconds = 0;
+    for (const [, n, unit] of rel[1].matchAll(/(\d+)\s*([hms])/gi))
+      seconds += Number(n) * { h: 3600, m: 60, s: 1 }[unit.toLowerCase()];
+    return seconds * 1000;
+  }
   const at = text.match(RESET_AT);
   if (!at) return 0;
   const [, month, day, year, hour, minute = 0, half] = at;

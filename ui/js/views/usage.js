@@ -33,12 +33,7 @@ function slots(range) {
   const bar = (title, from, to) => ({ title, values: Object.fromEntries(providers().map((k) => [k, sum(k, from, to)])) });
   if (range === "today") {
     const day = Array.from({ length: 24 }, (_, h) => bar(hourLabel(h), total - 24 + h, total - 23 + h));
-    const active = b => sumOf(b.values) > 0;
-    const first = day.findIndex(active);
-    const bars = first < 0 ? day : day.slice(first, day.findLastIndex(active) + 1);
-    const ticks = Math.min(5, bars.length - 1);
-    const axis = Array.from({ length: ticks + 1 }, (_, i) => bars[Math.round(i * (bars.length - 1) / (ticks || 1))].title);
-    return { bars, axis };
+    return { bars: day, axis: [0, 6, 12, 18, 23].map((h) => hourLabel(h)) };
   }
   const days = RANGES[range][1],
     per = range === "week" ? 2 : 1,
@@ -68,6 +63,14 @@ function compare(range, only) {
   if (!change) return "Same as " + against;
   return icon(change > 0 ? "arrow-up-right" : "arrow-down-right") + Math.abs(change) + "% " + (change > 0 ? "more" : "less") + " than " + against;
 }
+function claudeBreakdown(range, only) {
+  if (!trend.claudeUsage || (only && only !== "claude")) return "";
+  const hours = RANGES[range][1] * 24;
+  const total = key => trend.claudeUsage[key].slice(-hours).reduce((sum, value) => sum + value, 0);
+  const parts = [["input", "input"], ["writes", "cache writes"], ["reads", "cache reads"], ["output", "output"]];
+  if (!parts.some(([key]) => total(key))) return "";
+  return `<div class="u-claude-usage">${dots("Claude", ...parts.map(([key, label]) => compact(total(key)) + " " + label))}</div>`;
+}
 function chart() {
   const { range, provider: only } = ui.usage,
     { bars, axis } = slots(range),
@@ -84,8 +87,8 @@ function chart() {
     return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}</small></button>`;
   }).join("");
   const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2])}${bar(bars[d * 2 + 1])}</div>`).join("") : bars.map(bar).join("");
-  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range][0]}</span><b>${compact(total)}</b><span class="u-unit">tokens</span><span class="u-delta">${compare(range, only)}</span></div></div>
-    <div class="u-chart" role="img" aria-label="${RANGES[range][0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div></div>`;
+  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range][0]}</span><b>${compact(total)}</b><span class="u-unit">tokens processed</span><span class="u-delta">${compare(range, only)}</span></div></div>
+    <div class="u-chart" role="img" aria-label="${RANGES[range][0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div>${claudeBreakdown(range, only)}</div>`;
 }
 document.addEventListener("pointerover", e => {
   const bar = e.target.closest?.("[data-bar-tip]");
@@ -151,7 +154,7 @@ function team() {
       }
   const rows = agents().map((a) => ({ a, s: spent.get(a.id) || { fresh: 0, calls: 0, cost: 0 } })).sort((x, y) => y.s.fresh - x.s.fresh);
   if (!rows.length) return "";
-  return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(({ a, s }) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, a.label))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.fresh)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`).join("")}</div>`;
+  return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(({ a, s }) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, a.label))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.fresh)} fresh tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`).join("")}</div>`;
 }
 function background() {
   const week = (desk.wakeLog || []).filter((w) => w.at > Date.now() - 7 * DAY_MS);

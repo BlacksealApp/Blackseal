@@ -235,6 +235,7 @@ function createDesk({ data, temp, base, emit, ask, home, env: variables, version
       docket: state.docket,
       settings: {
         usagePilot: state.usagePilot === true,
+        claudeCodingTools: state.claudeCodingTools === true,
         autoWake: state.autoWake !== false,
         resumeAfterReset: desk.wakes.resumes(),
         wakeLimits: desk.wakes.limits(),

@@ -175,6 +175,25 @@ function claudeParser({ cwd, model, emit }) {
     counter.set(k, n + 1);
     return k + ":" + n;
   };
+  function reportUsage(id, u) {
+    const before = id ? st.seen.get(id) : undefined;
+    const input = u.input_tokens == null ? before?.uncached ?? null : u.input_tokens + (u.cache_creation_input_tokens || 0);
+    const request = {
+      id,
+      uncached: input == null ? null : Math.max(input, before?.uncached || 0),
+      cached: u.cache_read_input_tokens ?? before?.cached,
+      output: u.output_tokens == null ? before?.output : Math.max(u.output_tokens, before?.output || 0),
+    };
+    if (id) st.seen.set(id, request);
+    const fresh = (request.uncached || 0) - (before?.uncached || 0) + (request.output || 0) - (before?.output || 0);
+    emit("usage", {
+      request,
+      used: (request.uncached || 0) + (request.cached || 0),
+      fresh,
+      ...(before && { repeat: true }),
+      window: st.window,
+    });
+  }
   let msg = "";
   const parse = function parse(e) {
     if (!e || typeof e !== "object") return;
@@ -184,6 +203,8 @@ function claudeParser({ cwd, model, emit }) {
       if (e.parent_tool_use_id) return;
       const ev = e.event || {};
       if (ev.type === "message_start") msg = ev.message?.id || msg;
+      if (ev.type === "message_delta" && msg && st.seen.has(msg) && ev.usage?.output_tokens > (st.seen.get(msg).output || 0))
+        reportUsage(msg, { output_tokens: ev.usage.output_tokens });
       if (ev.type === "content_block_start") {
         const b = ev.content_block || {};
         const type = b.type === "redacted_thinking" ? "thinking" : b.type;
@@ -280,27 +301,7 @@ function claudeParser({ cwd, model, emit }) {
             );
         }
       }
-      const u = m.usage;
-      if (u) {
-        const fresh = (u.input_tokens || 0) + (u.output_tokens || 0);
-        const before = m.id ? st.seen.get(m.id) : undefined;
-        if (m.id) st.seen.set(m.id, Math.max(fresh, before || 0));
-        emit("usage", {
-          request: {
-            id: m.id,
-            uncached: u.input_tokens == null ? null : u.input_tokens + (u.cache_creation_input_tokens || 0),
-            cached: u.cache_read_input_tokens,
-            output: u.output_tokens,
-          },
-          used:
-            (u.input_tokens || 0) +
-            (u.cache_read_input_tokens || 0) +
-            (u.cache_creation_input_tokens || 0),
-          fresh: before === undefined ? fresh : Math.max(0, fresh - before),
-          ...(before !== undefined && { repeat: true }),
-          window: st.window,
-        });
-      }
+      if (m.usage) reportUsage(id, m.usage);
       return;
     }
     if (e.type === "user") {
@@ -324,6 +325,12 @@ function claudeParser({ cwd, model, emit }) {
           bytes: b.content == null ? undefined : Buffer.byteLength(out),
           lines: countLines(out),
         };
+        if (meta.name === "mcp__blackseal__delegate" && !b.is_error) {
+          try {
+            const receipt = JSON.parse(out)?.receipt;
+            if (typeof receipt === "string") emit("receipt", receipt);
+          } catch {}
+        }
         if (meta.name === "Bash") tool.testSummary = testSummary(out, e.tool_use_result?.exitCode, b.is_error);
         if (b.is_error) tool.error = oneLine(out, 200);
         const patch = e.tool_use_result?.structuredPatch;
@@ -347,6 +354,11 @@ function claudeParser({ cwd, model, emit }) {
           id: "result:" + (e.uuid || Date.now()),
           text: e.result,
         });
+      if (e.num_turns === 1 && st.seen.size === 1 && e.usage) {
+        const [request] = st.seen.values();
+        if (e.usage.output_tokens > (request.output || 0)) reportUsage(request.id, { output_tokens: e.usage.output_tokens });
+      }
+      msg = "";
       if (typeof e.total_cost_usd === "number")
         emit("usage", { cost: e.total_cost_usd });
       const interrupted = e.subtype === "error_during_execution";
@@ -1308,6 +1320,7 @@ function run({ exe, provider, args, cwd, env, text, notify, finish }, launch) {
             value.id,
             value.text ?? (texts.get(value.id) || "") + (value.delta || ""),
           );
+        else if (kind === "usage") notify(kind, value);
         else if (kind === "ask") s?.answer(value.id, false);
         else if (kind === "error") notify("error", String(value));
         else if (kind === "done") {

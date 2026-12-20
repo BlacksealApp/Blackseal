@@ -211,6 +211,7 @@ module.exports = function usage(desk) {
     return {
       ...trends.summarize(result, limitsLog.rows(), stats),
       hours: result.hours,
+      claudeUsage: result.claudeUsage,
       days: result.days,
     };
   }

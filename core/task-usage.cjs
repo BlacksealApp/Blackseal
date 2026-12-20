@@ -1,6 +1,6 @@
 const fields = ["uncached", "cached", "output"];
 
-function begin(state, agent, id, background) {
+function begin(state, agent, id, background, parentId) {
   const rows = state.taskUsage ??= [];
   const existing = rows.find((r) => r.id === id && r.agent === agent);
   if (existing) return existing;
@@ -9,6 +9,11 @@ function begin(state, agent, id, background) {
     id, agent, background, at: Date.now(), docket: doing.length === 1 ? doing[0].id : null,
     requests: 0, calls: 0, measured: 0, bytes: 0, lines: 0,
   };
+  if (parentId && parentId !== id) {
+    const parent = rows.find(r => r.id === parentId);
+    row.rootId = parent?.rootId || parentId;
+    if (parent) row.docket = parent.docket;
+  }
   rows.unshift(row);
   if (rows.length > 200) rows.length = 200;
   return row;

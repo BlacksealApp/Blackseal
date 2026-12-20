@@ -139,6 +139,12 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
       codex: new Array(n).fill(0),
       gemini: new Array(n).fill(0),
     },
+    claudeUsage = {
+      input: new Array(n).fill(0),
+      writes: new Array(n).fill(0),
+      reads: new Array(n).fill(0),
+      output: new Array(n).fill(0),
+    },
     claudeIds = new Set(),
     geminiIds = new Set();
   const match = {
@@ -179,14 +185,22 @@ async function scan({ days = 28, now = Date.now(), dir = dirs() } = {}) {
             (new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime() - start) / DAY,
           );
           const index = dayIndex * 24 + at.getHours();
-          if (index >= 0 && index < n) hours[provider][index] += k;
+          if (index < 0 || index >= n) continue;
+          hours[provider][index] += k;
+          if (provider === "claude") {
+            const u = d.message.usage;
+            claudeUsage.input[index] += u.input_tokens || 0;
+            claudeUsage.writes[index] += u.cache_creation_input_tokens || 0;
+            claudeUsage.reads[index] += u.cache_read_input_tokens || 0;
+            claudeUsage.output[index] += u.output_tokens || 0;
+          }
         }
       } catch {
       } finally {
         rl.close();
       }
     }
-  return { start, days, hours };
+  return { start, days, hours, claudeUsage };
 }
 
 function limitLog(file, { keepDays = 14 } = {}) {

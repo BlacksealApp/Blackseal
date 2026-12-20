@@ -315,3 +315,71 @@ test("one agent can keep or skip continuing after a reset, whatever the team set
   f.wakes.setResumes(false);
   assert.deepEqual(waiting(), ["a1"]);
 });
+
+test("inline workers respect plan, budget and shared capacity", t => {
+  const { wakes, desk, plan, state } = fixture(t, { limits: { concurrent: 1, plan: 75 } });
+  const [agent] = state.panes;
+  plan.used = 75;
+  assert.throws(() => wakes.checkInline(agent), /Plan/);
+  plan.used = 0;
+  plan.budget = true;
+  assert.throws(() => wakes.checkInline(agent), /budget/);
+  plan.budget = false;
+  desk.jobs.set("other", { inline: true });
+  assert.throws(() => wakes.checkInline(agent), /busy/);
+  desk.jobs.clear();
+  assert.doesNotThrow(() => wakes.checkInline(agent));
+});
+
+test("parallel completions share a single wake only for the same caller turn and chat", async t => {
+  const { wakes, letter, sent, desk } = fixture(t, { agents: ["a1", "a2"] });
+  const common = { kind: "result", group: "g", chat: "c", from: "A", body: "fix A" };
+  const a = letter("a1", common);
+  const task = letter("a2", { kind: "task", group: "g", origin: "c", fromId: "a1" });
+  desk.jobs.set("a2", { waking: { id: task.id } });
+  wakes.wake(a);
+  await tick();
+  assert.equal(sent.length, 0);
+  task.answered = true;
+  const b = letter("a1", { ...common, from: "B", body: "fix B" });
+  const other = letter("a1", { ...common, group: "elsewhere", body: "unrelated" });
+  wakes.wake(b);
+  wakes.wake(other);
+  await tick();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0].message.wake.siblings, [b.id]);
+  assert.match(sent[0].message.text, /fix A[\s\S]*fix B/);
+  assert.doesNotMatch(sent[0].message.text, /unrelated/);
+  assert.equal(sent[1].message.wake.id, other.id);
+});
+
+test("one long-running sibling never prevents returning the completed result", async t => {
+  const { wakes, letter, sent, desk } = fixture(t, { agents: ["a1", "a2"] });
+  const task = letter("a2", { kind: "task", group: "g", origin: "c", fromId: "a1" });
+  desk.jobs.set("a2", { waking: { id: task.id } });
+  wakes.wake(letter("a1", { kind: "result", group: "g", chat: "c", at: Date.now() - 16000 }));
+  await tick();
+  assert.equal(sent.length, 1);
+});
+
+test("foreground waits respect capacity, caller lifetime and disabled automatic turns", async t => {
+  const f = fixture(t, { agents: ["a1", "a2"] });
+  const job = { chat: true, session: { record: { id: "origin" }, turn: {} } };
+  f.desk.jobs.set("a1", job);
+  const task = f.letter("a2", { kind: "task", autoReturn: true, origin: "origin", fromId: "a1" });
+  const queued = { id: task.id, queued: true };
+  f.wakes.wake(task);
+  f.desk.jobs.set("a2", {});
+  assert.equal(f.wakes.waitForResult(job, queued), queued);
+  f.desk.jobs.delete("a2");
+  f.plan.budget = true;
+  assert.equal(f.wakes.waitForResult(job, queued), queued);
+  f.plan.budget = false;
+  const first = f.wakes.waitForResult(job, queued);
+  f.wakes.closeRequests(job.session);
+  assert.equal(await first, queued);
+  const second = f.wakes.waitForResult(job, queued);
+  f.wakes.setAutomatic(false);
+  assert.equal(await second, queued);
+  assert.ok(task.held);
+});

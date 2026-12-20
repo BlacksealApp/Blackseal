@@ -273,3 +273,155 @@ test("task modes reach a single provider request, hide the prompt in chat and ro
   assert.equal(fakeLog(home).filter(l => l.got).at(-1).got, "plain");
   assert.equal(desk.snapshot().taskUsage[0].mode, undefined);
 });
+
+test("inline Claude delegation returns text without a mail wake or another caller turn", async t => {
+  const { desk, home, id, ops } = await setup(t);
+  const worker = await ops.run("addAgent", { name: "Lyra", provider: "claude", model: "haiku" });
+  await ops.run("send", { id, text: "slow" });
+  const token = desk.chats.sessions.get(id).key;
+  assert.equal(JSON.parse(fs.readFileSync(desk.chats.sessions.get(id).run.ticket, "utf8")).delegate, true);
+  const delegate = () => desk.tools.call({ token, name: "team", args: { action: "delegate", inline: true, to: "haiku", message: "Write a poem." } });
+  desk.state.autoWake = false;
+  await assert.rejects(delegate(), /Automatic turns are off/);
+  desk.state.autoWake = true;
+  const result = await delegate();
+  assert.deepEqual(result, { from: "Lyra", answer: "echo: Write a poem." });
+  assert.equal(desk.jobs.has(worker.id), false);
+  assert.equal(desk.state.mail.some(m => m.toId === worker.id || m.fromId === worker.id), false);
+  const args = starts(home).find(r => r.start.includes("haiku")).start;
+  assert.equal(args[args.indexOf("--tools") + 1], "");
+  assert.equal(args[args.indexOf("--max-turns") + 1], "1");
+  assert.ok(args.includes("--strict-mcp-config") && args.includes("--system-prompt"));
+  assert.ok(!args.includes("--resume"));
+  assert.equal(fakeLog(home).filter(r => r.got).length, 2);
+});
+
+test("ordinary code delegation starts clean and returns once to the originating chat", async t => {
+  const { desk, home, id, ops, events } = await setup(t);
+  const worker = await ops.run("addAgent", { name: "Lyra", provider: "claude", model: "haiku" });
+  const previous = await ops.run("send", { id: worker.id, text: "unrelated private thread" });
+  await until(() => finished(events));
+  desk.state.chats[worker.id][0].context = 420000;
+  const original = await ops.run("send", { id, text: "fix reset handling" });
+  await until(() => finished(events, 2));
+  const token = desk.chats.sessions.get(id).key;
+  const task = await desk.tools.call({ token, name: "team", args: { action: "delegate", to: "Lyra", message: "slow edit core/recover.cjs and verify" } });
+  await until(() => desk.jobs.get(worker.id)?.waking);
+  const next = await ops.run("newChat", { id });
+  await until(() => finished(events, 4));
+  const results = desk.state.mail.filter(m => m.replyTo === task.id);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].chat, original.chat);
+  assert.equal(results[0].depth, 0);
+  assert.equal(results[0].agentRead, true);
+  assert.equal(desk.state.currentChat[id], next.chat.id);
+  assert.equal(desk.state.currentChat[worker.id], previous.chat);
+  const job = fakeLog(home).find(e => e.got?.includes("slow edit"));
+  assert.match(job.got, /goes back automatically/);
+  assert.ok(!starts(home).find(e => e.pid === job.pid).start.includes("--resume"));
+  assert.ok(starts(home).find(e => e.pid === job.pid).start.includes("--mcp-config"));
+  assert.equal(fakeLog(home).filter(e => e.got?.includes("result of the task")).length, 1);
+});
+
+test("manual reply, failed task and a user steering the worker never trigger an extra result", async t => {
+  const { desk, id, ops, events } = await setup(t);
+  const worker = await ops.run("addAgent", { name: "Lyra", provider: "claude", model: "haiku" });
+  await ops.run("send", { id, text: "build" });
+  await until(() => finished(events));
+  const delegate = message => desk.tools.call({ token: desk.chats.sessions.get(id).key, name: "team", args: { action: "delegate", to: "Lyra", message } });
+  const task = await delegate("slow edit");
+  await until(() => desk.jobs.get(worker.id)?.waking);
+  await desk.tools.call({ token: desk.chats.sessions.get(worker.id).key, name: "team", args: { action: "send", to: "Vega", message: "done", reply_to: task.id } });
+  await until(() => finished(events, 3));
+  assert.equal(desk.state.mail.filter(m => m.replyTo === task.id).length, 1);
+  const failed = await delegate("explode");
+  await until(() => finished(events, 4));
+  assert.ok(!desk.state.mail.some(m => m.replyTo === failed.id));
+  const steered = await delegate("slow work");
+  await until(() => desk.jobs.get(worker.id)?.waking);
+  await ops.run("send", { id: worker.id, text: "private user input" });
+  await until(() => !desk.jobs.has(worker.id));
+  assert.ok(!desk.state.mail.some(m => m.replyTo === steered.id));
+});
+
+test("two full-tool workers finish one parent turn with one combined review", async t => {
+  const { desk, home, id, ops, events } = await setup(t);
+  for (const name of ["Lyra", "Cato"])
+    await ops.run("addAgent", { name, provider: "claude", model: "haiku" });
+  await ops.run("send", { id, text: "slow parent" });
+  const token = desk.chats.sessions.get(id).key;
+  for (const to of ["Lyra", "Cato"])
+    await desk.tools.call({ token, name: "team", args: { action: "delegate", to, message: "slow verify " + to } });
+  await until(() => !desk.jobs.size && desk.state.mail.filter(m => m.kind === "result" && m.landedAt).length === 2);
+  const results = desk.state.mail.filter(m => m.kind === "result");
+  assert.equal(results.length, 2);
+  assert.ok(results.every(r => r.landedAt && r.agentRead && r.group));
+  const linked = desk.state.taskUsage.filter(row => row.rootId === results[0].group);
+  assert.equal(linked.length, 3);
+  assert.equal(new Set(linked.map(row => row.agent)).size, 3);
+  const reviews = fakeLog(home).filter(e => e.got?.includes("result of the task"));
+  assert.equal(reviews.length, 1);
+  assert.match(reviews[0].got, /Lyra/);
+  assert.match(reviews[0].got, /Cato/);
+});
+
+test("Claude bounds long normal chats but respects custom handoff settings and terminals", async t => {
+  const { desk, id, ops } = await setup(t);
+  const agent = desk.agent(id);
+  const prepare = async terminal => {
+    const run = await desk.launch.prepare(agent, desk.state.cwd, { terminal });
+    try { return run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW; }
+    finally { run.cleanup(); }
+  };
+  assert.equal(await prepare(false), "160000");
+  assert.equal(await prepare(true), undefined);
+  await ops.run("setting", { handoffPercent: 60 });
+  assert.equal(await prepare(false), undefined);
+});
+
+test("a waiting Claude caller receives a full worker answer once without another turn", async t => {
+  const { desk, id, ops, events } = await setup(t);
+  await ops.run("addAgent", { name: "Lyra", provider: "claude", model: "haiku" });
+  await ops.run("send", { id, text: "slow parent" });
+  const session = desk.chats.sessions.get(id);
+  const answer = await desk.tools.call({ token: session.key, name: "team", args: { action: "delegate", wait: true, to: "Lyra", message: "verify" } });
+  assert.equal(answer.from, "Lyra");
+  assert.match(answer.answer, /echo:/);
+  const result = desk.state.mail.find(m => m.id === answer.receipt);
+  desk.wakes.acknowledge({}, answer.receipt);
+  assert.equal(result.agentRead, false);
+  desk.wakes.acknowledge(session, answer.receipt);
+  assert.ok(result.agentRead && result.landedAt);
+  await until(() => finished(events, 2));
+  assert.equal(desk.wakes.waiting(), 0);
+  assert.equal(desk.state.taskUsage.length, 2);
+});
+
+test("an unacknowledged result is returned through the normal wake path", async t => {
+  const { desk, id, ops, events } = await setup(t);
+  await ops.run("addAgent", { name: "Lyra", provider: "claude", model: "haiku" });
+  await ops.run("send", { id, text: "slow parent" });
+  const session = desk.chats.sessions.get(id);
+  const answer = await desk.tools.call({ token: session.key, name: "team", args: { action: "delegate", wait: true, to: "Lyra", message: "verify" } });
+  assert.ok(answer.receipt);
+  await until(() => finished(events, 3));
+  assert.ok(desk.state.mail.find(m => m.id === answer.receipt).landedAt);
+});
+
+test("Claude coding tools change the next launch and roll back without affecting terminals", async t => {
+  const {desk, ops, id, home, events} = await setup(t);
+  const runs = [];
+  for (const enabled of [false, true, false]) {
+    await ops.run("setting", {claudeCodingTools: enabled});
+    assert.equal(desk.snapshot().settings.claudeCodingTools, enabled);
+    const terminal = await desk.launch.prepare(desk.agent(id), desk.state.cwd, {terminal: true});
+    try { assert.ok(!terminal.args.some(a => a.startsWith("--tools="))); }
+    finally { terminal.cleanup(); }
+    await ops.run("send", {id, text: "work"});
+    await until(() => finished(events, runs.length + 1));
+    const args = starts(home).at(-1).start;
+    assert.ok(args.includes("--mcp-config"));
+    runs.push(args.find(a => a.startsWith("--tools=")));
+  }
+  assert.deepEqual(runs, [undefined, "--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch", undefined]);
+});

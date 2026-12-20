@@ -26,7 +26,19 @@ const where = (state, jobs, p) => jobs.get(p.id)?.cwd || folder(state, p).path;
 
 const REMIND = { min: 1, max: 24 * 60, perAgent: 5 };
 
-function team({ state, jobs, sender, args, changed, wake: onSend, notice, schedule }) {
+function checkDelegation(state, sender, to, depth) {
+  const me = agents.find(state, sender);
+  const target = agents.find(state, to);
+  if (me.assign === "solo")
+    throw Error("You work solo: the user set you not to assign tasks. Do this yourself or ask the user.");
+  if (!mayDelegate(state, sender, to))
+    throw Error(target.name + " is " + LEVEL[tier(target)] + " level and you are " + LEVEL[tier(me)] +
+      ". Delegating to the same level or above needs permission in the agent’s settings. Send a message instead, or ask the user.");
+  if (depth > MAX_DEPTH)
+    throw Error("Delegation goes two levels deep at most. Do this yourself.");
+}
+
+function team({ state, jobs, sender, args, changed, wake: onSend, notice, schedule, origin = jobs.get(sender)?.session?.record?.id }) {
   const me = agents.find(state, sender);
   if (!me) throw Error("This agent was deleted.");
   if (args.action === "list")
@@ -96,6 +108,7 @@ function team({ state, jobs, sender, args, changed, wake: onSend, notice, schedu
     const q = {
       id: crypto.randomUUID(),
       kind: "question",
+      ...(origin && { origin }),
       from: me.name,
       fromId: me.id,
       title: "Question from " + me.name,
@@ -131,19 +144,7 @@ function team({ state, jobs, sender, args, changed, wake: onSend, notice, schedu
     target = agents.find(state, to);
   const task = args.action === "delegate";
   const depth = (current?.depth || 0) + (task ? 1 : 0);
-  if (task && me.assign === "solo")
-    throw Error("You work solo: the user set you not to assign tasks. Do this yourself or ask the user.");
-  if (task && !mayDelegate(state, sender, to))
-    throw Error(
-      target.name +
-        " is " +
-        LEVEL[tier(target)] +
-        " level and you are " +
-        LEVEL[tier(me)] +
-        ". Delegating to the same level or above needs permission in the agent’s settings. Send a message instead, or ask the user.",
-    );
-  if (task && depth > MAX_DEPTH)
-    throw Error("Delegation goes two levels deep at most. Do this yourself.");
+  if (task) checkDelegation(state, sender, to, depth);
   const reply =
     typeof args.reply_to === "string"
       ? state.mail.find((m) => m.id === args.reply_to && m.toId === sender)
@@ -171,7 +172,9 @@ function team({ state, jobs, sender, args, changed, wake: onSend, notice, schedu
         : "Message for " + target.name,
     body: args.message,
     ...(reply ? { replyTo: reply.id } : {}),
-    depth,
+    ...(task && origin && { origin, autoReturn: true, group: jobs.get(sender)?.session?.turn?.task?.id }),
+    ...(result && reply.origin && { chat: reply.origin, group: reply.group }),
+    depth: result ? Math.max(0, (reply.depth || 1) - 1) : depth,
     cwd: where(state, jobs, me),
     at: Date.now(),
     read: false,
@@ -201,4 +204,4 @@ function team({ state, jobs, sender, args, changed, wake: onSend, notice, schedu
         "Recipient reads it with team inbox on its next turn. Sending does not interrupt a terminal prompt.",
   };
 }
-module.exports = { team, tier, mayDelegate };
+module.exports = { team, tier, mayDelegate, checkDelegation };

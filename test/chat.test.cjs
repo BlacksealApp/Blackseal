@@ -234,7 +234,7 @@ test("claude stream becomes thinking, streamed text, tool rows with diffs, todos
   assert.deepEqual(got.find(([k, v]) => k === "usage" && v.used)[1], {
     request: { id: "m1", uncached: 100, cached: 1000, output: undefined },
     used: 1100,
-    fresh: 10,
+    fresh: 100,
     window: 1000000,
   });
   assert.deepEqual(got.find(([k]) => k === "landed")[1], { text: "also do X" });
@@ -910,4 +910,29 @@ test("antigravity lands each queued message once, so Stop returns only the unlan
     ["M1", "M2"],
   );
   assert.equal(got.at(-1)[0], "done");
+});
+
+test("Claude counts final output once across partial blocks, deltas and single-turn results", () => {
+  const seen = [];
+  const parse = chat.claudeParser({ emit: (kind, value) => { if (kind === "usage") seen.push(value); } });
+  const stream = event => parse({ type: "stream_event", event });
+  stream({ type: "message_start", message: { id: "one" } });
+  const usage = { input_tokens: 2, cache_read_input_tokens: 720, output_tokens: 3 };
+  parse({ type: "assistant", message: { id: "one", content: [], usage } });
+  stream({ type: "message_delta", usage: { output_tokens: 72 } });
+  parse({ type: "assistant", message: { id: "one", content: [], usage } });
+  parse({ type: "result", num_turns: 1, usage: { ...usage, output_tokens: 83 } });
+  assert.equal(seen.reduce((sum, r) => sum + r.fresh, 0), 85);
+  assert.equal(seen.filter(r => !r.repeat).length, 1);
+  assert.deepEqual(seen.at(-1).request, { id: "one", uncached: 2, cached: 720, output: 83 });
+});
+
+test("only successful compact delegate tool replies acknowledge delivery", () => {
+  const receipts = [];
+  const parse = chat.claudeParser({cwd: "/repo", emit(kind, value) { if (kind === "receipt") receipts.push(value); }});
+  for (const [id, name, error] of [["a", "Bash", false], ["b", "mcp__blackseal__delegate", true], ["c", "mcp__blackseal__delegate", false]]) {
+    parse({type:"assistant",message:{id,content:[{type:"tool_use",id,name,input:{}}]}});
+    parse({type:"user",message:{content:[{type:"tool_result",tool_use_id:id,is_error:error,content:[{type:"text",text:JSON.stringify({receipt:id})}]}]}});
+  }
+  assert.deepEqual(receipts, ["c"]);
 });

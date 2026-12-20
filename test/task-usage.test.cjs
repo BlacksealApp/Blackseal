@@ -31,3 +31,17 @@ test("concurrent agents and wakes stay separate with missing cache data", () => 
   record(first, "usage", { request: { id: 2, cached: 9, uncached: 3, output: 2 } });
   assert.deepEqual([a.cached, a.uncached, a.output, b.cached, b.uncached, b.background], [null, null, 5, 0, 4, true]);
 });
+
+test("delegation, nested work, retry and review link to one request without merging counters", () => {
+  const state = { docket: [{ id: 8, state: "doing", who: "lead" }] };
+  const primary = begin(state, "lead", "request", false);
+  const worker = begin(state, "worker", "edit", true, primary.id);
+  const nested = begin(state, "helper", "check", true, worker.id);
+  const result = begin(state, "lead", "review", true, primary.id);
+  assert.equal(begin(state, "worker", worker.id, true), worker);
+  assert.equal(state.taskUsage.length, 4);
+  for (const r of [worker, nested, result]) {
+    assert.equal(r.rootId, primary.id);
+    assert.equal(r.docket, 8);
+  }
+});

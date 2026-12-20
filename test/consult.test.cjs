@@ -74,3 +74,35 @@ test("failed launches and cancellation release the advisor", async () => {
   await assert.rejects(p, /stopped/);
   assert.equal(opts.jobs.size, 1);
 });
+
+test("inline delegation checks permissions, depth, ambiguity and bounds before dispatch", async () => {
+  const opts = { ...fixture(), inline: true, to: "haiku", checkInline() {}, launch() { assert.fail("Unexpected launch"); } };
+  const [caller, worker] = opts.state.panes;
+  worker.model = "claude-haiku-4-5";
+  caller.assign = "solo";
+  await assert.rejects(consult(opts), /solo/);
+  caller.assign = "below";
+  opts.jobs.get("a0").waking = { depth: 2 };
+  await assert.rejects(consult(opts), /two levels/);
+  delete opts.jobs.get("a0").waking;
+  await assert.rejects(consult({ ...opts, message: "a".repeat(4001) }), /4,000/);
+  opts.state.panes.push({ ...worker, id: "a3", name: "Lyra" });
+  await assert.rejects(consult(opts), /Vesper, Lyra/);
+  await assert.rejects(consult({ ...opts, to: "Orion" }), /requires a Claude agent/);
+  opts.jobs.set("a1", { chat: true });
+  await assert.rejects(consult({ ...opts, to: "Vesper" }), /busy/);
+});
+
+test("inline answers cannot silently truncate or leak a busy slot", async () => {
+  const opts = { ...fixture(), inline: true, to: "Vesper", checkInline() {} };
+  opts.state.panes[1].model = "haiku";
+  opts.launch = c => {
+    queueMicrotask(() => {
+      c.notify("reply", "x".repeat(3201));
+      c.finish(false);
+    });
+    return { kill() {} };
+  };
+  await assert.rejects(consult(opts), /3,200/);
+  assert.equal(opts.jobs.size, 1);
+});

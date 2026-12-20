@@ -25,7 +25,7 @@ function fixture(now) {
       line({
         type: "assistant",
         timestamp: at(1),
-        message: { id: "a", usage: { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 5 } },
+        message: { id: "a", usage: { input_tokens: 7, cache_creation_input_tokens: 3, cache_read_input_tokens: 5, output_tokens: 5 } },
       }),
       line({
         type: "assistant",
@@ -62,6 +62,8 @@ test("scan buckets tokens by hour and skips duplicates and old rows", async () =
     dir = fixture(now);
   const t = await trends.scan({ days: 7, now, dir });
   assert.equal(t.hours.claude.length, 7 * 24);
+  assert.deepEqual(Object.fromEntries(Object.entries(t.claudeUsage).map(([name, hours]) =>
+    [name, hours.reduce((a, b) => a + b, 0)])), { input: 7, writes: 3, reads: 5, output: 5 });
   assert.equal(t.hours.claude.reduce((a, b) => a + b), 20);
   assert.equal(t.hours.codex.reduce((a, b) => a + b), 8 + 10);
   const s = trends.summarize(t, [], {}, now);

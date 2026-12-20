@@ -56,28 +56,41 @@ module.exports = function tools(desk) {
   function teamTool({ id, job }, args) {
     if (args.action === "send" && args.to === "@user") return sendToUser({ id, job }, args);
     if (args.files?.length) throw Error("Attachments are for @user only.");
-    if (args.action === "consult")
+    const inline = args.action === "delegate" && args.inline === true;
+    if (args.action === "consult" || inline) {
+      const session = { turn: {} };
       return consult({
+        inline,
+        checkInline: desk.wakes.checkInline,
+        usage(target, value) {
+          if (value.request && desk.usage.tasks) {
+            session.turn.task ??= desk.usage.tasks.begin(state, target.id, crypto.randomUUID(), true, job.session?.turn?.task?.id);
+            desk.usage.tasks.record(session, "usage", value);
+          }
+          desk.usage.spend(target, value);
+        },
         state,
         jobs,
         sender: id,
         to: args.to,
         message: args.message,
         binary: desk.env.binary,
-        env: job.env,
+        env: inline ? desk.env.agent({}) : job.env,
         cwd: desk.advisorFolder,
-        servers: discover(),
+        servers: inline ? [] : discover(),
         status(value) {
           desk.chats.status(id, value);
           sync();
         },
-      });
+      }).finally(() => desk.wakes.pump());
+    }
     if (args.action === "handoff") return desk.chats.handoff(id, args);
     const asked = args.action === "ask";
     const result = team({
       state,
       jobs,
       sender: id,
+      origin: job.session?.record?.id,
       args,
       changed() {
         save();
@@ -87,6 +100,8 @@ module.exports = function tools(desk) {
       notice: (msg) => desk.chats.showMail(msg.toId, msg),
       schedule: desk.wakes.schedule,
     });
+    if (args.action === "delegate" && args.wait === true && job.chat && job.provider === "claude")
+      return desk.wakes.waitForResult(job, result);
     if (asked)
       desk.emit("arrived", {
         id: result.id,

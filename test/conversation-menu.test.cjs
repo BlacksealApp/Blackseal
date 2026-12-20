@@ -45,6 +45,14 @@ test("removing the open conversation reloads it only if it is still selected", a
   }
 });
 
+test("shift-clicking the trash button removes without confirming", async () => {
+  const f = fixture("agent.js");
+  await f.actions.history({});
+  await f.menus[0].find(item => item.label === "Earlier").action.run({ shiftKey: true });
+  assert.equal(f.confirmations.length, 0);
+  assert.deepEqual(f.calls.at(-1), { op: "removeChat", id: "agent", chat: "first" });
+});
+
 test("agent menus contain agent actions and leave conversation actions on the conversation", () => {
   const f = fixture("agents.js");
   for (const action of ["agentMenu", "agentMore"]) {

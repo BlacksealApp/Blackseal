@@ -1,0 +1,727 @@
+{
+  "schema": 1,
+  "kind": "observational",
+  "files": 25,
+  "skippedOverlappingFiles": 0,
+  "longCoding": {
+    "samples": 14,
+    "requests": 974,
+    "tools": {
+      "calls": 1342,
+      "bytes": 44318389,
+      "followUps": 887,
+      "followUpTokens": 150663151,
+      "multiCallRequests": 246,
+      "byTool": {
+        "ToolSearch": {
+          "calls": 21,
+          "bytes": 3283
+        },
+        "Bash": {
+          "calls": 973,
+          "bytes": 5749893
+        },
+        "teamOther": {
+          "calls": 56,
+          "bytes": 158920
+        },
+        "blacksealOther": {
+          "calls": 66,
+          "bytes": 317368
+        },
+        "teamSend": {
+          "calls": 36,
+          "bytes": 7387
+        },
+        "Read": {
+          "calls": 12,
+          "bytes": 228035
+        },
+        "ReadWithImage": {
+          "calls": 103,
+          "bytes": 37773597
+        },
+        "other": {
+          "calls": 20,
+          "bytes": 69152
+        },
+        "Write": {
+          "calls": 37,
+          "bytes": 6937
+        },
+        "Edit": {
+          "calls": 18,
+          "bytes": 3817
+        }
+      }
+    },
+    "input": 2106,
+    "writes": 6692211,
+    "reads": 153987730,
+    "output": 1403225,
+    "processed": 162085272,
+    "fresh": 8097542,
+    "peak": 366707,
+    "above160k": 455,
+    "processedAbove160k": 115242667,
+    "perSample": [
+      {
+        "requests": 42,
+        "tools": {
+          "calls": 95,
+          "bytes": 911809,
+          "followUps": 37,
+          "followUpTokens": 4454610,
+          "multiCallRequests": 20,
+          "byTool": {
+            "ToolSearch": {
+              "calls": 2,
+              "bytes": 318
+            },
+            "Bash": {
+              "calls": 71,
+              "bytes": 750897
+            },
+            "teamOther": {
+              "calls": 4,
+              "bytes": 8048
+            },
+            "blacksealOther": {
+              "calls": 12,
+              "bytes": 110080
+            },
+            "teamSend": {
+              "calls": 5,
+              "bytes": 1042
+            },
+            "Read": {
+              "calls": 1,
+              "bytes": 41424
+            }
+          }
+        },
+        "input": 92,
+        "writes": 489386,
+        "reads": 4172184,
+        "output": 58481,
+        "processed": 4720143,
+        "fresh": 547959,
+        "peak": 365269,
+        "above160k": 7,
+        "processedAbove160k": 1960320
+      },
+      {
+        "requests": 33,
+        "tools": {
+          "calls": 60,
+          "bytes": 2947090,
+          "followUps": 32,
+          "followUpTokens": 5448907,
+          "multiCallRequests": 17,
+          "byTool": {
+            "ToolSearch": {
+              "calls": 1,
+              "bytes": 194
+            },
+            "Bash": {
+              "calls": 46,
+              "bytes": 347482
+            },
+            "blacksealOther": {
+              "calls": 3,
+              "bytes": 27452
+            },
+            "teamOther": {
+              "calls": 2,
+              "bytes": 4009
+            },
+            "teamSend": {
+              "calls": 1,
+              "bytes": 229
+            },
+            "ReadWithImage": {
+              "calls": 7,
+              "bytes": 2567724
+            }
+          }
+        },
+        "input": 68,
+        "writes": 247818,
+        "reads": 5171761,
+        "output": 49660,
+        "processed": 5469307,
+        "fresh": 297546,
+        "peak": 258178,
+        "above160k": 19,
+        "processedAbove160k": 4220253
+      },
+      {
+        "requests": 79,
+        "tools": {
+          "calls": 113,
+          "bytes": 12946478,
+          "followUps": 56,
+          "followUpTokens": 8327327,
+          "multiCallRequests": 29,
+          "byTool": {
+            "ToolSearch": {
+              "calls": 3,
+              "bytes": 310
+            },
+            "other": {
+              "calls": 14,
+              "bytes": 51448
+            },
+            "blacksealOther": {
+              "calls": 14,
+              "bytes": 32209
+            },
+            "teamOther": {
+              "calls": 3,
+              "bytes": 21819
+            },
+            "Bash": {
+              "calls": 24,
+              "bytes": 31481
+            },
+            "Write": {
+              "calls": 4,
+              "bytes": 583
+            },
+            "Edit": {
+              "calls": 7,
+              "bytes": 1262
+            },
+            "teamSend": {
+              "calls": 15,
+              "bytes": 3095
+            },
+            "Read": {
+              "calls": 3,
+              "bytes": 3394
+            },
+            "ReadWithImage": {
+              "calls": 26,
+              "bytes": 12800877
+            }
+          }
+        },
+        "input": 202,
+        "writes": 711372,
+        "reads": 11582372,
+        "output": 77028,
+        "processed": 12370974,
+        "fresh": 788602,
+        "peak": 294855,
+        "above160k": 39,
+        "processedAbove160k": 9137768
+      },
+      {
+        "requests": 69,
+        "tools": {
+          "calls": 68,
+          "bytes": 283932,
+          "followUps": 65,
+          "followUpTokens": 8563978,
+          "multiCallRequests": 2,
+          "byTool": {
+            "Bash": {
+              "calls": 63,
+              "bytes": 196262
+            },
+            "Read": {
+              "calls": 4,
+              "bytes": 87486
+            },
+            "teamSend": {
+              "calls": 1,
+              "bytes": 184
+            }
+          }
+        },
+        "input": 142,
+        "writes": 415873,
+        "reads": 8744129,
+        "output": 72628,
+        "processed": 9232772,
+        "fresh": 488643,
+        "peak": 219346,
+        "above160k": 24,
+        "processedAbove160k": 4856461
+      },
+      {
+        "requests": 61,
+        "tools": {
+          "calls": 83,
+          "bytes": 5843972,
+          "followUps": 58,
+          "followUpTokens": 9591524,
+          "multiCallRequests": 22,
+          "byTool": {
+            "Bash": {
+              "calls": 67,
+              "bytes": 293873
+            },
+            "ReadWithImage": {
+              "calls": 16,
+              "bytes": 5550099
+            }
+          }
+        },
+        "input": 130,
+        "writes": 242042,
+        "reads": 9677250,
+        "output": 59836,
+        "processed": 9979258,
+        "fresh": 302008,
+        "peak": 252402,
+        "above160k": 33,
+        "processedAbove160k": 7088898
+      },
+      {
+        "requests": 24,
+        "tools": {
+          "calls": 40,
+          "bytes": 952051,
+          "followUps": 20,
+          "followUpTokens": 2514752,
+          "multiCallRequests": 8,
+          "byTool": {
+            "ToolSearch": {
+              "calls": 1,
+              "bytes": 125
+            },
+            "Bash": {
+              "calls": 26,
+              "bytes": 219861
+            },
+            "blacksealOther": {
+              "calls": 8,
+              "bytes": 2999
+            },
+            "teamOther": {
+              "calls": 2,
+              "bytes": 1238
+            },
+            "ReadWithImage": {
+              "calls": 3,
+              "bytes": 727828
+            }
+          }
+        },
+        "input": 56,
+        "writes": 181532,
+        "reads": 2785225,
+        "output": 50035,
+        "processed": 3016848,
+        "fresh": 231623,
+        "peak": 181534,
+        "above160k": 9,
+        "processedAbove160k": 1580534
+      },
+      {
+        "requests": 361,
+        "tools": {
+          "calls": 389,
+          "bytes": 9518212,
+          "followUps": 337,
+          "followUpTokens": 67426765,
+          "multiCallRequests": 32,
+          "byTool": {
+            "ToolSearch": {
+              "calls": 3,
+              "bytes": 321
+            },
+            "teamOther": {
+              "calls": 34,
+              "bytes": 91954
+            },
+            "Bash": {
+              "calls": 276,
+              "bytes": 433498
+            },
+            "ReadWithImage": {
+              "calls": 30,
+              "bytes": 8950029
+            },
+            "Write": {
+              "calls": 27,
+              "bytes": 5289
+            },
+            "Edit": {
+              "calls": 9,
+              "bytes": 1366
+            },
+            "teamSend": {
+              "calls": 7,
+              "bytes": 1554
+            },
+            "blacksealOther": {
+              "calls": 1,
+              "bytes": 16
+            },
+            "Read": {
+              "calls": 2,
+              "bytes": 34185
+            }
+          }
+        },
+        "input": 764,
+        "writes": 1497143,
+        "reads": 69113209,
+        "output": 391766,
+        "processed": 71002882,
+        "fresh": 1889673,
+        "peak": 365859,
+        "above160k": 209,
+        "processedAbove160k": 57972346
+      },
+      {
+        "requests": 72,
+        "tools": {
+          "calls": 139,
+          "bytes": 1591400,
+          "followUps": 68,
+          "followUpTokens": 14752073,
+          "multiCallRequests": 35,
+          "byTool": {
+            "ToolSearch": {
+              "calls": 2,
+              "bytes": 510
+            },
+            "Bash": {
+              "calls": 126,
+              "bytes": 1490206
+            },
+            "teamOther": {
+              "calls": 5,
+              "bytes": 5975
+            },
+            "blacksealOther": {
+              "calls": 3,
+              "bytes": 32937
+            },
+            "teamSend": {
+              "calls": 1,
+              "bytes": 226
+            },
+            "Read": {
+              "calls": 2,
+              "bytes": 61546
+            }
+          }
+        },
+        "input": 150,
+        "writes": 1331747,
+        "reads": 13580590,
+        "output": 272176,
+        "processed": 15184663,
+        "fresh": 1604073,
+        "peak": 366707,
+        "above160k": 44,
+        "processedAbove160k": 12229504
+      },
+      {
+        "requests": 25,
+        "tools": {
+          "calls": 35,
+          "bytes": 2046821,
+          "followUps": 24,
+          "followUpTokens": 2985495,
+          "multiCallRequests": 9,
+          "byTool": {
+            "Bash": {
+              "calls": 27,
+              "bytes": 274157
+            },
+            "ToolSearch": {
+              "calls": 1,
+              "bytes": 258
+            },
+            "teamOther": {
+              "calls": 2,
+              "bytes": 4012
+            },
+            "ReadWithImage": {
+              "calls": 4,
+              "bytes": 1768340
+            },
+            "blacksealOther": {
+              "calls": 1,
+              "bytes": 54
+            }
+          }
+        },
+        "input": 54,
+        "writes": 167934,
+        "reads": 2811355,
+        "output": 26728,
+        "processed": 3006071,
+        "fresh": 194716,
+        "peak": 178294,
+        "above160k": 6,
+        "processedAbove160k": 1048897
+      },
+      {
+        "requests": 67,
+        "tools": {
+          "calls": 70,
+          "bytes": 239322,
+          "followUps": 66,
+          "followUpTokens": 8119136,
+          "multiCallRequests": 3,
+          "byTool": {
+            "Bash": {
+              "calls": 68,
+              "bytes": 238133
+            },
+            "Edit": {
+              "calls": 2,
+              "bytes": 1189
+            }
+          }
+        },
+        "input": 134,
+        "writes": 176491,
+        "reads": 7902128,
+        "output": 61664,
+        "processed": 8140417,
+        "fresh": 238289,
+        "peak": 186733,
+        "above160k": 16,
+        "processedAbove160k": 2849530
+      },
+      {
+        "requests": 46,
+        "tools": {
+          "calls": 101,
+          "bytes": 1126443,
+          "followUps": 41,
+          "followUpTokens": 7891747,
+          "multiCallRequests": 30,
+          "byTool": {
+            "Bash": {
+              "calls": 79,
+              "bytes": 901902
+            },
+            "ToolSearch": {
+              "calls": 4,
+              "bytes": 613
+            },
+            "blacksealOther": {
+              "calls": 10,
+              "bytes": 18001
+            },
+            "ReadWithImage": {
+              "calls": 1,
+              "bytes": 189628
+            },
+            "other": {
+              "calls": 4,
+              "bytes": 15656
+            },
+            "Write": {
+              "calls": 3,
+              "bytes": 643
+            }
+          }
+        },
+        "input": 96,
+        "writes": 612184,
+        "reads": 7694590,
+        "output": 163979,
+        "processed": 8470849,
+        "fresh": 776259,
+        "peak": 364786,
+        "above160k": 27,
+        "processedAbove160k": 7142106
+      },
+      {
+        "requests": 20,
+        "tools": {
+          "calls": 26,
+          "bytes": 120960,
+          "followUps": 16,
+          "followUpTokens": 1109592,
+          "multiCallRequests": 7,
+          "byTool": {
+            "ToolSearch": {
+              "calls": 1,
+              "bytes": 194
+            },
+            "Bash": {
+              "calls": 22,
+              "bytes": 120344
+            },
+            "Write": {
+              "calls": 3,
+              "bytes": 422
+            }
+          }
+        },
+        "input": 48,
+        "writes": 90622,
+        "reads": 1235656,
+        "output": 13722,
+        "processed": 1340048,
+        "fresh": 104392,
+        "peak": 90626,
+        "above160k": 0,
+        "processedAbove160k": 0
+      },
+      {
+        "requests": 28,
+        "tools": {
+          "calls": 39,
+          "bytes": 262771,
+          "followUps": 22,
+          "followUpTokens": 2389285,
+          "multiCallRequests": 9,
+          "byTool": {
+            "Bash": {
+              "calls": 22,
+              "bytes": 155859
+            },
+            "ToolSearch": {
+              "calls": 1,
+              "bytes": 194
+            },
+            "blacksealOther": {
+              "calls": 10,
+              "bytes": 87482
+            },
+            "teamSend": {
+              "calls": 4,
+              "bytes": 781
+            },
+            "teamOther": {
+              "calls": 2,
+              "bytes": 18455
+            }
+          }
+        },
+        "input": 68,
+        "writes": 159161,
+        "reads": 2738163,
+        "output": 30589,
+        "processed": 2927981,
+        "fresh": 189818,
+        "peak": 159163,
+        "above160k": 0,
+        "processedAbove160k": 0
+      },
+      {
+        "requests": 47,
+        "tools": {
+          "calls": 84,
+          "bytes": 5527128,
+          "followUps": 45,
+          "followUpTokens": 7087960,
+          "multiCallRequests": 23,
+          "byTool": {
+            "Bash": {
+              "calls": 56,
+              "bytes": 295938
+            },
+            "ToolSearch": {
+              "calls": 2,
+              "bytes": 246
+            },
+            "blacksealOther": {
+              "calls": 4,
+              "bytes": 6138
+            },
+            "teamOther": {
+              "calls": 2,
+              "bytes": 3410
+            },
+            "teamSend": {
+              "calls": 2,
+              "bytes": 276
+            },
+            "other": {
+              "calls": 2,
+              "bytes": 2048
+            },
+            "ReadWithImage": {
+              "calls": 16,
+              "bytes": 5219072
+            }
+          }
+        },
+        "input": 102,
+        "writes": 368906,
+        "reads": 6779118,
+        "output": 74933,
+        "processed": 7223059,
+        "fresh": 443941,
+        "peak": 272756,
+        "above160k": 22,
+        "processedAbove160k": 5156050
+      }
+    ],
+    "toolBytes": 44318389,
+    "repeatedBytes": 382442
+  },
+  "shortWorkerOnly": {
+    "samples": 1,
+    "requests": 5,
+    "tools": {
+      "calls": 6,
+      "bytes": 846077,
+      "followUps": 4,
+      "followUpTokens": 772124,
+      "multiCallRequests": 1,
+      "byTool": {
+        "Bash": {
+          "calls": 4,
+          "bytes": 6100
+        },
+        "ReadWithImage": {
+          "calls": 2,
+          "bytes": 839977
+        }
+      }
+    },
+    "input": 12,
+    "writes": 7780,
+    "reads": 949797,
+    "output": 3519,
+    "processed": 961108,
+    "fresh": 11311,
+    "peak": 195053,
+    "above160k": 5,
+    "processedAbove160k": 961108,
+    "perSample": [
+      {
+        "requests": 5,
+        "tools": {
+          "calls": 6,
+          "bytes": 846077,
+          "followUps": 4,
+          "followUpTokens": 772124,
+          "multiCallRequests": 1,
+          "byTool": {
+            "Bash": {
+              "calls": 4,
+              "bytes": 6100
+            },
+            "ReadWithImage": {
+              "calls": 2,
+              "bytes": 839977
+            }
+          }
+        },
+        "input": 12,
+        "writes": 7780,
+        "reads": 949797,
+        "output": 3519,
+        "processed": 961108,
+        "fresh": 11311,
+        "peak": 195053,
+        "above160k": 5,
+        "processedAbove160k": 961108
+      }
+    ]
+  }
+}

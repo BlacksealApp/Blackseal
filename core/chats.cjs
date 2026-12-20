@@ -272,12 +272,14 @@ module.exports = function chats(desk) {
       p.endpoint || null,
       fast === true,
       state.usagePilot === true,
+      p.provider === "claude" && !p.endpoint && state.claudeCodingTools === true,
       p.enabled,
     ]);
 
   function close(id, hard = false) {
     const c = sessions.get(id);
     if (!c) return;
+    desk.wakes.closeRequests(c);
     sessions.delete(id);
     clearTimeout(c.idle);
     c.userStopped = true;
@@ -393,10 +395,18 @@ module.exports = function chats(desk) {
   function freshFor(p, record, message) {
     const { body, kind } = message.wake;
     const next = addRecord(p, { title: plainTitle(wakeText.goal(body)), fromHandoff: kind === "handoff" });
-    select(p, next);
+    if (record.delegatedTask) {
+      next.delegatedTask = record.delegatedTask;
+      next.manualReturn = record.manualReturn;
+    }
+    if (current(p.id) === record) select(p, next);
     return next;
   }
   function rollOver(p, record, message) {
+    if (message.wake?.autoReturn) {
+      const next = addRecord(p, { title: plainTitle(message.wake.body), delegatedTask: message.wake.id });
+      return { record: next, message };
+    }
     if (message.wake?.kind === "handoff") return { record: freshFor(p, record, message), message };
     const size = contextOf(record);
     if (
@@ -469,7 +479,7 @@ module.exports = function chats(desk) {
     delete record.handoff;
     if (ended !== "done") return;
     record.turns = (record.turns || 0) + 1;
-    const extra = { user: !wake, depth: wake?.depth || 0 };
+    const extra = { user: !wake, depth: wake?.depth || 0, chat: record.id };
     if (body) {
       const tasks = owed(id);
       say(id, record, "note", "Handing off to a new conversation.");
@@ -481,13 +491,15 @@ module.exports = function chats(desk) {
           (record.session ? "\n\nEarlier conversation id: " + record.session : ""),
         extra,
       );
+    } else if (record.delegatedTask && state.mail.some(m => m.id === record.delegatedTask && m.answered)) {
+      return;
     } else if (wake && !record.asked && contextOf(record) >= sizeLimit(record)) {
       record.asked = true;
       desk.wakes.toSelf(
         id,
         "wrapup",
         "This conversation is " + Math.round(contextOf(record) / 1000) + "K tokens.",
-        { depth: extra.depth },
+        { depth: extra.depth, chat: record.id },
       );
     } else warnAboutSize(id, p, record);
   }
@@ -513,6 +525,7 @@ module.exports = function chats(desk) {
         },
         exit() {
           if (sessions.get(p.id) !== c) return;
+          desk.wakes.closeRequests(c);
           sessions.delete(p.id);
           clearTimeout(c.idle);
           run.cleanup();
@@ -535,6 +548,7 @@ module.exports = function chats(desk) {
     const { record } = c,
       id = p.id;
     log?.event(kind, value);
+    if (kind === "receipt") return desk.wakes.acknowledge(c, value);
     if (kind === "session") return own(p, record, value);
     if (kind === "turn") {
       c.userStopped = false;
@@ -582,6 +596,7 @@ module.exports = function chats(desk) {
     c.sent.splice(at, 1);
     if (c.turn && hit.task) c.turn.task = hit.task;
     if (hit.wake) desk.wakes.landed(hit.wake);
+    for (const other of hit.siblings || []) desk.wakes.landed(other);
     say(id, c.record, "landed", { key: hit.key });
   }
   function giveBack(id, c, stoppedByUser) {
@@ -589,16 +604,50 @@ module.exports = function chats(desk) {
     if (!missed.length) return;
     say(id, c.record, "returned", { keys: missed.map((m) => m.key) });
     for (const m of missed)
-      if (m.wake) desk.wakes.missed(m.wake, stoppedByUser);
+      if (m.wake) {
+        desk.wakes.missed(m.wake, stoppedByUser);
+        for (const other of m.siblings || []) desk.wakes.missed(other, stoppedByUser);
+      }
       else emit("draft", { agent: id, chat: c.record.id, text: m.text, client: m.client || null });
   }
+  function returnWork(p, c, turn, reply) {
+    const { record } = c;
+    if (!record.delegatedTask || record.manualReturn || !turn?.wake || !reply?.text?.trim()) return;
+    const source = state.mail.find(m => m.id === turn.wake);
+    if (!source || (source.kind !== "handoff" && source.id !== record.delegatedTask &&
+        (source.chat !== record.id || !["result", "answer", "continue"].includes(source.kind)))) return;
+    const task = state.mail.find(m => m.id === record.delegatedTask && m.toId === p.id && m.kind === "task");
+    if (!task?.autoReturn || task.answered || !task.agentRead) return;
+    const target = agents.find(state, task.fromId);
+    if (!target) return;
+    for (const m of state.mail) {
+      if (m.origin !== record.id) continue;
+      if (m.kind === "question" && !m.answer) return;
+      if (m.kind === "task" && (!m.answered || m.resultIds?.some(id => state.mail.some(r => r.id === id && !r.agentRead)))) return;
+    }
+    const answer = reply.text.trim();
+    require("./team.cjs").team({
+      state, jobs, sender: p.id, changed: save,
+      args: { action: "send", to: target.name, reply_to: task.id,
+        message: answer.length <= 12000 ? answer : answer.slice(0, 11800) + "\n[Truncated. See conversation " + record.session + ".]" },
+      wake: desk.wakes.wake,
+      notice: msg => showMail(msg.toId, msg),
+    });
+  }
   function finished(p, c, value) {
+    desk.wakes.closeRequests(c);
     const id = p.id,
       { record } = c,
       stoppedByUser = !!c.userStopped;
     record.at = Date.now();
     const job = jobs.get(id);
     const wake = job?.session === c ? job.waking : null;
+    const canReturn = !stoppedByUser && !value?.error && !value?.stopped && !c.turn?.error && !c.sent.length && !record.handoff;
+    if (canReturn && record.delegatedTask) {
+      const items = transcript(record).items;
+      const last = items.findLast(it => ["text", "user", "tool"].includes(it.kind));
+      if (last?.kind === "text") returnWork(p, c, c.turn, last);
+    }
     if (job?.session === c) jobs.delete(id);
     giveBack(id, c, stoppedByUser);
     say(id, record, "done", value);
@@ -786,17 +835,27 @@ module.exports = function chats(desk) {
     }
     if (job && !job.chat) throw Error("End " + p.name + "'s terminal session to chat.");
 
+    if (message.wake?.autoReturn && sessions.get(id)?.session.busy)
+      throw Error("Waiting for the current task to finish.");
     const before = target(p, message);
     if (sessions.get(id)?.session.busy) return post(p, before, message);
+    const selected = state.currentChat[id];
     const rolled = rollOver(p, before, message);
     try {
       const result = await post(p, rolled.record, rolled.message);
-      if (rolled.record !== before) emit("continued", { agent: id, from: before.id, to: rolled.record.id });
+      if (rolled.record !== before && !message.wake?.autoReturn) {
+        for (const m of [...state.mail, ...(state.timers || [])]) {
+          if (m.origin === before.id && m.fromId === id) m.origin = rolled.record.id;
+          if (m.chat === before.id && m.toId === id && !m.agentRead) m.chat = rolled.record.id;
+        }
+        save();
+        emit("continued", { agent: id, from: before.id, to: rolled.record.id });
+      }
       return result;
     } catch (error) {
       if (rolled.record !== before) {
         state.chats[id] = records(id).filter((r) => r !== rolled.record);
-        state.currentChat[id] = before.id;
+        state.currentChat[id] = selected;
         save();
         sync();
       }
@@ -841,9 +900,11 @@ module.exports = function chats(desk) {
     const mode = scope.select(state.usagePilot, message.mode || message.wake?.mode);
     const text = scope.prompt(mode) + message.text;
     const result = c.session.send({ text, images: message.images });
-    const task = desk.usage.tasks?.begin(state, id, message.wake?.usageId || crypto.randomUUID(), !!message.wake);
+    const task = desk.usage.tasks?.begin(state, id, message.wake?.usageId || crypto.randomUUID(), !!message.wake, message.wake?.parentId);
     if (mode && task) task.mode = mode;
     if (c.turn && !result.steered) c.turn.task = task;
+    if (record.delegatedTask && (!message.wake || result.steered && !["answer", "result"].includes(message.wake.kind)))
+      record.manualReturn = true;
     c.log?.user(message.text);
     const entry = say(id, record, "user", {
       taskId: task?.id,
@@ -855,7 +916,7 @@ module.exports = function chats(desk) {
         ? { wake: { kind: message.wake.kind, label: message.wake.label, from: message.wake.from } }
         : {}),
     });
-    c.sent.push({ task, key: entry.key, text, wake: message.wake?.id, client: message.client });
+    c.sent.push({ task, key: entry.key, text, wake: message.wake?.id, siblings: message.wake?.siblings, client: message.client });
     if (!jobs.has(id))
       jobs.set(id, {
         key: c.key,
@@ -867,6 +928,7 @@ module.exports = function chats(desk) {
         term: { kill: () => c.session.interrupt() },
       });
     if (message.wake) desk.wakes.claimed(id, message.wake.id, result.steered, c.turn);
+    for (const other of message.wake?.siblings || []) desk.wakes.claimed(id, other, true, c.turn);
     save();
     sync();
     return { ...result, chat: record.id };

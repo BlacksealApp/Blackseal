@@ -4,6 +4,7 @@ const fs = require("node:fs"),
   { WINDOWS, shellCommand, spawn, stopGroup } = require("./platform.cjs");
 const { launch: providerLaunch, inline, valid } = require("./providers.cjs"),
   agents = require("./agents.cjs"),
+  { mayDelegate } = require("./team.cjs"),
   naming = require("./names.cjs"),
   updater = require("./updater.cjs"),
   background = require("./jobs.cjs"),
@@ -358,7 +359,9 @@ module.exports = function launcher(desk) {
       }
     };
     try {
-      fs.writeFileSync(ticket, JSON.stringify({ key, socket: desk.bridgeSocket, usagePilot: state.usagePilot === true }), { mode: 0o600 });
+      const exposeDelegate = !terminal && p.provider === "claude" && state.autoWake !== false &&
+        state.panes.some(other => other.id !== p.id && CHATTY.includes(other.provider) && mayDelegate(state, p.id, other.id));
+      fs.writeFileSync(ticket, JSON.stringify({ key, socket: desk.bridgeSocket, delegate: exposeDelegate, usagePilot: state.usagePilot === true }), { mode: 0o600 });
       const bridge = {
         command: process.execPath,
         args: [path.join(__dirname, "bridge.cjs"), ticket],
@@ -375,6 +378,8 @@ module.exports = function launcher(desk) {
         terminal && p.provider === "claude" ? statusLine() : undefined,
       );
       const args = [...started.args, ...instruct(p), ...endpointArgs(p)];
+      if (state.claudeCodingTools === true && p.provider === "claude" && !p.endpoint && !terminal)
+        args.push("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch");
       const extra = { ...started.env, ...endpointEnv(p) };
       const folders = sharedFolders(cwd, terminal);
       if (p.provider === "antigravity") {
@@ -406,6 +411,9 @@ module.exports = function launcher(desk) {
       if (terminal && p.provider === "codex") extra.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = "blackseal";
       run.args = joinSystemPrompts(args);
       run.env = env.agent(extra);
+      if (p.provider === "claude" && !p.endpoint && !terminal && !state.handoffPercent && !state.handoffTokens &&
+          !run.env.DISABLE_AUTO_COMPACT && !run.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)
+        run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ??= "160000";
       return run;
     } catch (e) {
       run.cleanup();

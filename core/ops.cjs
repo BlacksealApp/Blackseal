@@ -415,6 +415,7 @@ module.exports = function operations(desk) {
     },
     setting: (x) => {
       if ("usagePilot" in x) state.usagePilot = x.usagePilot === true;
+      if ("claudeCodingTools" in x) state.claudeCodingTools = x.claudeCodingTools === true;
       if ("autoWake" in x) desk.wakes.setAutomatic(x.autoWake === true);
       if ("resumeAfterReset" in x) desk.wakes.setResumes(x.resumeAfterReset === true);
       if ("consults" in x) {
@@ -498,7 +499,7 @@ module.exports = function operations(desk) {
         "answer",
         "Re: " + q.title,
         "Your question: " + q.body + "\n\nAnswer: " + q.answer,
-        { replyTo: q.id },
+        { replyTo: q.id, ...(q.origin && { chat: q.origin }) },
       );
     },
     reassign: async ({ id, to }) => {

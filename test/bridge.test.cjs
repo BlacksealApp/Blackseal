@@ -54,3 +54,31 @@ test("multi-byte text split across socket chunks arrives intact", async (t) => {
   );
   assert.equal(reply.result.content[0].text, "snowman \u2603 and \u{1F600}");
 });
+
+test("compact delegation defaults to the checked full-tool route", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-short-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const socket = path.join(dir, "s.sock");
+  const ticket = path.join(dir, "ticket");
+  const env = { BLACKSEAL_TICKET: ticket };
+  const list = { id: 1, method: "tools/list" };
+  fs.writeFileSync(ticket, JSON.stringify({ socket }));
+  assert.ok(!(await ask([list], env))[0].result.tools.some(tool => tool.name === "delegate"));
+  fs.writeFileSync(ticket, JSON.stringify({ socket, delegate: true }));
+  let received;
+  const server = net.createServer(client => {
+    client.once("data", chunk => {
+      received = JSON.parse(chunk.toString());
+      client.end(JSON.stringify({ content: [] }));
+    });
+  });
+  await new Promise((resolve, reject) => server.once("error", reject).listen(socket, resolve));
+  t.after(() => server.close());
+  const args = { action: "send", to: "haiku", inline: false, message: "Write", files: ["x"] };
+  const replies = await ask([list, { id: 2, method: "tools/call", params: { name: "delegate", arguments: args } }], env);
+  const tools = replies.find(r => r.id === 1).result.tools;
+  assert.deepEqual(tools.filter(tool => tool._meta?.["anthropic/alwaysLoad"]).map(tool => tool.name), ["delegate"]);
+  assert.deepEqual(received, { name: "team", args: { action: "delegate", wait: true, inline: false, to: "haiku", message: "Write" } });
+  await ask([{ id: 3, method: "tools/call", params: { name: "delegate", arguments: { ...args, background: true } } }], env);
+  assert.equal(received.args.wait, false);
+});

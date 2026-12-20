@@ -8,6 +8,8 @@ const LONGEST_TURN_MS = 2 * 60 * 60 * 1000;
 const TIMER_MS = 5000;
 const RETRY_MS = 30000;
 const START_TRIES = 4;
+const RESULT_WAIT_MS = 45000;
+const RECEIPT_WAIT_MS = 10000;
 const LOG_KEPT_MS = 7 * 86400000;
 const TIMER_GRACE_MS = 86400000;
 
@@ -39,6 +41,7 @@ module.exports = function wakes(desk) {
     for (const q of p ? [p] : state.panes) if (!resumes(q)) dropResumes(q.id);
   }
   function hold(m, why, until = null) {
+    waiting.get(m.id)?.finish();
     m.held = why;
     if (until) m.heldUntil = until;
     else delete m.heldUntil;
@@ -55,14 +58,78 @@ module.exports = function wakes(desk) {
       }
   }
 
+  const waiting = new Map();
+  const receipts = new Map();
+  function waitForResult(job, queued) {
+    const task = letter(queued.id);
+    const worker = task && agents.find(state, task.toId);
+    if (!task?.autoReturn || !queue.has(task.id) || !worker || jobs.has(worker.id) ||
+        starting.has(worker.id) || automaticTurns() >= limits().concurrent || reasonToHold(worker, task))
+      return queued;
+    return new Promise(resolve => {
+      const timer = setTimeout(() => finish(), RESULT_WAIT_MS);
+      timer.unref?.();
+      function finish(result) {
+        clearTimeout(timer);
+        waiting.delete(task.id);
+        resolve(result || queued);
+      }
+      waiting.set(task.id, { job, turn: job.session.turn, finish });
+    });
+  }
+
+  function returnToTool(m) {
+    const pending = waiting.get(m.replyTo);
+    if (!pending || pending.job !== jobs.get(m.toId) || pending.job.session.turn !== pending.turn ||
+        pending.job.session.userStopped || pending.job.session.record.id !== m.chat) return false;
+    const timer = setTimeout(() => releaseReceipt(m.id), RECEIPT_WAIT_MS);
+    timer.unref?.();
+    receipts.set(m.id, { job: pending.job, timer });
+    pending.finish({ receipt: m.id, from: m.from, answer: m.body });
+    return true;
+  }
+
+  function releaseReceipt(id) {
+    const receipt = receipts.get(id);
+    if (!receipt) return;
+    clearTimeout(receipt.timer);
+    receipts.delete(id);
+    const m = letter(id);
+    if (m && !m.agentRead) {
+      queue.add(id);
+      setImmediate(pump);
+    }
+  }
+
+  function acknowledge(session, id) {
+    const receipt = receipts.get(id);
+    if (!receipt || receipt.job.session !== session) return;
+    clearTimeout(receipt.timer);
+    receipts.delete(id);
+    const m = letter(id);
+    if (m) {
+      m.agentRead = true;
+      landed(id);
+      save();
+      sync();
+    }
+  }
+
+  function closeRequests(session) {
+    for (const pending of waiting.values()) if (pending.job.session === session) pending.finish();
+    for (const [id, receipt] of receipts) if (receipt.job.session === session) releaseReceipt(id);
+  }
+
   function wake(m) {
     if (state.autoWake === false && !m.user) return null;
     const p = agents.find(state, m.toId);
     if (!desk.launch.chatty(p)) return null;
     const job = jobs.get(p.id);
     if (job && !job.chat && !job.advisor) return null;
+    if (m.kind === "result" && returnToTool(m)) return "returned to active delegate call";
     queue.add(m.id);
     setImmediate(pump);
+    if (job && (m.autoReturn || (m.chat && m.chat !== job.session?.record?.id))) return "queued behind current work";
     return job?.chat ? "added to its current turn" : "queued to start a turn";
   }
 
@@ -78,7 +145,23 @@ module.exports = function wakes(desk) {
   }
   const automaticTurns = () =>
     [...starting.values()].filter((m) => !m.user).length +
-    [...jobs.values()].filter((j) => j.waking).length;
+    [...jobs.values()].filter((j) => j.waking || j.inline).length;
+
+  function siblingResults(m) {
+    if (m.kind !== "result" || !m.group || !m.chat) return [];
+    const batch = [];
+    let length = m.body.length;
+    for (const id of queue) {
+      if (id === m.id) continue;
+      const r = letter(id);
+      if (!r || r.agentRead || r.kind !== "result" || r.group !== m.group || r.chat !== m.chat ||
+          r.toId !== m.toId || r.depth !== m.depth || r.held || r.user) continue;
+      length += r.body.length;
+      if (length > 12000) break;
+      batch.push(r);
+    }
+    return batch;
+  }
 
   function pump() {
     if (pumping) return;
@@ -88,14 +171,18 @@ module.exports = function wakes(desk) {
       for (const id of [...queue].sort((a, b) => ahead(a) - ahead(b))) {
         const m = letter(id),
           p = m && agents.find(state, m.toId);
+        if (!queue.has(id)) continue;
         if (!m || m.agentRead || !p) {
           queue.delete(id);
           continue;
         }
         if (starting.has(p.id)) continue;
         const job = jobs.get(p.id);
-        if (job && (!job.chat || m.kind === "handoff")) continue;
+        if (job && (!job.chat || m.kind === "handoff" || m.autoReturn || (m.chat && m.chat !== job.session?.record?.id))) continue;
         if (!job && !m.user && automaticTurns() >= limits().concurrent) continue;
+        if (m.kind === "result" && m.group && Date.now() - m.at < 15000 &&
+            state.mail.some(t => t.kind === "task" && t.group === m.group && t.origin === m.chat &&
+              t.fromId === p.id && !t.answered && !t.held && jobs.get(t.toId)?.waking?.id === t.id)) continue;
         queue.delete(id);
         const held = reasonToHold(p, m);
         if (held) hold(m, held.why, held.until);
@@ -107,14 +194,25 @@ module.exports = function wakes(desk) {
   }
   async function start(p, m) {
     starting.set(p.id, m);
-    const composed = wakeText.compose(m);
+    const siblings = siblingResults(m);
+    for (const other of siblings) queue.delete(other.id);
+    const composed = wakeText.compose(siblings.length ? {
+      ...m,
+      from: [m, ...siblings].map(r => r.from).join(", "),
+      body: [m, ...siblings].map(r => r.from + "\n" + r.body).join("\n\n"),
+    } : m);
+    if (siblings.length) {
+      composed.from = null;
+      composed.siblings = siblings.map(r => r.id);
+    }
     try {
       if (m.kind === "remind" || m.kind === "continue") {
         m.dispatching = true;
         desk.flush();
       }
-      await desk.chats.send(p.id, { text: composed.text, wake: { id: m.id, usageId: m.usageId, mode: m.mode, user: !!m.user, ...composed } });
+      await desk.chats.send(p.id, { chat: m.chat, text: composed.text, wake: { id: m.id, autoReturn: m.autoReturn, parentId: m.group, usageId: m.usageId, mode: m.mode, user: !!m.user, ...composed } });
     } catch (e) {
+      for (const other of siblings) queue.add(other.id);
       delete m.dispatching;
       m.startTries = (m.startTries || 0) + 1;
       if (m.startTries < START_TRIES) {
@@ -166,6 +264,7 @@ module.exports = function wakes(desk) {
     if (m) m.spent = { fresh: w.fresh, calls: w.calls };
   }
   function finished(agentId, w) {
+    waiting.get(w.id)?.finish();
     clearTimeout(w.timer);
     const cut = Date.now() - LOG_KEPT_MS;
     state.wakeLog = (state.wakeLog || []).filter((e) => e.at > cut).slice(-500);
@@ -269,6 +368,7 @@ module.exports = function wakes(desk) {
         (work ? "\n\nIt was working on:\n" + work : ""),
       reason: next.reason,
       root: m?.root || turn.wake || "user:" + turn.at,
+      chat: record?.id,
       usageId: turn.task?.id,
       mode: turn.task?.mode,
       attempt: next.attempt,
@@ -293,12 +393,13 @@ module.exports = function wakes(desk) {
     );
   }
 
-  function toSelf(agentId, kind, body, { user = false, depth = 0 } = {}) {
+  function toSelf(agentId, kind, body, { user = false, depth = 0, chat } = {}) {
     const p = desk.agent(agentId);
     const m = {
       id: crypto.randomUUID(),
       kind,
       user,
+      chat,
       from: "Blackseal",
       fromId: p.id,
       toId: p.id,
@@ -347,6 +448,7 @@ module.exports = function wakes(desk) {
   function setAutomatic(on) {
     state.autoWake = on;
     if (on) return void setImmediate(pump);
+    for (const pending of waiting.values()) pending.finish();
     for (const id of [...queue]) {
       const m = letter(id);
       if (m?.user) continue;
@@ -381,6 +483,15 @@ module.exports = function wakes(desk) {
   timer.unref?.();
   return {
     wake,
+    waitForResult,
+    acknowledge,
+    closeRequests,
+    checkInline(p) {
+      const held = reasonToHold(p, {});
+      if (held) throw Error(held.why);
+      if (starting.has(p.id) || automaticTurns() >= limits().concurrent)
+        throw Error("Automatic turns are busy. Use normal delegation to queue this task.");
+    },
     pump,
     claimed,
     landed,
@@ -402,6 +513,9 @@ module.exports = function wakes(desk) {
     limits,
     waiting: () => queue.size + starting.size,
     stop() {
+      for (const pending of waiting.values()) pending.finish();
+      for (const receipt of receipts.values()) clearTimeout(receipt.timer);
+      receipts.clear();
       clearInterval(timer);
       queue.clear();
     },
