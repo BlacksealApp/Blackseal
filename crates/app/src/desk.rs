@@ -138,7 +138,7 @@ impl Desk {
             .min_inner_size(860.0, 580.0)
             .title_bar_style(TitleBarStyle::Overlay)
             .hidden_title(true)
-            .traffic_light_position(LogicalPosition::new(18.0, 27.0))
+            .traffic_light_position(LogicalPosition::new(18.0, 36.0))
             .transparent(true)
             .disable_drag_drop_handler()
             .initialization_script(include_str!("desk.js"))

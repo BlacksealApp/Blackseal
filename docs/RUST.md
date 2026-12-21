@@ -130,7 +130,7 @@ Cost
 ### 1. Clear the ground (current app)
 - [x] Settle the uncommitted work.
 - [x] One script that measures the app and both bridges: `scripts/measure.cjs`. Cold start, send delay and chat switch move to phase 2, where the contract tests can drive a separate copy.
-- [x] Fix the drawing cost. One clock drives every endless animation. It ran at 10 Hz until 2026-12-21, when Dash found the working ring laggy, and now runs at 30 Hz. In a test window with one to ten items spinning, 10 Hz used 9–12% of a core, 30 Hz 19–26% and no limit about 50%. A pure rotation on its own clock was no cheaper in Electron. In Apple's web view it is: three masked rings turning with `transform: rotate`, no frame limit, on glass, used 0.4% of a core in the app against 45% in Electron. The macOS window server used 47–49% against 35% (about 10% idle), so the total was about 49% against 80%. In phase 6, replace the `stroke-dashoffset` ring with a rounded ring mask over a rotating conic gradient, take it off the clock, update S8, and measure the window server too. Measure the installed app after Dash updates.
+- [x] Fix the drawing cost. One clock drives every endless animation. It ran at 10 Hz until 2026-12-21, when Dash found the working ring laggy, and now runs at 30 Hz. In a test window with one to ten items spinning, 10 Hz used 9–12% of a core, 30 Hz 19–26% and no limit about 50%. A pure rotation on its own clock was no cheaper in Electron. In Apple's web view it is: three masked rings turning with `transform: rotate`, no frame limit, on glass, used 0.4% of a core in the app against 45% in Electron. The macOS window server used 47–49% against 35% (about 10% idle), so the total was about 49% against 80%. The `tauri` branch does this: ten rings and a spinner cost 1.1% of a core in the app and take the window server from 8% to 46%. Keep it off `main` while Electron ships, where it saves nothing.
 - [x] Delete unused styles: 1,212 lines.
 - [x] Fix the bugs found on the way. See `docs/SPEC.md`.
 
@@ -170,10 +170,14 @@ Check: contract suite green on the Rust service; recorded provider streams give 
 Check: Dash's approval, and the memory and delay targets.
 
 ### 6. Tauri window
-- [ ] `window.desk` over Tauri, with permissions limited to what it uses.
-- [ ] Window glass, menus, shortcuts, notifications, sharing, dictation, Mac control, component inspection.
+Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash moved this phase ahead of the service on 2026-12-21. It still talks to the JavaScript service, which needs Electron's Node, so it cannot replace the app before phase 5.
+
+- [x] `window.desk` over Tauri, with permissions limited to what it uses.
+- [x] Window glass, menus, notifications, thumbnails, sharing, dictation, recovery from a stuck service or a crashed page.
+- [ ] By hand on an unlocked Mac: the share menu, a real dictation, the window buttons lining up with the sidebar button, dragging the window.
+- [ ] Mac control, the ⌘⇧Esc shortcut, opening at login, component inspection. They wait until the window replaces Electron, because a preview would take the shortcut from the live app.
 - [ ] Interface to strict TypeScript. Merge duplicate styles and views.
-- [ ] Compare every screen with the Electron app.
+- [x] Compare the screens with Electron on the same made-up data: Home, chat, Workspace, Inbox, Notes, Activity, Usage and Settings in dark, chat and Settings in light. They match. The terminal, other sheets and live streaming are not compared.
 
 Check: screen comparison, window CPU and memory targets.
 
@@ -210,3 +214,4 @@ Dash, 2026-12-20:
 - 2026-12-20, Opus1: finished phase 2. `docs/SPEC.md` now covers the protocol, operations, saved files and history. A contract test follows a chat by its events while another connection drops mid-send (I1, I3), passing three runs in a row on the JavaScript service. Measured the JavaScript service with `test/timings.cjs`. Not run: the contract suite on a Rust service (none exists yet), smoke and end-to-end tests. Next: phase 3 storage, and the history speed-ups under "Measured against JavaScript".
 - 2026-12-21, Opus1: `main` fast-forwarded to c212ee8 (local, not pushed) and installed; `npm test` 411 pass. Semantic search is about 115x. The animation clock now runs at 30 Hz. Carina ported the wire framing, reviewed by Opus1. Not run: smoke and end-to-end tests, full `npm test` after c212ee8. Next: store and files, with crash tests for I7.
 - 2026-12-21, Opus1: Carina ported the store, reviewed by Opus1. On a copy of Dash's data (7 agents, 253 letters) both sides write identical bytes; Rust opens it in 3.2 ms and saves in 1.8 ms, JavaScript 3.7 and 3.6 ms, one run each. A process killed 40 times kept every change it reported saved. Fixed two ways to lose the workspace, S14, in both. Not run: full `npm test`, smoke, Windows. Next: files, workspace and worktree.
+- 2026-12-21, Opus1: Carina ported notes, the search filter and code search, reviewed by Opus1. Two bugs fixed in both, S18 and S19. The Tauri window runs on the `tauri` branch: idle it uses about 0% of a core and 98 MB in two processes, against 18.8% and about 400 MB for the Electron window. The two readings are not like for like: the preview was nearly empty and Electron had real chats open. Not run: smoke, Windows, the hand checks in phase 6. Next: phase 4.
