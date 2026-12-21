@@ -130,7 +130,7 @@ Cost
 ### 1. Clear the ground (current app)
 - [x] Settle the uncommitted work.
 - [x] One script that measures the app and both bridges: `scripts/measure.cjs`. Cold start, send delay and chat switch move to phase 2, where the contract tests can drive a separate copy.
-- [x] Fix the drawing cost. One clock drives every endless animation. It ran at 10 Hz until 2026-12-21, when Dash found the working ring laggy, and now runs at 30 Hz. In a test window with one to ten items spinning, 10 Hz used 9–12% of a core, 30 Hz 19–26% and no limit about 50%. A pure rotation on its own clock was no cheaper in Electron. Measure the installed app after Dash updates.
+- [x] Fix the drawing cost. One clock drives every endless animation. It ran at 10 Hz until 2026-12-21, when Dash found the working ring laggy, and now runs at 30 Hz. In a test window with one to ten items spinning, 10 Hz used 9–12% of a core, 30 Hz 19–26% and no limit about 50%. A pure rotation on its own clock was no cheaper in Electron. In Apple's web view it is: three masked rings turning with `transform: rotate`, no frame limit, on glass, used 0.4% of a core in the app against 45% in Electron. The macOS window server used 47–49% against 35% (about 10% idle), so the total was about 49% against 80%. In phase 6, replace the `stroke-dashoffset` ring with a rounded ring mask over a rotating conic gradient, take it off the clock, update S8, and measure the window server too. Measure the installed app after Dash updates.
 - [x] Delete unused styles: 1,212 lines.
 - [x] Fix the bugs found on the way. See `docs/SPEC.md`.
 
