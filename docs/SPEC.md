@@ -25,6 +25,8 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S20 | Text shortened for a chat row or a transcript never splits a surrogate pair. | Tested on both by example: `test/chat.test.cjs`, `test/transcript.test.cjs` |
 | S21 | An agent can have any role name. Picking an agent reads it as plain text unless it is a built-in role. | Tested on both by example: `test/pick.test.cjs`, `crates/blackseal/src/pick.rs` |
 | S22 | A reset date without a year means the next day with that date, Feb 29 included. | Tested on both by example: `test/recover.test.cjs`, `crates/blackseal/src/recover.rs` |
+| S23 | A damaged row in the saved limit history or model list costs that row, never the rest of the file or the start of the service. | Tested on both: `test/trends.test.cjs`, `test/models.test.cjs`, `crates/blackseal/tests/usage_group.rs` |
+| S24 | A count or amount that has the wrong type is not guessed at: a token count is 0, a budget is refused. | Tested on both: `test/trends.test.cjs`, `test/openrouter.test.cjs`, `crates/blackseal/tests/usage_group.rs` |
 | I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
 | I2 | A message sent to a chat is either given to its agent once or returned to the user, never both. | Property tested for Codex against a random fake server: `test/chat.test.cjs`. Claude and Antigravity by example. The Lean model is phase 4 |
 | I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
@@ -100,6 +102,8 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S20 | Long labels, output and errors were cut inside an emoji | 2026-12-21 |
 | S21 | A role named `constructor` stopped every pick with an error | 2026-12-21 |
 | S22 | `resets Feb 29` counted as no date when said in a year without one | 2026-12-21 |
+| S23 | A saved model list holding `[{}]` stopped the service from starting, and a `null` row in the limit history stopped every new reading | 2026-12-21 |
+| S24 | A token count written as text was joined to the total instead of added, and a budget of `true` became $1 | 2026-12-21 |
 | S11 | The order of files on disk decided which copy of a repeated message was counted, and a repeated Codex total was counted again when the first copy fell before the window | 2026-12-20 |
 | S9, S10 | A `null` message threw inside the service, and the requests behind it in the same chunk were never answered | 2026-12-20 |
 | I7 | Changes were answered up to 150 ms before they were saved, so killing the service lost them | 2026-12-20 |

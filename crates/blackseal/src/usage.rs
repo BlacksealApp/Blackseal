@@ -11,29 +11,29 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, refresh};
 
 const DEPTH: u8 = 4;
-const QUARTER: u64 = 900_000;
+pub(crate) const QUARTER: u64 = 900_000;
 
 #[derive(Deserialize)]
-struct Request {
-    start: u64,
-    end: u64,
-    claude: PathBuf,
-    codex: PathBuf,
-    gemini: Vec<PathBuf>,
-    cache: PathBuf,
+pub struct Request {
+    pub start: u64,
+    pub end: u64,
+    pub claude: PathBuf,
+    pub codex: PathBuf,
+    pub gemini: Vec<PathBuf>,
+    pub cache: PathBuf,
 }
 
 type Buckets = BTreeMap<u64, [u64; 6]>;
 
 #[derive(Default, Serialize)]
-struct Totals {
-    claude: Vec<(u64, [u64; 6])>,
-    codex: Vec<(u64, [u64; 6])>,
-    gemini: Vec<(u64, [u64; 6])>,
+pub struct Totals {
+    pub claude: Vec<(u64, [u64; 6])>,
+    pub codex: Vec<(u64, [u64; 6])>,
+    pub gemini: Vec<(u64, [u64; 6])>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Provider {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
     Claude,
     Codex,
     Gemini,
@@ -154,6 +154,17 @@ fn key(id: &str) -> u64 {
 }
 
 impl Provider {
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Gemini];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Gemini => "gemini",
+        }
+    }
+
     fn needle(self) -> Finder<'static> {
         Finder::new(match self {
             Self::Claude => "\"usage\"",
@@ -232,7 +243,7 @@ impl Provider {
 }
 
 #[derive(Clone, Default)]
-struct Spent {
+pub struct Spent {
     last: Option<u64>,
     rows: Vec<Row>,
     seen: HashSet<u64>,
@@ -308,7 +319,8 @@ fn find(root: &Path, depth: u8, provider: Provider, found: &mut Vec<Found<Provid
     }
 }
 
-fn scan(request: &Request) -> Totals {
+#[must_use]
+pub fn scan(request: &Request) -> Totals {
     let mut found = Vec::new();
     let roots = [
         (Provider::Claude, &request.claude),

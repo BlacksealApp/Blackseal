@@ -1,9 +1,9 @@
 mod bridge;
 mod history;
-mod logs;
-mod usage;
 
 use std::{env, path::PathBuf, process::ExitCode};
+
+use blackseal::usage;
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);

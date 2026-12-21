@@ -1,7 +1,7 @@
-use std::{io, path::Path};
+use std::{borrow::Borrow, io, path::Path};
 
 use jiff::{SignedDuration, Timestamp, civil::DateTime, tz::TimeZone};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -16,7 +16,34 @@ pub(crate) fn json_number(value: f64) -> Value {
     serde_json::from_str(&value.to_string()).unwrap_or_default()
 }
 
-fn plain(value: &mut Value) {
+pub(crate) fn rounded(value: f64) -> f64 {
+    let floor = value.floor();
+    if value - floor >= 0.5 {
+        floor + 1.0
+    } else {
+        floor
+    }
+}
+
+pub(crate) fn float(value: i64) -> f64 {
+    SignedDuration::from_millis(value).as_millis_f64()
+}
+
+pub(crate) fn shown<S: Serializer, T: Copy + Into<f64>>(
+    value: &T,
+    out: S,
+) -> Result<S::Ok, S::Error> {
+    json_number((*value).into()).serialize(out)
+}
+
+pub(crate) fn maybe_shown<S: Serializer, T: Borrow<Option<f64>>>(
+    value: &T,
+    out: S,
+) -> Result<S::Ok, S::Error> {
+    value.borrow().map(json_number).serialize(out)
+}
+
+pub(crate) fn plain(value: &mut Value) {
     match value {
         Value::Number(number) if number.is_f64() => {
             if let Some(float) = number.as_f64() {
@@ -29,7 +56,7 @@ fn plain(value: &mut Value) {
     }
 }
 
-fn coerced(value: Option<&Value>) -> Option<f64> {
+pub(crate) fn coerced(value: Option<&Value>) -> Option<f64> {
     match value? {
         Value::Null => Some(0.0),
         Value::Bool(on) => Some(f64::from(u8::from(*on))),
@@ -46,7 +73,7 @@ fn either<'a>(value: &'a Value, names: &[&str]) -> Option<&'a Value> {
         .or_else(|| value.get(names.last()?))
 }
 
-fn date_seconds(raw: &str, zone: &TimeZone) -> Option<f64> {
+pub(crate) fn date_seconds(raw: &str, zone: &TimeZone) -> Option<f64> {
     let bytes = raw.as_bytes();
     if bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
         return None;
@@ -99,12 +126,7 @@ pub fn claude_window(
     .filter(|used| used.is_finite())?;
     let reset = reset_seconds(window, zone);
     let passed = reset.is_some_and(|reset| reset * 1000.0 <= now);
-    let floor = used.floor();
-    let rounded = if used - floor >= 0.5 {
-        floor + 1.0
-    } else {
-        floor
-    };
+    let rounded = rounded(used);
     let shown = reset.map_or(Value::Null, json_number);
     Some(Window {
         window_minutes: minutes,
@@ -114,7 +136,7 @@ pub fn claude_window(
     })
 }
 
-fn spread(value: Option<&Value>) -> Map<String, Value> {
+pub(crate) fn spread(value: Option<&Value>) -> Map<String, Value> {
     match value {
         Some(Value::Object(map)) => map.clone(),
         Some(Value::Array(list)) => list

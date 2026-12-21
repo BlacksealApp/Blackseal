@@ -14,7 +14,7 @@ use memchr::memchr_iter;
 use serde::{Deserialize, Deserializer as _, Serialize, de::Visitor};
 use serde_json::value::RawValue;
 
-use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
+use blackseal::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
 use blackseal::text::{Ruler, collapse, cut, mend, slice, trim, units};
 
 const LIST_LIMIT: usize = 20;

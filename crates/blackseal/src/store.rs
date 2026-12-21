@@ -92,7 +92,7 @@ fn without_lone_surrogates(text: &str) -> String {
     out
 }
 
-fn parse(text: &str) -> io::Result<Option<Value>> {
+pub(crate) fn parse(text: &str) -> io::Result<Option<Value>> {
     if let Ok(value) = serde_json::from_str(text) {
         return Ok(Some(value));
     }

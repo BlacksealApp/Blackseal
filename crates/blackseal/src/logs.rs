@@ -91,10 +91,12 @@ impl<D> Reading<D> {
     }
 }
 
+#[must_use]
 pub fn size(size: usize) -> u64 {
     u64::try_from(size).unwrap_or(u64::MAX)
 }
 
+#[must_use]
 pub fn hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)

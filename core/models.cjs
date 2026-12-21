@@ -34,7 +34,7 @@ function withLevels(list) {
 
 const agyCache = path.join(home, ".gemini/config/blackseal-models.json");
 const cached = load(agyCache);
-let agyModels = Array.isArray(cached) ? withLevels(cached) : [],
+let agyModels = Array.isArray(cached) ? withLevels(cached.filter((m) => typeof m?.id === "string")) : [],
   agyAt = 0;
 
 const findAgy = () => locate("agy", toolFolders({ home }));

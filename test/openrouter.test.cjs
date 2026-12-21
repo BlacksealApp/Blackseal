@@ -18,6 +18,8 @@ test("validBudget normalizes valid caps and rejects invalid values", () => {
   assert.throws(() => openrouter.validBudget({ amount: 0, period: "monthly" }));
   assert.throws(() => openrouter.validBudget({ amount: -5, period: "monthly" }));
   assert.throws(() => openrouter.validBudget({ amount: "abc", period: "monthly" }));
+  assert.throws(() => openrouter.validBudget({ amount: true }));
+  assert.throws(() => openrouter.validBudget({ amount: [7] }));
 });
 
 test("fetchStatus reads OpenRouter /key and optional /credits", async () => {
