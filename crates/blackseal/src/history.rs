@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     fmt,
     fs::{self, File},
@@ -745,35 +746,41 @@ impl Request {
     }
 
     fn chats(&self) -> Vec<Chat> {
-        let (mut found, mut places) = (Vec::new(), HashMap::new());
-        let mut add = |provider, folder: &Path, place: &str| {
+        let mut places = HashMap::new();
+        let mut folders: Vec<(Provider, &Path, &str)> = Vec::new();
+        for (folder, place) in &self.claude {
+            folders.push((Provider::Claude, folder, place));
+        }
+        for folder in &self.codex {
+            folders.push((Provider::Codex, folder, ""));
+        }
+        if let Some(folder) = &self.antigravity {
+            let place = self.folders.first().map_or("", String::as_str);
+            folders.push((Provider::Antigravity, folder, place));
+        }
+        let look = |(provider, folder, place): (Provider, &Path, &str)| {
             let mut files: Vec<_> = fs::read_dir(folder)
                 .into_iter()
                 .flatten()
                 .flatten()
-                .map(|entry| entry.path())
+                .filter_map(|entry| Found::at(provider, entry.path()))
                 .collect();
-            files.sort();
-            for path in files {
-                if !places.contains_key(&path)
-                    && let Some(file) = Found::at(provider, path.clone())
-                {
-                    places.insert(path, place.to_owned());
-                    found.push(file);
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+            (files, place.to_owned())
+        };
+        let find = || {
+            let mut found = Vec::new();
+            for (files, place) in parallel(folders, look) {
+                for file in files {
+                    if !places.contains_key(&file.path) {
+                        places.insert(file.path.clone(), place.clone());
+                        found.push(file);
+                    }
                 }
             }
+            found
         };
-        for (folder, place) in &self.claude {
-            add(Provider::Claude, folder, place);
-        }
-        for folder in &self.codex {
-            add(Provider::Codex, folder, "");
-        }
-        if let Some(folder) = &self.antigravity {
-            let place = self.folders.first().map_or("", String::as_str);
-            add(Provider::Antigravity, folder, place);
-        }
-        let mut chats: Vec<_> = refresh(found, &self.cache)
+        let mut chats: Vec<_> = refresh(find, &self.cache)
             .into_iter()
             .filter_map(|(found, reading)| {
                 let name = found.path.file_stem()?.to_str()?;
@@ -935,7 +942,7 @@ struct Ranker {
     minimum: usize,
     sizes: u64,
     longest: usize,
-    shapes: Vec<u64>,
+    starts: [u64; 256],
 }
 
 fn edges(text: &str, from: usize, to: usize) -> (Option<&str>, Option<&str>) {
@@ -954,13 +961,11 @@ fn edges(text: &str, from: usize, to: usize) -> (Option<&str>, Option<&str>) {
     )
 }
 
-fn shape(token: &[u8]) -> usize {
-    let lower = |byte: Option<&u8>| usize::from(byte.map_or(0, u8::to_ascii_lowercase));
-    (token.len().wrapping_mul(0x9e37)
-        ^ lower(token.first()) << 8
-        ^ lower(token.get(1)).wrapping_mul(0x45)
-        ^ lower(token.last()) << 3)
-        & 0xffff
+fn bit(size: usize) -> u64 {
+    u32::try_from(size)
+        .ok()
+        .and_then(|size| 1_u64.checked_shl(size))
+        .unwrap_or(0)
 }
 
 impl Ranker {
@@ -977,15 +982,14 @@ impl Ranker {
         let longest = words.keys().map(String::len).max().unwrap_or_default();
         let sizes = words
             .keys()
-            .map(|word| {
-                1u64.checked_shl(u32::try_from(word.len()).unwrap_or(u32::MAX))
-                    .unwrap_or(0)
-            })
+            .map(|word| bit(word.len()))
             .fold(0, |sizes, size| sizes | size);
-        let mut shapes = vec![0; 1 << 10];
-        for key in words.keys().map(|word| shape(word.as_bytes())) {
-            if let Some(bits) = shapes.get_mut(key >> 6) {
-                *bits |= 1 << (key & 63);
+        let mut starts = [0; 256];
+        for word in words.keys() {
+            for (byte, sizes) in (0..=u8::MAX).zip(&mut starts) {
+                if word.as_bytes().first() == Some(&byte.to_ascii_lowercase()) {
+                    *sizes |= bit(word.len());
+                }
             }
         }
         Self {
@@ -993,7 +997,7 @@ impl Ranker {
             minimum: concepts.len().min(2),
             sizes,
             longest,
-            shapes,
+            starts,
         }
     }
 
@@ -1007,16 +1011,15 @@ impl Ranker {
         found.len() >= self.minimum.max(1)
     }
 
+    fn starts(&self, first: Option<&u8>, size: usize) -> bool {
+        first
+            .and_then(|first| self.starts.get(usize::from(*first)))
+            .is_some_and(|sizes| sizes & bit(size) != 0)
+    }
+
     fn lookup(&self, token: &str, lower: &mut String) -> Option<(usize, f64)> {
-        if token.is_ascii() {
-            let key = shape(token.as_bytes());
-            let known = self
-                .shapes
-                .get(key >> 6)
-                .is_some_and(|bits| bits >> (key & 63) & 1 == 1);
-            if !known {
-                return None;
-            }
+        if token.is_ascii() && !self.starts(token.as_bytes().first(), token.len()) {
+            return None;
         }
         lower.clear();
         if token.is_ascii() {
@@ -1037,14 +1040,20 @@ impl Ranker {
     fn tokens<'a>(&self, text: &'a str, lower: &mut String) -> (Ruler<'a>, Option<Vec<Token>>) {
         let mut plain = !self.words.contains_key("");
         let mut tokens = Vec::new();
+        let foreign = Cell::new(false);
         let ruler = Ruler::words(
             text,
             |c| {
                 plain &= simple(c);
-                c.is_alphanumeric()
+                let inside = c.is_alphanumeric();
+                foreign.set(foreign.get() || inside);
+                inside
             },
             |start, end| {
-                if let Some(hit) = self.lookup(text.get(start..end).unwrap_or_default(), lower) {
+                let known = self.starts(text.as_bytes().get(start), end - start);
+                if (foreign.take() || known)
+                    && let Some(hit) = self.lookup(text.get(start..end).unwrap_or_default(), lower)
+                {
                     tokens.push((start, end, hit));
                 }
             },

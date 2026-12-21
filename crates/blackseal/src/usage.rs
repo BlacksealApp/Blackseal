@@ -326,7 +326,7 @@ fn scan(request: &Request) -> Totals {
         }
     }
     found.retain(|found| found.modified() / 1_000_000 >= request.start);
-    let logs = refresh(found, &request.cache);
+    let logs = refresh(|| found, &request.cache);
     let total = |provider: Provider| {
         let (mut buckets, mut seen) = (Buckets::new(), HashSet::new());
         let rows = logs

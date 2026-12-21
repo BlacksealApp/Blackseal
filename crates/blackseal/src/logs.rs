@@ -271,8 +271,14 @@ pub fn parallel<T: Send, R: Send>(jobs: Vec<T>, work: impl Fn(T) -> R + Sync) ->
     done.into_iter().map(|(_, result)| result).collect()
 }
 
-pub fn refresh<K: Kind>(found: Vec<Found<K>>, file: &Path) -> Vec<(Found<K>, Reading<K::Digest>)> {
-    let cache = load::<K>(file);
+pub fn refresh<K: Kind>(
+    find: impl FnOnce() -> Vec<Found<K>>,
+    file: &Path,
+) -> Vec<(Found<K>, Reading<K::Digest>)> {
+    let (found, cache) = thread::scope(|scope| {
+        let cache = scope.spawn(|| load::<K>(file));
+        (find(), cache.join().unwrap_or_default())
+    });
     let mut stale = cache.is_none();
     let mut cache = cache.unwrap_or_default();
     let (mut done, mut changed) = (Vec::new(), Vec::new());
