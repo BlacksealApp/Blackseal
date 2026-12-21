@@ -70,3 +70,37 @@ pub fn javascript(module: &str, script: &str, input: &Value) -> Result<Value, Bo
     }
     Ok(serde_json::from_slice(&output.stdout)?)
 }
+
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % u64::try_from(limit.max(1)).unwrap_or(1)).unwrap_or(0)
+    }
+
+    pub fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+        from.get(self.below(from.len()))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn text(&mut self) -> String {
+        const PIECES: &[&str] = &[
+            "a", "Z", "7", " ", "  ", ".", "-", "_", "\n", "é", "Σ", "ς", "İ", "“", "’", "😀",
+            "漢", "\u{301}", "٣", "\u{85}", "\u{feff}", "ß", "ǅ", "ﬃ", "word", "Words", "x9",
+        ];
+        let mut text = String::new();
+        for _ in 0..self.below(400) {
+            if self.below(20) == 0 {
+                let run = "abcdefghij0123456789".repeat(self.below(12));
+                text.push_str(&run);
+            } else {
+                text.push_str(self.pick(PIECES));
+            }
+        }
+        text
+    }
+}

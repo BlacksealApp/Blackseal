@@ -54,6 +54,22 @@ pub fn cut(text: &str, to: usize) -> &str {
     slice(text, 0, to)
 }
 
+#[must_use]
+pub fn tail(text: &str, keep: usize) -> &str {
+    let mut left = keep;
+    let start = text
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| {
+            let fits = c.len_utf16() <= left;
+            left = left.saturating_sub(c.len_utf16());
+            fits
+        })
+        .last()
+        .map_or(text.len(), |(index, _)| index);
+    text.get(start..).unwrap_or_default()
+}
+
 pub struct Ruler<'a> {
     text: &'a str,
     marks: Vec<(usize, usize)>,
@@ -200,42 +216,9 @@ pub fn mend(line: &[u8]) -> Cow<'_, str> {
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::{RULE, Ruler, slice, units};
-
-    pub struct Random(pub u64);
-
-    impl Random {
-        pub fn below(&mut self, limit: usize) -> usize {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            usize::try_from(self.0 % u64::try_from(limit.max(1)).unwrap_or(1)).unwrap_or(0)
-        }
-
-        pub fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
-            from.get(self.below(from.len()))
-                .copied()
-                .unwrap_or_default()
-        }
-
-        pub fn text(&mut self) -> String {
-            const PIECES: &[&str] = &[
-                "a", "Z", "7", " ", "  ", ".", "-", "_", "\n", "é", "Σ", "ς", "İ", "“", "’", "😀",
-                "漢", "\u{301}", "٣", "\u{85}", "\u{feff}", "ß", "ǅ", "ﬃ", "word", "Words", "x9",
-            ];
-            let mut text = String::new();
-            for _ in 0..self.below(400) {
-                if self.below(20) == 0 {
-                    let run = "abcdefghij0123456789".repeat(self.below(12));
-                    text.push_str(&run);
-                } else {
-                    text.push_str(self.pick(PIECES));
-                }
-            }
-            text
-        }
-    }
+    use crate::testing::Random;
 
     fn tokens(text: &str) -> Vec<(usize, usize)> {
         let (mut found, mut from) = (Vec::new(), None);

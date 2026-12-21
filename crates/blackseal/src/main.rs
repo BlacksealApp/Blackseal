@@ -1,7 +1,6 @@
 mod bridge;
 mod history;
 mod logs;
-mod text;
 mod usage;
 
 use std::{env, path::PathBuf, process::ExitCode};

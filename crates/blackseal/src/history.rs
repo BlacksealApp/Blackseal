@@ -14,10 +14,8 @@ use memchr::memchr_iter;
 use serde::{Deserialize, Deserializer as _, Serialize, de::Visitor};
 use serde_json::value::RawValue;
 
-use crate::{
-    logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size},
-    text::{Ruler, collapse, cut, mend, slice, trim, units},
-};
+use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
+use blackseal::text::{Ruler, collapse, cut, mend, slice, trim, units};
 
 const LIST_LIMIT: usize = 20;
 const WINDOW: u64 = 128 << 10;
@@ -1336,7 +1334,7 @@ pub fn run() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{Ranker, SNIPPET, STEP, collapse, slice, units};
-    use crate::text::tests::Random;
+    use blackseal::testing::Random;
 
     fn plain(ranker: &Ranker, text: &str) -> Option<(f64, String)> {
         let mut best: Option<(f64, &str)> = None;
