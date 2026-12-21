@@ -1,6 +1,6 @@
 # Rust and Tauri plan
 
-Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search and wire framing are in Rust. Next in phase 3: store and files. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
+Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search, wire framing and store are in Rust. Next in phase 3: files, workspace and worktree. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
 
 This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one Docket item named `Rust N/7`.
 
@@ -150,7 +150,8 @@ Check: contract suite green on the current service.
 - [x] `blackseal bridge` replaces `core/bridge.cjs` on the Mac, which stays as the fallback until phase 5. Saves about 13 MB per running agent.
 - [x] History search.
 - [x] Wire framing (`src/wire.rs`, not called until the service exists).
-- [ ] Store, files, brain, workspace, worktree, search index.
+- [x] Store (`src/store.rs`, not called until the service exists). The service must call `flush` when `due()` passes. `missing_errors_doc` is off because it asks for doc comments.
+- [ ] Files, workspace, worktree, brain, search index.
 
 Check: contract suite, round trip on a copy of real data, crash tests for I7.
 
@@ -208,3 +209,4 @@ Dash, 2026-12-20:
 - 2026-12-20, Opus1: finished phase 1, set up the workspace and lints, and moved the bridge to Rust. Unit tests pass, and a full app build runs the Rust bridge and verifies its signature. Not run: smoke and end-to-end tests, Windows, a real agent on the Rust bridge. Next: the rest of `docs/SPEC.md` and the contract tests.
 - 2026-12-20, Opus1: finished phase 2. `docs/SPEC.md` now covers the protocol, operations, saved files and history. A contract test follows a chat by its events while another connection drops mid-send (I1, I3), passing three runs in a row on the JavaScript service. Measured the JavaScript service with `test/timings.cjs`. Not run: the contract suite on a Rust service (none exists yet), smoke and end-to-end tests. Next: phase 3 storage, and the history speed-ups under "Measured against JavaScript".
 - 2026-12-21, Opus1: `main` fast-forwarded to c212ee8 (local, not pushed) and installed; `npm test` 411 pass. Semantic search is about 115x. The animation clock now runs at 30 Hz. Carina ported the wire framing, reviewed by Opus1. Not run: smoke and end-to-end tests, full `npm test` after c212ee8. Next: store and files, with crash tests for I7.
+- 2026-12-21, Opus1: Carina ported the store, reviewed by Opus1. On a copy of Dash's data (7 agents, 253 letters) both sides write identical bytes; Rust opens it in 3.2 ms and saves in 1.8 ms, JavaScript 3.7 and 3.6 ms, one run each. A process killed 40 times kept every change it reported saved. Fixed two ways to lose the workspace, S14, in both. Not run: full `npm test`, smoke, Windows. Next: files, workspace and worktree.

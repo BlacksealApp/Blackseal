@@ -22,7 +22,24 @@ test("a damaged workspace file is set aside and the backup is used", (t) => {
   assert.equal(state.panes[0].name, "Vega");
   assert.match(path.basename(recovered), /^workspace\.damaged-\d+\.json$/);
   assert.equal(fs.readFileSync(recovered, "utf8"), '{"panes": [ {"id"');
-  assert.equal(fs.existsSync(file), false);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).panes[0].name, "Vega");
+  assert.equal(openStore(data).state.panes[0].name, "Vega");
+});
+
+test("a saved file that cannot be read stops the start and is left in place", (t) => {
+  for (const [name, unreadable] of [
+    ["workspace.json", "workspace.json"],
+    ["workspace.json", "workspace.json.backup"],
+    ["mail.json", "mail.json.backup"],
+  ]) {
+    const data = dir(t),
+      file = path.join(data, name);
+    if (name !== unreadable) fs.writeFileSync(file, "[broken");
+    fs.mkdirSync(path.join(data, unreadable));
+    const before = fs.readdirSync(data);
+    assert.throws(() => openStore(data), { code: "EISDIR" });
+    assert.deepEqual(fs.readdirSync(data), before);
+  }
 });
 
 test("a damaged file with no usable backup starts empty but keeps the damaged copy", (t) => {

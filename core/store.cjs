@@ -22,11 +22,24 @@ function readJson(file) {
     return undefined;
   }
 }
+function readText(file) {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+function parse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {}
+}
 const isState = (s) => !!s && typeof s === "object" && Array.isArray(s.panes);
 
 function loadState(file) {
-  if (!fs.existsSync(file)) return { state: null, recovered: null };
-  const state = readJson(file);
+  const text = readText(file);
+  if (text === undefined) return { state: null, recovered: null };
+  const state = parse(text);
   if (isState(state)) {
     fs.copyFileSync(file, file + ".backup");
     fs.chmodSync(file + ".backup", 0o600);
@@ -35,9 +48,15 @@ function loadState(file) {
     return { state, recovered: null };
   }
   const damaged = file.replace(/\.json$/, "") + ".damaged-" + Date.now() + ".json";
-  fs.renameSync(file, damaged);
-  const backup = readJson(file + ".backup");
-  return { state: isState(backup) ? backup : null, recovered: damaged };
+  const saved = readText(file + ".backup"),
+    backup = parse(saved);
+  if (!isState(backup)) {
+    fs.renameSync(file, damaged);
+    return { state: null, recovered: damaged };
+  }
+  fs.copyFileSync(file, damaged);
+  writeAtomic(file, saved);
+  return { state: backup, recovered: damaged };
 }
 
 function loadMail(file) {
@@ -54,9 +73,9 @@ function loadMail(file) {
     rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {}
   if (Array.isArray(rows) && rows.every(valid)) return { letters: rows };
+  const backup = parse(readText(file + ".backup"));
   const mailDamage = bytes ? path.join(path.dirname(file), "mail.damaged-" + crypto.randomUUID() + ".json") : null;
   if (bytes) fs.writeFileSync(mailDamage, bytes, { mode: 0o600, flag: "wx" });
-  const backup = readJson(file + ".backup");
   const letters = Array.isArray(backup) && backup.every(valid) ? backup : [];
   const seen = new Set(letters.map(m => m.id));
   if (Array.isArray(rows))

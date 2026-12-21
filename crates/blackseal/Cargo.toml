@@ -8,7 +8,7 @@ publish.workspace = true
 jiff = { version = "0.2", default-features = false, features = ["serde", "std"] }
 memchr = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 
 [lints]
 workspace = true
