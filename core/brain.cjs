@@ -124,7 +124,8 @@ function tool(root, args = {}) {
         "Keep shared agent notes under 12,000 characters. Use a concise handoff.",
       );
     const name = String(args.name || "").replace(/\.md$/i, "");
-    const top = !args.rev && name && !name.includes("/") && !notes.some((n) => n.name === name);
+    const taken = notes.some((n) => n.name === name) || (notes.length >= 600 && fs.existsSync(path.join(root, name + ".md")));
+    const top = !args.rev && name && !name.includes("/") && !taken;
     args = { ...args, name: top && fs.existsSync(path.join(root, "Notes")) ? "Notes/" + name : name };
     write(root, args);
     return { name: args.name, rev: digest(args.text), saved: true };

@@ -1,6 +1,8 @@
-use std::{fs, io, os::unix::fs::symlink, process::Command, time::Duration};
+use std::{fs, io, os::unix::fs::symlink, path::Path, process::Command, time::Duration};
 
 use blackseal::{
+    brain::Brain,
+    code_index::{CodeIndex, Page, Turn},
     files::{self, Previews},
     testing::{Folder, Outcome, javascript},
     workspace, worktree,
@@ -254,5 +256,126 @@ fn worktrees_give_the_same_results_as_the_javascript() -> Outcome {
         &json!({ "w": made, "check": "true" }),
     )?;
     assert_eq!(json!(done), again);
+    Ok(())
+}
+
+fn project(temp: &Folder) -> Result<(String, String), Box<dyn std::error::Error>> {
+    for dir in [
+        "code/src",
+        "code/test",
+        "code/build",
+        "vault/Notes",
+        "vault/Briefs",
+    ] {
+        fs::create_dir_all(temp.file(dir))?;
+    }
+    for index in 0..30 {
+        let body = format!(
+            "// {index}\r\nexport async function handle{index}() {{}}\r\nconst value_{index} = 'Needle {index} \u{3a3}\u{1f980}';\r\n"
+        );
+        fs::write(temp.file(&format!("code/src/handle{index:02}.js")), body)?;
+        let next = index + 1;
+        let note = format!(
+            "[[Notes/n{next:02}]] Needle {index} \u{1f980}{}",
+            "x".repeat(500)
+        );
+        fs::write(temp.file(&format!("vault/Notes/n{index:02}.md")), note)?;
+    }
+    for name in [
+        "code/test/handle01.test.js",
+        "code/build/handle.js",
+        "code/key.pem",
+    ] {
+        fs::write(temp.file(name), "function handle() {} // Needle")?;
+    }
+    let wide = format!("pub struct Handle;\n{}Needle\n", "\u{e9}".repeat(400));
+    fs::write(temp.file("code/src/wide.rs"), wide)?;
+    let handoff = "[[Notes/n01]] [[Notes/n02]] start\n".repeat(600);
+    fs::write(temp.file("vault/Handoff.md"), handoff)?;
+    fs::write(temp.file("vault/AGENTS.md"), "rules")?;
+    fs::write(temp.file("vault/Briefs/A.md"), "brief \"quoted\" \u{1}")?;
+    let code = temp.text("code");
+    git(&code, &["init", "-q"])?;
+    git(&code, &["add", "."])?;
+    Ok((code, temp.text("vault")))
+}
+
+fn saved(dir: &Path) -> Result<Value, Box<dyn std::error::Error>> {
+    let file = fs::read_dir(dir)?.next().ok_or("no index")??.path();
+    Ok(serde_json::from_slice(&fs::read(file)?)?)
+}
+
+fn timeless(mut value: Value) -> Value {
+    if let Some(task) = value.pointer_mut("/task").and_then(Value::as_object_mut) {
+        task.remove("expandedAt");
+    }
+    if let Some(out) = value.pointer_mut("/out").and_then(Value::as_array_mut) {
+        for result in out {
+            if let Some(at) = result.get_mut("at")
+                && let Some(number) = at.as_f64()
+            {
+                *at = format!("{number:.0}").into();
+            }
+        }
+    }
+    value
+}
+
+#[test]
+fn brain_and_code_search_give_the_same_results_as_the_javascript() -> Outcome {
+    let temp = Folder::new()?;
+    let (code, vault) = project(&temp)?;
+    let notes = [
+        json!({ "action": "list" }),
+        json!({ "action": "list", "query": "NEEDLE 2" }),
+        json!({ "action": "read", "name": "Handoff" }),
+        json!({ "action": "read", "name": "Notes/n03.md" }),
+        json!({ "action": "brief" }),
+        json!({ "action": "brief", "name": "Briefs/A" }),
+        json!({ "action": "read", "name": "none" }),
+        json!({ "action": "other" }),
+    ];
+    let lookups = [
+        json!({ "action": "search", "query": " Handle " }),
+        json!({ "action": "search", "query": "handle2" }),
+        json!({ "action": "search", "query": "value_7" }),
+        json!({ "action": "literal", "query": "Needle" }),
+        json!({ "action": "literal", "query": "Needle 1" }),
+        json!({ "action": "literal", "query": "\u{3a3}" }),
+        json!({ "action": "literal", "query": "absent" }),
+        json!({ "action": "literal", "query": "a\nb" }),
+        json!({ "action": "tests", "file": "src/handle01.js" }),
+        json!({ "action": "read", "file": "src/handle01.js", "start": 2, "count": 1 }),
+        json!({ "action": "read", "file": "src/handle01.js", "start": 2, "count": 1 }),
+        json!({ "action": "inspect", "file": "src/wide.rs", "query": "Needle" }),
+        json!({ "action": "read", "file": "build/handle.js" }),
+        json!({ "action": "read", "file": "src/handle02.js" }),
+        json!({ "action": "read", "file": "src/handle03.js" }),
+        json!({ "action": "read", "file": "src/handle04.js" }),
+    ];
+    let script = "const answer = async run => { try { return await run(); } catch (e) { return e.message; } }; const out = []; for (const args of input.notes) out.push(await answer(() => lib.tool(input.vault, args))); const { lookup } = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'code-index.cjs')); const turn = { task: { mode: 'quick', id: 'a' } }; for (const args of input.lookups) out.push(await answer(() => lookup(input.code, turn, args, input.index))); return { out, task: turn.task };";
+    let input = json!({ "vault": vault, "notes": notes, "code": code, "lookups": lookups, "index": temp.text("js") });
+    let expected = javascript("brain.cjs", script, &input)?;
+    let answer =
+        |result: io::Result<Value>| result.unwrap_or_else(|error| Value::from(error.to_string()));
+    let mut brain = Brain::default();
+    let mut out: Vec<Value> = notes
+        .iter()
+        .map(|args| answer(brain.tool(&vault, args)))
+        .collect();
+    let mut index = CodeIndex::new()?;
+    let mut turn = Turn::default();
+    turn.task = serde_json::from_value(json!({ "mode": "quick", "id": "a" }))?;
+    let dir = temp.file("rust");
+    for args in &lookups {
+        let mut page = Page::default();
+        let found = index.lookup(&code, &mut turn, args, Some(&dir), &mut page, usize::MAX);
+        out.push(answer(found));
+    }
+    assert_eq!(
+        timeless(json!({ "out": out, "task": turn.task })),
+        timeless(expected)
+    );
+    assert_eq!(saved(&dir)?, saved(&temp.file("js"))?);
     Ok(())
 }

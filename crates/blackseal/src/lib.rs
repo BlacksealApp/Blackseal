@@ -1,6 +1,10 @@
+pub mod brain;
+pub mod code_index;
 pub mod files;
+pub mod search_index;
 pub mod store;
 pub mod testing;
+pub mod text;
 pub mod wire;
 pub mod workspace;
 pub mod worktree;

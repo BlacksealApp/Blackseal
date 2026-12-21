@@ -1,6 +1,6 @@
 # Rust and Tauri plan
 
-Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search, wire framing, store, files, workspace and worktree are in Rust. Next in phase 3: brain and its search index. Dash moved the Tauri window (phase 6) to come straight after storage; it is being built on branch `tauri` in `~/Projects/Blackseal-tauri` against today's service. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
+Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search, wire framing and all storage modules are in Rust. Dash moved the Tauri window (phase 6) to come straight after storage; it is being built on branch `tauri` in `~/Projects/Blackseal-tauri` against today's service. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
 
 This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one Docket item named `Rust N/7`.
 
@@ -151,7 +151,7 @@ Check: contract suite green on the current service.
 - [x] History search.
 - [x] Wire framing (`src/wire.rs`, not called until the service exists).
 - [x] Store (`src/store.rs`, not called until the service exists). The service must call `flush` when `due()` passes. `missing_errors_doc` is off because it asks for doc comments.
-- [ ] Files, workspace, worktree, brain, search index.
+- [x] Files, workspace, worktree, brain, search index and code search. Not called until the service exists. The shared search allowance and cursors in `core/search-budget.cjs` move with the service.
 
 Check: contract suite, round trip on a copy of real data, crash tests for I7.
 

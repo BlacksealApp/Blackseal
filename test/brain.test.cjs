@@ -22,6 +22,15 @@ test("saving the 601st note returns its name and rev instead of throwing", (t) =
   assert.match(saved.rev, /^[0-9a-f]{64}$/);
 });
 
+test("a taken name past the 600 listed notes is refused, not saved elsewhere", (t) => {
+  const dir = vault(t);
+  for (let i = 0; i < 600; i++) fs.writeFileSync(path.join(dir, "Notes", `n${String(i).padStart(3, "0")}.md`), "x");
+  fs.writeFileSync(path.join(dir, "zeta.md"), "kept");
+  assert.throws(() => brain.tool(dir, { action: "write", name: "zeta", text: "other" }));
+  assert.equal(fs.readFileSync(path.join(dir, "zeta.md"), "utf8"), "kept");
+  assert.equal(fs.existsSync(path.join(dir, "Notes/zeta.md")), false);
+});
+
 test("read and brief accept a name with .md", (t) => {
   const dir = vault(t);
   fs.writeFileSync(path.join(dir, "Notes/Foo.md"), "body");

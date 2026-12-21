@@ -2,14 +2,17 @@ use std::borrow::Cow;
 
 const RULE: usize = 60;
 
+#[must_use]
 pub fn space(c: char) -> bool {
     c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
 }
 
+#[must_use]
 pub fn trim(text: &str) -> &str {
     text.trim_matches(space)
 }
 
+#[must_use]
 pub fn collapse(text: &str) -> String {
     let mut flat = String::with_capacity(text.len());
     let mut spaced = false;
@@ -25,10 +28,12 @@ pub fn collapse(text: &str) -> String {
     flat
 }
 
+#[must_use]
 pub fn units(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
+#[must_use]
 pub fn slice(text: &str, from: usize, to: usize) -> &str {
     let (mut at, mut start, mut end) = (0, text.len(), text.len());
     for (index, c) in text.char_indices() {
@@ -44,6 +49,7 @@ pub fn slice(text: &str, from: usize, to: usize) -> &str {
     text.get(start..end).unwrap_or_default()
 }
 
+#[must_use]
 pub fn cut(text: &str, to: usize) -> &str {
     slice(text, 0, to)
 }
@@ -55,6 +61,7 @@ pub struct Ruler<'a> {
 }
 
 impl<'a> Ruler<'a> {
+    #[must_use]
     pub fn words(
         text: &'a str,
         mut word: impl FnMut(char) -> bool,
@@ -146,10 +153,12 @@ impl<'a> Ruler<'a> {
         }
     }
 
+    #[must_use]
     pub fn units(&self) -> usize {
         self.units
     }
 
+    #[must_use]
     pub fn slice(&self, from: usize, to: usize) -> &'a str {
         let all = (self.text.len(), self.text.len());
         let mark = |at: usize| *self.marks.get(at / RULE).unwrap_or(&all);

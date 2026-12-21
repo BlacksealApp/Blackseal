@@ -17,9 +17,9 @@ const BUFFER: usize = 8 << 20;
 const CHECK_TIME: Duration = Duration::from_mins(15);
 const PATCH_CHARS: usize = 400_000;
 
-struct Output {
+pub(crate) struct Output {
     status: ExitStatus,
-    stdout: Vec<u8>,
+    pub(crate) stdout: Vec<u8>,
     stderr: Vec<u8>,
     overflow: Option<&'static str>,
 }
@@ -38,7 +38,7 @@ fn forward(mut from: impl Read + Send + 'static, error: bool, to: mpsc::Sender<(
     });
 }
 
-fn capture(command: &mut Command, limit: Option<Duration>) -> io::Result<Output> {
+pub(crate) fn capture(command: &mut Command, limit: Option<Duration>) -> io::Result<Output> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -104,7 +104,7 @@ fn capture(command: &mut Command, limit: Option<Duration>) -> io::Result<Output>
 }
 
 impl Output {
-    fn problem(&self, command: &str) -> Option<String> {
+    pub(crate) fn problem(&self, command: &str) -> Option<String> {
         if let Some(stream) = self.overflow {
             return Some(format!("{stream} maxBuffer length exceeded"));
         }

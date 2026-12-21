@@ -20,6 +20,8 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S15 | A file in a credential folder, a `.env` file or folder, or a session ticket is never sent, previewed or indexed, however its path is spelled. A copy or hard link under another name is not noticed. | Tested on both: `test/files.test.cjs`, `crates/blackseal/src/files.rs`. The second sentence is Assumed |
 | S16 | An attached file keeps its own name. A file already in the project stays where it is; anything else is copied to a private folder. | Tested on both: `test/files.test.cjs`, `crates/blackseal/src/files.rs` |
 | S17 | A merge brings in exactly the commit that was rebased and checked, from the agent's own branch, and a failed one loses no commit. A deleted worktree folder comes back from its branch. | Tested on both: `test/worktree.test.cjs`, `crates/blackseal/src/worktree.rs` |
+| S18 | Writing a note without its rev never replaces or doubles a note of that name. With its rev, it replaces only the version that was read. | Tested on both: `test/brain.test.cjs`, `crates/blackseal/src/brain.rs` |
+| S19 | Code search covers every tracked source file under 256 KB, except hidden, ignored, secret, vendored, built, generated and minified ones. | Tested on both: `test/code-index.test.cjs`, `crates/blackseal/src/code_index.rs` |
 | I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
 | I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
 | I7 | A change is saved before the service answers it, so an answered change survives the service being killed. If it cannot be saved, the answer is an error. | Property tested for process death: `test/contract.test.cjs`. Power loss is Assumed |
@@ -88,6 +90,8 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S15 | `~/.ſsh` opens `~/.ssh` on a Mac but did not count as secret, and neither did files in a `.env` folder | 2026-12-21 |
 | S16 | A project file named `12-plan.md` was shown to agents as `plan.md` | 2026-12-21 |
 | S17 | A worktree on another branch had that branch checked and its own branch merged. A commit made during the check was merged unchecked, or lost if the check failed. A deleted folder could not be created again | 2026-12-21 |
+| S18 | With 600 or more notes, `zeta` was saved as `Notes/zeta.md` although `zeta.md` existed | 2026-12-21 |
+| S19 | Names such as `admin.js` counted as minified and were never searched | 2026-12-21 |
 | S11 | The order of files on disk decided which copy of a repeated message was counted, and a repeated Codex total was counted again when the first copy fell before the window | 2026-12-20 |
 | S9, S10 | A `null` message threw inside the service, and the requests behind it in the same chunk were never answered | 2026-12-20 |
 | I7 | Changes were answered up to 150 ms before they were saved, so killing the service lost them | 2026-12-20 |

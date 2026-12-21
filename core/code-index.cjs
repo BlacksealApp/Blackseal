@@ -9,7 +9,7 @@ const { charge } = require("./scope.cjs");
 
 const roots = new Map();
 const eligible = file => /\.(?:[cm]?[jt]sx?|css|html|swift|m|mm|py|rs|go|java|rb|cpp|hpp|c|h)$/i.test(file)
-  && !/(^|\/)(?:\.|node_modules\/|vendor\/|build\/|out\/|dist\/|coverage\/|generated\/|target\/)|(?:min|generated|bundle)\.|(?:^|\/)(?:credentials|private[-_]key|tokens?)[.]/i.test(file);
+  && !/(^|\/)(?:\.|node_modules\/|vendor\/|build\/|out\/|dist\/|coverage\/|generated\/|target\/)|(?:^|[./_-])(?:min|generated|bundle)\.|(?:^|\/)(?:credentials|private[-_]key|tokens?)[.]/i.test(file);
 const hash = text => createHash("sha256").update(text).digest("hex").slice(0, 20);
 const limit = (n, fallback, max) => Number.isSafeInteger(n) ? Math.min(max, Math.max(1, n)) : fallback;
 

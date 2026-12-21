@@ -7,8 +7,11 @@ publish.workspace = true
 [dependencies]
 jiff = { version = "0.2", default-features = false, features = ["serde", "std"] }
 memchr = "2"
+base64 = "0.22"
+regex = { version = "1", default-features = false, features = ["perf", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+sha2 = "0.10"
 
 [lints]
 workspace = true

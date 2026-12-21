@@ -85,6 +85,14 @@ test("daemon lookup uses the calling worktree, stores only scope counters and st
   await assert.rejects(read("session"), /active pilot/);
 });
 
+test("a name that only ends in min or bundle is searched, a minified file is not", async t => {
+  const f = fixture(t);
+  for (const name of ["admin.js", "unbundle.js", "app.min.js", "min.js", "app-bundle.js"]) f.put(name, "const marker = 1;");
+  execFileSync("git", ["add", "."], { cwd: f.root });
+  const { hits } = await f.call({ action: "literal", query: "marker" });
+  assert.deepEqual(hits.map(hit => hit.file).sort(), ["admin.js", "unbundle.js"]);
+});
+
 test("literal search preserves punctuation and bounds results within tracked sources", async t => {
   const { put, call } = fixture(t);
   const search = query => call({ action: "literal", query });
