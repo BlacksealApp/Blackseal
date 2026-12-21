@@ -29,7 +29,7 @@ pub struct Transcript {
     open: HashMap<String, usize>,
 }
 
-fn string(value: Option<&Value>) -> String {
+pub(crate) fn string(value: Option<&Value>) -> String {
     match value {
         None => "undefined".to_owned(),
         Some(Value::String(text)) => text.clone(),

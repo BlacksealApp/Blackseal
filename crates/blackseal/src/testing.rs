@@ -2,16 +2,17 @@ use std::{
     env,
     error::Error,
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use serde_json::Value;
 
 use crate::store::{create_dir, random};
 
-pub type Outcome = Result<(), Box<dyn Error>>;
+pub type Outcome<T = ()> = Result<T, Box<dyn Error>>;
 
 pub struct Folder(pub PathBuf);
 
@@ -58,13 +59,19 @@ pub fn javascript(module: &str, script: &str, input: &Value) -> Result<Value, Bo
         .join("../../core")
         .join(module);
     let script = format!(
-        "const lib = require(process.argv[1]), input = JSON.parse(process.argv[2]); (async () => {{ {script} }})().then(out => process.stdout.write(JSON.stringify(out ?? null)), error => {{ console.error(error); process.exitCode = 1; }});"
+        "const lib = require(process.argv[1]), input = JSON.parse(require(\"node:fs\").readFileSync(0, \"utf8\")); (async () => {{ {script} }})().then(out => process.stdout.write(JSON.stringify(out ?? null)), error => {{ console.error(error); process.exitCode = 1; }});"
     );
-    let output = Command::new("node")
+    let mut child = Command::new("node")
         .args(["-e", &script])
         .arg(file)
-        .arg(input.to_string())
-        .output()?;
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(input.to_string().as_bytes())?;
+    }
+    let output = child.wait_with_output()?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
     }

@@ -1,4 +1,5 @@
 pub mod brain;
+pub mod chat;
 pub mod clock;
 pub mod code_index;
 pub mod docket;
