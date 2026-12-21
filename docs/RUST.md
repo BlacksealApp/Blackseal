@@ -1,6 +1,6 @@
 # Rust and Tauri plan
 
-Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan and history search are in Rust. Phase 3 storage is next. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
+Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search and wire framing are in Rust. Next in phase 3: store and files. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
 
 This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one Docket item named `Rust N/7`.
 
@@ -43,10 +43,10 @@ The goal is 100x where the work is real. Every Rust program pays about 3 ms to s
 |---|---|---|---|
 | Usage scan from saved positions | not recorded | not recorded | 186–210x |
 | Tool bridge, start to first answer | 65 ms | 1.9 ms | 34x, at the start floor |
-| History semantic search, Dash's logs | about 1,800 ms | 17.1–18.9 ms | about 100x |
+| History semantic search, Dash's logs | about 1,800 ms | 15.4–16.4 ms | about 115x |
 | Ledger tick, every 4.5 s | 4.1 ms | not moved yet | |
 
-History search spends about 3.2 ms before ranking: listing folders and checking files 1.0 ms, loading the 2 MB index 1.0 ms, reading again a log that is still growing 1.1 ms. Ranking reads about 10 MB of text, about 81 ms of CPU over 8 threads. To widen the margin: check files in parallel, load the index while listing, and speed up `Ruler::words` (18%), the word filter in `Ranker::lookup` (23%) and JSON string decoding (10%).
+History search lists folders in parallel and loads its index while listing. Ranking skips words whose first letter and length cannot match. A raw-text prefilter in front of ranking gave the same results with no speed gain, so it was dropped; the remaining messages do need ranking.
 
 Targets are estimates until measured. Two costs are outside Blackseal and will not change: provider reply time, and the Claude and Codex processes (a sampled Claude process used 180–250 MB). Fewer idle provider processes is the only lever there. The system web view sets the floor on window memory.
 
@@ -63,9 +63,9 @@ Smallest step first. None of these touch chats or settings.
        mv /Applications/Blackseal.app ~/.Trash/Blackseal-rust.app
        ditto ~/Library/Application\ Support/Blackseal\ Backups/before-rust/Blackseal.app /Applications/Blackseal.app
 
-3. **Code.** The tag `before-rust` is commit 3eb8ba2. Use `git revert` for one change, or branch from the tag.
+3. **Code.** The tag `before-rust` is commit 3eb8ba2. Use `git revert` for one change, or branch from the tag. The tag `before-rust-merge` (c6945dc) is `main` just before the 2026-12-21 merge.
 
-A copy of the data from 2026-12-20 is in `Blackseal Backups/before-rust/data`. Restoring it loses everything since, so use it only if data is damaged. Saved file formats do not change before phase 7.
+A copy of the data from 2026-12-20 is in `Blackseal Backups/before-rust/data`, and one from 2026-12-21 in `Blackseal Backups/before-merge-20261221/data`. The `before-rust` code was checked to open and save the current data with all agents intact; restoring the whole old app was not rehearsed. Restoring it loses everything since, so use it only if data is damaged. Saved file formats do not change before phase 7.
 
 ## Shape
 
@@ -130,7 +130,7 @@ Cost
 ### 1. Clear the ground (current app)
 - [x] Settle the uncommitted work.
 - [x] One script that measures the app and both bridges: `scripts/measure.cjs`. Cold start, send delay and chat switch move to phase 2, where the contract tests can drive a separate copy.
-- [x] Fix the drawing cost. One 10 Hz clock drives every endless animation. In a test window with all of them running, drawing fell from about 51% to 4% of a core. Measure the installed app after Dash updates.
+- [x] Fix the drawing cost. One clock drives every endless animation. It ran at 10 Hz until 2026-12-21, when Dash found the working ring laggy, and now runs at 30 Hz. In a test window with one to ten items spinning, 10 Hz used 9–12% of a core, 30 Hz 19–26% and no limit about 50%. A pure rotation on its own clock was no cheaper in Electron. Measure the installed app after Dash updates.
 - [x] Delete unused styles: 1,212 lines.
 - [x] Fix the bugs found on the way. See `docs/SPEC.md`.
 
@@ -148,7 +148,9 @@ Check: contract suite green on the current service.
 
 ### 3. Bridge and storage
 - [x] `blackseal bridge` replaces `core/bridge.cjs` on the Mac, which stays as the fallback until phase 5. Saves about 13 MB per running agent.
-- [ ] Wire framing, store, files, brain, workspace, worktree, history, search index.
+- [x] History search.
+- [x] Wire framing (`src/wire.rs`, not called until the service exists).
+- [ ] Store, files, brain, workspace, worktree, search index.
 
 Check: contract suite, round trip on a copy of real data, crash tests for I7.
 
@@ -205,3 +207,4 @@ Dash, 2026-12-20:
 - 2026-12-20, Opus1: measured the baseline and wrote this plan. No code changed, nothing installed.
 - 2026-12-20, Opus1: finished phase 1, set up the workspace and lints, and moved the bridge to Rust. Unit tests pass, and a full app build runs the Rust bridge and verifies its signature. Not run: smoke and end-to-end tests, Windows, a real agent on the Rust bridge. Next: the rest of `docs/SPEC.md` and the contract tests.
 - 2026-12-20, Opus1: finished phase 2. `docs/SPEC.md` now covers the protocol, operations, saved files and history. A contract test follows a chat by its events while another connection drops mid-send (I1, I3), passing three runs in a row on the JavaScript service. Measured the JavaScript service with `test/timings.cjs`. Not run: the contract suite on a Rust service (none exists yet), smoke and end-to-end tests. Next: phase 3 storage, and the history speed-ups under "Measured against JavaScript".
+- 2026-12-21, Opus1: `main` fast-forwarded to c212ee8 (local, not pushed) and installed; `npm test` 411 pass. Semantic search is about 115x. The animation clock now runs at 30 Hz. Carina ported the wire framing, reviewed by Opus1. Not run: smoke and end-to-end tests, full `npm test` after c212ee8. Next: store and files, with crash tests for I7.
