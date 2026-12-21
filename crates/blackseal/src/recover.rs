@@ -116,9 +116,13 @@ fn until(text: &str, now: f64, zone: &TimeZone) -> Option<f64> {
     let day = i8::try_from(number(2).ok()?).ok()?;
     let year = number(3).ok()?;
     let year = if year == 0 { d.year() } else { year };
-    d = local(Date::new(year, month, day).ok()?, d.time())?;
+    let on = |year| {
+        let first = Date::new(year, month, 1).ok()?;
+        local(first.checked_add((day - 1).days()).ok()?, time)
+    };
+    d = on(year)?;
     if at.get(3).is_none() && now - millis(d.timestamp())? > HALF_YEAR {
-        d = local(Date::new(d.year() + 1, month, day).ok()?, d.time())?;
+        d = on(year.checked_add(1)?)?;
     }
     (d.month() == month && d.day() == day).then_some((millis(d.timestamp())? - now).max(0.0))
 }
@@ -307,6 +311,11 @@ mod tests {
         same(
             now + reset_wait("resets Jan 2 at 3:07pm", now, &zone),
             at(2027, 1, 2, 15, 7)?,
+        );
+        let late = at(2027, 12, 1, 0, 0)?;
+        same(
+            late + reset_wait("resets Feb 29 at 3pm", late, &zone),
+            at(2028, 2, 29, 15, 0)?,
         );
         for bad in [
             "Dec 12th, 2026 1:04 AM",

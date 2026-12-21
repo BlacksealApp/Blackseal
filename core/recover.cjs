@@ -36,8 +36,9 @@ function resetWait(text, now = Date.now()) {
     return d.getTime() - now;
   }
   const m = MONTHS.indexOf(month.toLowerCase());
-  d.setFullYear(+year || d.getFullYear(), m, +day);
-  if (!year && now - d.getTime() > HALF_YEAR) d.setFullYear(d.getFullYear() + 1);
+  const asked = +year || d.getFullYear();
+  d.setFullYear(asked, m, +day);
+  if (!year && now - d.getTime() > HALF_YEAR) d.setFullYear(asked + 1, m, +day);
   return d.getMonth() === m && d.getDate() === +day ? Math.max(0, d.getTime() - now) : 0;
 }
 

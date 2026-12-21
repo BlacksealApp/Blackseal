@@ -5,17 +5,18 @@ const fs = require("node:fs"),
   path = require("node:path");
 
 const testSummary = require("./test-summary.cjs");
+const { piece } = require("./semantic.cjs");
 const clip = (s, n) => {
   s = String(s ?? "");
-  return s.length > n
-    ? s.slice(0, n) + "\n… " + (s.length - n) + " more characters"
-    : s;
+  if (s.length <= n) return s;
+  const kept = piece(s, 0, n);
+  return kept + "\n… " + (s.length - kept.length) + " more characters";
 };
 const oneLine = (s, n = 140) => {
   s = String(s ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  return s.length > n ? s.slice(0, n - 1) + "…" : s;
+  return s.length > n ? piece(s, 0, n - 1) + "…" : s;
 };
 const countLines = (s) =>
   s ? String(s).replace(/\n$/, "").split("\n").length : 0;
@@ -721,10 +722,13 @@ function openCodex(o, launch) {
   const pending = new Map(),
     asks = new Map(),
     started = new Map(),
+    steers = new Set(),
     held = [];
   let seq = 0,
     thread = null,
     turn = null,
+    over = null,
+    resting = false,
     lastTotal = null,
     lastFresh = 0;
   const write = (obj) => {
@@ -836,14 +840,32 @@ function openCodex(o, launch) {
     });
   }
   function steer(input, retried = false) {
-    const expected = turn;
-    call("turn/steer", { threadId: thread, expectedTurnId: expected, input }).catch(() => {
-      if (s.ended) return;
-      if (turn === expected) held.push(input);
-      else if (turn && !retried) steer(input, true);
-      else if (turn) held.push(input);
-      else startTurn(input);
-    });
+    const expected = turn,
+      mine = {};
+    steers.add(mine);
+    call("turn/steer", { threadId: thread, expectedTurnId: expected, input }).then(
+      () => steers.delete(mine) && rest(),
+      () => {
+        if (!steers.delete(mine) || s.ended) return;
+        if (turn && turn !== expected && !retried) return steer(input, true);
+        held.push(input);
+        rest();
+      },
+    );
+  }
+  function rest() {
+    if (!resting) return;
+    if (held.length) {
+      resting = false;
+      startTurn(held.shift());
+    } else if (!steers.size) finish(false);
+  }
+  function finish(stopped, error = null) {
+    resting = false;
+    held.length = 0;
+    steers.clear();
+    s.turnEnded();
+    s.emit("done", { stopped, error });
   }
   function notification(method, p) {
     if (p.threadId && thread && p.threadId !== thread) return;
@@ -912,17 +934,13 @@ function openCodex(o, launch) {
       case "turn/completed": {
         const t = p.turn || {};
         turn = null;
+        over = t.id;
         for (const id of asks.keys()) s.emit("asked", { id });
         asks.clear();
         started.clear();
-        s.turnEnded();
-        s.emit("done", {
-          stopped: t.status === "interrupted",
-          error: null,
-        });
-        if (held.length && t.status !== "interrupted") startTurn(held.splice(0).flat());
-        else held.length = 0;
-        return;
+        if (t.status === "interrupted" || s.stopping) return finish(t.status === "interrupted");
+        resting = true;
+        return rest();
       }
     }
   }
@@ -983,15 +1001,13 @@ function openCodex(o, launch) {
         }),
       )
       .then((r) => {
-        if (r?.turn?.id && !turn) {
+        if (r?.turn?.id && !turn && r.turn.id !== over) {
           turn = r.turn.id;
           while (held.length) steer(held.shift());
         }
       })
       .catch((e) => {
-        if (!s.busy) return;
-        s.turnEnded();
-        s.emit("done", { stopped: false, error: oneLine(e.message, 600) });
+        if (s.busy) finish(false, oneLine(e.message, 600));
       });
   }
   s.send = ({ text, images }) => {
@@ -1006,6 +1022,7 @@ function openCodex(o, launch) {
   };
   s.interrupt = () => {
     if (!s.busy) return;
+    if (resting) return finish(true);
     if (thread && turn)
       call("turn/interrupt", { threadId: thread, turnId: turn }).catch(
         () => {},
@@ -1205,6 +1222,7 @@ function openAntigravity(o, launch) {
       if (pending) return;
       steps.clear();
       usageSeen.clear();
+      unlanded.length = 0;
       s.turnEnded();
       s.emit("done", {
         stopped: !!s.stopping,
@@ -1273,7 +1291,7 @@ function base(o, child) {
   };
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk) => {
-    stderr = (stderr + chunk).slice(-800);
+    stderr = piece(stderr + chunk, Math.max(0, stderr.length + chunk.length - 800));
   });
   child.stdin?.on("error", () => {});
   child.on("error", (err) => s.emit("error", err.message));

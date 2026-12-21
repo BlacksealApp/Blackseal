@@ -69,7 +69,7 @@
       const { append, id, ...rest } = v;
       for (const [k, value] of Object.entries(rest))
         if (value !== undefined && !(k === "label" && !value)) it[k] = value;
-      if (append) it.output = ((it.output || "") + append).slice(-OUTPUT_CHARS);
+      if (append) it.output = ((it.output || "") + append).slice(-OUTPUT_CHARS).replace(/^[\uDC00-\uDFFF]/, "");
       return [it];
     },
     todos(t, v) {

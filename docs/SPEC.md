@@ -22,7 +22,11 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S17 | A merge brings in exactly the commit that was rebased and checked, from the agent's own branch, and a failed one loses no commit. A deleted worktree folder comes back from its branch. | Tested on both: `test/worktree.test.cjs`, `crates/blackseal/src/worktree.rs` |
 | S18 | Writing a note without its rev never replaces or doubles a note of that name. With its rev, it replaces only the version that was read. | Tested on both: `test/brain.test.cjs`, `crates/blackseal/src/brain.rs` |
 | S19 | Code search covers every tracked source file under 256 KB, except hidden, ignored, secret, vendored, built, generated and minified ones. | Tested on both: `test/code-index.test.cjs`, `crates/blackseal/src/code_index.rs` |
+| S20 | Text shortened for a chat row or a transcript never splits a surrogate pair. | Tested on both by example: `test/chat.test.cjs`, `test/transcript.test.cjs` |
+| S21 | An agent can have any role name. Picking an agent reads it as plain text unless it is a built-in role. | Tested on both by example: `test/pick.test.cjs`, `crates/blackseal/src/pick.rs` |
+| S22 | A reset date without a year means the next day with that date, Feb 29 included. | Tested on both by example: `test/recover.test.cjs`, `crates/blackseal/src/recover.rs` |
 | I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
+| I2 | A message sent to a chat is either given to its agent once or returned to the user, never both. | Property tested for Codex against a random fake server: `test/chat.test.cjs`. Claude and Antigravity by example. The Lean model is phase 4 |
 | I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
 | I7 | A change is saved before the service answers it, so an answered change survives the service being killed. If it cannot be saved, the answer is an error. | Property tested for process death: `test/contract.test.cjs`. Power loss is Assumed |
 | S13 | Each chat numbers its events from 1 with no gap or repeat. A window that sees a gap opens the chat again. | Property tested: `test/contract.test.cjs` |
@@ -92,6 +96,10 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S17 | A worktree on another branch had that branch checked and its own branch merged. A commit made during the check was merged unchecked, or lost if the check failed. A deleted folder could not be created again | 2026-12-21 |
 | S18 | With 600 or more notes, `zeta` was saved as `Notes/zeta.md` although `zeta.md` existed | 2026-12-21 |
 | S19 | Names such as `admin.js` counted as minified and were never searched | 2026-12-21 |
+| I2 | A message waiting when a Codex turn ended or failed was returned as a draft and also run in the next turn | 2026-12-21 |
+| S20 | Long labels, output and errors were cut inside an emoji | 2026-12-21 |
+| S21 | A role named `constructor` stopped every pick with an error | 2026-12-21 |
+| S22 | `resets Feb 29` counted as no date when said in a year without one | 2026-12-21 |
 | S11 | The order of files on disk decided which copy of a repeated message was counted, and a repeated Codex total was counted again when the first copy fell before the window | 2026-12-20 |
 | S9, S10 | A `null` message threw inside the service, and the requests behind it in the same chunk were never answered | 2026-12-20 |
 | I7 | Changes were answered up to 150 ms before they were saved, so killing the service lost them | 2026-12-20 |

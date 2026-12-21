@@ -441,6 +441,8 @@ mod tests {
             got.map(|choice| choice.why).as_deref(),
             Some("Full is at its limit · Engineer work · free now")
         );
+        let odd = [agent("A", &[], 0), agent("Odd", &["constructor"], 1)];
+        assert_eq!(id("ask the constructor", &odd), "odd");
         let legal = [agent("A", &[], 0), agent("Pat", &["legal"], 1)];
         assert_eq!(id("Check the Legal wording", &legal), "pat");
         let led = [agent("A", &[], 0), agent("Boss", &["lead"], 1)];

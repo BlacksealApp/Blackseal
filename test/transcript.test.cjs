@@ -174,3 +174,8 @@ test("a saved transcript keeps its open items live, and the saved copy is not sh
   assert.equal(Object.keys(t).includes("open"), false);
   assert.equal(JSON.stringify(t).includes("open"), false);
 });
+
+test("output kept from the end never starts inside an emoji", () => {
+  const t = play([["tool", { id: "a", name: "Bash" }], ["tool", { id: "a", append: "😀" + "a".repeat(11999) }]]);
+  assert.equal(t.items[0].output, "a".repeat(11999));
+});

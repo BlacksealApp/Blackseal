@@ -96,3 +96,9 @@ test("parseReply rejects numbers out of range and text without one", () => {
   for (const reply of ["0 nothing", "4 too far", "Vega is best", "", null, undefined, "-1 no"])
     assert.equal(parseReply(reply, 3), null, String(reply));
 });
+
+test("a role may have any name, including one every object has", () => {
+  const field = [{ id: "a", name: "A", roles: ["constructor", "toString"], tier: 2, order: 0 }];
+  assert.equal(choose({ text: "hmm", candidates: field }).id, "a");
+  assert.match(choose({ text: "ask the constructor", candidates: field }).why, /Constructor work/);
+});
