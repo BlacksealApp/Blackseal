@@ -163,6 +163,11 @@ impl Life {
     }
 
     #[must_use]
+    pub fn interrupt(&self) -> bool {
+        self.signal(Signal::INT)
+    }
+
+    #[must_use]
     pub fn hang_up(&self) -> bool {
         self.signal(Signal::HUP)
     }

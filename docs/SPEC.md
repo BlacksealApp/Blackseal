@@ -27,6 +27,7 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S22 | A reset date without a year means the next day with that date, Feb 29 included. | Tested on both by example: `test/recover.test.cjs`, `crates/blackseal/src/recover.rs` |
 | S23 | A damaged row in the saved limit history or model list costs that row, never the rest of the file or the start of the service. | Tested on both: `test/trends.test.cjs`, `test/models.test.cjs`, `crates/blackseal/tests/usage_group.rs` |
 | S24 | A count or amount that has the wrong type is not guessed at: a token count is 0, a budget is refused. | Tested on both: `test/trends.test.cjs`, `test/openrouter.test.cjs`, `crates/blackseal/tests/usage_group.rs` |
+| S25 | A shortcut names only listed keys and actions. Any other word is refused, including names every JavaScript object has. | Tested on both: `test/keybinds.test.cjs`, `crates/blackseal/src/keybinds.rs` |
 | S26 | A damaged MCP config, or a damaged server in one, costs only that server. The rest are still offered. | Tested on both: `test/providers.test.cjs`, `crates/blackseal/src/providers.rs` |
 | I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
 | I2 | A message sent to a chat is either given to its agent once or returned to the user, never both. | Property tested for Codex against a random fake server: `test/chat.test.cjs`. Claude and Antigravity by example. The Lean model is phase 4 |
@@ -105,6 +106,7 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S22 | `resets Feb 29` counted as no date when said in a year without one | 2026-12-21 |
 | S23 | A saved model list holding `[{}]` stopped the service from starting, and a `null` row in the limit history stopped every new reading | 2026-12-21 |
 | S24 | A token count written as text was joined to the total instead of added, and a budget of `true` became $1 | 2026-12-21 |
+| S25 | `Cmd+K+constructor` was accepted as `Cmd+K`, and a shortcut could be saved for an action named `constructor` | 2026-12-21 |
 | S26 | An MCP config holding `null`, or a server set to `null`, stopped the list of found servers with an error | 2026-12-21 |
 | S11 | The order of files on disk decided which copy of a repeated message was counted, and a repeated Codex total was counted again when the first copy fell before the window | 2026-12-20 |
 | S9, S10 | A `null` message threw inside the service, and the requests behind it in the same chunk were never answered | 2026-12-20 |

@@ -9,6 +9,7 @@ pub mod files;
 pub mod history;
 #[cfg(unix)]
 pub mod jobs;
+pub mod keybinds;
 #[cfg(unix)]
 pub mod launch;
 pub mod ledger;
@@ -26,6 +27,7 @@ pub mod process;
 #[cfg(unix)]
 pub mod providers;
 pub mod recover;
+pub mod scope;
 #[cfg(unix)]
 pub mod replay;
 pub mod search_budget;
