@@ -1,6 +1,12 @@
 const { execFile } = require("node:child_process");
 const path = require("node:path");
 
+const high = (text, at) => /[\uD800-\uDBFF]/.test(text[at - 1] || "") && /[\uDC00-\uDFFF]/.test(text[at] || "");
+function piece(text, from, to = text.length) {
+  if (high(text, from)) from++;
+  if (high(text, to)) to--;
+  return text.slice(from, to);
+}
 const ignore = new Set("a an the was were is are did do does what which how why when where who we you i they our my it this that about to in for by on of and or with from should would could can have has had earlier previous prior please".split(" "));
 const groups = [
   "decision decisions decide decided choose chose chosen choice pick picked agreed approved settled",
@@ -20,7 +26,7 @@ const groups = [
   "enable enabled activate optin",
   "disable disabled deactivate optout",
 ].map(line => line.split(" "));
-const tokens = text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+const tokens = text => text.toLowerCase().match(/[\p{Alphabetic}\p{N}]+/gu) || [];
 const terms = text => [...new Set(tokens(text).filter(t => !ignore.has(t)))].slice(0, 16);
 
 async function expand(base, query) {
@@ -52,7 +58,7 @@ function ranker(query, neighbors = {}) {
   const rank = text => {
     let best;
     for (let start = 0; start < text.length; start += 180) {
-      const passage = text.slice(start, start + 240);
+      const passage = piece(text, start, start + 240);
       const found = new Map();
       for (const token of tokens(passage)) {
         const hit = lookup.get(token);
@@ -71,7 +77,8 @@ function ranker(query, neighbors = {}) {
     }
     return false;
   };
+  rank.concepts = [...concepts.values()].map((weights) => [...weights]);
   return rank;
 }
 
-module.exports = { expand, ranker };
+module.exports = { expand, ranker, piece };

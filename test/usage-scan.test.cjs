@@ -107,7 +107,7 @@ test("the Rust usage scan gives the JavaScript totals after any change to the lo
     for (let step = 0; step < 25; step++) {
       for (let n = dice.below(4); n >= 0; n--) change(root, dice);
       if (dice.below(5) === 0) fs.rmSync(cache, { force: true });
-      if (dice.below(8) === 0) fs.writeFileSync(cache, dice.pick(["", "BSUSAGE1", "BSUSAGE1short", "other"]));
+      if (dice.below(8) === 0) fs.writeFileSync(cache, dice.pick(["", "BSUSAGE2", "BSUSAGE2short", "other"]));
       const ask = { days: dice.pick([1, 7, 28]), now: NOW, dir };
       const expected = await trends.scan(ask);
       const failures = t.mock.method(console, "error", () => {});

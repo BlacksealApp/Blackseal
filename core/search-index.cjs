@@ -6,9 +6,14 @@ const hash = value => createHash("sha256").update(value).digest("hex");
 const stamp = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join("/");
 const bytes = 4096;
 
+const unit = (text, i) => {
+  const code = text.charCodeAt(i);
+  return code === 962 ? 963 : code;
+};
+
 function grams(text, bits, add) {
   for (let i = 2; i < text.length; i++) {
-    const key = Math.imul((text.charCodeAt(i - 2) * 257 + text.charCodeAt(i - 1)) * 257 + text.charCodeAt(i), 2654435761) >>> 17;
+    const key = Math.imul((unit(text, i - 2) * 257 + unit(text, i - 1)) * 257 + unit(text, i), 2654435761) >>> 17;
     const mask = 1 << (key & 7);
     if (add) bits[key >> 3] |= mask;
     else if (!(bits[key >> 3] & mask)) return false;
@@ -18,7 +23,7 @@ function grams(text, bits, add) {
 
 function index(dir, scope, files) {
   if (!dir) return;
-  const file = path.join(dir, hash(scope) + ".json");
+  const file = path.join(dir, hash("sigma\0" + scope) + ".json");
   const allowed = new Set(Array.from(files, hash));
   const rows = new Map();
   let dirty = false;

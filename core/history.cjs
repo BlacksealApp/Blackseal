@@ -1,9 +1,11 @@
 const { key: rowKey } = require("./search-budget.cjs");
 const { index, stamp } = require("./search-index.cjs");
+const { piece, ranker } = require("./semantic.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
   cp = require("node:child_process"),
+  native = require("./native.cjs"),
   { StringDecoder } = require("node:string_decoder");
 
 const LIST_LIMIT = 20,
@@ -29,11 +31,19 @@ function dirs(home = os.homedir()) {
 const slug = (cwd) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 function entries(p) {
   try {
-    return fs.readdirSync(p, { withFileTypes: true });
+    return fs.readdirSync(p, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   } catch {
     return [];
   }
 }
+const texts = (content, onlyText) =>
+  Array.isArray(content)
+    ? content
+        .filter((b) => b && typeof b === "object" && (!onlyText || b.type === "text") && typeof b.text === "string")
+        .map((b) => b.text)
+        .join("\n")
+    : "";
+const opening = (messages) => piece(messages.find((m) => m.speaker === "user")?.text || "", 0, 80);
 function lines(file) {
   let text;
   try {
@@ -46,7 +56,8 @@ function lines(file) {
   for (const l of text.split("\n")) {
     if (!l) continue;
     try {
-      out.push(JSON.parse(l));
+      const record = JSON.parse(l);
+      if (record && typeof record === "object" && !Array.isArray(record)) out.push(record);
     } catch {}
   }
   return out;
@@ -92,11 +103,7 @@ function parseClaude(records) {
     const c = d.message?.content;
     let text = "";
     if (typeof c === "string") text = c;
-    else if (Array.isArray(c))
-      text = c
-        .filter((b) => b.type === "text" && typeof b.text === "string")
-        .map((b) => b.text)
-        .join("\n");
+    else text = texts(c, true);
     if (d.type === "user" && NOISE.test(text)) continue;
     text = clean(text);
     if (!text) continue;
@@ -127,12 +134,7 @@ function parseCodex(records) {
     }
     if (d.type !== "response_item" || p.type !== "message") continue;
     if (p.role !== "user" && p.role !== "assistant") continue;
-    const text = clean(
-      (p.content || [])
-        .filter((b) => typeof b.text === "string")
-        .map((b) => b.text)
-        .join("\n"),
-    );
+    const text = clean(texts(p.content, false));
     if (
       !text ||
       (p.role === "user" &&
@@ -146,11 +148,10 @@ function parseCodex(records) {
       ...(p.phase === "commentary" ? { note: "progress update" } : {}),
     });
   }
-  const first = out.find((m) => m.speaker === "user");
   return {
     cwd,
     id,
-    title: first ? first.text.slice(0, 80) : "",
+    title: opening(out),
     messages: out,
   };
 }
@@ -161,12 +162,12 @@ function parseAntigravity(records) {
     if (!text || !["user", "text"].includes(d.kind)) continue;
     out.push({
       speaker: d.kind === "user" ? "user" : "assistant",
-      at: Number.isFinite(d.at) ? new Date(d.at).toISOString() : undefined,
+      at: typeof d.at === "number" && d.at >= -62167219200000 && d.at < 253402207200000 ? new Date(d.at).toISOString() : undefined,
       text,
     });
   }
   return {
-    title: out.find((m) => m.speaker === "user")?.text.slice(0, 80) || "",
+    title: opening(out),
     messages: out,
   };
 }
@@ -269,16 +270,7 @@ function candidates(folders, d) {
           cwd,
         });
   }
-  const now = Date.now();
-  for (let i = 0; i < CODEX_DAYS; i++) {
-    const t = new Date(now - i * 86400000),
-      dir = path.join(
-        d.codex,
-        "sessions",
-        String(t.getFullYear()),
-        String(t.getMonth() + 1).padStart(2, "0"),
-        String(t.getDate()).padStart(2, "0"),
-      );
+  for (const dir of codexDays(d)) {
     for (const e of entries(dir)) {
       const m = e.name.match(/^rollout-.*-([0-9a-f-]{36})\.jsonl$/);
       if (!e.isFile() || !m) continue;
@@ -295,12 +287,14 @@ function candidates(folders, d) {
       const stat = fs.lstatSync(c.file, { bigint: true });
       if (!stat.isFile() || stat.size > MAX_BYTES) continue;
       c.version = stamp(stat);
+      c.ns = stat.mtimeNs;
       c.updated = Number(stat.mtimeNs) / 1e6;
     } catch {
       c.updated = 0;
     }
   }
-  return found.filter(c => c.version).sort((a, b) => b.updated - a.updated);
+  const files = new Set();
+  return found.filter(c => c.version && !files.has(c.file) && files.add(c.file)).sort((a, b) => (b.ns > a.ns) - (b.ns < a.ns));
 }
 
 const PARSERS = { claude: parseClaude, codex: parseCodex, antigravity: parseAntigravity };
@@ -319,7 +313,7 @@ function forgetOldSessions(state) {
   const keys = Object.keys(state.sessions);
   for (const k of keys.slice(0, Math.max(0, keys.length - SESSIONS_KEPT))) delete state.sessions[k];
 }
-function catalog(state, jobs, sender, d) {
+function bookkeeping(state, jobs, d) {
   state.sessions ??= {};
   const live = new Map();
   for (const p of state.panes) {
@@ -345,15 +339,102 @@ function catalog(state, jobs, sender, d) {
       ].filter(Boolean),
     ),
   ];
-  return candidates(folders, { ...d, owned: state.sessions }).map((c) => {
-    const who = state.sessions[c.id];
-    return {
-      ...c,
-      agent: state.panes.find((p) => p.id === who?.agentId)?.name || who?.agent || null,
-      running: live.has(c.id),
-      yours: live.get(c.id) === sender,
-    };
-  });
+  const agentOf = (id) => {
+    const who = state.sessions[id];
+    return state.panes.find((p) => p.id === who?.agentId)?.name || who?.agent || null;
+  };
+  return { folders, live, agentOf };
+}
+function catalog(state, jobs, sender, d) {
+  const { folders, live, agentOf } = bookkeeping(state, jobs, d);
+  return candidates(folders, { ...d, owned: state.sessions }).map((c) => ({
+    ...c,
+    agent: agentOf(c.id),
+    running: live.has(c.id),
+    yours: live.get(c.id) === sender,
+  }));
+}
+function codexDays(d, now = Date.now()) {
+  const days = [];
+  for (let i = 0; i < CODEX_DAYS; i++) {
+    const t = new Date(now - i * 86400000);
+    days.push(
+      path.join(
+        d.codex,
+        "sessions",
+        String(t.getFullYear()),
+        String(t.getMonth() + 1).padStart(2, "0"),
+        String(t.getDate()).padStart(2, "0"),
+      ),
+    );
+  }
+  return days;
+}
+function queryWords(args) {
+  const found =
+    typeof args.query === "string" && args.query.length <= 200
+      ? args.query.toLowerCase().split(/\s+/).filter(Boolean)
+      : [];
+  if (!found.length) throw Error("Pass the words to search for, up to 200 characters.");
+  return found;
+}
+function identify(args) {
+  if (typeof args.id !== "string" || !SESSION_ID.test(args.id))
+    throw Error("Pass a conversation id from conversations list.");
+  return args.id;
+}
+const whole = (v) => (Number.isInteger(v) ? v : null);
+const sinceOf = (args) => (args.days > 0 ? Math.max(0, Math.ceil(Date.now() - args.days * 86400000)) : 0);
+function question(action, args, related, page) {
+  if (action === "list") return { action };
+  if (action === "read")
+    return { action, id: identify(args), from: whole(args.from), to: whole(args.to), all: args.all === true };
+  const seen = [];
+  for (const key of page?.seen || []) {
+    const [, , id, n] = JSON.parse(key);
+    if (typeof id === "string" && Number.isInteger(n) && n >= 0) seen.push([id, n]);
+  }
+  return {
+    action,
+    words: queryWords(args),
+    concepts: args.semantic ? ranker(args.query, related).concepts : null,
+    agent: typeof args.agent === "string" ? args.agent.toLowerCase() : "",
+    since: sinceOf(args),
+    seen,
+  };
+}
+async function rust(program, action, state, jobs, sender, args, d, related, page) {
+  if (!program || !d.indexDir || !["list", "search", "read"].includes(action)) return null;
+  const ask = question(action, args, related, page);
+  const { folders, live, agentOf } = bookkeeping(state, jobs, d);
+  const agents = {},
+    owned = {},
+    running = {};
+  for (const [id, session] of Object.entries(state.sessions)) {
+    const name = agentOf(id);
+    if (name) agents[id] = name;
+    if (session?.cwd) owned[id] = session.cwd;
+  }
+  for (const [id, pane] of live) running[id] = pane === sender;
+  let answer;
+  try {
+    answer = await native.ask(program, "history", {
+      cache: path.join(d.indexDir, "history"),
+      claude: folders.map((cwd) => [path.join(d.claude, "projects", slug(cwd)), cwd]),
+      codex: codexDays(d),
+      antigravity: d.antigravity || null,
+      folders,
+      owned,
+      agents,
+      live: running,
+      ask,
+    });
+  } catch (error) {
+    console.error("history in Rust failed, using JavaScript:", error.message);
+    return null;
+  }
+  if (answer === null) throw Error("No conversation with that id in Blackseal folders.");
+  return answer;
 }
 
 function list(state, jobs, sender, d = dirs()) {
@@ -365,10 +446,10 @@ function list(state, jobs, sender, d = dirs()) {
         id: c.id,
         agent: c.agent || "unknown",
         provider: c.provider,
-        title: title || messages.find((m) => m.speaker === "user")?.text.slice(0, 80) || "",
+        title: title || opening(messages),
         project: c.cwd,
         messages: messages.length,
-        updated: new Date(c.updated).toISOString(),
+        updated: new Date(Number(c.ns / 1000000n)).toISOString(),
         running: c.running,
         ...(c.yours ? { note: "this is your own conversation" } : {}),
       };
@@ -383,24 +464,20 @@ const isFinal = (messages, i) =>
 function snippet(text, word) {
   const flat = text.replace(/\s+/g, " "),
     at = Math.max(0, flat.toLowerCase().indexOf(word) - SNIPPET_CHARS / 3);
-  return (at ? "…" : "") + flat.slice(at, at + SNIPPET_CHARS) + (at + SNIPPET_CHARS < flat.length ? "…" : "");
+  return (at ? "…" : "") + piece(flat, at, at + SNIPPET_CHARS) + (at + SNIPPET_CHARS < flat.length ? "…" : "");
 }
 function search(state, jobs, sender, args, d = dirs(), related, page) {
-  const words =
-    typeof args.query === "string" && args.query.length <= 200
-      ? args.query.toLowerCase().split(/\s+/).filter(Boolean)
-      : [];
-  if (!words.length) throw Error("Pass the words to search for, up to 200 characters.");
+  const words = queryWords(args);
   const wanted = typeof args.agent === "string" ? args.agent.toLowerCase() : "";
-  const since = args.days > 0 ? Date.now() - args.days * 86400000 : 0;
+  const since = BigInt(sinceOf(args)) * 1000000n;
   const matches = [];
   let more = false;
   const chats = catalog(state, jobs, sender, d);
-  const rank = args.semantic && require("./semantic.cjs").ranker(args.query, related);
+  const rank = args.semantic && ranker(args.query, related);
   const filter = index(d.indexDir, "history-v1", chats.map(c => c.file));
   for (const c of chats) {
     const agent = c.agent || "unknown";
-    if (c.yours || c.updated < since || (wanted && agent.toLowerCase() !== wanted)) continue;
+    if (c.yours || c.ns < since || (wanted && agent.toLowerCase() !== wanted)) continue;
     if (filter && !filter.accepts(c.file, c.version, rank?.possible || words, () => parse(c).messages.map(m => m.text))) continue;
     const ranked = [];
     let found = 0;
@@ -411,7 +488,7 @@ function search(state, jobs, sender, args, d = dirs(), related, page) {
       if (rank) {
         const hit = rank(m.text);
         if (hit) {
-          ranked.push({ ...hit, id: c.id, n: i + 1, agent, speaker: speakerOf(m, agent), at: m.at });
+          ranked.push({ score: hit.score, id: c.id, n: i + 1, agent, speaker: speakerOf(m, agent), at: m.at, snippet: hit.snippet });
           ranked.sort((a,b) => b.score - a.score);
           if (ranked.length > MATCHES_PER_CHAT) {
             ranked.pop();
@@ -451,15 +528,13 @@ function search(state, jobs, sender, args, d = dirs(), related, page) {
 }
 
 function read(state, jobs, sender, args, d = dirs()) {
-  if (typeof args.id !== "string" || !/^[\w-]{8,64}$/.test(args.id))
-    throw Error("Pass a conversation id from conversations list.");
-  const c = catalog(state, jobs, sender, d).find((x) => x.id === args.id);
+  const id = identify(args);
+  const c = catalog(state, jobs, sender, d).find((x) => x.id === id);
   if (!c) throw Error("No conversation with that id in Blackseal folders.");
   const { title, messages } = parse(c),
     total = messages.length;
-  const int = (v) => (Number.isInteger(v) ? v : null);
-  let from = int(args.from),
-    to = int(args.to);
+  let from = whole(args.from),
+    to = whole(args.to);
   const brief = from == null && to == null && args.all !== true;
   if (from == null && to == null) {
     from = 1;
@@ -470,7 +545,7 @@ function read(state, jobs, sender, args, d = dirs()) {
   }
   let numbers = [];
   for (let n = from; n <= to; n++) if (!brief || isFinal(messages, n - 1)) numbers.push(n);
-  const newest = int(args.from) == null && int(args.to) == null;
+  const newest = whole(args.from) == null && whole(args.to) == null;
   numbers = newest ? numbers.slice(-DEFAULT_COUNT) : numbers.slice(0, MAX_COUNT);
   if (newest) numbers.reverse();
   const agent = c.agent || "unknown";
@@ -483,7 +558,7 @@ function read(state, jobs, sender, args, d = dirs()) {
     const m = messages[n - 1];
     let text = m.text;
     if (text.length > cap) {
-      text = text.slice(0, cap) + " …[cut]";
+      text = piece(text, 0, cap) + " …[cut]";
       truncated = true;
     }
     if (used + text.length > budget && slice.length) {
@@ -505,7 +580,7 @@ function read(state, jobs, sender, args, d = dirs()) {
     id: c.id,
     agent,
     provider: c.provider,
-    title,
+    title: title || opening(messages),
     project: c.cwd,
     total,
     from: slice[0]?.n || 0,
@@ -524,6 +599,8 @@ function read(state, jobs, sender, args, d = dirs()) {
 
 module.exports = {
   list,
+  rust,
+  codexDays,
   read,
   search,
   parseClaude,

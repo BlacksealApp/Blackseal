@@ -117,7 +117,10 @@ module.exports = function tools(desk) {
     const read = { list: history.list, read: history.read, search: history.search }[args.action];
     if (!read) throw Error("Use action list, search or read.");
     const related = args.action === "search" && args.semantic ? await require("./semantic.cjs").expand(desk.base, args.query) : undefined;
-    const result = read(state, jobs, id, ...(args.action === "list" ? [] : [args]), desk.transcripts, related, page);
+    const program = desk.data && require("./native.cjs").find(desk.data);
+    const result =
+      (await history.rust(program, args.action, state, jobs, id, args, desk.transcripts, related, page)) ??
+      read(state, jobs, id, ...(args.action === "list" ? [] : [args]), desk.transcripts, related, page);
     save();
     return result;
   }
