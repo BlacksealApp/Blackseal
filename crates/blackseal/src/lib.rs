@@ -1,10 +1,16 @@
 pub mod brain;
 pub mod code_index;
+pub mod docket;
 pub mod files;
+pub mod limits;
+pub mod pick;
+pub mod recover;
 pub mod search_index;
 pub mod store;
 pub mod testing;
 pub mod text;
+pub mod transcript;
+pub mod wake_text;
 pub mod wire;
 pub mod workspace;
 pub mod worktree;
