@@ -1,6 +1,6 @@
 # Rust and Tauri plan
 
-Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search, wire framing and store are in Rust. Next in phase 3: files, workspace and worktree. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
+Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search, wire framing, store, files, workspace and worktree are in Rust. Next in phase 3: brain and its search index. Dash moved the Tauri window (phase 6) to come straight after storage; it is being built on branch `tauri` in `~/Projects/Blackseal-tauri` against today's service. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
 
 This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one Docket item named `Rust N/7`.
 

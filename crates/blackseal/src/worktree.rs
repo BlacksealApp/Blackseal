@@ -1,0 +1,747 @@
+use std::{
+    collections::HashSet,
+    fs,
+    io::{self, Read},
+    path::Path,
+    process::{Command, ExitStatus, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+use serde::{Deserialize, Serialize};
+
+use crate::workspace::{display, normalize};
+
+const BUFFER: usize = 8 << 20;
+const CHECK_TIME: Duration = Duration::from_mins(15);
+const PATCH_CHARS: usize = 400_000;
+
+struct Output {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    overflow: Option<&'static str>,
+}
+
+fn forward(mut from: impl Read + Send + 'static, error: bool, to: mpsc::Sender<(bool, Vec<u8>)>) {
+    thread::spawn(move || {
+        let mut chunk = vec![0; 65536];
+        while let Ok(read @ 1..) = from.read(&mut chunk) {
+            let Some(bytes) = chunk.get(..read) else {
+                break;
+            };
+            if to.send((error, bytes.to_vec())).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn capture(command: &mut Command, limit: Option<Duration>) -> io::Result<Output> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let (send, receive) = mpsc::channel();
+    if let Some(out) = child.stdout.take() {
+        forward(out, false, send.clone());
+    }
+    if let Some(out) = child.stderr.take() {
+        forward(out, true, send.clone());
+    }
+    drop(send);
+    let deadline = limit.map(|limit| Instant::now() + limit);
+    let (mut stdout, mut stderr, mut overflow) = (Vec::new(), Vec::new(), None);
+    loop {
+        let next = match deadline {
+            Some(deadline) => {
+                receive.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            }
+            None => receive
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+        };
+        match next {
+            Ok((error, bytes)) => {
+                let (target, name) = if error {
+                    (&mut stderr, "stderr")
+                } else {
+                    (&mut stdout, "stdout")
+                };
+                target.extend(bytes);
+                if target.len() > BUFFER {
+                    target.truncate(BUFFER);
+                    overflow = Some(name);
+                    child.kill()?;
+                    break;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                child.kill()?;
+                break;
+            }
+        }
+    }
+    while let Some(deadline) = deadline {
+        if child.try_wait()?.is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            child.kill()?;
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    Ok(Output {
+        status: child.wait()?,
+        stdout,
+        stderr,
+        overflow,
+    })
+}
+
+impl Output {
+    fn problem(&self, command: &str) -> Option<String> {
+        if let Some(stream) = self.overflow {
+            return Some(format!("{stream} maxBuffer length exceeded"));
+        }
+        (!self.status.success()).then(|| {
+            format!(
+                "Command failed: {command}\n{}",
+                String::from_utf8_lossy(&self.stderr)
+            )
+        })
+    }
+}
+
+fn git(cwd: &str, args: &[&str]) -> io::Result<String> {
+    let output =
+        capture(Command::new("git").args(args).current_dir(cwd), None).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                io::Error::new(error.kind(), "spawn git ENOENT")
+            } else {
+                error
+            }
+        })?;
+    if let Some(problem) = output.problem(&format!("git {}", args.join(" "))) {
+        return Err(io::Error::other(problem));
+    }
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    if text.ends_with('\n') {
+        text.pop();
+    }
+    Ok(text)
+}
+
+#[must_use]
+pub fn root(dir: &str) -> Option<String> {
+    git(dir, &["rev-parse", "--show-toplevel"])
+        .ok()
+        .map(|top| display(&normalize(Path::new(&top))))
+}
+
+fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for found in name.to_lowercase().chars() {
+        if found.is_ascii_lowercase() || found.is_ascii_digit() {
+            out.push(found);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out = out.strip_prefix('-').unwrap_or(&out);
+    let out = out.strip_suffix('-').unwrap_or(out);
+    if out.is_empty() { "agent" } else { out }.to_owned()
+}
+
+fn safe_id(id: &str) -> io::Result<String> {
+    let text: String = id
+        .chars()
+        .filter(|found| found.is_ascii_alphanumeric() || *found == '_' || *found == '-')
+        .take(24)
+        .collect();
+    if text.is_empty() {
+        return Err(io::Error::other("An agent id is needed for a worktree."));
+    }
+    Ok(text)
+}
+
+fn sha1(data: &[u8]) -> String {
+    let mut message = data.to_vec();
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    let bits = u64::try_from(data.len())
+        .unwrap_or(u64::MAX)
+        .wrapping_mul(8);
+    message.extend(bits.to_be_bytes());
+    let mut hash = [
+        0x6745_2301_u32,
+        0xefcd_ab89,
+        0x98ba_dcfe,
+        0x1032_5476,
+        0xc3d2_e1f0,
+    ];
+    for block in message.as_chunks::<64>().0 {
+        let mut words = [0_u32; 16];
+        for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
+            *word = u32::from_be_bytes(*bytes);
+        }
+        let mut state = hash;
+        for round in 0..80 {
+            let [first, second, third, fourth, fifth] = state;
+            let (mixed, constant) = match round {
+                0..20 => ((second & third) | (!second & fourth), 0x5a82_7999),
+                20..40 => (second ^ third ^ fourth, 0x6ed9_eba1),
+                40..60 => (
+                    (second & third) | (second & fourth) | (third & fourth),
+                    0x8f1b_bcdc,
+                ),
+                _ => (second ^ third ^ fourth, 0xca62_c1d6),
+            };
+            let [
+                oldest,
+                _,
+                early,
+                _,
+                _,
+                _,
+                _,
+                _,
+                middle,
+                _,
+                _,
+                _,
+                _,
+                late,
+                _,
+                _,
+            ] = words;
+            let next = first
+                .rotate_left(5)
+                .wrapping_add(mixed)
+                .wrapping_add(fifth)
+                .wrapping_add(constant)
+                .wrapping_add(oldest);
+            state = [next, first, second.rotate_left(30), third, fourth];
+            words.rotate_left(1);
+            if let Some(last) = words.last_mut() {
+                *last = (late ^ middle ^ early ^ oldest).rotate_left(1);
+            }
+        }
+        for (total, part) in hash.iter_mut().zip(state) {
+            *total = total.wrapping_add(part);
+        }
+    }
+    let [first, second, third, fourth, fifth] = hash;
+    format!("{first:08x}{second:08x}{third:08x}{fourth:08x}{fifth:08x}")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Worktree {
+    pub repo: String,
+    pub path: String,
+    pub branch: String,
+    pub base: String,
+}
+
+fn is_worktree(place: &str, repo: &str, branch: &str) -> bool {
+    let check = || -> io::Result<bool> {
+        let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let top = git(place, &["rev-parse", "--show-toplevel"])?;
+        let own = git(place, &common)?;
+        let head = git(place, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+        let main = git(repo, &common)?;
+        Ok(fs::canonicalize(top)? == fs::canonicalize(place)?
+            && fs::canonicalize(own)? == fs::canonicalize(main)?
+            && head == branch)
+    };
+    check().unwrap_or(false)
+}
+
+pub fn create(data: &str, dir: &str, name: &str, id: &str) -> io::Result<Worktree> {
+    let repo = root(dir).ok_or_else(|| io::Error::other("This project isn't a git repository."))?;
+    let base = git(&repo, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if base == "HEAD" {
+        return Err(io::Error::other("Check out a branch in the project first."));
+    }
+    let tag = format!("{}-{}", slug(name), safe_id(id)?);
+    let branch = format!("blackseal/{tag}");
+    let hash: String = sha1(repo.as_bytes()).chars().take(10).collect();
+    let folder = normalize(&Path::new(data).join("worktrees").join(hash).join(tag));
+    let place = display(&folder);
+    if folder.exists() {
+        if !is_worktree(&place, &repo, &branch) {
+            return Err(io::Error::other(format!(
+                "The folder {place} exists but is not this agent's worktree."
+            )));
+        }
+    } else {
+        if let Some(parent) = folder.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        git(&repo, &["worktree", "remove", &place]).ok();
+        let reference = format!("refs/heads/{branch}");
+        if git(&repo, &["rev-parse", "--verify", &reference]).is_ok() {
+            git(&repo, &["worktree", "add", &place, &branch])?;
+        } else {
+            git(&repo, &["worktree", "add", "-b", &branch, &place, &base])?;
+        }
+    }
+    Ok(Worktree {
+        repo,
+        path: place,
+        branch,
+        base,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct Status {
+    pub behind: u64,
+    pub ahead: u64,
+    pub dirty: usize,
+    pub overlap: Vec<String>,
+}
+
+pub fn status(worktree: &Worktree) -> io::Result<Status> {
+    let range = format!("{}...HEAD", worktree.base);
+    let counts = git(
+        &worktree.path,
+        &["rev-list", "--left-right", "--count", &range],
+    )?;
+    let dirty = git(&worktree.path, &["status", "--porcelain"])?;
+    let mut counts = counts
+        .split_whitespace()
+        .filter_map(|count| count.parse().ok());
+    let behind = counts.next().unwrap_or_default();
+    let ahead = counts.next().unwrap_or_default();
+    Ok(Status {
+        behind,
+        ahead,
+        dirty: if dirty.is_empty() {
+            0
+        } else {
+            dirty.split('\n').count()
+        },
+        overlap: if ahead > 0 && behind > 0 {
+            overlap(worktree)?
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+fn overlap(worktree: &Worktree) -> io::Result<Vec<String>> {
+    let path = &worktree.path;
+    let fork = git(path, &["merge-base", &worktree.base, "HEAD"])?;
+    let ours = git(path, &["diff", "--name-only", &fork, "HEAD"])?;
+    let theirs = git(path, &["diff", "--name-only", &fork, &worktree.base])?;
+    let base: HashSet<&str> = theirs.split('\n').filter(|file| !file.is_empty()).collect();
+    Ok(ours
+        .split('\n')
+        .filter(|file| base.contains(file))
+        .take(30)
+        .map(str::to_owned)
+        .collect())
+}
+
+#[derive(Debug, Serialize)]
+pub struct Change {
+    pub file: String,
+    pub added: u64,
+    pub removed: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub binary: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Diff {
+    pub files: Vec<Change>,
+    pub patch: String,
+    pub cut: bool,
+}
+
+fn cut(mut patch: String) -> (String, bool) {
+    let mut units = 0;
+    let end = patch.char_indices().find_map(|(at, found)| {
+        units += found.len_utf16();
+        (units > PATCH_CHARS).then_some(at)
+    });
+    if let Some(end) = end {
+        patch.truncate(end);
+    }
+    (patch, end.is_some())
+}
+
+pub fn diff(worktree: &Worktree) -> io::Result<Diff> {
+    let dir = &worktree.path;
+    let from = git(dir, &["merge-base", &worktree.base, "HEAD"])?;
+    let numbers = git(dir, &["diff", "--numstat", "--no-renames", "-z", &from])?;
+    let patch = git(
+        dir,
+        &["diff", "--no-color", "--no-ext-diff", "--no-renames", &from],
+    )?;
+    let untracked = git(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let changed = numbers
+        .split('\0')
+        .filter(|row| !row.is_empty())
+        .map(|row| {
+            let mut columns = row.splitn(3, '\t');
+            let added = columns.next().unwrap_or_default();
+            let removed = columns.next().unwrap_or_default();
+            Change {
+                file: columns.next().unwrap_or_default().to_owned(),
+                added: added.parse().unwrap_or_default(),
+                removed: removed.parse().unwrap_or_default(),
+                binary: added == "-",
+                fresh: false,
+            }
+        });
+    let fresh = untracked
+        .split('\0')
+        .filter(|file| !file.is_empty())
+        .map(|file| Change {
+            file: file.to_owned(),
+            added: 0,
+            removed: 0,
+            binary: false,
+            fresh: true,
+        });
+    let files = changed.chain(fresh).collect();
+    let (patch, cut) = cut(patch);
+    Ok(Diff { files, patch, cut })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Merged {
+    Conflict {
+        conflict: bool,
+        base: String,
+        branch: String,
+        files: Vec<String>,
+    },
+    Done {
+        base: String,
+        commit: String,
+    },
+}
+
+fn shell(command: &str) -> (String, Vec<String>, Command) {
+    #[cfg(windows)]
+    {
+        let exe = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".to_owned());
+        let quoted = format!("\"{command}\"");
+        let args = vec!["/d".into(), "/s".into(), "/c".into(), quoted];
+        let mut run = Command::new(&exe);
+        for arg in &args {
+            std::os::windows::process::CommandExt::raw_arg(&mut run, arg);
+        }
+        (exe, args, run)
+    }
+    #[cfg(not(windows))]
+    {
+        let exe = "/bin/zsh".to_owned();
+        let args = vec!["-lc".to_owned(), command.to_owned()];
+        let mut run = Command::new(&exe);
+        run.args(&args);
+        (exe, args, run)
+    }
+}
+
+fn run_check(path: &str, check: &str) -> Result<(), String> {
+    let (exe, args, mut command) = shell(check);
+    let output =
+        capture(command.current_dir(path), Some(CHECK_TIME)).map_err(|error| error.to_string())?;
+    let Some(problem) = output.problem(&format!("{exe} {}", args.join(" "))) else {
+        return Ok(());
+    };
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    let trimmed = text.trim();
+    let lines: Vec<&str> = trimmed.split('\n').collect();
+    let tail = lines
+        .get(lines.len().saturating_sub(8)..)
+        .unwrap_or_default()
+        .join("\n");
+    Err(if tail.is_empty() { problem } else { tail })
+}
+
+pub fn merge(worktree: &Worktree, check: &str) -> io::Result<Merged> {
+    let Worktree {
+        repo,
+        path,
+        branch,
+        base,
+    } = worktree;
+    let current = ["rev-parse", "--abbrev-ref", "HEAD"];
+    let on = git(path, &current)?;
+    if on != *branch {
+        return Err(io::Error::other(format!(
+            "The agent's folder is on {on}, not its branch {branch}. Ask it to switch back first."
+        )));
+    }
+    if !git(path, &["status", "--porcelain"])?.is_empty() {
+        return Err(io::Error::other(
+            "The agent has uncommitted changes. Ask it to commit on its branch first.",
+        ));
+    }
+    let before = git(path, &["rev-parse", "HEAD"])?;
+    if git(path, &["rebase", base]).is_err() {
+        let files = git(path, &["diff", "--name-only", "--diff-filter=U"]).map_or_else(
+            |_| Vec::new(),
+            |names| {
+                names
+                    .split('\n')
+                    .filter(|file| !file.is_empty())
+                    .take(30)
+                    .map(str::to_owned)
+                    .collect()
+            },
+        );
+        git(path, &["rebase", "--abort"]).ok();
+        return Ok(Merged::Conflict {
+            conflict: true,
+            base: base.clone(),
+            branch: branch.clone(),
+            files,
+        });
+    }
+    let ready = git(path, &["rev-parse", "HEAD"])?;
+    if !check.is_empty()
+        && let Err(failure) = run_check(path, check)
+    {
+        if git(path, &["rev-parse", "HEAD"])? == ready {
+            git(path, &["reset", "--hard", &before])?;
+        }
+        return Err(io::Error::other(format!("Check failed: {failure}")));
+    }
+    if git(repo, &["rev-parse", &format!("refs/heads/{branch}")])? != ready {
+        return Err(io::Error::other(
+            "The agent's branch changed during the merge. Try again.",
+        ));
+    }
+    if git(repo, &current)? == *base {
+        git(repo, &["merge", "--ff-only", branch])?;
+    } else {
+        git(repo, &["fetch", ".", &format!("{branch}:{base}")])?;
+    }
+    Ok(Merged::Done {
+        base: base.clone(),
+        commit: git(repo, &["rev-parse", "--short", base])?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{Folder, Outcome};
+
+    fn sh(cwd: &str, args: &[&str]) -> io::Result<String> {
+        git(cwd, args).map(|out| out.trim().to_owned())
+    }
+
+    fn commit(cwd: &str, message: &str) -> io::Result<()> {
+        sh(cwd, &["add", "."])?;
+        sh(cwd, &["commit", "-qm", message])?;
+        Ok(())
+    }
+
+    fn fixture() -> io::Result<(Folder, String, String)> {
+        let temp = Folder::new()?;
+        let (repo, data) = (temp.text("repo"), temp.text("data"));
+        fs::create_dir(&repo)?;
+        sh(&repo, &["init", "-q", "-b", "main"])?;
+        sh(&repo, &["config", "user.email", "t@example.com"])?;
+        sh(&repo, &["config", "user.name", "T"])?;
+        fs::write(temp.file("repo/a.txt"), "one\n")?;
+        commit(&repo, "first")?;
+        Ok((temp, repo, data))
+    }
+
+    fn put(folder: &str, name: &str, text: impl AsRef<[u8]>) -> io::Result<()> {
+        fs::write(Path::new(folder).join(name), text)
+    }
+
+    fn message<T>(result: io::Result<T>) -> String {
+        result.map_or_else(|error| error.to_string(), |_| String::new())
+    }
+
+    #[test]
+    fn sha1_matches_known_digests() {
+        assert_eq!(sha1(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(sha1(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    }
+
+    #[test]
+    fn agents_whose_names_slug_the_same_get_separate_branches_and_folders() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let one = create(&data, &repo, "Opus - H1", "id-aaaa")?;
+        let two = create(&data, &repo, "Opus H1", "id-bbbb")?;
+        assert_ne!(one.path, two.path);
+        assert_ne!(one.branch, two.branch);
+        assert!(one.branch.contains("id-aaaa") && one.path.ends_with("opus-h1-id-aaaa"));
+        assert_eq!(create(&data, &repo, "Opus - H1", "id-aaaa")?.path, one.path);
+        assert!(message(create(&data, &repo, "x", "")).contains("agent id"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_existing_folder_that_is_not_the_agents_worktree_is_refused() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let one = create(&data, &repo, "Vega", "v1")?;
+        fs::remove_dir_all(&one.path)?;
+        fs::create_dir(&one.path)?;
+        assert!(message(create(&data, &repo, "Vega", "v1")).contains("not this agent's worktree"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_worktree_whose_folder_was_deleted_comes_back_with_its_work() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let one = create(&data, &repo, "Vega", "v1")?;
+        put(&one.path, "b.txt", "agent\n")?;
+        commit(&one.path, "agent work")?;
+        fs::remove_dir_all(&one.path)?;
+        let again = create(&data, &repo, "Vega", "v1")?;
+        assert_eq!(again.path, one.path);
+        assert!(Path::new(&again.path).join("b.txt").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_merge_only_takes_the_commit_that_was_checked_on_the_agents_branch() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let w = create(&data, &repo, "Vega", "v1")?;
+        sh(&w.path, &["checkout", "-qb", "side"])?;
+        assert!(message(merge(&w, "true")).contains("not its branch"));
+        sh(&w.path, &["checkout", "-q", &w.branch])?;
+        let sneak = "echo x > late.txt && git add . && git commit -qm late";
+        assert!(message(merge(&w, sneak)).contains("changed during the merge"));
+        assert!(message(merge(&w, &format!("{sneak}r --allow-empty; exit 3"))).contains("failed"));
+        assert_eq!(sh(&w.path, &["log", "-1", "--format=%s"])?, "later");
+        assert!(!Path::new(&repo).join("late.txt").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_check_after_a_rebase_puts_the_branch_back_where_it_was() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let w = create(&data, &repo, "Vega", "v1")?;
+        put(&w.path, "b.txt", "agent\n")?;
+        commit(&w.path, "agent work")?;
+        put(&repo, "c.txt", "base\n")?;
+        commit(&repo, "base moved")?;
+        let before = sh(&w.path, &["rev-parse", "HEAD"])?;
+        assert!(message(merge(&w, "exit 3")).contains("Check failed"));
+        assert_eq!(sh(&w.path, &["rev-parse", "HEAD"])?, before);
+        assert!(!Path::new(&w.path).join("c.txt").exists());
+        assert!(matches!(merge(&w, "true")?, Merged::Done { commit, .. } if !commit.is_empty()));
+        Ok(())
+    }
+
+    #[test]
+    fn diff_lists_committed_uncommitted_and_new_files_from_the_fork() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let w = create(&data, &repo, "Vega", "v1")?;
+        put(&w.path, "a.txt", "one\ntwo\nthree\n")?;
+        put(&w.path, "b.txt", "new\n")?;
+        commit(&w.path, "work")?;
+        put(&w.path, "a.txt", "one\nTWO\nthree\n")?;
+        put(&w.path, "loose.txt", "untracked\n")?;
+        put(&repo, "later.txt", "base moved on\n")?;
+        commit(&repo, "base moved")?;
+        let d = diff(&w)?;
+        let rows: Vec<_> = d
+            .files
+            .iter()
+            .map(|f| (f.file.as_str(), f.added, f.removed, f.fresh))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("a.txt", 2, 0, false),
+                ("b.txt", 1, 0, false),
+                ("loose.txt", 0, 0, true)
+            ]
+        );
+        assert!(d.patch.contains("+TWO") && d.patch.contains("+++ b/b.txt"));
+        assert!(!d.patch.contains("base moved on") && !d.cut);
+        Ok(())
+    }
+
+    #[test]
+    fn diff_of_an_untouched_worktree_is_empty() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let d = diff(&create(&data, &repo, "Vega", "v1")?)?;
+        assert!(d.files.is_empty() && d.patch.is_empty() && !d.cut);
+        Ok(())
+    }
+
+    #[test]
+    fn diff_marks_binary_files_keeps_names_with_spaces_and_cuts_a_huge_patch() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let w = create(&data, &repo, "Vega", "v1")?;
+        put(&w.path, "pic.bin", [0, 1, 2, 3, 0, 255])?;
+        put(&w.path, "my notes.txt", "x\n")?;
+        put(&w.path, "big.txt", "line of text\n".repeat(40_000))?;
+        commit(&w.path, "files")?;
+        let d = diff(&w)?;
+        let find = |name: &str| d.files.iter().find(|f| f.file == name).ok_or("missing");
+        assert!(find("pic.bin")?.binary);
+        assert_eq!(find("pic.bin")?.added, 0);
+        assert_eq!(find("my notes.txt")?.added, 1);
+        assert_eq!(find("big.txt")?.added, 40_000);
+        assert!(d.cut);
+        assert_eq!(d.patch.encode_utf16().count(), 400_000);
+        Ok(())
+    }
+
+    #[test]
+    fn diff_of_a_worktree_whose_folder_is_gone_fails_clearly() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let w = create(&data, &repo, "Vega", "v1")?;
+        fs::remove_dir_all(&w.path)?;
+        assert!(diff(&w).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn review_preserves_exact_untracked_names_and_trailing_patch_whitespace() -> Outcome {
+        let (_temp, repo, data) = fixture()?;
+        let w = create(&data, &repo, "Vega", "v1")?;
+        for edge in [" ", "\t", "\n", "  ", "\u{a0}"] {
+            let name = format!("{edge}sample{edge}");
+            put(&w.path, &name, "")?;
+            put(&w.path, "a.txt", format!("line{edge}\n"))?;
+            let d = diff(&w)?;
+            let fresh: Vec<_> = d
+                .files
+                .iter()
+                .filter(|f| f.fresh)
+                .map(|f| &f.file)
+                .collect();
+            assert_eq!(fresh, [&name]);
+            let exact = git(
+                &w.path,
+                &[
+                    "diff",
+                    "--no-color",
+                    "--no-ext-diff",
+                    "--no-renames",
+                    "HEAD",
+                ],
+            )?;
+            assert_eq!(d.patch, exact);
+            fs::remove_file(Path::new(&w.path).join(name))?;
+        }
+        Ok(())
+    }
+}

@@ -23,17 +23,17 @@ fn suffixed(file: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
-fn random() -> u64 {
+pub(crate) fn random() -> u64 {
     RandomState::new().hash_one(process::id())
 }
 
-fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+pub(crate) fn private(options: &mut OpenOptions) -> &mut OpenOptions {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
     options
 }
 
-fn create_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn create_dir(dir: &Path) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -41,7 +41,7 @@ fn create_dir(dir: &Path) -> io::Result<()> {
     builder.create(dir)
 }
 
-fn restrict(file: &Path) -> io::Result<()> {
+pub(crate) fn restrict(file: &Path) -> io::Result<()> {
     #[cfg(unix)]
     fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
     Ok(())
@@ -116,7 +116,7 @@ fn read_text(file: &Path) -> io::Result<Option<String>> {
     }
 }
 
-fn truthy(value: Option<&Value>) -> bool {
+pub(crate) fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
         Some(Value::Bool(on)) => *on,
@@ -442,50 +442,15 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, error::Error};
+    use std::error::Error;
 
     use serde_json::json;
 
     use super::*;
-
-    type Outcome = Result<(), Box<dyn Error>>;
-
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new() -> io::Result<Self> {
-            let path = env::temp_dir().join(format!("bsh-store-{:016x}", random()));
-            create_dir(&path)?;
-            Ok(Self(path))
-        }
-
-        fn file(&self, name: &str) -> PathBuf {
-            self.0.join(name)
-        }
-
-        fn names(&self) -> io::Result<Vec<OsString>> {
-            let mut names = fs::read_dir(&self.0)?
-                .map(|entry| entry.map(|entry| entry.file_name()))
-                .collect::<io::Result<Vec<_>>>()?;
-            names.sort();
-            Ok(names)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            fs::remove_dir_all(&self.0).ok();
-        }
-    }
+    use crate::testing::{Folder, Outcome, mode};
 
     fn json_at(file: &Path) -> Result<Value, Box<dyn Error>> {
         Ok(serde_json::from_slice(&fs::read(file)?)?)
-    }
-
-    #[cfg(unix)]
-    fn mode(file: &Path) -> io::Result<u32> {
-        use std::os::unix::fs::PermissionsExt;
-        Ok(fs::metadata(file)?.permissions().mode() & 0o777)
     }
 
     #[test]

@@ -21,18 +21,23 @@ const SECRET_FILES = [
   ".netrc",
   ".git-credentials",
 ];
+const fold = (text) => text.toUpperCase().toLowerCase();
 function isSecret(file, { home = os.homedir(), folders = [] } = {}) {
-  const f = file.toLowerCase();
-  const under = (d) => f.startsWith(d.toLowerCase() + path.sep);
+  const f = fold(file);
+  const under = (d) => f.startsWith(fold(d) + path.sep);
   return (
     SECRET_FOLDERS.some((d) => under(path.join(home, d))) ||
     folders.some(under) ||
-    SECRET_FILES.some((d) => f === path.join(home, d).toLowerCase()) ||
-    /(^|[\\/])\.env(\.|$)/.test(f) ||
+    SECRET_FILES.some((d) => f === fold(path.join(home, d))) ||
+    /(^|[\\/])\.env([.\\/]|$)/.test(f) ||
     /\.ticket$/.test(f)
   );
 }
 
+const attachedName = (file) => {
+  const name = path.basename(file);
+  return /^uploads-[A-Za-z0-9]{6}$/.test(path.basename(path.dirname(file))) ? name.replace(/^\d+-/, "") : name;
+};
 function adopt(root, { paths = [], blobs = [] }) {
   if (paths.length + blobs.length > MAX_ATTACHED) throw Error("Attach up to 20 files at once.");
   if (!paths.every((f) => typeof f === "string" && path.isAbsolute(f)))
@@ -69,7 +74,7 @@ function adopt(root, { paths = [], blobs = [] }) {
     fs.writeFileSync(copy, b.data, { flag: "wx", mode: 0o600 });
     out.push(copy);
   }
-  return out.map((file) => ({ path: file, name: path.basename(file).replace(/^\d+-/, ""), size: fs.statSync(file).size }));
+  return out.map((file) => ({ path: file, name: attachedName(file), size: fs.statSync(file).size }));
 }
 
 function previews(emit) {

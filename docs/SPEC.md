@@ -17,6 +17,9 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S11 | A usage scan gives the same totals whether it starts from nothing, from a saved position or from a damaged cache, after logs are appended to, cut short, replaced or deleted. A message id is counted once, at its first place in path order. Totals for an hour do not depend on the window asked for. | Property tested, Rust against JavaScript: `test/usage-scan.test.cjs` |
 | S12 | Provider logs are only appended to or replaced. An edit in the middle that keeps the last 64 bytes read is not noticed. | Assumed |
 | S14 | Opening the workspace never loses saved data. A file that cannot be read stops the start and stays in place. A damaged file is copied aside, and its backup is back on disk before the start goes on. | Tested on both: `test/store.test.cjs`, `crates/blackseal/src/store.rs` |
+| S15 | A file in a credential folder, a `.env` file or folder, or a session ticket is never sent, previewed or indexed, however its path is spelled. A copy or hard link under another name is not noticed. | Tested on both: `test/files.test.cjs`, `crates/blackseal/src/files.rs`. The second sentence is Assumed |
+| S16 | An attached file keeps its own name. A file already in the project stays where it is; anything else is copied to a private folder. | Tested on both: `test/files.test.cjs`, `crates/blackseal/src/files.rs` |
+| S17 | A merge brings in exactly the commit that was rebased and checked, from the agent's own branch, and a failed one loses no commit. A deleted worktree folder comes back from its branch. | Tested on both: `test/worktree.test.cjs`, `crates/blackseal/src/worktree.rs` |
 | I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
 | I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
 | I7 | A change is saved before the service answers it, so an answered change survives the service being killed. If it cannot be saved, the answer is an error. | Property tested for process death: `test/contract.test.cjs`. Power loss is Assumed |
@@ -82,6 +85,9 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S8 | The shared clock ran at 10 Hz, so the working ring looked laggy | 2026-12-21 |
 | S14 | After a recovery the workspace existed only in memory, so a service killed before the next save started empty, ignoring the backup | 2026-12-21 |
 | S14 | Any read error, such as too many open files, counted as damage: the workspace was renamed and the service could start empty | 2026-12-21 |
+| S15 | `~/.ſsh` opens `~/.ssh` on a Mac but did not count as secret, and neither did files in a `.env` folder | 2026-12-21 |
+| S16 | A project file named `12-plan.md` was shown to agents as `plan.md` | 2026-12-21 |
+| S17 | A worktree on another branch had that branch checked and its own branch merged. A commit made during the check was merged unchecked, or lost if the check failed. A deleted folder could not be created again | 2026-12-21 |
 | S11 | The order of files on disk decided which copy of a repeated message was counted, and a repeated Codex total was counted again when the first copy fell before the window | 2026-12-20 |
 | S9, S10 | A `null` message threw inside the service, and the requests behind it in the same chunk were never answered | 2026-12-20 |
 | I7 | Changes were answered up to 150 ms before they were saved, so killing the service lost them | 2026-12-20 |

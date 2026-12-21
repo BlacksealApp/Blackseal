@@ -45,6 +45,31 @@ test("an existing folder that is not the agent's worktree is refused", async (t)
   await assert.rejects(worktree.create(data, repo, "Vega", "v1"), /not this agent's worktree/);
 });
 
+test("a worktree whose folder was deleted comes back with its work", async (t) => {
+  const { repo, data } = fixture(t);
+  const a = await worktree.create(data, repo, "Vega", "v1");
+  fs.writeFileSync(path.join(a.path, "b.txt"), "agent\n");
+  sh(a.path, "add", ".");
+  sh(a.path, "commit", "-qm", "agent work");
+  fs.rmSync(a.path, { recursive: true, force: true });
+  const again = await worktree.create(data, repo, "Vega", "v1");
+  assert.equal(again.path, a.path);
+  assert.equal(fs.existsSync(path.join(again.path, "b.txt")), true);
+});
+
+test("a merge only takes the commit that was checked on the agent's branch", async (t) => {
+  const { repo, data } = fixture(t);
+  const w = await worktree.create(data, repo, "Vega", "v1");
+  sh(w.path, "checkout", "-qb", "side");
+  await assert.rejects(worktree.merge(w, "true"), /not its branch/);
+  sh(w.path, "checkout", "-q", w.branch);
+  const sneak = "echo x > late.txt && git add . && git commit -qm late";
+  await assert.rejects(worktree.merge(w, sneak), /changed during the merge/);
+  await assert.rejects(worktree.merge(w, sneak + "r --allow-empty; exit 3"), /Check failed/);
+  assert.equal(sh(w.path, "log", "-1", "--format=%s"), "later");
+  assert.equal(fs.existsSync(path.join(repo, "late.txt")), false);
+});
+
 test("a failed check after a rebase puts the branch back where it was", async (t) => {
   const { repo, data } = fixture(t);
   const w = await worktree.create(data, repo, "Vega", "v1");

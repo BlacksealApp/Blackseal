@@ -1,0 +1,258 @@
+use std::{fs, io, os::unix::fs::symlink, process::Command, time::Duration};
+
+use blackseal::{
+    files::{self, Previews},
+    testing::{Folder, Outcome, javascript},
+    workspace, worktree,
+};
+use serde_json::{Map, Value, json};
+
+#[test]
+fn workspace_gives_the_same_results_as_the_javascript() -> Outcome {
+    let temp = Folder::new()?;
+    fs::create_dir(temp.file("vault"))?;
+    let vault = temp.text("vault");
+    let states = [
+        json!({}),
+        json!({ "cwd": "/p", "vaults": { "/p": vault } }),
+        json!({ "brainRoot": temp.text("gone/../gone") }),
+        json!({ "brainRoot": "relative", "focusProject": true, "cwd": vault }),
+        json!({ "brainRoot": temp.text("org/") }),
+    ];
+    let panes = [
+        json!({ "name": "A" }),
+        json!({ "name": "B", "cwd": "/no/such" }),
+        json!({ "name": "C", "cwd": "/b", "worktree": { "path": vault } }),
+    ];
+    let grants = [
+        Value::Null,
+        json!({ "until": 10, "agent": "a" }),
+        json!({ "until": 10, "scope": "organization" }),
+        json!({ "until": 4, "agent": "a" }),
+    ];
+    let organization = temp.text("org");
+    let script = "return { states: input.states.map(state => { const root = lib.initialize(state, input.organization); return { root, owns: lib.ownsBrain(state), folders: input.panes.map(pane => { let used; try { used = lib.workingDirectory(state, pane); } catch (e) { used = e.message; } return [lib.folder(state, pane), used]; }) }; }), grants: input.grants.map(access => lib.permits(access, 'a', 5)) };";
+    let expected = javascript(
+        "workspace.cjs",
+        script,
+        &json!({ "states": states, "panes": panes, "grants": grants, "organization": organization }),
+    )?;
+    let mut results = Vec::new();
+    for state in states {
+        let mut state: Map<String, Value> = serde_json::from_value(state)?;
+        let root = workspace::initialize(&mut state, &organization)?;
+        let folders: Vec<_> = panes
+            .iter()
+            .map(|pane| {
+                let used = workspace::working_directory(&state, pane)
+                    .unwrap_or_else(|error| error.to_string());
+                json!([workspace::folder(&state, pane), used])
+            })
+            .collect();
+        results.push(
+            json!({ "root": root, "owns": workspace::owns_brain(&state), "folders": folders }),
+        );
+    }
+    let grants: Vec<_> = grants
+        .iter()
+        .map(|access| workspace::permits(Some(access).filter(|access| !access.is_null()), "a", 5.0))
+        .collect();
+    assert_eq!(json!({ "states": results, "grants": grants }), expected);
+    Ok(())
+}
+
+fn age(file: &std::path::Path, seconds: u64) -> io::Result<()> {
+    let time = std::time::UNIX_EPOCH + Duration::from_secs(seconds);
+    fs::File::options()
+        .write(true)
+        .open(file)?
+        .set_modified(time)
+}
+
+#[test]
+fn files_give_the_same_results_as_the_javascript() -> Outcome {
+    let temp = Folder::new()?;
+    let root = temp.text("work");
+    for dir in ["work/a/b/c/d", "work/build", "work/.hide", "out"] {
+        fs::create_dir_all(temp.file(dir))?;
+    }
+    let pictures = [
+        "work/one.png",
+        "work/a/two.JPG",
+        "work/a/b/c/three.pdf",
+        "work/a/b/c/d/deep.png",
+        "work/build/no.png",
+        "work/.hide/no.png",
+        "work/.env.png",
+        "work/code.js",
+        "work/a/1.svg",
+        "work/a/2.svg",
+        "work/a/3.svg",
+        "work/a/4.svg",
+        "work/a/5.svg",
+        "work/a/6.svg",
+        "work/a/7.svg",
+        "work/a/8.svg",
+    ];
+    for (name, second) in pictures.iter().zip(0..) {
+        fs::write(temp.file(name), "x")?;
+        age(&temp.file(name), 1_000_000 + second / 3)?;
+    }
+    fs::write(temp.file("out/123-in.txt"), "outside")?;
+    symlink(temp.file("out/123-in.txt"), temp.file("work/link.png"))?;
+    let home = temp.text("home");
+    let secrets = [
+        format!("{home}/.SSH/k"),
+        format!("{home}/.ssh"),
+        format!("{home}/.netrc"),
+        format!("{home}/.netrc/x"),
+        "/a/.env/key".into(),
+        "/a/.ENV.local".into(),
+        "/a/x.ticket".into(),
+        "/a/.ssh/k".into(),
+    ];
+    let names = [
+        "one.png",
+        "a/../one.png",
+        "../out/123-in.txt",
+        "link.png",
+        "build/no.png",
+        ".env.png",
+        "code.js",
+        "a/b/c/d/deep.png",
+    ];
+    let paths = [temp.text("out/123-in.txt"), temp.text("work/a/1.svg")];
+    let blobs = [
+        json!({ "name": "é?? x/..", "data": "aG k\n=" }),
+        json!({ "name": format!("{}.txt", "n".repeat(100)), "data": "a-_+/w" }),
+        json!({ "name": "/", "data": "ab=cd=" }),
+        json!({ "name": "s", "data": "!!aGk" }),
+    ];
+    let script = "const fs = require('fs'); const strip = list => list.map(f => [f.path.replace(/uploads-\\w{6}/, 'uploads'), f.name, f.size, [...fs.readFileSync(f.path)]]); const view = lib.previews((_, e) => { view.done(e); }); const listed = new Promise(done => view.done = done); view.watch('a', input.root); const listing = await listed; const resolved = input.names.map(n => view.resolve('a', n)); view.closeAll(); return { secrets: input.secrets.map(f => lib.isSecret(f, { home: input.home })), opens: input.secrets.map(lib.opensDirectly), listing, resolved, attached: strip(lib.adopt(input.root, input)) };";
+    let expected = javascript(
+        "files.cjs",
+        script,
+        &json!({ "root": root, "home": home, "secrets": secrets, "names": names, "paths": paths, "blobs": blobs }),
+    )?;
+    let mut view = Previews::new(&home);
+    view.watch("a", &root)?;
+    let listing = view.publish("a").ok_or("no listing")?;
+    let resolved: Vec<_> = names.iter().map(|name| view.resolve("a", name)).collect();
+    let attached: Vec<_> = files::adopt(&root, &paths.map(Value::from), &blobs)?
+        .into_iter()
+        .map(|file| {
+            let bytes = fs::read(&file.path)?;
+            let path = match file.path.split_once("uploads-") {
+                Some((before, after)) => {
+                    format!("{before}uploads{}", after.get(6..).unwrap_or_default())
+                }
+                None => file.path,
+            };
+            Ok(json!([path, file.name, file.size, bytes]))
+        })
+        .collect::<io::Result<_>>()?;
+    let actual = json!({
+        "secrets": secrets.iter().map(|file| files::is_secret(file, &home, &[])).collect::<Vec<_>>(),
+        "opens": secrets.iter().map(|file| files::opens_directly(file)).collect::<Vec<_>>(),
+        "listing": listing,
+        "resolved": resolved,
+        "attached": attached,
+    });
+    assert_eq!(whole(actual), whole(expected));
+    Ok(())
+}
+
+fn whole(mut value: Value) -> Value {
+    if let Some(items) = value
+        .pointer_mut("/listing/items")
+        .and_then(Value::as_array_mut)
+    {
+        for item in items {
+            if let Some(at) = item.get_mut("at")
+                && let Some(number) = at.as_f64()
+            {
+                *at = format!("{number:.0}").into();
+            }
+        }
+    }
+    value
+}
+
+fn git(cwd: &str, args: &[&str]) -> Outcome {
+    let status = Command::new("git").args(args).current_dir(cwd).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("git {args:?} failed").into())
+    }
+}
+
+fn repository(temp: &Folder) -> Result<String, Box<dyn std::error::Error>> {
+    let repo = temp.text("repo");
+    fs::create_dir(&repo)?;
+    git(&repo, &["init", "-q", "-b", "main"])?;
+    git(&repo, &["config", "user.email", "t@example.com"])?;
+    git(&repo, &["config", "user.name", "T"])?;
+    fs::write(temp.file("repo/a.txt"), "one\n")?;
+    fs::write(temp.file("repo/é.txt"), "one\n")?;
+    git(&repo, &["add", "."])?;
+    git(&repo, &["commit", "-qm", "first"])?;
+    Ok(repo)
+}
+
+fn advance(dir: &str, file: &str, text: &str) -> Outcome {
+    fs::write(format!("{dir}/{file}"), text)?;
+    git(dir, &["add", "."])?;
+    git(dir, &["commit", "-qm", "more"])
+}
+
+#[test]
+fn worktrees_give_the_same_results_as_the_javascript() -> Outcome {
+    let temp = Folder::new()?;
+    let repo = repository(&temp)?;
+    let data = temp.text("data");
+    let made = worktree::create(&data, &repo, " Vega İ — 2! ", "id:v/1")?;
+    let input = json!({ "data": data, "repo": repo, "w": made });
+    let create = "return lib.create(input.data, input.repo, ' Vega İ — 2! ', 'id:v/1');";
+    assert_eq!(json!(made), javascript("worktree.cjs", create, &input)?);
+    let look = "const fail = async p => p.then(() => null, e => e.message); return { root: await lib.root(input.w.path), none: await lib.root(input.data), status: await lib.status(input.w), diff: await lib.diff(input.w), dirty: await fail(lib.merge(input.w, '')) };";
+    advance(&made.path, "é.txt", "agent\n")?;
+    advance(&repo, "é.txt", "base\n")?;
+    fs::write(format!("{}/loose", made.path), "x")?;
+    let dirty = worktree::merge(&made, "")
+        .err()
+        .map(|error| error.to_string());
+    let actual = json!({
+        "root": worktree::root(&made.path),
+        "none": worktree::root(&data),
+        "status": worktree::status(&made)?,
+        "diff": worktree::diff(&made)?,
+        "dirty": dirty,
+    });
+    assert_eq!(actual, javascript("worktree.cjs", look, &input)?);
+    fs::remove_file(format!("{}/loose", made.path))?;
+    let merge = "return lib.merge(input.w, input.check).catch(e => e.message);";
+    let both = |check: &str| -> Result<(Value, Value), Box<dyn std::error::Error>> {
+        let ours = worktree::merge(&made, check)
+            .map_or_else(|error| json!(error.to_string()), |done| json!(done));
+        let theirs = javascript("worktree.cjs", merge, &json!({ "w": made, "check": check }))?;
+        Ok((ours, theirs))
+    };
+    let (ours, theirs) = both("")?;
+    assert_eq!(ours, theirs);
+    assert_eq!(ours.get("conflict"), Some(&json!(true)));
+    git(&made.path, &["reset", "-q", "--hard", "HEAD~1"])?;
+    advance(&made.path, "b.txt", "agent\n")?;
+    for check in ["exit 3", "seq 20; echo bad >&2; false"] {
+        let (ours, theirs) = both(check)?;
+        assert_eq!(ours, theirs);
+    }
+    let done = worktree::merge(&made, "true")?;
+    let again = javascript(
+        "worktree.cjs",
+        merge,
+        &json!({ "w": made, "check": "true" }),
+    )?;
+    assert_eq!(json!(done), again);
+    Ok(())
+}

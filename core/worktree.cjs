@@ -62,6 +62,7 @@ async function create(data, dir, name, id) {
       throw Error("The folder " + where + " exists but is not this agent's worktree.");
   } else {
     fs.mkdirSync(path.dirname(where), { recursive: true });
+    await git(repo, "worktree", "remove", where).catch(() => {});
     let exists = true;
     try {
       await git(repo, "rev-parse", "--verify", "refs/heads/" + branch);
@@ -124,6 +125,9 @@ async function diff(w) {
 }
 
 async function merge(w, check) {
+  const on = await git(w.path, "rev-parse", "--abbrev-ref", "HEAD");
+  if (on !== w.branch)
+    throw Error("The agent's folder is on " + on + ", not its branch " + w.branch + ". Ask it to switch back first.");
   if (await git(w.path, "status", "--porcelain"))
     throw Error(
       "The agent has uncommitted changes. Ask it to commit on its branch first.",
@@ -144,6 +148,7 @@ async function merge(w, check) {
     } catch {}
     return { conflict: true, base: w.base, branch: w.branch, files };
   }
+  const ready = await git(w.path, "rev-parse", "HEAD");
   if (check)
     try {
       const shell = shellCommand(check);
@@ -154,10 +159,12 @@ async function merge(w, check) {
         maxBuffer: 8 << 20,
       });
     } catch (e) {
-      await git(w.path, "reset", "--hard", before);
+      if ((await git(w.path, "rev-parse", "HEAD")) === ready) await git(w.path, "reset", "--hard", before);
       const out = String((e.stdout || "") + (e.stderr || "")).trim();
       throw Error("Check failed: " + (out.split("\n").slice(-8).join("\n") || e.message));
     }
+  if ((await git(w.repo, "rev-parse", "refs/heads/" + w.branch)) !== ready)
+    throw Error("The agent's branch changed during the merge. Try again.");
   const current = await git(w.repo, "rev-parse", "--abbrev-ref", "HEAD");
   if (current === w.base) await git(w.repo, "merge", "--ff-only", w.branch);
   else await git(w.repo, "fetch", ".", w.branch + ":" + w.base);

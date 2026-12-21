@@ -1,37 +1,19 @@
 use std::{
-    env,
-    error::Error,
-    fs,
+    env, fs,
     io::{self, BufRead, BufReader, Write},
-    path::{Path, PathBuf},
-    process::{self, Command, Stdio},
+    path::Path,
+    process::{Command, Stdio},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
-use blackseal::store::Store;
+use blackseal::{
+    store::Store,
+    testing::{Folder, Outcome},
+};
 use serde_json::{Value, json};
 
-type Outcome = Result<(), Box<dyn Error>>;
-
 const CHILD: &str = "BLACKSEAL_STORE_CRASH";
-
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new(label: &str) -> Result<Self, Box<dyn Error>> {
-        let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = env::temp_dir().join(format!("bsh-{label}-{}-{time}", process::id()));
-        fs::create_dir_all(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 #[test]
 fn child_saves_numbered_changes() -> Outcome {
@@ -61,7 +43,7 @@ fn saved(line: &str) -> Option<u64> {
 #[test]
 fn a_killed_process_keeps_every_change_it_reported_saved() -> Outcome {
     for round in 0..40_u64 {
-        let data = Folder::new("crash")?;
+        let data = Folder::new()?;
         let mut child = Command::new(env::current_exe()?)
             .args(["--exact", "child_saves_numbered_changes", "--nocapture"])
             .env(CHILD, &data.0)
@@ -116,7 +98,7 @@ fn javascript(data: &Path, script: &str) -> Outcome {
 
 #[test]
 fn files_written_by_either_side_load_in_the_other() -> Outcome {
-    let data = Folder::new("round")?;
+    let data = Folder::new()?;
     let mut store = Store::open(&data.0)?;
     let later =
         json!({ "big": 9_007_199_254_740_991_u64, "half": 0.1, "text": "é\u{2028}\u{1}😀" });

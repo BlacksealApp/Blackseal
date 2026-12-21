@@ -13,13 +13,13 @@ const folder = (t, name = "work") => {
 
 test("adopt leaves files already inside the folder where they are", (t) => {
   const root = folder(t),
-    inside = path.join(root, "a.txt");
+    inside = path.join(root, "12-a.txt");
   fs.writeFileSync(inside, "hi");
   const [one] = files.adopt(root, { paths: [inside] });
   assert.equal(one.path, fs.realpathSync(inside));
-  assert.equal(one.name, "a.txt");
+  assert.equal(one.name, "12-a.txt");
   assert.equal(one.size, 2);
-  assert.deepEqual(fs.readdirSync(root), ["a.txt"]);
+  assert.deepEqual(fs.readdirSync(root), ["12-a.txt"]);
 });
 
 test("adopt copies outside files and pasted bytes into one uploads folder, privately", (t) => {
@@ -73,6 +73,8 @@ test("isSecret flags credential folders and files, env files and tickets", () =>
     "/Users/x/project/.env.local",
     "/tmp/session.ticket",
     "/USERS/X/.SSH/KEY",
+    "/Users/x/.\u017fsh/key",
+    "/Users/x/project/.env/production",
   ])
     assert.equal(secret(f), true, f);
   for (const f of [
