@@ -1,4 +1,4 @@
-export const FRAME_MS = 100;
+export const FRAME_MS = 33;
 export const LOOPS = new Set(["unit-orbit-run", "bs-orbit-rot", "shimmer", "dict-pulse"]);
 
 export function createMotion(doc, { now = () => performance.now(), every = setInterval, cancel = clearInterval } = {}) {
