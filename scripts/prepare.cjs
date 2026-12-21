@@ -65,7 +65,7 @@ if (MAC) {
   fs.rmSync("build/blackseal", { force: true });
   if (cargo) {
     const bin = require("node:path").dirname(cargo);
-    cp.execFileSync(cargo, ["build", "--release", "--locked", "--target-dir", "target"], {
+    cp.execFileSync(cargo, ["build", "--release", "--locked", "-p", "blackseal", "--target-dir", "target"], {
       stdio: "inherit",
       env: { ...process.env, PATH: bin + ":" + process.env.PATH },
     });

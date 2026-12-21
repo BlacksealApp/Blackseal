@@ -1,6 +1,8 @@
 mod client;
 mod desk;
+mod media;
 mod menu;
+mod voice;
 
 use std::{error::Error, path::PathBuf, sync::Arc};
 
@@ -64,10 +66,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     window.hide().ok();
+                    desk.hush();
                 }
                 WindowEvent::Resized(_) => desk.sync_fullscreen(),
+                WindowEvent::Focused(false) => desk.hush_if_minimized(),
                 _ => {}
             }
+        })
+        .on_web_content_process_terminate(|page| {
+            let desk = Arc::clone(&page.state::<Arc<Desk>>());
+            std::thread::spawn(move || desk.crashed());
+            page.reload().ok();
         })
         .build(tauri::generate_context!())?;
     app.run(|app, event| match event {

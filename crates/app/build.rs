@@ -26,6 +26,17 @@ fn main() -> io::Result<()> {
     let (root, dist) = (Path::new("../.."), Path::new("dist"));
     println!("cargo::rerun-if-changed=../../ui");
     println!("cargo::rerun-if-changed=src/desk.js");
+    println!("cargo::rerun-if-changed=../../native/Desk.swift");
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "macos") {
+        fs::create_dir_all(root.join("build"))?;
+        let helper = Command::new("swiftc")
+            .args(["-O", "native/Desk.swift", "-o", "build/desk"])
+            .current_dir(root)
+            .status()?;
+        if !helper.success() {
+            return Err(io::Error::other("The Mac helper did not build"));
+        }
+    }
     let icons = Command::new("node")
         .arg("scripts/icons.mjs")
         .current_dir(root)

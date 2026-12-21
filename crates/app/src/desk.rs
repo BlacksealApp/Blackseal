@@ -3,11 +3,13 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    thread,
 };
 
 use blackseal::store::write_atomic;
@@ -23,7 +25,11 @@ use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDial
 use tauri_plugin_notification::NotificationExt;
 use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass, clear_liquid_glass};
 
-use crate::client::{Answer, Client, Hooks, Setup, lock, quoted};
+use crate::{
+    client::{Answer, Client, Hooks, Setup, lock, quoted},
+    media::Media,
+    voice::Voice,
+};
 
 const PRIVATE: [&str; 7] = [
     "secrets",
@@ -46,6 +52,8 @@ pub struct Desk {
     quiet: AtomicBool,
     sounds: AtomicBool,
     zoom: Mutex<f64>,
+    media: Media,
+    voice: Arc<Voice>,
 }
 
 struct Events(AppHandle);
@@ -87,7 +95,13 @@ fn token(data: &Path) -> io::Result<String> {
 
 impl Hooks for Events {
     fn event(&self, name: &str, value: &str) {
-        self.0.state::<Arc<Desk>>().heard(name, value);
+        let desk = Arc::clone(&self.0.state::<Arc<Desk>>());
+        desk.heard(name, value);
+        if name == "connection"
+            && serde_json::from_str(value).is_ok_and(|value: Value| truthy(&value, "refused"))
+        {
+            thread::spawn(move || desk.restart_stuck());
+        }
     }
 
     fn ask(&self, kind: &str, details: &str) -> Answer {
@@ -97,7 +111,14 @@ impl Hooks for Events {
 
 impl Desk {
     pub fn new(app: AppHandle, data: PathBuf) -> Self {
+        let tools = base().join("build");
+        let page = app.clone();
+        let voice = Voice::new(tools.join("dictation"), move |said| {
+            page.state::<Arc<Self>>().emit("voice", &said.to_string());
+        });
         Self {
+            media: Media::new(tools.join("desk")),
+            voice,
             app,
             data,
             client: OnceLock::new(),
@@ -150,6 +171,30 @@ impl Desk {
         self.sync_fullscreen();
     }
 
+    pub fn hush(&self) {
+        self.voice.cancel(None);
+    }
+
+    pub fn hush_if_minimized(&self) {
+        if self
+            .window()
+            .is_ok_and(|window| window.is_minimized().unwrap_or_default())
+        {
+            self.hush();
+        }
+    }
+
+    pub fn crashed(&self) {
+        self.hush();
+        if self
+            .client
+            .get()
+            .is_some_and(|client| client.connected().is_ok())
+        {
+            self.call("revoke", "{}").ok();
+        }
+    }
+
     pub fn emit(&self, kind: &str, value: &str) {
         if let Some(page) = lock(&self.page).as_ref() {
             let body = format!("[{},{value}]", quoted(kind));
@@ -179,6 +224,7 @@ impl Desk {
     }
 
     pub fn close(&self) {
+        self.hush();
         if let Some(client) = self.client.get() {
             client.close();
         }
@@ -240,6 +286,69 @@ impl Desk {
         }
         self.call("shutdown", "{}").ok();
         self.app.exit(0);
+    }
+
+    fn restart_stuck(&self) {
+        if !self.confirm(
+            "Blackseal can't reach its running agents.",
+            "The key that connects this window to them changed. Restarting stops what they are doing now; their chats are kept.",
+            "Restart Agents",
+            "Cancel",
+        ) {
+            return;
+        }
+        let pid = fs::read(self.data.join("daemon.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .and_then(|daemon| daemon.get("pid").and_then(Value::as_u64))
+            .filter(|pid| *pid > 1);
+        if let Some(pid) = pid {
+            Command::new("/bin/kill")
+                .args(["-TERM", &pid.to_string()])
+                .status()
+                .ok();
+        }
+        if let Some(client) = self.client.get() {
+            client.connected().ok();
+        }
+    }
+
+    fn thumbnail(&self, args: &Value) -> Answer {
+        let at = |name| args.get(name).cloned().unwrap_or_default();
+        let found = if string(args, "mail").is_empty() {
+            self.fetch(
+                "previewFile",
+                &json!({ "id": at("agent"), "path": at("path") }),
+            )?
+        } else {
+            self.fetch("mailFile", &json!({ "id": at("mail"), "n": at("n") }))?
+        };
+        if found.is_null() {
+            return Ok("null".into());
+        }
+        let size = at("size").as_u64();
+        Ok(self
+            .media
+            .thumbnail(string(&found, "path"), size)
+            .to_string())
+    }
+
+    fn share_mail(&self, args: &Value) -> Result<(), String> {
+        let count = args.get("count").and_then(Value::as_u64).unwrap_or(0);
+        let mut files = Vec::new();
+        for n in 0..count.min(50) {
+            let file = self.fetch("mailFile", &json!({ "id": args.get("id"), "n": n }))?;
+            if truthy(&file, "exists") {
+                files.push(string(&file, "path").to_owned());
+            }
+        }
+        self.media.share(&files)
+    }
+
+    fn share_note(&self, args: &Value) -> Result<(), String> {
+        let file = self.fetch("noteFile", &json!({ "name": args.get("name") }))?;
+        self.media
+            .share(&[file.as_str().unwrap_or_default().to_owned()])
     }
 
     fn confirm(&self, message: &str, detail: &str, yes: &str, no: &str) -> bool {
@@ -479,10 +588,21 @@ impl Desk {
                 let client = self.client.get().ok_or("Connect to Blackseal first.")?;
                 client.connected().map(done)
             }
-            "thumb" | "shareMailFiles" | "shareNote" | "allowControl" | "voiceStart"
-            | "voiceStop" | "voiceCancel" | "openAtLogin" | "checkForUpdates" => {
-                Err("That isn't available in this preview yet.".into())
+            "thumb" => self.thumbnail(&x),
+            "shareMailFiles" => self.share_mail(&x).map(done),
+            "shareNote" => self.share_note(&x).map(done),
+            "voiceStart" => self.voice.start(string(&x, "id")).map(done),
+            "voiceStop" => {
+                self.voice.stop(string(&x, "id"));
+                Ok(done(()))
             }
+            "voiceCancel" => {
+                self.voice.cancel(x.get("id").and_then(Value::as_str));
+                Ok(done(()))
+            }
+            "allowControl" | "grant" => Err("Mac control works in the installed app.".into()),
+            "openAtLogin" => Err("Opening at login works in the installed app.".into()),
+            "checkForUpdates" => Err("Updates apply to the installed app.".into()),
             _ if PRIVATE.contains(&op) => Err(format!("Unknown operation: {op}")),
             _ => self.call(op, args),
         }
@@ -490,10 +610,10 @@ impl Desk {
 }
 
 fn preview(path: &str) -> Result<(), String> {
-    std::process::Command::new("/usr/bin/qlmanage")
+    Command::new("/usr/bin/qlmanage")
         .args(["-p", path])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .map(drop)
         .map_err(text)

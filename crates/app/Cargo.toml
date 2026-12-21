@@ -8,6 +8,7 @@ publish.workspace = true
 tauri-build = { version = "2", default-features = false }
 
 [dependencies]
+base64 = "0.22"
 blackseal = { path = "../blackseal" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
