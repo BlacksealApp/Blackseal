@@ -156,8 +156,11 @@ Check: contract suite green on the current service.
 Check: contract suite, round trip on a copy of real data, crash tests for I7.
 
 ### 4. Agents and chats
-- [ ] Processes and terminals, provider launch, stream parsing for each provider.
-- [ ] Chats, replay, handoff, team, wakes, recovery, docket, usage, limits.
+- [x] Processes, terminals and background sessions. Mac only for now: the Windows side (ConPTY, `taskkill`) comes with Docket 13 and 16.
+- [x] Stream parsing for each provider (`src/chat`). Each one is a state machine that takes a line and returns what to do, with no process or clock of its own. Random scripts for each provider give the same events and writes as `core/chat.cjs`.
+- [x] Docket, wake text, routing, recovery, limits, transcript, ledger, trends, OpenRouter, models, names and task usage. Not called until the service exists.
+- [ ] Provider launch and instructions, private MCP servers, search allowance.
+- [ ] Chats, replay, handoff, team, wakes, usage, then operations and the service itself. One thread owns all state and takes events from a channel; other threads only move bytes.
 - [ ] Lean models for I1, I2, I5, I6. Verus for I3, I4, I9, I11.
 
 Check: contract suite green on the Rust service; recorded provider streams give identical results from both.
@@ -210,3 +213,4 @@ Dash, 2026-12-20:
 - 2026-12-20, Opus1: finished phase 2. `docs/SPEC.md` now covers the protocol, operations, saved files and history. A contract test follows a chat by its events while another connection drops mid-send (I1, I3), passing three runs in a row on the JavaScript service. Measured the JavaScript service with `test/timings.cjs`. Not run: the contract suite on a Rust service (none exists yet), smoke and end-to-end tests. Next: phase 3 storage, and the history speed-ups under "Measured against JavaScript".
 - 2026-12-21, Opus1: `main` fast-forwarded to c212ee8 (local, not pushed) and installed; `npm test` 411 pass. Semantic search is about 115x. The animation clock now runs at 30 Hz. Carina ported the wire framing, reviewed by Opus1. Not run: smoke and end-to-end tests, full `npm test` after c212ee8. Next: store and files, with crash tests for I7.
 - 2026-12-21, Opus1: Carina ported the store, reviewed by Opus1. On a copy of Dash's data (7 agents, 253 letters) both sides write identical bytes; Rust opens it in 3.2 ms and saves in 1.8 ms, JavaScript 3.7 and 3.6 ms, one run each. A process killed 40 times kept every change it reported saved. Fixed two ways to lose the workspace, S14, in both. Not run: full `npm test`, smoke, Windows. Next: files, workspace and worktree.
+- 2026-12-21, Opus1: ported the chat streams; Carina ported the usage group, reviewed by Opus1. Four more bugs fixed in both (S23, S24). Crate tests and the matching JavaScript tests pass. Not run: full `npm test`, smoke, Windows, a live provider on the Rust chat streams. Next: launch, chats and the service.
