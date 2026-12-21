@@ -36,7 +36,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   const e = JSON.parse(line);
   if (e.type !== "user") return;
   const text = typeof e.message.content === "string" ? e.message.content : e.message.content.map((b) => b.text || "").join("");
-  log({ got: text, pid: process.pid });
+  log({ got: text, pid: process.pid, at: Date.now() });
   if (!inited) {
     inited = true;
     out({ type: "system", subtype: "init", session_id: session, model: "claude-fake" });

@@ -1,7 +1,8 @@
 const test = require("node:test"),
   assert = require("node:assert/strict"),
   { frames, send } = require("../core/wire.cjs"),
-  { until } = require("./fakes.cjs"),
+  { until, fakeLog } = require("./fakes.cjs"),
+  Transcript = require("../ui/js/transcript.js"),
   { SERVICES, service } = require("./services.cjs");
 
 const random = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -142,5 +143,37 @@ for (const kind of Object.keys(SERVICES)) {
     assert.equal((await c.must("status")).pid, pid);
     const log = require("node:fs").readFileSync(require("node:path").join(s.data, "daemon.log"), "utf8");
     assert.doesNotMatch(log, /TypeError|ReferenceError/);
+  });
+
+  test(kind + ": a window that follows a chat by its events matches a fresh open, and a dropped connection never repeats a send", async (t) => {
+    const s = service(t, kind),
+      watcher = await s.connect(),
+      { id } = await watcher.must("addAgent", { name: "Vega", provider: "claude", tier: 1, assign: "any" }),
+      base = await watcher.must("openChat", { id }),
+      texts = [];
+    let c = await s.connect();
+    for (let n = 0; n < 6; n++) {
+      const text = (n % 3 ? "" : "slow ") + "message " + n;
+      texts.push(text);
+      if (n % 2) {
+        send(c.socket, { id: 1, op: "send", args: { id, text, client: "c" + n } });
+        c.socket.end();
+        await c.closed;
+        c = await s.connect();
+      } else assert.equal((await c.must("send", { id, text, client: "c" + n })).chat, base.chat.id);
+    }
+    const said = (t, kind) => t.items.filter((i) => i.kind === kind).map((i) => i.text);
+    const fresh = await until(async () => {
+      const now = await watcher.must("openChat", { id, chat: base.chat.id });
+      return !now.transcript.busy && said(now.transcript, "text").length === texts.length && now;
+    }, 15000);
+    const got = fakeLog(s.home).filter((l) => l.got).map((l) => l.got);
+    assert.deepEqual(got.toSorted(), texts.toSorted());
+    assert.deepEqual(said(fresh.transcript, "user").toSorted(), texts.toSorted());
+    const events = watcher.events.filter((e) => e.event === "chat" && e.value.chat === base.chat.id && e.value.seq > base.seq).map((e) => e.value);
+    assert.deepEqual(events.map((e) => e.seq), Array.from({ length: fresh.seq - base.seq }, (_, i) => base.seq + 1 + i));
+    const followed = Transcript.create(structuredClone(base.transcript));
+    for (const e of events) Transcript.apply(followed, e.kind, e.value, e.at);
+    assert.deepEqual(JSON.parse(JSON.stringify(followed)), fresh.transcript);
   });
 }

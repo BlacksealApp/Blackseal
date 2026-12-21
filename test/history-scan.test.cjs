@@ -173,7 +173,7 @@ function step({ dice, d, folders, chats }) {
   if (op === "delete") fs.unlinkSync(chat.file);
   if (op === "cache") {
     fs.mkdirSync(d.indexDir, { recursive: true });
-    fs.writeFileSync(path.join(d.indexDir, "history"), dice.pick(["", "BSTALKS2", "BSTALKS2\0\0\0", "junk"]));
+    fs.writeFileSync(path.join(d.indexDir, "history"), dice.pick(["", "BSTALKS2\0\0\0", "BSTALKS3", "BSTALKS3\0\0\0", "BSTALKS3\0\0\0\0\0\0\0\0\0\0\0\0", "junk"]));
   }
   if (fs.existsSync(chat.file) && op !== "edit") {
     const when = new Date(NOW - dice.below(30) * 3600000 - 1800000);

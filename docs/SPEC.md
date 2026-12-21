@@ -16,8 +16,59 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S10 | A message that is not a JSON object closes the connection it came from. It never stops the service or another connection. | Property tested: `test/contract.test.cjs` |
 | S11 | A usage scan gives the same totals whether it starts from nothing, from a saved position or from a damaged cache, after logs are appended to, cut short, replaced or deleted. A message id is counted once, at its first place in path order. Totals for an hour do not depend on the window asked for. | Property tested, Rust against JavaScript: `test/usage-scan.test.cjs` |
 | S12 | Provider logs are only appended to or replaced. An edit in the middle that keeps the last 64 bytes read is not noticed. | Assumed |
-| I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. | Property tested: `test/contract.test.cjs`. Chat event streams are not covered yet |
+| I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
+| I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
 | I7 | A change is saved before the service answers it, so an answered change survives the service being killed. If it cannot be saved, the answer is an error. | Property tested for process death: `test/contract.test.cjs`. Power loss is Assumed |
+| S13 | Each chat numbers its events from 1 with no gap or repeat. A window that sees a gap opens the chat again. | Property tested: `test/contract.test.cjs` |
+
+## Service protocol
+
+Both services must keep this until phase 7, so either can open the same data and rollback stays possible.
+
+| Id | Statement | Evidence |
+|---|---|---|
+| P1 | The window talks to the service over `daemon.sock` in the data folder. Each message is one JSON object on one line, split as in S1. A line over 120 MB closes the connection. | Tested: `test/wire.test.cjs` |
+| P2 | The first message must be `{hello: {token}}` with the token in `daemon.key`, within 5 seconds. Otherwise the service sends `{refused}` and closes. Then it sends `{welcome: {protocol, build, pid, sealed, state}}`. | Tested by example: `test/daemon.test.cjs` |
+| P3 | A request is `{id, op, args}`. The answer is `{id, result}` or `{id, error}` with a sentence for Dash. A request without `id` gets no answer. Arguments that are not an object become `{}`. An unknown `op` is an error. | Property tested: S9 |
+| P4 | The service sends `{event, value}` to every window. `state` is merged into the top level, `live` replaces one agent's live entry, `mail` is `{set, drop}`, `chat` is `{agent, chat, seq, at, kind, value}` and applies through `ui/js/transcript.js`. The rest are notices that change no state. | Property tested: I3 |
+| P5 | The service asks with `{ask, kind, ...}`. The window answers `{answer, value}`. No answer in 5 minutes, or the window closing, counts as an error. | Answers tested by example through a desk: `test/chats.test.cjs`, `test/mac-control.test.cjs`. The timeout and closing are Assumed |
+| P6 | A window from a different build asks the service to `retire` with the same `protocol`, or to `shutdown` with a different one. A retiring service closes once no agent is working, and the window starts the new one. | Tested by example: "an idle background service is replaced when the app's code changes" in `test/daemon.test.cjs` |
+| P7 | The tool socket takes one call per connection, at most 2 MB, and answers with one MCP result: text content, `isError` on failure. | Tested on both bridges: `test/bridge.test.cjs` |
+
+Operations live in `core/ops.cjs` in three groups. Reads change nothing and save nothing. Live operations act on running processes and terminals. Changes are saved before the answer (I7) and then sent to every window as events (I3). `test/contract.test.cjs` lists the changes it drives; any new operation joins that list.
+
+## Saved files
+
+The data folder is `~/Library/Application Support/Blackseal`. Formats do not change before phase 7.
+
+| File | Holds | Rules |
+|---|---|---|
+| `workspace.json` | Agents (`panes`), settings, prefs, docket, roles, servers, chat records | Written whole to a temporary file, then renamed. Copied to `.backup` at each start. A damaged file is kept as `workspace.damaged-<time>.json` and the backup is used |
+| `mail.json`, `mail.json.backup` | The newest 300 letters | Same writes. Damaged rows are kept in `mail.damaged-<id>.json`; good rows from both are merged. Recovered wakes are held, not sent |
+| `daemon.json`, `daemon.key`, `daemon.sock`, `daemon.log` | Running service, window token, socket, log | Token and saved files are mode 600 |
+| `chats/antigravity/<session>.jsonl` | Antigravity transcripts | Appended |
+| `claude-limits.json`, `gemini-limits.json`, `gemini-usage.jsonl`, `limit-history.json`, `openrouter-budget.json`, `usage-cache` | Usage and limits | `usage-cache` may be lost or damaged at any time (S11) |
+| `search-index/history` | History index: offsets and metadata, never message text | May be lost or damaged at any time (H1) |
+| `Organization/` | Notes, roles and agent instructions | Plain Markdown that Dash may edit |
+| `no-rust` | Present means every Rust path falls back to JavaScript | |
+
+Power loss is Assumed: files are renamed into place but not flushed to disk.
+
+## History
+
+`blackseal history` answers `list`, `search` and `read` over provider logs. JavaScript in `core/history.cjs` runs when the program is missing, fails, or `no-rust` exists.
+
+| Id | Statement | Evidence |
+|---|---|---|
+| H1 | Rust lists, searches and reads exactly what JavaScript does, after any appends (including a half-written line), edits, deletions and a lost or damaged index. | Property tested, Rust against JavaScript: `test/history-scan.test.cjs`. Same results on Dash's real logs for every query tried |
+| H2 | Filters have no false negatives. A chat skipped by the word filter or the saved index has no match, so filtered and unfiltered searches agree. | Property tested on both: `test/history-scan.test.cjs` |
+| H3 | The word scanner finds the same words, positions and lengths as splitting the text, counted in UTF-16 units as JavaScript does. | Property tested: `ruler_matches_plain_slicing_and_words` in `crates/blackseal/src/text.rs` |
+| H4 | The quick ranker gives the same score, to the bit, and the same snippet as the plain ranker. | Property tested: `quick_ranking_matches_plain_ranking` in `crates/blackseal/src/history.rs` |
+| H5 | A read of `(at, wanted)` returns exactly bytes `[at, at + wanted)` of the log, or nothing if the log is shorter. | Property tested through H1 |
+| H6 | A snippet window scores the words of its own text. A word cut by either edge of the window counts as the part inside it, as in JavaScript. | Property tested through H4 |
+| H7 | A log that changed is read again: a different device, inode, size, or modified or change time in nanoseconds. | Property tested: `test/history-scan.test.cjs`. Where change time is missing, a same-size edit that keeps the modified time is Assumed not to happen (S12) |
+
+Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 4 MB limit per line. A lone surrogate in a log becomes U+FFFD in Rust, where JavaScript keeps it.
 
 ## Counterexamples found
 
@@ -30,3 +81,13 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S11 | The order of files on disk decided which copy of a repeated message was counted, and a repeated Codex total was counted again when the first copy fell before the window | 2026-12-20 |
 | S9, S10 | A `null` message threw inside the service, and the requests behind it in the same chunk were never answered | 2026-12-20 |
 | I7 | Changes were answered up to 150 ms before they were saved, so killing the service lost them | 2026-12-20 |
+| H1 | A log line that is `null` or not an object threw in JavaScript | 2026-12-20 |
+| H1 | Message content that was not an array threw | 2026-12-20 |
+| H1 | An Antigravity time outside the date range threw a RangeError | 2026-12-20 |
+| H1, H7 | Modified times were compared in rounded milliseconds, so the newest-first order differed | 2026-12-20 |
+| H7 | A same-size edit was missed where change time was not available | 2026-12-20 |
+| H1 | A read of a chat without a title had no title, where the list had one | 2026-12-20 |
+| H1 | Two folders with the same slug listed one log twice | 2026-12-20 |
+| H1, H3 | Titles and snippets were cut between the two halves of a surrogate pair | 2026-12-20 |
+| H1 | Semantic results with equal scores came back in a different order | 2026-12-20 |
+| H2 | Final sigma (ς) lowered differently from σ, so the word filter skipped a chat that matched | 2026-12-20 |

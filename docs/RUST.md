@@ -1,6 +1,6 @@
 # Rust and Tauri plan
 
-Status: started 2026-12-20. Phase 1 is done and the Rust bridge from phase 3 is in. Phase 2 is next. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
+Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan and history search are in Rust. Phase 3 storage is next. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
 
 This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one Docket item named `Rust N/7`.
 
@@ -24,10 +24,29 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | Tool bridge, start to first answer | 65 ms | 1.9 ms, measured | 34x |
 | Window memory | 317 MB, idle | 130 MB | 2.4x |
 | Installed app | 372 MB | 30 MB | 12x |
-| Cold start, send-to-provider delay, chat switch | measure in phase 2 | set in phase 2 | |
+| Service cold start to first answer | 171 ms | 15 ms | 11x |
+| Send to a running provider | under 1 ms | under 1 ms | |
+| Send that starts the provider, not counting the provider's own start | about 30 ms | 5 ms | 6x |
+| Chat switch, service side | 0.4 ms | 0.4 ms | |
+| Service idle CPU, no agents | under 0.2% | under 0.2% | |
 | Production lines: core, ui, native, scripts | 27,197 | 13,600 | half |
 
+Service timings come from `node test/timings.cjs`, which drives a separate copy with a fake provider. The fake provider is a Node script that takes about 112 ms to start on this machine, so the send that starts it measured 142 ms in total. Sending and chat switching are already fast in JavaScript; the gains are start time, CPU and memory.
+
 Memory is what macOS charges to each process. The first version of this table counted shared system memory too, which overstated the bridge (65 MB), the service (163 MB) and the app (634 MB). Measure again with `node scripts/measure.cjs`.
+
+## Measured against JavaScript
+
+The goal is 100x where the work is real. Every Rust program pays about 3 ms to start (3–6 ms when the machine is busy), so a call whose JavaScript cost is under 300 ms cannot reach 100x; those count as done when Rust is at that floor.
+
+| Work | JavaScript | Rust | Gain |
+|---|---|---|---|
+| Usage scan from saved positions | not recorded | not recorded | 186–210x |
+| Tool bridge, start to first answer | 65 ms | 1.9 ms | 34x, at the start floor |
+| History semantic search, Dash's logs | about 1,800 ms | 17.1–18.9 ms | about 100x |
+| Ledger tick, every 4.5 s | 4.1 ms | not moved yet | |
+
+History search spends about 3.2 ms before ranking: listing folders and checking files 1.0 ms, loading the 2 MB index 1.0 ms, reading again a log that is still growing 1.1 ms. Ranking reads about 10 MB of text, about 81 ms of CPU over 8 threads. To widen the margin: check files in parallel, load the index while listing, and speed up `Ruler::words` (18%), the word filter in `Ranker::lookup` (23%) and JSON string decoding (10%).
 
 Targets are estimates until measured. Two costs are outside Blackseal and will not change: provider reply time, and the Claude and Codex processes (a sampled Claude process used 180–250 MB). Fewer idle provider processes is the only lever there. The system web view sets the floor on window memory.
 
@@ -120,9 +139,10 @@ Check: CPU sample before and after, and the covering tests.
 ### 2. Contract and foundation
 - [x] Install Rust 1.100.1, Lean 4.37.1 and Verus 0.2026.12.13. They are in `~/.cargo/bin`, `~/.elan/bin` and `~/.local/share/verus`; shell profiles are unchanged.
 - [x] Cargo workspace, strict lints, comment check.
-- [ ] Extend `docs/SPEC.md` from the wire protocol, the operations in `core/ops.cjs`, saved files and the table above.
+- [x] Extend `docs/SPEC.md` from the wire protocol, the operations in `core/ops.cjs`, saved files and the table above. History invariants H1–H7 are in it too.
 - [x] Contract tests that drive a service over its socket: `test/contract.test.cjs`. They are JavaScript, so one suite checks both services. The JavaScript service passes; set `BLACKSEAL_RUST_SERVICE=1` to add the Rust one.
-- [ ] Contract tests for chat streams with fake providers, and for I1.
+- [x] Contract tests for chat streams with fake providers, and for I1.
+- [x] Measure cold start, send delay, chat switch and idle CPU on a separate copy: `test/timings.cjs`. Targets are in the Goal table.
 
 Check: contract suite green on the current service.
 
@@ -184,3 +204,4 @@ Dash, 2026-12-20:
 
 - 2026-12-20, Opus1: measured the baseline and wrote this plan. No code changed, nothing installed.
 - 2026-12-20, Opus1: finished phase 1, set up the workspace and lints, and moved the bridge to Rust. Unit tests pass, and a full app build runs the Rust bridge and verifies its signature. Not run: smoke and end-to-end tests, Windows, a real agent on the Rust bridge. Next: the rest of `docs/SPEC.md` and the contract tests.
+- 2026-12-20, Opus1: finished phase 2. `docs/SPEC.md` now covers the protocol, operations, saved files and history. A contract test follows a chat by its events while another connection drops mid-send (I1, I3), passing three runs in a row on the JavaScript service. Measured the JavaScript service with `test/timings.cjs`. Not run: the contract suite on a Rust service (none exists yet), smoke and end-to-end tests. Next: phase 3 storage, and the history speed-ups under "Measured against JavaScript".
