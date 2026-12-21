@@ -24,5 +24,7 @@ const markup = (nodes) =>
     .join("");
 const found = [...words].filter((w) => Array.isArray(shapes(w))).sort();
 const lines = found.map((name) => `  ${JSON.stringify(name)}: ${JSON.stringify(markup(shapes(name)))},`);
-fs.writeFileSync(path.join(root, "ui/js/icons.js"), "export const ICONS = {\n" + lines.join("\n") + "\n};\n");
+const file = path.join(root, "ui/js/icons.js");
+const text = "export const ICONS = {\n" + lines.join("\n") + "\n};\n";
+if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text);
 console.log(found.length + " icons");

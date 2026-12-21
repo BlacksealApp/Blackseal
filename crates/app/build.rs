@@ -1,0 +1,56 @@
+use std::{fs, io, path::Path, process::Command};
+
+const LIBRARIES: [&str; 4] = [
+    "xterm/css/xterm.css",
+    "xterm/lib/xterm.js",
+    "addon-fit/lib/addon-fit.js",
+    "addon-web-links/lib/addon-web-links.js",
+];
+
+fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    if let Some(folder) = to.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    fs::copy(from, to).map(drop)
+}
+
+fn main() -> io::Result<()> {
+    let (root, dist) = (Path::new("../.."), Path::new("dist"));
+    println!("cargo::rerun-if-changed=../../ui");
+    println!("cargo::rerun-if-changed=src/desk.js");
+    let icons = Command::new("node")
+        .arg("scripts/icons.mjs")
+        .current_dir(root)
+        .status()?;
+    if !icons.success() {
+        return Err(io::Error::other("The icons could not be generated"));
+    }
+    if dist.exists() {
+        fs::remove_dir_all(dist)?;
+    }
+    copy(&root.join("ui"), &dist.join("ui"))?;
+    for file in LIBRARIES {
+        let file = Path::new("node_modules/@xterm").join(file);
+        copy(&root.join(&file), &dist.join(&file))?;
+    }
+    let page = dist.join("ui/index.html");
+    let text = fs::read_to_string(&page)?;
+    let allowed = text.replace(
+        "connect-src 'none'",
+        "connect-src ipc: http://ipc.localhost",
+    );
+    if allowed == text {
+        return Err(io::Error::other("The page policy changed"));
+    }
+    fs::write(page, allowed)?;
+    tauri_build::build();
+    Ok(())
+}

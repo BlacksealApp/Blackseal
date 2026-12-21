@@ -1,0 +1,12 @@
+{
+  "productName": "Blackseal",
+  "identifier": "dev.blackseal.workspace.preview",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "macOSPrivateApi": true,
+    "windows": [],
+    "security": { "csp": null, "capabilities": ["main"] }
+  },
+  "bundle": { "active": false }
+}

@@ -1,0 +1,508 @@
+use std::{
+    fmt::Write,
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+};
+
+use blackseal::store::write_atomic;
+use serde_json::{Value, json};
+use tauri::{
+    AppHandle, LogicalPosition, Manager, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+    ipc::{Channel, InvokeResponseBody},
+    webview::NewWindowResponse,
+    window::Color,
+};
+use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_notification::NotificationExt;
+use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass, clear_liquid_glass};
+
+use crate::client::{Answer, Client, Hooks, Setup, lock, quoted};
+
+const PRIVATE: [&str; 7] = [
+    "secrets",
+    "shutdown",
+    "retire",
+    "saveKey",
+    "addServer",
+    "grant",
+    "updateSource",
+];
+const CONTROL: &str = r#"{"trusted":false,"shortcut":false}"#;
+const GONE: &str = "That file was moved or deleted.";
+
+pub struct Desk {
+    app: AppHandle,
+    data: PathBuf,
+    client: OnceLock<Arc<Client>>,
+    page: Mutex<Option<Channel<InvokeResponseBody>>>,
+    glass: AtomicBool,
+    quiet: AtomicBool,
+    sounds: AtomicBool,
+    zoom: Mutex<f64>,
+}
+
+struct Events(AppHandle);
+
+fn text(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+fn string<'a>(value: &'a Value, name: &str) -> &'a str {
+    value.get(name).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn truthy(value: &Value, name: &str) -> bool {
+    value.get(name) == Some(&Value::Bool(true))
+}
+
+fn base() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fs::canonicalize(&root).unwrap_or(root)
+}
+
+fn token(data: &Path) -> io::Result<String> {
+    let file = data.join("window.key");
+    if let Ok(saved) = fs::read_to_string(&file)
+        && saved.len() == 64
+    {
+        return Ok(saved);
+    }
+    let mut bytes = [0; 32];
+    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    let token = bytes.iter().fold(String::new(), |mut token, byte| {
+        write!(token, "{byte:02x}").ok();
+        token
+    });
+    fs::create_dir_all(data)?;
+    write_atomic(&file, &token)?;
+    Ok(token)
+}
+
+impl Hooks for Events {
+    fn event(&self, name: &str, value: &str) {
+        self.0.state::<Arc<Desk>>().heard(name, value);
+    }
+
+    fn ask(&self, kind: &str, details: &str) -> Answer {
+        self.0.state::<Arc<Desk>>().answer(kind, details)
+    }
+}
+
+impl Desk {
+    pub fn new(app: AppHandle, data: PathBuf) -> Self {
+        Self {
+            app,
+            data,
+            client: OnceLock::new(),
+            page: Mutex::new(None),
+            glass: AtomicBool::new(false),
+            quiet: AtomicBool::new(false),
+            sounds: AtomicBool::new(true),
+            zoom: Mutex::new(0.0),
+        }
+    }
+
+    pub fn create(&self) -> tauri::Result<()> {
+        let app = self.app.clone();
+        WebviewWindowBuilder::new(&self.app, "main", WebviewUrl::App("ui/index.html".into()))
+            .title("Blackseal")
+            .inner_size(1440.0, 920.0)
+            .min_inner_size(860.0, 580.0)
+            .title_bar_style(TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(LogicalPosition::new(18.0, 27.0))
+            .transparent(true)
+            .disable_drag_drop_handler()
+            .initialization_script(include_str!("desk.js"))
+            .on_navigation(|url| url.scheme() == "tauri")
+            .on_new_window(move |url, _| {
+                open_link(url.as_str()).ok();
+                app.state::<Arc<Self>>().show();
+                NewWindowResponse::Deny
+            })
+            .build()?;
+        Ok(())
+    }
+
+    fn window(&self) -> Result<WebviewWindow, String> {
+        self.app
+            .get_webview_window("main")
+            .ok_or_else(|| "The window is closed.".into())
+    }
+
+    pub fn show(&self) {
+        if let Ok(window) = self.window() {
+            window.unminimize().ok();
+            window.show().ok();
+            window.set_focus().ok();
+        }
+    }
+
+    pub fn listen(&self, channel: Channel<InvokeResponseBody>) {
+        *lock(&self.page) = Some(channel);
+        self.sync_fullscreen();
+    }
+
+    pub fn emit(&self, kind: &str, value: &str) {
+        if let Some(page) = lock(&self.page).as_ref() {
+            let body = format!("[{},{value}]", quoted(kind));
+            page.send(InvokeResponseBody::Json(body)).ok();
+        }
+    }
+
+    pub fn sync_fullscreen(&self) {
+        if let Ok(on) = self
+            .window()
+            .and_then(|window| window.is_fullscreen().map_err(text))
+        {
+            self.emit("fullscreen", if on { "true" } else { "false" });
+        }
+    }
+
+    pub fn zoom(&self, step: f64) {
+        let mut level = lock(&self.zoom);
+        *level = if step == 0.0 {
+            0.0
+        } else {
+            (*level + step).clamp(-4.0, 6.0)
+        };
+        if let Ok(window) = self.window() {
+            window.set_zoom(1.2_f64.powf(*level)).ok();
+        }
+    }
+
+    pub fn close(&self) {
+        if let Some(client) = self.client.get() {
+            client.close();
+        }
+    }
+
+    pub fn notify(&self, op: &str, args: &Value) {
+        if let Some(client) = self.client.get() {
+            client.notify(op, args);
+        }
+    }
+
+    pub fn call(&self, op: &str, args: &str) -> Answer {
+        self.client
+            .get()
+            .ok_or("Connect to Blackseal first.")?
+            .call(op, args)
+    }
+
+    fn fetch(&self, op: &str, args: &Value) -> Result<Value, String> {
+        serde_json::from_str(&self.call(op, &args.to_string())?).map_err(text)
+    }
+
+    fn connect(&self) -> Result<(), String> {
+        let base = base();
+        let setup = Setup {
+            runtime: base.join("node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"),
+            token: token(&self.data).map_err(text)?,
+            data: self.data.clone(),
+            base,
+        };
+        self.client
+            .get_or_init(|| Client::start(setup, Arc::new(Events(self.app.clone()))));
+        Ok(())
+    }
+
+    pub fn stop_everything(&self) {
+        if self.client.get().is_none() {
+            return self.app.exit(0);
+        }
+        let status = self.fetch("status", &json!({})).unwrap_or_default();
+        let running: Vec<&str> = status
+            .get("running")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if !running.is_empty() {
+            let verb = if running.len() == 1 { "is" } else { "are" };
+            let detail = format!("{} {verb} working now.", running.join(", "));
+            if !self.confirm(
+                "Stop all running agents?",
+                &detail,
+                "Stop and Quit",
+                "Cancel",
+            ) {
+                return;
+            }
+        }
+        self.call("shutdown", "{}").ok();
+        self.app.exit(0);
+    }
+
+    fn confirm(&self, message: &str, detail: &str, yes: &str, no: &str) -> bool {
+        self.show();
+        self.app
+            .dialog()
+            .message(detail)
+            .title(message)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(yes.into(), no.into()))
+            .blocking_show()
+    }
+
+    fn answer(&self, kind: &str, details: &str) -> Answer {
+        if kind != "share" {
+            return Err("Mac control isn't available in this preview.".into());
+        }
+        let details: Value = serde_json::from_str(details).map_err(text)?;
+        let name = string(&details, "name");
+        let receiver = match string(&details, "provider") {
+            "claude" => "Claude",
+            "codex" => "Codex",
+            "antigravity" => "Gemini",
+            _ => name,
+        };
+        let private = self.confirm(
+            &format!("Share this Mac data with {name}?"),
+            &format!(
+                "{receiver} receives this and may keep it in its history.\n\n{}",
+                string(&details, "preview")
+            ),
+            "Keep Private",
+            "Share Once",
+        );
+        Ok((!private).to_string())
+    }
+
+    fn heard(&self, event: &str, value: &str) {
+        self.emit(event, value);
+        if !matches!(event, "arrived" | "finished" | "state" | "connection") {
+            return;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(value) else {
+            return;
+        };
+        let prefs = match event {
+            "state" => value.get("prefs"),
+            "connection" => value.get("state").and_then(|state| state.get("prefs")),
+            _ => None,
+        };
+        if let Some(prefs) = prefs {
+            let off = |name| prefs.get(name) == Some(&Value::Bool(false));
+            self.quiet.store(off("notify"), Ordering::Relaxed);
+            self.sounds.store(!off("sounds"), Ordering::Relaxed);
+        }
+        let from = string(&value, "from");
+        let title = match (event, string(&value, "kind")) {
+            ("arrived", "delivery") => format!("{from} delivered something"),
+            ("arrived", "question") => format!("{from} has a question"),
+            ("arrived", "permission") => format!("{from} needs permission"),
+            ("finished", _) if !truthy(&value, "automatic") => {
+                let name = string(&value, "name");
+                match string(&value, "ended") {
+                    "stopped" => return,
+                    "error" => format!("{name} ran into a problem"),
+                    _ => format!("{name} replied"),
+                }
+            }
+            _ => return,
+        };
+        let body = match (event, string(&value, "text"), string(&value, "ended")) {
+            ("arrived", ..) => string(&value, "title"),
+            (_, "", "error") => "Open the chat to see what happened.",
+            (_, body, _) => body,
+        };
+        self.alert(&title, body);
+    }
+
+    fn alert(&self, title: &str, body: &str) {
+        let focused = self
+            .window()
+            .is_ok_and(|window| window.is_focused().unwrap_or_default());
+        if focused || self.quiet.load(Ordering::Relaxed) {
+            return;
+        }
+        let body: String = body.chars().take(200).collect();
+        let mut notice = self.app.notification().builder().title(title).body(body);
+        if self.sounds.load(Ordering::Relaxed) {
+            notice = notice.sound("default");
+        }
+        notice.show().ok();
+    }
+
+    fn set_glass(&self, on: bool) -> Result<bool, String> {
+        let window = self.window()?;
+        let (send, done) = mpsc::channel();
+        let view = window.clone();
+        window
+            .run_on_main_thread(move || {
+                clear_liquid_glass(&view).ok();
+                let shown = on && apply_liquid_glass(&view, LiquidGlassOptions::default()).is_ok();
+                send.send(shown).ok();
+            })
+            .map_err(text)?;
+        let shown = done.recv().map_err(text)?;
+        self.glass.store(shown, Ordering::Relaxed);
+        let color = match (shown, window.theme().map_err(text)?) {
+            (true, _) => Color(0, 0, 0, 0),
+            (false, Theme::Dark) => Color(0x16, 0x16, 0x17, 0xff),
+            _ => Color(0xf5, 0xf5, 0xf7, 0xff),
+        };
+        window.set_background_color(Some(color)).map_err(text)?;
+        Ok(shown)
+    }
+
+    fn open_file(&self, op: &str, args: &Value) -> Result<(), String> {
+        let file = self.fetch(op, args)?;
+        let path = string(&file, "path");
+        if path.is_empty() || file.get("exists") == Some(&Value::Bool(false)) {
+            return Err(GONE.into());
+        }
+        if truthy(args, "look") {
+            return preview(path);
+        }
+        if truthy(args, "reveal") || !truthy(&file, "opens") {
+            return tauri_plugin_opener::reveal_item_in_dir(path).map_err(text);
+        }
+        tauri_plugin_opener::open_path(path, None::<&str>).map_err(text)
+    }
+
+    fn choose_files(&self, args: &Value) -> Answer {
+        let Some(files) = self
+            .app
+            .dialog()
+            .file()
+            .set_title("Attach files")
+            .set_parent(&self.window()?)
+            .blocking_pick_files()
+        else {
+            return Ok("[]".into());
+        };
+        let paths: Vec<String> = files.iter().map(FilePath::to_string).collect();
+        self.call(
+            "attach",
+            &json!({ "id": args.get("id"), "paths": paths }).to_string(),
+        )
+    }
+
+    fn choose_folder(&self, args: &Value) -> Answer {
+        self.show();
+        let title = match string(args, "title") {
+            "" => "Choose a folder",
+            title => title,
+        };
+        let mut dialog = self
+            .app
+            .dialog()
+            .file()
+            .set_title(title)
+            .set_can_create_directories(true)
+            .set_parent(&self.window()?);
+        if let start @ [_, ..] = string(args, "start").as_bytes() {
+            dialog = dialog.set_directory(String::from_utf8_lossy(start).as_ref());
+        }
+        match dialog.blocking_pick_folder() {
+            Some(folder) => {
+                let folder = folder.into_path().map_err(text)?;
+                let folder = fs::canonicalize(folder).map_err(text)?;
+                Ok(quoted(&folder.to_string_lossy()))
+            }
+            None => Ok("null".into()),
+        }
+    }
+
+    fn act(&self, args: &Value) -> Result<(), String> {
+        let window = self.window()?;
+        match string(args, "act") {
+            "close" => window.close(),
+            "minimize" => window.minimize(),
+            "maximize" if window.is_maximized().unwrap_or_default() => window.unmaximize(),
+            "maximize" => window.maximize(),
+            _ => return Err("Unknown window action.".into()),
+        }
+        .map_err(text)
+    }
+
+    fn hello(&self) -> Answer {
+        self.connect()?;
+        let state = self.call("snapshot", "{}")?;
+        let version = quoted(&self.app.package_info().version.to_string());
+        Ok(format!(
+            r#"{{"state":{state},"version":{version},"packaged":false,"control":{CONTROL},"login":false}}"#
+        ))
+    }
+
+    pub fn perform(&self, op: &str, args: &str) -> Answer {
+        let x: Value = serde_json::from_str(args).unwrap_or_default();
+        let done = |()| "null".to_owned();
+        match op {
+            "hello" => self.hello(),
+            "theme" => {
+                self.app.set_theme(match string(&x, "mode") {
+                    "light" => Some(Theme::Light),
+                    "dark" => Some(Theme::Dark),
+                    _ => None,
+                });
+                Ok(done(()))
+            }
+            "glass" => self.set_glass(truthy(&x, "on")).map(|on| on.to_string()),
+            "window" => self.act(&x).map(done),
+            "wallpaper" => Ok(done(())),
+            "badge" => {
+                let count = x.get("count").and_then(Value::as_i64);
+                self.window()?
+                    .set_badge_count(count.filter(|count| *count > 0))
+                    .map(done)
+                    .map_err(text)
+            }
+            "chooseFolder" => self.choose_folder(&x),
+            "chooseFiles" => self.choose_files(&x),
+            "dropFiles" => self.call("attach", args),
+            "openMailFile" => self.open_file("mailFile", &x).map(done),
+            "openPreviewFile" => self.open_file("previewFile", &x).map(done),
+            "revealFolder" => {
+                let dir = string(&x, "path");
+                if !Path::new(dir).is_dir() {
+                    return Err("That folder is gone.".into());
+                }
+                tauri_plugin_opener::reveal_item_in_dir(dir)
+                    .map(done)
+                    .map_err(text)
+            }
+            "openLink" => open_link(string(&x, "url")).map(done),
+            "controlReady" => Ok(CONTROL.into()),
+            "reconnect" => {
+                self.connect()?;
+                let client = self.client.get().ok_or("Connect to Blackseal first.")?;
+                client.connected().map(done)
+            }
+            "thumb" | "shareMailFiles" | "shareNote" | "allowControl" | "voiceStart"
+            | "voiceStop" | "voiceCancel" | "openAtLogin" | "checkForUpdates" => {
+                Err("That isn't available in this preview yet.".into())
+            }
+            _ if PRIVATE.contains(&op) => Err(format!("Unknown operation: {op}")),
+            _ => self.call(op, args),
+        }
+    }
+}
+
+fn preview(path: &str) -> Result<(), String> {
+    std::process::Command::new("/usr/bin/qlmanage")
+        .args(["-p", path])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(text)
+}
+
+fn open_link(url: &str) -> Result<(), String> {
+    let url = Url::parse(url).map_err(text)?;
+    if !matches!(url.scheme(), "https" | "http" | "mailto") {
+        return Err("Blackseal only opens web links.".into());
+    }
+    tauri_plugin_opener::open_url(url.as_str(), None::<&str>).map_err(text)
+}
