@@ -19,11 +19,14 @@ function page(animations = []) {
   };
 }
 
-test("every endless animation is paused and driven by the shared clock", async () => {
+test("every endless animation is driven by the shared clock or only turns a layer", async () => {
   const { LOOPS } = await load();
-  const found = new Set();
+  const found = new Set(),
+    all = fs.readdirSync(CSS).map((file) => fs.readFileSync(path.join(CSS, file), "utf8")).join("\n");
+  assert.deepEqual(all.match(/@keyframes turn\b[^@]*?\}\s*\}/g), ["@keyframes turn { to { transform: rotate(360deg); } }"]);
   for (const file of fs.readdirSync(CSS))
     for (const [rule] of fs.readFileSync(path.join(CSS, file), "utf8").matchAll(/animation:[^;}]*\binfinite\b[^;}]*/g)) {
+      if (/^animation: turn [\d.]+m?s linear infinite$/.test(rule)) continue;
       const name = [...LOOPS].find((loop) => rule.includes(loop));
       assert.ok(name && /\bpaused\b/.test(rule), `${file}: ${rule}`);
       found.add(name);

@@ -36,12 +36,16 @@
 .avatar.unit-badge .unit-orbit {
   display: none;
   position: absolute;
-  inset: -3.5px;
-  width: calc(100% + 7px);
-  height: calc(100% + 7px);
+  inset: -3px;
+  padding: 1.75px;
+  border-radius: 28%;
+  overflow: hidden;
   color: var(--unit-ink, var(--accent));
   pointer-events: none;
   opacity: 0.88;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 .sidebar .avatar.unit-badge .unit-orbit,
 .side .avatar.unit-badge .unit-orbit,
@@ -49,18 +53,17 @@
 .convo .avatar.unit-badge .unit-orbit {
   display: block;
 }
-.avatar.unit-badge .unit-orbit rect {
-  stroke-dashoffset: 0;
-  animation: unit-orbit-run 2.4s linear infinite paused;
+.avatar.unit-badge .unit-orbit i {
+  position: absolute;
+  inset: -21%;
+  background: conic-gradient(transparent 70%, currentColor 80% 99%, transparent);
+  animation: turn 2.4s linear infinite;
 }
-@keyframes unit-orbit-run {
-  from { stroke-dashoffset: 0; }
-  to   { stroke-dashoffset: -100; }
-}
+@keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .avatar.unit-badge .unit-orbit rect { animation: none; stroke-dasharray: 100 0; opacity: 0.45; }
+  .avatar.unit-badge .unit-orbit i { animation: none; background: currentColor; opacity: 0.5; }
 }
-:root[data-motion="reduce"] .avatar.unit-badge .unit-orbit rect { animation: none; stroke-dasharray: 100 0; opacity: 0.45; }
+:root[data-motion="reduce"] .avatar.unit-badge .unit-orbit i { animation: none; background: currentColor; opacity: 0.5; }
 
 .avatar.unit-badge.is-needs::after {
   display: none !important;

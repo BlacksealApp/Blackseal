@@ -47,7 +47,7 @@ export const colorOf = (a) => {
   if (isHex(own) || COLORS.has(own)) return own;
   return COLORS.has(a.kind) ? a.kind : "shell";
 };
-const ORBIT = `<svg class="unit-orbit" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="33" height="33" rx="9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" pathLength="100" stroke-dasharray="26 74"/></svg>`;
+const ORBIT = `<span class="unit-orbit"><i></i></span>`;
 const STATUS_CLASS = { working: " working", "needs-you": " is-needs", stopped: " is-stopped" };
 
 export function avatar(a, size = "", { still = false } = {}) {
