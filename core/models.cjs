@@ -95,8 +95,10 @@ function models(changed) {
     load(require("./env.cjs").claudeConfig(home)).additionalModelOptionsCache || [];
   const defaults = [
     ["fable", "Fable 5.2 · latest"],
-    ["opus", "Opus 5.5 · latest"],
-    ["sonnet", "Sonnet 5.5 · latest"],
+    ["claude-opus-5-6", "Opus 5.6"],
+    ["claude-sonnet-5-6", "Sonnet 5.6"],
+    ["opus", "Opus 5.5"],
+    ["sonnet", "Sonnet 5.5"],
     ["haiku", "Haiku 5.5 · latest"],
   ];
   const entries = [
