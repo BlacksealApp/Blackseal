@@ -120,9 +120,6 @@
   background: var(--fill-2);
   color: var(--label-2);
 }
-.inb-search {
-  padding: 10px 2px 10px;
-}
 .inb-list-items {
   display: flex;
   flex-direction: column;
@@ -620,7 +617,6 @@
   background: transparent;
   font: var(--t-callout);
   color: var(--label-2);
-  cursor: pointer;
   transition: background 150ms ease, box-shadow 180ms ease, opacity 180ms ease, transform 120ms var(--spring-quick);
 }
 .u-leg-btn:hover {
@@ -651,8 +647,6 @@
 }
 .u-accounts-v2 {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s3);
 }
 .ua-filter {
   position: absolute;
@@ -791,9 +785,6 @@
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1120px) {
-  .u-accounts-v2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .notes-list-bar {

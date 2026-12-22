@@ -99,9 +99,6 @@
   flex: 1;
   min-height: 0;
   margin-top: 4px;
-  padding-top: 22px !important;
-  -webkit-mask-image: linear-gradient(transparent 0px, transparent 6px, #000 34px);
-  mask-image: linear-gradient(transparent 0px, transparent 6px, #000 34px);
 }
 .convo-wrap .unit-strip + .convo .convo-inner {
   padding-top: 8px;

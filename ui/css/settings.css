@@ -23,10 +23,6 @@
   background: var(--bg-2);
 }
 
-.settings-window .lights i {
-  cursor: pointer;
-}
-
 .settings-window button,
 .settings-window .row,
 .settings-window .look,

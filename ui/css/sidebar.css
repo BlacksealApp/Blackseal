@@ -35,7 +35,6 @@
   color: var(--label-2);
   font: var(--t-callout);
   font-weight: 500;
-  cursor: pointer;
   transition:
     transform var(--spring-quick-ms) var(--spring-quick),
     background var(--spring-quick-ms) var(--spring-quick),
