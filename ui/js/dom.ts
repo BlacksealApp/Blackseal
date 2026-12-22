@@ -12,6 +12,9 @@ export const icon = (name: string, cls = "") =>
 export const spinner = (label = "Working") =>
   `<span class="spin" role="img" aria-label="${esc(label)}"><svg class="bs-orbit" viewBox="0 0 16 16" aria-hidden="true"><circle class="bs-orbit-track" cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path class="bs-orbit-arc" d="M 8 2.4 A 5.6 5.6 0 0 1 13.6 8" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></span>`;
 
+export const settingRow = (label: string, control: string, note = "", cls = "") =>
+  `<div class="li${cls}"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${control}</div>`;
+
 export function parse(html: string) {
   const holder = document.createElement("template");
   holder.innerHTML = html;

@@ -22,7 +22,7 @@ interface Form {
   copy?: boolean;
 }
 import { WINDOWS, primary } from "../system.js";
-import { $, esc, icon, paint } from "../dom.js";
+import { $, esc, icon, paint, settingRow as li } from "../dom.js";
 import { act, go } from "../app.js";
 import { SIGILS, SWATCHES, avatar, colorOf, sigilOf } from "../avatar.js";
 import { isHex, openColorPicker } from "../color.js";
@@ -68,7 +68,6 @@ function rolesMenu(t: HTMLElement, now: () => string[], save: (roles: string[]) 
 const isChat = (kind: string) => !["command", "shell"].includes(kind);
 const popup = (field: string, text: string, plain = "") =>
   `<button type="button" class="popup${plain ? " popup--plain" : ""}" data-field="${field}" aria-haspopup="menu">${plain}<span>${esc(text)}</span>${plain ? "" : icon("chevrons-up-down")}</button>`;
-const li = (label: string, control: string, note = "") => `<div class="li"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${control}</div>`;
 const textRow = (label: string, field: string, value: string, placeholder: string, note = "") =>
   li(label, `<input class="na-custom-inp" data-text="${field}" value="${esc(value)}" placeholder="${esc(placeholder)}" spellcheck="false" autocomplete="off" aria-label="${label}">`, note);
 

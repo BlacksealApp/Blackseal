@@ -1,7 +1,7 @@
 import type { Keybind, Server, Settings, Tools } from "../model.js";
 import type { Sheet } from "../overlay.js";
 import { DEVICE, WINDOWS } from "../system.js";
-import { $, $$, esc, icon, paint } from "../dom.js";
+import { $, $$, esc, icon, paint, settingRow as li } from "../dom.js";
 import { act, placeThumb, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { applyAccent, openAccentPicker, ownAccent } from "../color.js";
@@ -51,7 +51,6 @@ let win: Sheet | null = null,
   form: Form = {};
 
 const root = document.documentElement;
-const li = (label: string, right: string, note = "", cls = "") => `<div class="li${cls}"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${right}</div>`;
 const toggle = (label: string, on: unknown, name: string, note = "") => li(label, `<button class="switch" role="switch" data-set="${name}" aria-label="${label}" aria-checked="${!!on}"></button>`, note);
 const popup = (text: string, name: string, extra = "") => `<button class="popup" data-set="${name}" aria-haspopup="menu" ${extra}><span>${esc(text)}</span>${icon("chevrons-up-down")}</button>`;
 const group = (rows: string, title = "") => `<div class="group">${title ? `<div class="group-title">${title}</div>` : ""}<div class="list">${rows}</div></div>`;

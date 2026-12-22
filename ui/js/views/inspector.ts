@@ -1,6 +1,6 @@
 import type { Agent } from "../model.js";
 import { DEVICE } from "../system.js";
-import { $, esc, icon } from "../dom.js";
+import { $, esc, icon, settingRow as li } from "../dom.js";
 import { act, draw, region, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { chatOf } from "../chats.js";
@@ -13,7 +13,6 @@ import { folderName, short } from "./folders.js";
 import { openNote } from "./notes.js";
 
 let tab = "info";
-const li = (label: string, control: string, note = "") => `<div class="li"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${control}</div>`;
 const popup = (text: string, action: string, id: string) => `<button class="popup" data-act="${action}" data-id="${id}" aria-haspopup="menu"><span>${esc(text)}</span>${icon("chevrons-up-down")}</button>`;
 const link = (art: string, label: string, action: string, id: string) => `<button class="li link" data-act="${action}" data-id="${id}">${icon(art, "li-ic")}<span class="label"><b>${label}</b></span>${icon("chevron-right", "chev")}</button>`;
 
