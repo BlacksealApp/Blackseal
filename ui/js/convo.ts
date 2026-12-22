@@ -120,8 +120,10 @@ function blockHtml(b: Block) {
   if (b.type === "text") return replyHtml(it);
   return b.type === "error" ? errorHtml(it) : noteHtml(it);
 }
+const keepHtml = (id: string, a: Ask, keep: string, label: string) =>
+  a.keep?.includes(keep) ? `<button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1" data-keep="${keep}">${label}</button>` : "";
 const askHtml = (id: string, a: Ask) =>
-  `<div class="q-card card q-card--perm" data-key="ask-${esc(a.id)}">${avatar(agent(id), "avatar--md")}<div class="q-body"><div class="q-head"><b>${esc(agent(id)?.name)} wants to use ${esc(toolName(a.tool))}</b></div>${a.detail || a.label ? `<pre class="q-cmd selectable">${esc(a.detail || a.label)}</pre>` : ""}<div class="q-actions"><button type="button" class="btn btn--pill btn--primary" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1">Allow Once</button><button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}">Don’t Allow</button></div></div></div>`;
+  `<div class="q-card card q-card--perm" data-key="ask-${esc(a.id)}">${avatar(agent(id), "avatar--md")}<div class="q-body"><div class="q-head"><b>${esc(agent(id)?.name)} wants to use ${esc(toolName(a.tool))}</b></div>${a.detail || a.label ? `<pre class="q-cmd selectable">${esc(a.detail || a.label)}</pre>` : ""}<div class="q-actions"><button type="button" class="btn btn--pill btn--primary" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1">Allow Once</button>${keepHtml(id, a, "session", "Allow for This Chat")}${keepHtml(id, a, "always", "Always Allow")}<button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}">Don’t Allow</button></div></div></div>`;
 
 function scrollsItself(from: Element, host: Element, by: number) {
   for (let el: Element | null = from; el && el !== host; el = el.parentElement) {

@@ -172,6 +172,8 @@ pub enum Event {
         tool: String,
         label: String,
         detail: String,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        keep: Vec<String>,
     },
     Asked {
         id: Value,
@@ -394,10 +396,10 @@ impl Chat {
         }
     }
 
-    pub fn answer(&mut self, id: &Value, allow: bool) {
+    pub fn answer(&mut self, id: &Value, allow: bool, kept: &str) {
         let answered = match &mut self.stream {
             Stream::Claude(claude) => claude.answer(&mut self.base, id, allow),
-            Stream::Codex(codex) => codex.answer(&mut self.base, id, allow),
+            Stream::Codex(codex) => codex.answer(&mut self.base, id, allow, kept),
             Stream::Antigravity(_) => None,
         };
         if let Some(id) = answered {

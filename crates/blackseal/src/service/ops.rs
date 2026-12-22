@@ -151,7 +151,7 @@ impl Desk {
             "removeChat" => self.remove_chat(id, chat),
             "permit" => {
                 if let Some(ask) = args.get("ask") {
-                    self.permit(id, ask, yes(args, "allow"));
+                    self.permit(id, ask, yes(args, "allow"), text(args, "keep"));
                 }
                 Ok(Value::Null)
             }

@@ -40,8 +40,13 @@ enum Ready {
 
 #[derive(Debug)]
 enum Ask {
-    Decision { legacy: bool },
-    Elicit(Map<String, Value>),
+    Decision {
+        legacy: bool,
+    },
+    Elicit {
+        content: Map<String, Value>,
+        keep: Vec<String>,
+    },
     Permissions(Value),
 }
 
@@ -145,12 +150,23 @@ impl Codex {
         self.plan = Some(on);
     }
 
-    pub(super) fn answer(&mut self, base: &mut Base, id: &Value, allow: bool) -> Option<Value> {
+    pub(super) fn answer(
+        &mut self,
+        base: &mut Base,
+        id: &Value,
+        allow: bool,
+        kept: &str,
+    ) -> Option<Value> {
         let at = self.asks.iter().position(|(ask, _)| same_ask(ask, id))?;
         let (id, ask) = self.asks.remove(at);
         let result = match ask {
-            Ask::Elicit(content) if allow => json!({ "action": "accept", "content": content }),
-            Ask::Elicit(_) => json!({ "action": "decline" }),
+            Ask::Elicit { content, keep } if allow && keep.iter().any(|one| one == kept) => {
+                json!({ "action": "accept", "content": content, "_meta": { "persist": kept } })
+            }
+            Ask::Elicit { content, .. } if allow => {
+                json!({ "action": "accept", "content": content })
+            }
+            Ask::Elicit { .. } => json!({ "action": "decline" }),
             Ask::Permissions(asked) => {
                 let given = if allow { asked } else { json!({}) };
                 json!({ "permissions": given, "scope": "turn" })
@@ -374,6 +390,10 @@ impl Codex {
     }
 
     fn ask(&mut self, base: &mut Base, id: &Value, ask: Ask, row: [String; 3]) {
+        let keep = match &ask {
+            Ask::Elicit { keep, .. } => keep.clone(),
+            _ => Vec::new(),
+        };
         match self.asks.iter_mut().find(|(old, _)| old == id) {
             Some((_, old)) => *old = ask,
             None => self.asks.push((id.clone(), ask)),
@@ -384,6 +404,7 @@ impl Codex {
             tool,
             label,
             detail,
+            keep,
         });
     }
 
@@ -455,7 +476,17 @@ impl Codex {
             message => one_line(message, 300),
         };
         let row = [tool, label, String::new()];
-        self.ask(base, id, Ask::Elicit(content), row);
+        let offered = params.get("_meta").and_then(|meta| meta.get("persist"));
+        let keep = ["session", "always"]
+            .into_iter()
+            .filter(|name| match offered {
+                Some(Value::Array(all)) => all.iter().any(|one| one == name),
+                Some(one) => one == name,
+                None => false,
+            })
+            .map(str::to_owned)
+            .collect();
+        self.ask(base, id, Ask::Elicit { content, keep }, row);
     }
 
     fn permissions(&self, wanted: &Value) -> String {

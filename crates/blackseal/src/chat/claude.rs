@@ -561,6 +561,7 @@ impl Claude {
             tool: tool_name(name),
             label: self.place.describe(name, input),
             detail: one_line(text::trim(&super::rows::plain(reason)), 300),
+            keep: Vec::new(),
         });
     }
 }

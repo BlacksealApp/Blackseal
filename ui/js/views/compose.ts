@@ -291,7 +291,7 @@ act({
   copyMessage: (t) => copy(grabbed(t).text),
   copyCode: (t) => copy($("code", t.closest(".md-code")!)!.textContent!),
   showEarlier: (t) => convoAt(t)!.earlier(),
-  permit: (t) => call("permit", { id: t.dataset.id, ask: t.dataset.ask, allow: !!t.dataset.allow }),
+  permit: (t) => call("permit", { id: t.dataset.id, ask: t.dataset.ask, allow: !!t.dataset.allow, keep: t.dataset.keep }),
   jump: (t) => toBottom(t.dataset.id!),
   newChat: (t) => startNew(t.dataset.id!),
   "key:newChat": () => current() && startNew(current()!.id),
