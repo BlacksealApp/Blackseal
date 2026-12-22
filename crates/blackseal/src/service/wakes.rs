@@ -623,13 +623,12 @@ impl Desk {
         }
         let (message, wake) = composed(letter, &siblings);
         let (id, siblings) = (wake.id.clone(), wake.siblings.clone());
-        let mut written = Ok(());
-        if matches!(text(letter, "kind"), "remind" | "continue") {
-            if let Some(letter) = self.letter_mut(&id) {
+        for one in std::iter::once(&id).chain(&siblings) {
+            if let Some(letter) = self.letter_mut(one) {
                 letter.insert("dispatching".into(), true.into());
             }
-            written = self.store.flush().map_err(Fault::from);
         }
+        let written = self.store.flush().map_err(Fault::from);
         let sending = Sending {
             chat: text(letter, "chat").to_owned(),
             shown: message.clone(),
@@ -659,6 +658,9 @@ impl Desk {
 
     fn wake_failed(&mut self, id: &str, siblings: &[String], fault: &Fault) {
         for other in siblings {
+            if let Some(letter) = self.letter_mut(other) {
+                letter.shift_remove("dispatching");
+            }
             self.wakes.add(other);
         }
         let Some(letter) = self.letter_mut(id) else {

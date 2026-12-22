@@ -211,4 +211,17 @@ for (const kind of Object.keys(SERVICES)) {
     const read = await tool(ticket, "conversations", { action: "read", id: name.replace(".jsonl", "") });
     assert.deepEqual(read.messages.map((m) => m.text), ["start working", "fake reply", "typed by the user", "fake reply"]);
   });
+
+  test(kind + ": a message being delivered when the service dies is held, not sent twice", TIMEOUT, async (t) => {
+    const s = service(t, kind);
+    let c = await s.connect();
+    const { id } = await claude(c, "Vega");
+    await c.must("assign", { to: id, text: "kill the service" }).catch(() => {});
+    await c.closed;
+    await until(() => !s.alive(s.pid()));
+    c = await s.connect();
+    await until(() => c.model.mail.some((m) => /Delivery uncertain/.test(m.held)));
+    assert.equal(got(s.home).length, 1);
+    assert.ok(s.alive(s.pid()));
+  });
 }
