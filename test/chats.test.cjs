@@ -220,6 +220,8 @@ test("automatic handoffs scale to reported context capacity", async t => {
   const { desk, ops } = await setup(t);
   assert.equal(desk.chats.sizeLimit({}), 150000);
   assert.equal(desk.chats.sizeLimit({ contextWindow: 128000 }), 96000);
+  assert.equal(desk.chats.sizeLimit({ provider: "claude", contextWindow: 1000000 }), 150000);
+  assert.equal(desk.chats.sizeLimit({ provider: "codex", contextWindow: 400000 }), 300000);
   await ops.run("setting", { handoffPercent: 60 });
   assert.equal(desk.chats.sizeLimit({ contextWindow: 1000000 }), 600000);
 });
@@ -240,6 +242,21 @@ test("a large automatic conversation is asked for a handoff once, and never one 
   desk.state.mail.unshift({ id: "w1", kind: "message", toId: id, body: "Next job" });
   await desk.chats.send(id, { text: "Next job", wake });
   await until(() => fakeLog(home).some((l) => l.got?.startsWith("[Blackseal · time to hand off")));
+  await until(() => desk.chats.transcriptOf(id)?.busy === false);
+  assert.equal(desk.state.mail.filter((m) => m.kind === "wrapup").length, 1);
+  assert.equal(desk.chats.list(id).length, 1);
+});
+
+test("a long turn is asked to hand off while it is still working, and only once", async (t) => {
+  const { desk, events, home, id, ops } = await setup(t);
+  desk.state.handoffTokens = 100;
+  await ops.run("send", { id, text: "slow, use tools" });
+  await until(() => fakeLog(home).some((l) => l.got?.startsWith("[Blackseal · time to hand off")));
+  const got = fakeLog(home).filter((l) => l.got);
+  assert.ok(got[1].at - got[0].at < 400);
+  await until(() => desk.chats.transcriptOf(id)?.busy === false);
+  await ops.run("send", { id, text: "use tools again" });
+  await until(() => fakeLog(home).some((l) => l.got?.includes("use tools again")));
   await until(() => desk.chats.transcriptOf(id)?.busy === false);
   assert.equal(desk.state.mail.filter((m) => m.kind === "wrapup").length, 1);
   assert.equal(desk.chats.list(id).length, 1);
@@ -373,7 +390,7 @@ test("Claude bounds long normal chats but respects custom handoff settings and t
     try { return run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW; }
     finally { run.cleanup(); }
   };
-  assert.equal(await prepare(false), "160000");
+  assert.equal(await prepare(false), "250000");
   assert.equal(await prepare(true), undefined);
   await ops.run("setting", { handoffPercent: 60 });
   assert.equal(await prepare(false), undefined);
@@ -424,4 +441,31 @@ test("Claude coding tools change the next launch and roll back without affecting
     runs.push(args.find(a => a.startsWith("--tools=")));
   }
   assert.deepEqual(runs, [undefined, "--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch", undefined]);
+});
+
+test("Claude chat bounds source reads and discards inherited compaction windows", async t => {
+  const { desk, id } = await setup(t);
+  const agent = desk.agent(id);
+  const original = desk.env.agent;
+  const inherited = { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "160000", BASH_MAX_OUTPUT_LENGTH: "30000" };
+  desk.env.agent = extra => ({ ...original(extra), ...inherited });
+  const prepare = async terminal => {
+    const run = await desk.launch.prepare(agent, desk.state.cwd, { terminal });
+    try { return { env: run.env, prompt: run.args.join(" ") }; }
+    finally { run.cleanup(); }
+  };
+  const normal = await prepare(false);
+  assert.equal(normal.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "250000");
+  assert.equal(normal.env.BASH_MAX_OUTPUT_LENGTH, "6000");
+  assert.equal(normal.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS, "2500");
+  assert.match(normal.prompt, /80 lines total/);
+  const terminal = await prepare(true);
+  assert.equal(terminal.env.BASH_MAX_OUTPUT_LENGTH, "30000");
+  assert.equal(terminal.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS, undefined);
+  assert.doesNotMatch(terminal.prompt, /80 lines total/);
+  inherited.BASH_MAX_OUTPUT_LENGTH = "2000";
+  inherited.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = "65";
+  const custom = await prepare(false);
+  assert.equal(custom.env.BASH_MAX_OUTPUT_LENGTH, "2000");
+  assert.equal(custom.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined);
 });

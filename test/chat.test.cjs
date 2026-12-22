@@ -1057,3 +1057,24 @@ test("shortened text never ends inside an emoji", () => {
   const label = chat.describe("Bash", { command: "a".repeat(138) + "😀" + "b".repeat(9) });
   assert.equal(label, "a".repeat(138) + "…");
 });
+
+test("Claude uses the active model's reported window without counting usage twice", () => {
+  const events = [];
+  const parse = chat.claudeParser({ cwd: "/repo", model: "opus", emit: (k, v) => {
+    if (k === "usage") events.push(v);
+  } });
+  const model = "claude-opus-5-6";
+  const request = (id) => parse({ type: "assistant", message: { id, model, usage: { input_tokens: 110883 } } });
+  request("first");
+  assert.equal(events[0].window, 1000000);
+  parse({ type: "result", modelUsage: {
+    helper: { contextWindow: 200000 }, [model]: { contextWindow: 500000 }
+  } });
+  assert.deepEqual(events[1], { window: 500000 });
+  parse({ type: "system", subtype: "init", model });
+  request("second");
+  assert.equal(events[2].window, 500000);
+  parse({ type: "result", modelUsage: { helper: { contextWindow: 200000 } } });
+  parse({ type: "result", modelUsage: { [model]: { contextWindow: -1 } } });
+  assert.equal(events.length, 3);
+});

@@ -367,7 +367,8 @@ module.exports = function chats(desk) {
   const handoffPercent = () => state.handoffPercent ?? 75;
   const sizeLimit = (record) => {
     if (state.handoffTokens && !state.handoffPercent) return state.handoffTokens;
-    return Math.round((record?.contextWindow || 200000) * handoffPercent() / 100);
+    const size = Math.round((record?.contextWindow || 200000) * handoffPercent() / 100);
+    return record?.provider === "claude" && !state.handoffPercent ? Math.min(size, 150000) : size;
   };
   function noteContext(session, tokens) {
     if (!session || !tokens) return;
@@ -504,6 +505,19 @@ module.exports = function chats(desk) {
     } else warnAboutSize(id, p, record);
   }
 
+  function askDuringTurn(p, record, c) {
+    if (p.provider !== "claude" || !c.turn || c.userStopped || record.asked || record.handoff || record.delegatedTask ||
+        contextOf(record) < sizeLimit(record)) return;
+    record.asked = true;
+    desk.wakes.toSelf(
+      p.id,
+      "wrapup",
+      "This conversation is " + Math.round(contextOf(record) / 1000) +
+        "K tokens. Finish and save the step you are on first. If you are about to finish everything, ignore this.",
+      { depth: jobs.get(p.id)?.waking?.depth || 0, chat: record.id },
+    );
+  }
+
   async function openSession(p, record, fast, first) {
     const run = await desk.launch.prepare(p, record.cwd);
     const c = { run, record, launchKey: launchKey(p, fast), key: run.key, cwd: record.cwd, env: run.env, sent: [] };
@@ -561,6 +575,7 @@ module.exports = function chats(desk) {
       return void say(id, record, "start", {});
     }
     if (kind === "usage" || kind === "tool") desk.usage.tasks?.record(c, kind, value);
+    if (kind === "tool" && value.status === "running") askDuringTurn(p, record, c);
     if (kind === "note" && value === "Context compacted") c.turn?.excerpts?.clear();
     if (kind === "limits") return desk.usage.claudeLimits(value);
     if (kind === "landed") return landed(id, c, value.text);
@@ -573,7 +588,7 @@ module.exports = function chats(desk) {
       if (value.used > 0) {
         record.context = value.used;
         record.contextWindow = value.window > 0 ? value.window : null;
-      }
+      } else if (p.provider === "claude" && value.window > 0) record.contextWindow = value.window;
       desk.usage.spend(p, value);
       desk.wakes.spend(id, value);
       return void say(id, record, "usage", {

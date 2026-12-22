@@ -202,3 +202,17 @@ test("inspect combines a bounded literal excerpt and test paths without duplicat
   await assert.rejects(call({...args,file:"ignored.js"}), /tracked/);
   await assert.rejects(call({...args,file:"link.js"}), /unavailable/);
 });
+
+test("another worktree of the project can be read, and no other folder", async t => {
+  const { root, call } = fixture(t);
+  const git = (...args) => execFileSync("git", args, { cwd: root });
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one");
+  const other = root + "-other";
+  t.after(() => fs.rmSync(other, { recursive: true, force: true }));
+  git("worktree", "add", "-q", other);
+  fs.writeFileSync(path.join(other, "a.js"), "function plum() {}");
+  assert.equal((await call({ action: "search", query: "plum", folder: other })).hits[0].file, "a.js");
+  assert.equal((await call({ action: "search", query: "plum" })).hits.length, 0);
+  for (const folder of [path.dirname(root), path.join(other, "test"), "test", 3])
+    await assert.rejects(call({ action: "search", query: "plum", folder }), /worktree of this project/);
+});

@@ -864,11 +864,11 @@ impl Launcher {
         }
         args.extend(request.endpoint_args()?);
         let chat = !request.terminal && !truthy(pane.get("endpoint"));
-        if request.state.get("claudeCodingTools") == Some(&Value::Bool(true))
-            && kind == Kind::Claude
-            && chat
-        {
-            args.push("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch".to_owned());
+        if kind == Kind::Claude && chat {
+            args.extend([PROMPT_FLAG.to_owned(), "For source reads, use Blackseal code inspect or search then read when available. Otherwise use rg -n and Read with offset and limit. Start with at most 80 lines total per batch. Reuse excerpts. Avoid cat, whole-file dumps and parallel reads of entire modules. Expand only for a named dependency or missing context. Save build and test logs to a file and show only failures.".to_owned()]);
+            if request.state.get("claudeCodingTools") == Some(&Value::Bool(true)) {
+                args.push("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch".to_owned());
+            }
         }
         let mut extra = request.endpoint_env()?;
         let folders = self.shared_folders(request);
@@ -916,7 +916,7 @@ impl Launcher {
                 .map(|(name, value)| (name.into(), value.into())),
         );
         if kind == Kind::Claude && chat {
-            limit_window(request.state, &mut run.env);
+            claude_limits(request.state, &mut run.env);
         }
         Ok(run)
     }
@@ -995,7 +995,19 @@ fn list(value: Option<&Value>) -> &[Value] {
     value.and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-fn limit_window(state: &Map<String, Value>, env: &mut Env) {
+fn claude_limits(state: &Map<String, Value>, env: &mut Env) {
+    for (key, cap) in [
+        ("BASH_MAX_OUTPUT_LENGTH", 6000),
+        ("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS", 2500),
+    ] {
+        let current = env
+            .get(&OsString::from(key))
+            .and_then(|v| v.to_str()?.parse::<u32>().ok());
+        if !current.is_some_and(|n| n > 0 && n <= cap) {
+            env.insert(key.into(), cap.to_string().into());
+        }
+    }
+    env.remove(&OsString::from("CLAUDE_CODE_AUTO_COMPACT_WINDOW"));
     let set = |name: &str| {
         env.get(&OsString::from(name))
             .is_some_and(|value| !value.is_empty())
@@ -1007,6 +1019,24 @@ fn limit_window(state: &Map<String, Value>, env: &mut Env) {
     {
         return;
     }
-    env.entry("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into())
-        .or_insert_with(|| "160000".into());
+    env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), "250000".into());
+}
+
+#[test]
+fn claude_chat_limits_replace_stale_windows_and_keep_smaller_reads() {
+    let key = OsString::from("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
+    let bash = OsString::from("BASH_MAX_OUTPUT_LENGTH");
+    let read = OsString::from("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS");
+    let mut env = Env::from([
+        (key.clone(), "160000".into()),
+        (bash.clone(), "30000".into()),
+        (read.clone(), "1500".into()),
+    ]);
+    claude_limits(&Map::new(), &mut env);
+    assert_eq!(env[&key], "250000");
+    assert_eq!(env[&bash], "6000");
+    assert_eq!(env[&read], "1500");
+    env.insert("DISABLE_AUTO_COMPACT".into(), "1".into());
+    claude_limits(&Map::new(), &mut env);
+    assert!(!env.contains_key(&key));
 }
