@@ -474,6 +474,7 @@ impl Desk {
         if workspace::owns_brain(&self.store.state) {
             agents::seed_briefs(&self.store.state);
         }
+        self.learn_tools();
         Ok(json!({ "id": id }))
     }
 

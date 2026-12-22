@@ -296,6 +296,7 @@ impl Desk {
 
     fn begin(&mut self) {
         self.prime();
+        self.learn_tools();
         self.begin_usage();
         self.resume_waiting();
         self.watch_idle();

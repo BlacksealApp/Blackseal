@@ -40,6 +40,19 @@ impl Desk {
         }
     }
 
+    pub(super) fn learn_tools(&self) {
+        let used = self
+            .panes()
+            .iter()
+            .any(|pane| text(pane, "provider") == "antigravity");
+        if !used {
+            return;
+        }
+        if let Tools::Probe(probe) = self.launcher.antigravity_tools() {
+            self.work(move || probe.run(), |_, _| {});
+        }
+    }
+
     fn run_with_tools(&mut self, wanted: Wanted, then: Answer<Run>) {
         let antigravity = match self.agent(&wanted.agent) {
             Ok(pane) => text(pane, "provider") == "antigravity",
