@@ -541,7 +541,9 @@ impl Desk {
         all.insert("mail".into(), self.store.mail.clone().into());
         all.insert("usage".into(), self.usage_stats());
         all.insert("recovered".into(), recovered.into());
-        all.insert("mailDamage".into(), damage.into());
+        if damage.is_some() || self.store.mail_missing {
+            all.insert("mailDamage".into(), damage.into());
+        }
         all.insert("brainMissing".into(), (!brain).into());
         all.into()
     }

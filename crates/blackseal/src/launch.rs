@@ -208,7 +208,11 @@ fn stamp(exe: &Path) -> io::Result<String> {
     let found = fs::metadata(exe)?;
     let seconds = Duration::from_secs(found.mtime().unsigned_abs()).as_secs_f64();
     let nanos = f64::from(u32::try_from(found.mtime_nsec()).unwrap_or_default());
-    Ok(format!("{}:{}", found.size(), (seconds * 1e3 + nanos / 1e6).floor()))
+    Ok(format!(
+        "{}:{}",
+        found.size(),
+        (seconds * 1e3 + nanos / 1e6).floor()
+    ))
 }
 
 fn known(file: &Path, stamp: &str) -> Option<Vec<String>> {

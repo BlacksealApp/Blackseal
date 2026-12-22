@@ -1,4 +1,6 @@
 const test = require("node:test"),
+  fs = require("node:fs"),
+  path = require("node:path"),
   http = require("node:http"),
   assert = require("node:assert/strict"),
   { frames, send } = require("../core/wire.cjs"),
@@ -88,6 +90,18 @@ const lasting = (s) => ({
 });
 
 for (const kind of Object.keys(SERVICES)) {
+  for (const [mail, files, expected] of [
+    ["healthy", { "mail.json": "[]" }, /^undefined$/],
+    ["missing", { "mail.json.backup": "[]" }, /^null$/],
+    ["damaged", { "mail.json": "[{" }, /^"mail\.damaged-.+\.json"$/],
+  ])
+    test(`${kind}: ${mail} mail is reported as ${mail}`, async (t) => {
+      const s = service(t, kind, { state: {} });
+      for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(s.data, name), text, { mode: 0o600 });
+      const c = await s.connect();
+      assert.match(String(JSON.stringify(c.model.mailDamage)), expected);
+    });
+
   test(kind + ": every request is answered once and a window that applies events matches a fresh one", async (t) => {
     const s = service(t, kind),
       c = await s.connect();
