@@ -141,7 +141,7 @@ const PAGES = {
     const { trusted, shortcut } = desk.allowed || {};
     return `<div class="group"><div class="ctl-hero"><span class="privacy-icon">${icon("mouse-pointer-2")}</span><div><b>Mac Control</b><p>Lets an agent click and type in other apps. You turn it on for one agent at a time, and it ends by itself after 10 minutes.</p></div></div></div>` +
       group(
-        li("Accessibility", trusted ? `<span class="chip chip--ok">${icon("check")}Allowed</span>` : `<button class="btn btn--primary" data-set="accessibility">Allow…</button>`, "macOS asks for this once.") +
+        li("Accessibility", trusted ? `<span class="chip chip--ok">${icon("check")}Allowed</span>` : `<button class="btn btn--primary" data-set="accessibility">Allow…</button>`, trusted ? "macOS asks for this once." : "Already on in System Settings? Remove Blackseal there with −, then add it again with +.") +
           li("Stop at Any Time", `<kbd>⇧⌘Esc</kbd>`, shortcut === false ? "Another app is using this shortcut. Close it to use Mac Control." : "Works from any app."),
       ) +
       group(

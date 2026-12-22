@@ -316,6 +316,10 @@ pub struct Chat {
     stream: Stream,
 }
 
+fn same_ask(ask: &Value, id: &Value) -> bool {
+    ask == id || (ask.is_number() && id.as_str() == Some(&ask.to_string()))
+}
+
 impl Chat {
     #[must_use]
     pub fn open(provider: Provider, setup: Setup) -> Self {
@@ -394,10 +398,10 @@ impl Chat {
         let answered = match &mut self.stream {
             Stream::Claude(claude) => claude.answer(&mut self.base, id, allow),
             Stream::Codex(codex) => codex.answer(&mut self.base, id, allow),
-            Stream::Antigravity(_) => false,
+            Stream::Antigravity(_) => None,
         };
-        if answered {
-            self.base.emit(Event::Asked { id: id.clone() });
+        if let Some(id) = answered {
+            self.base.emit(Event::Asked { id });
         }
     }
 

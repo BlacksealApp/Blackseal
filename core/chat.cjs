@@ -541,8 +541,9 @@ function openClaude(o, launch) {
       request_id: "mode-" + ++n,
       request: { subtype: "set_permission_mode", mode: on ? "plan" : launchMode },
     });
-  s.answer = (id, allow) => {
-    const r = asks.get(id);
+  s.answer = (said, allow) => {
+    const id = askId(asks, said),
+      r = asks.get(id);
     if (!r) return;
     asks.delete(id);
     write({
@@ -1048,8 +1049,9 @@ function openCodex(o, launch) {
       );
     s.forceAfter(8000);
   };
-  s.answer = (id, allow) => {
-    const a = asks.get(id);
+  s.answer = (said, allow) => {
+    const id = askId(asks, said),
+      a = asks.get(id);
     if (!a) return;
     asks.delete(id);
     if (a.elicit)
@@ -1350,6 +1352,7 @@ function open(o, launch = spawn) {
   return s;
 }
 
+const askId = (asks, said) => (asks.has(said) ? said : [...asks.keys()].find((id) => String(id) === said));
 function run({ exe, provider, args, cwd, env, text, notify, finish }, launch) {
   const texts = new Map();
   let ended = false,

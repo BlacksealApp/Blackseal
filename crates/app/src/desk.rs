@@ -483,7 +483,7 @@ impl Desk {
         self.installed()?;
         let ready = self.control();
         if !truthy(&ready, "trusted") {
-            return Err("Turn on Accessibility for Blackseal in System Settings first.".into());
+            return Err("macOS says Blackseal isn’t allowed in Accessibility. If it is already on there, select Blackseal, remove it with −, then add it again with +.".into());
         }
         if !truthy(&ready, "shortcut") {
             return Err(
