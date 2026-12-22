@@ -140,6 +140,14 @@ fn everything() -> io::Result<BTreeMap<String, String>> {
     Ok(files)
 }
 
+pub fn unpacked(file: &Path) -> Outcome<String> {
+    let text = Command::new("gzip").arg("-dc").arg(file).output()?;
+    if !text.status.success() {
+        return Err(format!("{} cannot be read", file.display()).into());
+    }
+    Ok(String::from_utf8(text.stdout)?)
+}
+
 fn packed(text: &str, file: &Path) -> Outcome {
     let mut child = Command::new("gzip")
         .arg("-9n")
@@ -190,11 +198,7 @@ pub fn recorded(
         }
         packed(&saved.to_string(), &file)?;
     }
-    let text = Command::new("gzip").arg("-dc").arg(&file).output()?;
-    if !text.status.success() {
-        return Err(format!("{} cannot be read", file.display()).into());
-    }
-    let text = String::from_utf8(text.stdout)?;
+    let text = unpacked(&file)?;
     let saved: Value = serde_json::from_str(&unmasked(&text))?;
     if saved.get("input").and_then(Value::as_str) != Some(&digest) {
         return Err(format!("{} was recorded for other input", file.display()).into());
