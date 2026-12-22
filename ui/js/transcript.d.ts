@@ -8,10 +8,10 @@ export interface Item {
   key: string;
   kind: string;
   at: number;
-  text: string;
+  text?: string;
   id?: string;
   files?: Attachment[];
-  wake?: { from?: string; label: string };
+  wake?: { kind?: string; from?: string | null; label: string };
   pending?: boolean;
   steered?: boolean;
   streaming?: boolean;
@@ -22,6 +22,9 @@ export interface Item {
   label?: string;
   status?: string;
   output?: string;
+  bytes?: number;
+  lines?: number;
+  taskId?: string;
   error?: boolean;
   testSummary?: string;
   mailId?: string;

@@ -10,8 +10,8 @@ export interface Presence {
 }
 
 export interface Look {
-  icon?: string;
-  color?: string;
+  icon?: string | null;
+  color?: string | null;
 }
 
 export interface Endpoint {
@@ -89,7 +89,15 @@ export interface Mail {
   heldUntil?: number;
   landedAt?: number;
   needsTurn?: boolean;
-  spent?: { fresh: number; calls: number };
+  spent?: { fresh: number; calls: number; of?: number };
+  answered?: boolean;
+  autoReturn?: boolean;
+  noticeChat?: string;
+  resultIds?: string[];
+  work?: string;
+  root?: string;
+  usageId?: string;
+  attempt?: number;
   who?: string;
   state?: string;
   reassigned?: string | boolean;
@@ -136,6 +144,7 @@ export interface Tools {
 export interface Keybind {
   id: string;
   label: string;
+  hint?: string;
   default: string;
   group?: string;
   scope: string;
@@ -148,7 +157,7 @@ export interface Settings {
   resumeAfterReset: boolean;
   wakeLimits: Record<string, number>;
   handoffPercent: number;
-  handoffTokens: number | null | undefined;
+  handoffTokens?: number | null;
   escStops: boolean;
   consults: boolean;
   delegateSame: boolean;
@@ -184,10 +193,11 @@ export interface Timer {
 export interface Wake {
   at: number;
   agent?: string;
-  agentId: string;
+  agentId?: string;
   kind: string;
   fresh: number;
   calls: number;
+  budget?: number;
   stopped: string | null;
 }
 
@@ -204,9 +214,9 @@ export interface TaskUsage {
   measured: number;
   bytes: number;
   lines: number;
-  uncached?: number;
-  cached?: number;
-  output?: number;
+  uncached?: number | null;
+  cached?: number | null;
+  output?: number | null;
   reason?: string;
   readFiles?: number;
   readLines?: number;
@@ -268,8 +278,8 @@ export interface Views {
 export interface Snapshot extends Views {
   mail: Mail[];
   usage: Usage | null;
-  recovered: boolean;
-  mailDamage: string | null;
+  recovered: string | null;
+  mailDamage?: string | null;
   brainMissing: boolean;
 }
 

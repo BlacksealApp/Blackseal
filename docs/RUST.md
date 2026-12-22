@@ -185,7 +185,8 @@ Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash mo
 - [ ] By hand once the window has the real bundle id: Accessibility permission, a granted agent controlling an app, ⌘⇧Esc, the login setting.
 - Component inspection is not ported. It only runs from a source checkout with `BLACKSEAL_COMPONENT_INSPECTION=1`, never in an installed app, and the Rust service refuses it. It goes when Electron does, unless Dash wants it kept.
 - [x] Interface to strict TypeScript. `transcript.js` stays JavaScript while the JavaScript service loads it. `component-inspection.js` goes with Electron.
-- [ ] Generate the interface types from the Rust types; `ui/js/model.d.ts` is written by hand. Cut down the 515 `!` assertions. Merge duplicate styles and views.
+- [x] Check the interface types against the services. The plan was to generate them from Rust types, but every saved record in the service is loose JSON so that unknown fields survive, and a second set of Rust types would drift as easily as `ui/js/model.d.ts`. Instead `test/shapes.test.cjs` starts each service, takes what it really sends and has the strict TypeScript compiler check it. Missing, unknown and null fields all fail. The same check on a private copy of Dash's data found 13 kinds of mismatch, now corrected; none changed what the interface does.
+- [ ] Cut down the `!` assertions. Merge duplicate styles and views.
 - [x] Compare the screens with Electron on the same made-up data: Home, chat, Workspace, Inbox, Notes, Activity, Usage and Settings in dark, chat and Settings in light. They match. The terminal, other sheets and live streaming are not compared.
 
 Check: screen comparison, window CPU and memory targets.
