@@ -303,7 +303,7 @@ test("task modes reach a single provider request, hide the prompt in chat and ro
 test("inline Claude delegation returns text without a mail wake or another caller turn", async t => {
   const { desk, home, id, ops } = await setup(t);
   const worker = await ops.run("addAgent", { name: "Lyra", provider: "claude", model: "haiku" });
-  await ops.run("send", { id, text: "slow" });
+  await ops.run("send", { id, text: "stay busy" });
   await until(() => fakeLog(home).some(r => r.got));
   const token = desk.chats.sessions.get(id).key;
   assert.equal(JSON.parse(fs.readFileSync(desk.chats.sessions.get(id).run.ticket, "utf8")).delegate, true);
