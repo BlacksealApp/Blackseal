@@ -1,4 +1,4 @@
-const test = require("node:test"),
+const node = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs"),
   net = require("node:net"),
@@ -6,6 +6,9 @@ const test = require("node:test"),
 const { until, fakeLog, fakeClaude, install } = require("./fakes.cjs"),
   { SERVICES, service } = require("./services.cjs");
 
+const PARTS = 4;
+let at = 0;
+const test = (...args) => at++ % PARTS === (globalThis.part ?? 0) && node(...args);
 const TIMEOUT = { timeout: 150000 };
 const SLOW = 20000;
 

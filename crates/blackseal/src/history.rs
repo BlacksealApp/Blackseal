@@ -522,7 +522,7 @@ impl Digest for Talk {
 }
 
 impl Kind for Provider {
-    const MAGIC: &'static [u8] = b"BSTALKS3";
+    const MAGIC: &'static [u8] = b"BSTALKS4";
     type Digest = Talk;
 
     fn block(self, talk: &mut Talk, text: &[u8], at: u64) {

@@ -285,7 +285,7 @@ impl Digest for Spent {
 }
 
 impl Kind for Provider {
-    const MAGIC: &'static [u8] = b"BSUSAGE2";
+    const MAGIC: &'static [u8] = b"BSUSAGE3";
     type Digest = Spent;
 
     fn block(self, digest: &mut Spent, mut text: &[u8], _: u64) {

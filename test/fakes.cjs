@@ -2,6 +2,8 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path");
 
+for (const name of Object.keys(process.env)) if (/^CLAUDE(_|CODE)/.test(name)) delete process.env[name];
+
 function fakeHome(t, beforeRemove) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bsh-")));
   const before = { HOME: process.env.HOME, SHELL: process.env.SHELL, CODEX_HOME: process.env.CODEX_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };

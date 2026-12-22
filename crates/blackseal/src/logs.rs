@@ -70,9 +70,16 @@ struct Log<D> {
     inode: u64,
     modified: u64,
     changed: u64,
+    size: u64,
     offset: u64,
     mark: u64,
     digest: D,
+}
+
+impl<D> Log<D> {
+    fn is_of<K>(&self, found: &Found<K>) -> bool {
+        self.modified == found.modified() && self.changed == found.changed()
+    }
 }
 
 pub struct Reading<D> {
@@ -157,6 +164,7 @@ fn load<K: Kind>(file: &Path) -> Option<Cache<K::Digest>> {
             inode: saved.word()?,
             modified: saved.word()?,
             changed: saved.word()?,
+            size: saved.word()?,
             offset: saved.word()?,
             mark: saved.word()?,
             digest: K::Digest::load(&mut saved)?,
@@ -173,6 +181,7 @@ fn save<K: Kind>(file: &Path, logs: &[(Found<K>, Reading<K::Digest>)]) -> io::Re
         draft.word(log.inode);
         draft.word(log.modified);
         draft.word(log.changed);
+        draft.word(log.size);
         draft.word(log.offset);
         draft.word(log.mark);
         log.digest.save(&mut draft);
@@ -208,17 +217,20 @@ fn read<K: Kind>(
     let end = found.meta.size();
     let mut log = known
         .filter(|log| log.inode == found.meta.ino() && log.offset < end)
+        .filter(|log| log.size < end || log.is_of(found))
         .filter(|log| mark(&file, log.offset).is_ok_and(|mark| mark == log.mark))
         .unwrap_or(Log {
             inode: found.meta.ino(),
             modified: 0,
             changed: 0,
+            size: 0,
             offset: 0,
             mark: 0,
             digest: K::Digest::default(),
         });
     log.modified = found.modified();
     log.changed = found.changed();
+    log.size = end;
     log.digest.open();
     file.seek(SeekFrom::Start(log.offset))?;
     let mut rest = file.take(end - log.offset);
@@ -289,8 +301,7 @@ pub fn refresh<K: Kind>(
             Some(log)
                 if log.inode == found.meta.ino()
                     && log.offset == found.meta.size()
-                    && log.modified == found.modified()
-                    && log.changed == found.changed() =>
+                    && log.is_of(&found) =>
             {
                 let reading = Reading {
                     log,
