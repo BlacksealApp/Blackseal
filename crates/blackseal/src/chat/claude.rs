@@ -32,7 +32,7 @@ fn matches(pattern: &LazyLock<Option<Regex>>, text: &str) -> bool {
         .is_some_and(|pattern| pattern.is_match(text))
 }
 
-fn window(model: &str) -> i64 {
+pub(crate) fn window(model: &str) -> i64 {
     if matches(&LONG, model) || model.eq_ignore_ascii_case("claude-opus-5-6") {
         1_000_000
     } else {

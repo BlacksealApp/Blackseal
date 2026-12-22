@@ -470,6 +470,7 @@ struct Codex {
     prev: Option<f64>,
     usage: Option<Value>,
     model: Option<String>,
+    window: Option<i64>,
     items: usize,
 }
 
@@ -515,14 +516,20 @@ impl Codex {
             }
             ("event_msg", "token_count") => {
                 if let Some(info) = set(payload, "info") {
-                    self.usage = Some(tokens(info));
+                    self.window = info
+                        .get("model_context_window")
+                        .and_then(Value::as_i64)
+                        .filter(|size| *size > 0)
+                        .or(self.window);
+                    self.usage = Some(tokens(info, self.window));
                 }
             }
             ("event_msg", "thread_settings_applied") => {
                 let model = payload
                     .get("thread_settings")
                     .map_or("", |s| text(s, "model"));
-                if !model.is_empty() {
+                if !model.is_empty() && self.model.as_deref() != Some(model) {
+                    self.window = None;
                     self.model = Some(model.to_owned());
                 }
             }
@@ -536,12 +543,14 @@ impl Codex {
     }
 }
 
-fn tokens(info: &Value) -> Value {
+fn tokens(info: &Value, window: Option<i64>) -> Value {
     let mut usage = Map::new();
     if let Some(last) = info.get("last_token_usage") {
         copy(last, &mut usage, &[("total_tokens", "used")]);
     }
-    copy(info, &mut usage, &[("model_context_window", "window")]);
+    if let Some(size) = window {
+        usage.insert("window".into(), size.into());
+    }
     Value::Object(usage)
 }
 
@@ -594,6 +603,7 @@ pub fn codex_events(records: &[Value], cwd: &str, home: &str) -> Replay {
         prev: None,
         usage: None,
         model: None,
+        window: None,
         items: 0,
     };
     drop(codex.chat.take());

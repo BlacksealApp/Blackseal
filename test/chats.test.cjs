@@ -214,16 +214,25 @@ test("a conversation started by a handoff cannot hand off before doing any work"
   await ops.run("send", { id, text: "slow" });
   desk.state.chats[id][0].fromHandoff = true;
   assert.throws(() => desk.chats.handoff(id, { goal: "g", next: "n" }), /just started/);
+  desk.state.chats[id][0].asked = true;
+  assert.match(desk.chats.handoff(id, { goal: "g", next: "n" }), /Handoff saved/);
 });
 
 test("automatic handoffs scale to reported context capacity", async t => {
   const { desk, ops } = await setup(t);
   assert.equal(desk.chats.sizeLimit({}), 150000);
   assert.equal(desk.chats.sizeLimit({ contextWindow: 128000 }), 96000);
-  assert.equal(desk.chats.sizeLimit({ provider: "claude", contextWindow: 1000000 }), 150000);
-  assert.equal(desk.chats.sizeLimit({ provider: "codex", contextWindow: 400000 }), 300000);
+  const long = { provider: "claude", contextWindow: 1000000 };
+  assert.equal(desk.chats.sizeLimit(long), 400000);
+  assert.equal(desk.chats.sizeLimit({ provider: "claude", contextWindow: 200000 }), 150000);
+  assert.equal(desk.chats.sizeLimit({ provider: "claude", contextWindow: 128000 }), 96000);
+  assert.equal(desk.chats.sizeLimit({ provider: "codex", contextWindow: 258400 }), 193800);
+  assert.equal(desk.chats.sizeLimit({ provider: "codex", contextWindow: 475000 }), 356250);
+  assert.equal(desk.chats.sizeLimit({ provider: "antigravity" }), 150000);
+  desk.state.handoffTokens = 123456;
+  assert.equal(desk.chats.sizeLimit(long), 123456);
   await ops.run("setting", { handoffPercent: 60 });
-  assert.equal(desk.chats.sizeLimit({ contextWindow: 1000000 }), 600000);
+  assert.equal(desk.chats.sizeLimit(long), 600000);
 });
 
 test("a large automatic conversation is asked for a handoff once, and never one the user is typing in", async (t) => {
@@ -390,7 +399,12 @@ test("Claude bounds long normal chats but respects custom handoff settings and t
     try { return run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW; }
     finally { run.cleanup(); }
   };
+  agent.model = "haiku";
   assert.equal(await prepare(false), "250000");
+  agent.model = "claude-opus-5-6";
+  assert.equal(await prepare(false), "500000");
+  agent.model = "opus[1m]";
+  assert.equal(await prepare(false), "500000");
   assert.equal(await prepare(true), undefined);
   await ops.run("setting", { handoffPercent: 60 });
   assert.equal(await prepare(false), undefined);
@@ -454,8 +468,9 @@ test("Claude chat bounds source reads and discards inherited compaction windows"
     try { return { env: run.env, prompt: run.args.join(" ") }; }
     finally { run.cleanup(); }
   };
+  agent.model = "claude-opus-5-6";
   const normal = await prepare(false);
-  assert.equal(normal.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "250000");
+  assert.equal(normal.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "500000");
   assert.equal(normal.env.BASH_MAX_OUTPUT_LENGTH, "6000");
   assert.equal(normal.env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS, "2500");
   assert.match(normal.prompt, /80 lines total/);

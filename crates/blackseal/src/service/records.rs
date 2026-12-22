@@ -20,9 +20,32 @@ const KEPT: usize = 200;
 const LIVE_KEPT: usize = 16;
 const ADOPT_TRIES: usize = 6;
 const TITLE: usize = 80;
-const CLAUDE_SIZE: f64 = 150_000.0;
 const CONTEXT_KEPT: f64 = 30.0 * 86_400_000.0;
 const GONE: &str = "That conversation is gone.";
+
+fn claude_handoff_limit(window: Option<f64>) -> f64 {
+    if window.is_some_and(|size| size >= 1_000_000.0) {
+        400_000.0
+    } else {
+        150_000.0
+    }
+}
+
+#[test]
+fn claude_handoff_requires_a_long_window() {
+    assert_eq!(
+        claude_handoff_limit(None).to_bits(),
+        150_000.0_f64.to_bits()
+    );
+    assert_eq!(
+        claude_handoff_limit(Some(200_000.0)).to_bits(),
+        150_000.0_f64.to_bits()
+    );
+    assert_eq!(
+        claude_handoff_limit(Some(1_000_000.0)).to_bits(),
+        400_000.0_f64.to_bits()
+    );
+}
 
 pub(super) fn plain_title(title: &str) -> String {
     cut(trim(&collapse(title)), TITLE).to_owned()
@@ -580,7 +603,7 @@ impl Desk {
         let percent = number(Some(&self.handoff_percent()));
         let size = rounded(window.unwrap_or(200_000.0) * percent / 100.0);
         if text(record, "provider") == "claude" && !truthy(Some(self.state("handoffPercent"))) {
-            size.min(CLAUDE_SIZE)
+            size.min(claude_handoff_limit(window))
         } else {
             size
         }
