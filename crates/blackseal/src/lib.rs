@@ -33,6 +33,8 @@ pub mod replay;
 pub mod search_budget;
 pub mod search_index;
 pub mod secrets;
+#[cfg(unix)]
+pub mod service;
 pub mod store;
 pub mod task_usage;
 pub mod team;

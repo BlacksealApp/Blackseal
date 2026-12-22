@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{
     limits::{json_number, shown},
@@ -43,6 +43,8 @@ pub struct Row {
     pub cached: Option<Value>,
     #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub output: Option<Value>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
