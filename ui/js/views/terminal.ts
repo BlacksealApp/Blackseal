@@ -15,6 +15,7 @@ interface View {
   ticket?: symbol;
   running?: boolean;
 }
+const REPAINT_MS = 60;
 const open = new Map<string, Set<View>>();
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const palette = { background: "#0b0e14", foreground: "#e4eaf5", cursor: "#95b6ea", selectionBackground: "#ffffff30", black: "#37373d", brightBlack: "#929297", red: "#ff8a75", green: "#7fd49a", yellow: "#e6bd83", blue: "#95b6ea", magenta: "#c9afe8", cyan: "#8cc7c5", white: "#e8e6e1" };
@@ -72,12 +73,13 @@ function openTerminal(host: Element, id: string) {
   const view: View = { term, root, id, size };
   if (!open.has(id)) open.set(id, new Set());
   open.get(id)!.add(view);
+  size();
   attach(view);
-  requestAnimationFrame(size);
   return () => {
     sized.disconnect();
     const views = open.get(id)!;
     views.delete(view);
+    resize(id, term.cols, term.rows);
     if (!views.size) open.delete(id);
     term.dispose();
     host.replaceChildren();
@@ -94,8 +96,16 @@ function attach(view: View) {
     if (text) term.write(text);
     view.running = running;
     head(view);
+    if (running) repaint(view, ticket);
     if (running && open.size === 1) term.focus();
   });
+}
+function repaint(view: View, ticket: symbol) {
+  const { id, term } = view;
+  resize(id, term.cols, term.rows - 1);
+  setTimeout(() => {
+    if (view.ticket === ticket) resize(id, term.cols, term.rows);
+  }, REPAINT_MS);
 }
 on("ready", () => open.forEach((views) => views.forEach(attach)));
 function head(view: View) {
