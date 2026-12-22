@@ -274,7 +274,7 @@ fn claude(random: &mut Random) -> Value {
     let stream = |event: Value| json!({ "type": "stream_event", "event": event, "parent_tool_use_id": parent });
     match random.below(20) {
         0 => {
-            json!({ "type": "system", "subtype": "init", "session_id": random.pick(&["4ba19a6f-719b-486e-941b-f2e517e5d5c1", "bad"]), "model": random.pick(&["claude-opus-5-6[1m]", "x-1m", "x-1mb", "no spaces allowed"]) })
+            json!({ "type": "system", "subtype": "init", "session_id": random.pick(&["4ba19a6f-719b-486e-941b-f2e517e5d5c1", "bad"]), "model": random.pick(&["claude-opus-5-6[1m]", "claude-opus-5-6", "x-1m", "x-1mb", "no spaces allowed"]) })
         }
         1 => {
             json!({ "type": "system", "subtype": random.pick(&["compact_boundary", "status", "api_retry"]), "status": random.pick(&["compacting", "other"]) })
@@ -332,7 +332,7 @@ fn claude(random: &mut Random) -> Value {
             } else {
                 &[]
             };
-            json!({ "type": "result", "subtype": subtype, "is_error": random.below(3) == 0, "result": words(random), "errors": errors, "num_turns": 1 + random.below(2), "usage": usage, "total_cost_usd": maybe(json!(0.125), random), "uuid": maybe(json!("u1"), random) })
+            json!({ "type": "result", "subtype": subtype, "is_error": random.below(3) == 0, "result": words(random), "errors": errors, "num_turns": 1 + random.below(2), "modelUsage": {"claude-opus-5-6": {"contextWindow": 500000}}, "usage": usage, "total_cost_usd": maybe(json!(0.125), random), "uuid": maybe(json!("u1"), random) })
         }
         18 => {
             json!({ "type": "control_request", "request_id": random.pick(&["a1", "a2"]), "request": { "subtype": "can_use_tool", "tool_name": name, "input": input(random, name), "decision_reason": words(random), "description": words(random) } })

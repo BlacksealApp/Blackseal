@@ -33,7 +33,7 @@ fn matches(pattern: &LazyLock<Option<Regex>>, text: &str) -> bool {
 }
 
 fn window(model: &str) -> i64 {
-    if matches(&LONG, model) {
+    if matches(&LONG, model) || model.eq_ignore_ascii_case("claude-opus-5-6") {
         1_000_000
     } else {
         200_000
@@ -69,6 +69,7 @@ struct Turn {
 pub(super) struct Claude {
     place: Place,
     mode: String,
+    model: String,
     window: i64,
     turn: Turn,
     asks: Vec<(Value, Value)>,
@@ -98,6 +99,7 @@ impl Claude {
             place: setup.place,
             mode: setup.permission_mode.unwrap_or_else(|| "auto".to_owned()),
             window: window(setup.model.as_deref().unwrap_or_default()),
+            model: setup.model.unwrap_or_default(),
             turn: Turn::default(),
             asks: Vec::new(),
             sent: 0,
@@ -327,7 +329,10 @@ impl Claude {
                     base.emit(Event::Session(session.to_owned()));
                 }
                 if matches(&MODEL, model) {
-                    self.window = self.window.max(window(model));
+                    if self.model != model {
+                        self.window = self.window.max(window(model));
+                        self.model = model.to_owned();
+                    }
                     base.emit(Event::Model(model.to_owned()));
                 }
             }
@@ -341,6 +346,11 @@ impl Claude {
     }
 
     fn assistant(&mut self, base: &mut Base, message: &Value) {
+        let model = field(message, "model");
+        if !model.is_empty() && model != self.model && model != "<synthetic>" {
+            self.model = model.to_owned();
+            self.window = self.window.max(window(model));
+        }
         let id = match field(message, "id") {
             "" => self.turn.message.clone(),
             id => id.to_owned(),
@@ -482,6 +492,28 @@ impl Claude {
                 id: format!("result:{id}"),
                 part: Part::Whole(words.to_owned()),
             });
+        }
+        let name = self.model.strip_suffix("[1m]").unwrap_or(&self.model);
+        if let Some(models) = line.get("modelUsage").and_then(Value::as_object)
+            && let Some(active) = models
+                .get(&self.model)
+                .or_else(|| models.get(name))
+                .or_else(|| {
+                    if !name.starts_with("claude-") && models.len() == 1 {
+                        models.values().next()
+                    } else {
+                        None
+                    }
+                })
+            && let Some(size) = active.get("contextWindow").and_then(Value::as_i64)
+            && size > 0
+            && size != self.window
+        {
+            self.window = size;
+            base.emit(Event::Usage(Box::new(Usage {
+                window: Some(size),
+                ..Usage::default()
+            })));
         }
         if count(line.get("num_turns")) == Some(1)
             && self.turn.seen.len() == 1

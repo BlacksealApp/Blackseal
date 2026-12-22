@@ -149,7 +149,7 @@ function resultText(content) {
   return "";
 }
 const contextWindow = (model) =>
-  /\[1m\]|-1m\b/i.test(model || "") ? 1000000 : 200000;
+  /\[1m\]|-1m\b|^claude-opus-5-6$/i.test(model || "") ? 1000000 : 200000;
 
 function claudeArgs(base, { session, fast, title } = {}) {
   return [
@@ -181,6 +181,7 @@ function claudeParser({ cwd, model, emit }) {
     tools: new Map(),
     seen: new Map(),
     streamed: false,
+    model,
     window: contextWindow(model),
   };
   const key = (msg, type, counter) => {
@@ -279,7 +280,8 @@ function claudeParser({ cwd, model, emit }) {
         )
           emit("session", e.session_id);
         if (typeof e.model === "string" && /^[\w.:\[\]-]{1,80}$/.test(e.model)) {
-          st.window = Math.max(st.window, contextWindow(e.model));
+          if (st.model !== e.model) st.window = Math.max(st.window, contextWindow(e.model));
+          st.model = e.model;
           emit("model", e.model);
         }
       } else if (e.subtype === "compact_boundary")
@@ -293,6 +295,10 @@ function claudeParser({ cwd, model, emit }) {
     if (e.type === "assistant") {
       if (e.parent_tool_use_id) return;
       const m = e.message || {};
+      if (typeof m.model === "string" && m.model && m.model !== st.model && m.model !== "<synthetic>") {
+        st.model = m.model;
+        st.window = Math.max(st.window, contextWindow(m.model));
+      }
       const id = m.id || msg;
       for (const b of m.content || []) {
         const type = b.type === "redacted_thinking" ? "thinking" : b.type;
@@ -383,6 +389,15 @@ function claudeParser({ cwd, model, emit }) {
           id: "result:" + (e.uuid || Date.now()),
           text: e.result,
         });
+      const models = e.modelUsage || {};
+      const name = st.model?.replace(/\[1m\]$/i, "");
+      const active = models[st.model] || models[name] ||
+        (!name?.startsWith("claude-") && Object.keys(models).length === 1 && Object.values(models)[0]);
+      const window = active?.contextWindow;
+      if (Number.isSafeInteger(window) && window > 0 && window !== st.window) {
+        st.window = window;
+        emit("usage", { window });
+      }
       if (e.num_turns === 1 && st.seen.size === 1 && e.usage) {
         const [request] = st.seen.values();
         if (e.usage.output_tokens > (request.output || 0)) reportUsage(request.id, { output_tokens: e.usage.output_tokens });

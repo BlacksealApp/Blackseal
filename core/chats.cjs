@@ -583,7 +583,7 @@ module.exports = function chats(desk) {
       if (value.used > 0) {
         record.context = value.used;
         record.contextWindow = value.window > 0 ? value.window : null;
-      }
+      } else if (p.provider === "claude" && value.window > 0) record.contextWindow = value.window;
       desk.usage.spend(p, value);
       desk.wakes.spend(id, value);
       return void say(id, record, "usage", {
