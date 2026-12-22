@@ -24,11 +24,12 @@ const ALL = [
 ];
 const DEFS = ALL.filter((d) => !WINDOWS || d.id !== "dictate");
 
-const BY_ID = Object.fromEntries(DEFS.map((d) => [d.id, d]));
+const bare = (entries) => Object.assign(Object.create(null), entries);
+const BY_ID = bare(Object.fromEntries(DEFS.map((d) => [d.id, d])));
 const DEFAULTS = Object.fromEntries(DEFS.map((d) => [d.id, d.default]));
 
 const MODS = ["Cmd", "Ctrl", "Alt", "Shift"];
-const MOD_ALIAS = {
+const MOD_ALIAS = bare({
   ctrl: "Ctrl",
   control: "Ctrl",
   alt: "Alt",
@@ -39,7 +40,7 @@ const MOD_ALIAS = {
   command: "Cmd",
   meta: "Cmd",
   super: "Cmd",
-};
+});
 
 const VALID_KEYS = new Set([
   ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""),
@@ -73,7 +74,7 @@ function normalizeKey(raw) {
     const k = "F" + Number(f[1]);
     return VALID_KEYS.has(k) ? k : null;
   }
-  const named = {
+  const named = bare({
     space: "Space",
     " ": "Space",
     tab: "Tab",
@@ -98,7 +99,7 @@ function normalizeKey(raw) {
     minus: "-",
     equal: "=",
     backquote: "`",
-  }[s.toLowerCase()];
+  })[s.toLowerCase()];
   return named || null;
 }
 
@@ -160,7 +161,7 @@ function resolve(overrides = {}) {
   const chosen = new Set(),
     taken = new Set();
   for (const d of DEFS) {
-    if (!(d.id in overrides)) continue;
+    if (!Object.hasOwn(overrides, d.id)) continue;
     try {
       const combo = normalize(overrides[d.id]);
       if (combo && (taken.has(combo) || !allowed(d.id, combo))) continue;

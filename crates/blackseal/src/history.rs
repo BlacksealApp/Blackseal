@@ -4,7 +4,7 @@ use std::{
     fmt,
     fs::{self, File},
     hash::{BuildHasherDefault, Hasher},
-    io,
+    io::{self, Read as _},
     os::unix::fs::FileExt,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -12,12 +12,10 @@ use std::{
 
 use memchr::memchr_iter;
 use serde::{Deserialize, Deserializer as _, Serialize, de::Visitor};
-use serde_json::value::RawValue;
+use serde_json::{Value, value::RawValue};
 
-use crate::{
-    logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size},
-    text::{Ruler, collapse, cut, mend, slice, trim, units},
-};
+use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
+use crate::text::{Ruler, collapse, cut, mend, slice, trim, units};
 
 const LIST_LIMIT: usize = 20;
 const WINDOW: u64 = 128 << 10;
@@ -25,6 +23,7 @@ const GAP: u64 = 16 << 10;
 const DEFAULT_COUNT: usize = 40;
 const MAX_COUNT: usize = 200;
 const TITLE: usize = 80;
+const HEAD: u64 = 512 << 10;
 const MATCHES: usize = 10;
 const MATCHES_PER_CHAT: usize = 3;
 const SNIPPET: usize = 240;
@@ -157,7 +156,7 @@ enum Entry {
     Message(Message),
 }
 
-fn clean(whole: String) -> String {
+pub(crate) fn clean(whole: String) -> String {
     const OPEN: &str = "<system-reminder>";
     const CLOSE: &str = "</system-reminder>";
     if !whole.contains(OPEN) {
@@ -181,7 +180,7 @@ fn clean(whole: String) -> String {
     trim(&kept).to_owned()
 }
 
-fn noise(text: &str) -> bool {
+pub(crate) fn noise(text: &str) -> bool {
     let named = trim(text).strip_prefix('<');
     named.is_some_and(|text| {
         NOISE.iter().any(|name| {
@@ -738,6 +737,35 @@ impl Chat {
         });
         own.unwrap_or_else(|| first.to_owned())
     }
+}
+
+pub(crate) fn heading(
+    provider: crate::chat::Provider,
+    file: &Path,
+) -> Option<(Option<String>, Option<String>)> {
+    let provider = match provider {
+        crate::chat::Provider::Claude => Provider::Claude,
+        crate::chat::Provider::Codex => Provider::Codex,
+        crate::chat::Provider::Antigravity => Provider::Antigravity,
+    };
+    let mut head = Vec::new();
+    let file = File::open(file).ok()?;
+    file.take(HEAD).read_to_end(&mut head).ok()?;
+    let (mut title, mut first) = (None, None);
+    for line in head.split(|byte| *byte == b'\n') {
+        match provider.entry(line) {
+            Some(Entry::Title(found)) => title = Some(found),
+            Some(Entry::Message(message))
+                if first.is_none()
+                    && message.speaker == Speaker::User
+                    && !message.text.is_empty() =>
+            {
+                first = Some(message.text);
+            }
+            _ => {}
+        }
+    }
+    Some((title, first))
 }
 
 impl Request {
@@ -1315,6 +1343,32 @@ fn read(request: &Request, ask: &Read) -> Option<Excerpt> {
     })
 }
 
+pub(crate) struct Spoken {
+    pub user: bool,
+    pub at: Option<String>,
+    pub text: String,
+}
+
+pub(crate) fn codex_message(line: &[u8]) -> Option<Spoken> {
+    match Provider::Codex.entry(line)? {
+        Entry::Message(message) if !message.text.is_empty() => Some(Spoken {
+            user: message.speaker == Speaker::User,
+            at: message.at,
+            text: message.text,
+        }),
+        _ => None,
+    }
+}
+
+pub fn answer(request: Value) -> serde_json::Result<Value> {
+    let request = Request::deserialize(request)?;
+    match &request.ask {
+        Ask::List => serde_json::to_value(list(&request)),
+        Ask::Search(ask) => serde_json::to_value(search(&request, ask)),
+        Ask::Read(ask) => serde_json::to_value(read(&request, ask)),
+    }
+}
+
 pub fn run() -> ExitCode {
     let out = io::stdout().lock();
     let answer = serde_json::from_reader(io::stdin().lock()).and_then(|request: Request| {
@@ -1336,7 +1390,7 @@ pub fn run() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{Ranker, SNIPPET, STEP, collapse, slice, units};
-    use crate::text::tests::Random;
+    use crate::testing::Random;
 
     fn plain(ranker: &Ranker, text: &str) -> Option<(f64, String)> {
         let mut best: Option<(f64, &str)> = None;

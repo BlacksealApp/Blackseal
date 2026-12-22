@@ -92,7 +92,7 @@ fn without_lone_surrogates(text: &str) -> String {
     out
 }
 
-fn parse(text: &str) -> io::Result<Option<Value>> {
+pub(crate) fn parse(text: &str) -> io::Result<Option<Value>> {
     if let Ok(value) = serde_json::from_str(text) {
         return Ok(Some(value));
     }
@@ -222,6 +222,7 @@ fn damage_name() -> String {
 struct Mail {
     letters: Vec<Value>,
     damage: Option<PathBuf>,
+    missing: bool,
 }
 
 fn load_mail(file: &Path) -> io::Result<Mail> {
@@ -233,6 +234,7 @@ fn load_mail(file: &Path) -> io::Result<Mail> {
             return Ok(Mail {
                 letters: Vec::new(),
                 damage: None,
+                missing: false,
             });
         }
         Err(_) => None,
@@ -246,12 +248,14 @@ fn load_mail(file: &Path) -> io::Result<Mail> {
             return Ok(Mail {
                 letters: rows,
                 damage: None,
+                missing: false,
             });
         }
         Some(Value::Array(rows)) => rows,
         _ => Vec::new(),
     };
     let backup = read_json(&backup_file)?;
+    let missing = bytes.is_none();
     let damage = match bytes {
         Some(bytes) => {
             let copy = file.with_file_name(damage_name());
@@ -277,7 +281,11 @@ fn load_mail(file: &Path) -> io::Result<Mail> {
         }
     }
     letters.iter_mut().for_each(hold);
-    Ok(Mail { letters, damage })
+    Ok(Mail {
+        letters,
+        damage,
+        missing,
+    })
 }
 
 fn same(left: Option<&Value>, right: Option<&Value>) -> bool {
@@ -330,6 +338,7 @@ pub struct Store {
     pub mail: Vec<Value>,
     pub recovered: Option<PathBuf>,
     pub mail_damage: Option<PathBuf>,
+    pub mail_missing: bool,
     pub fresh: bool,
     file: PathBuf,
     mail_file: PathBuf,
@@ -364,6 +373,7 @@ impl Store {
         let Mail {
             mut letters,
             damage,
+            missing,
         } = load_mail(&mail_file)?;
         let old = state.shift_remove("mail");
         let old = match old {
@@ -395,6 +405,7 @@ impl Store {
             mail: letters,
             recovered,
             mail_damage: damage,
+            mail_missing: missing,
             fresh,
             file,
             mail_file,

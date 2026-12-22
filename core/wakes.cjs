@@ -206,13 +206,14 @@ module.exports = function wakes(desk) {
       composed.siblings = siblings.map(r => r.id);
     }
     try {
-      if (m.kind === "remind" || m.kind === "continue") {
-        m.dispatching = true;
-        desk.flush();
-      }
+      for (const one of [m, ...siblings]) one.dispatching = true;
+      desk.flush();
       await desk.chats.send(p.id, { chat: m.chat, text: composed.text, wake: { id: m.id, autoReturn: m.autoReturn, parentId: m.group, usageId: m.usageId, mode: m.mode, user: !!m.user, ...composed } });
     } catch (e) {
-      for (const other of siblings) queue.add(other.id);
+      for (const other of siblings) {
+        delete other.dispatching;
+        queue.add(other.id);
+      }
       delete m.dispatching;
       m.startTries = (m.startTries || 0) + 1;
       if (m.startTries < START_TRIES) {

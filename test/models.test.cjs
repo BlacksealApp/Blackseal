@@ -17,6 +17,23 @@ test("Antigravity models offer the effort levels their own family has", () => {
   assert.deepEqual(by["other-high"], []);
 });
 
+test("damaged rows in the saved model list are left out", (t) => {
+  const fs = require("node:fs"),
+    os = require("node:os"),
+    path = require("node:path"),
+    cp = require("node:child_process");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bs-models-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, ".gemini/config"), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, ".gemini/config/blackseal-models.json"),
+    JSON.stringify([{}, null, 5, { id: 5 }, { id: "gemini-4-flash", label: "Flash" }]),
+  );
+  const script = `console.log(JSON.stringify(require(${JSON.stringify(path.join(__dirname, "../core/models.cjs"))}).models().antigravity))`;
+  const out = cp.execFileSync(process.execPath, ["-e", script], { env: { HOME: home, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+  assert.deepEqual(JSON.parse(out).map((m) => m.id), ["gemini-4-flash"]);
+});
+
 test("an empty model list is retried at once and the saved list is private and whole", async (t) => {
   const fs = require("node:fs"),
     os = require("node:os"),

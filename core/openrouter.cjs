@@ -19,9 +19,9 @@ const numOrNull = (x) => {
 function validBudget(input) {
   if (!input || typeof input !== "object") return { amount: null, period: "monthly" };
   const period = PERIODS.includes(input.period) ? input.period : "monthly";
-  if (input.amount === null || input.amount === undefined || String(input.amount).trim() === "")
-    return { amount: null, period };
-  const n = Number(input.amount);
+  const amount = input.amount ?? "";
+  if (typeof amount === "string" && !amount.trim()) return { amount: null, period };
+  const n = ["number", "string"].includes(typeof amount) ? Number(amount) : NaN;
   if (!Number.isFinite(n) || n < 0.01 || n > 1000000)
     throw Error("Enter a budget between $0.01 and $1,000,000, or leave blank.");
   return { amount: Math.round(n * 100) / 100, period };

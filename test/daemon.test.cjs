@@ -6,7 +6,9 @@ const test = require("node:test"),
   path = require("node:path");
 const { createClient } = require("../core/client.cjs"),
   { frames, send } = require("../core/wire.cjs"),
-  { fakeHome } = require("./fakes.cjs");
+  { fakeHome } = require("./fakes.cjs"),
+  native = require("../core/native.cjs"),
+  { execFileSync } = require("node:child_process");
 
 const token = "t".repeat(64);
 const until = async (check, ms = 10000) => {
@@ -160,4 +162,46 @@ test("events arriving with welcome and during credential setup follow the snapsh
     { event: "state", value: { n: 2 } },
   ]);
   a.client.close();
+});
+
+const built = path.join(__dirname, "../build/blackseal");
+const program = async (client) => {
+  const { pid } = await client.call("status");
+  return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+};
+
+test("the setting moves an idle workspace to the Rust service and back with its agents", { skip: process.platform === "win32" || !fs.existsSync(built) }, async (t) => {
+  const data = path.join(fakeHome(t), "data");
+  const { client, last } = open(t, data);
+  await client.connect();
+  const { id } = await client.call("addAgent", { name: "Vega", provider: "shell" });
+  assert.match(await program(client), /Blackseal agents/);
+  const settle = async (on) => {
+    native.choose(data, on);
+    client.renew();
+    await until(async () => (on ? /build\/blackseal daemon/ : /Blackseal agents/).test(await program(client).catch(() => "")));
+    assert.deepEqual(last("connection").state.agents.map((a) => a.id), [id]);
+  };
+  await settle(true);
+  await settle(false);
+  await client.call("shutdown");
+});
+
+test("a Rust service that cannot start leaves the JavaScript one in charge", { skip: process.platform === "win32" }, async (t) => {
+  const home = fakeHome(t),
+    data = path.join(home, "data"),
+    base = path.join(home, "app");
+  for (const part of ["core", "ui/js", "node_modules"]) {
+    fs.mkdirSync(path.dirname(path.join(base, part)), { recursive: true });
+    if (part === "node_modules") fs.symlinkSync(path.join(__dirname, "..", part), path.join(base, part));
+    else fs.cpSync(path.join(__dirname, "..", part), path.join(base, part), { recursive: true });
+  }
+  fs.mkdirSync(path.join(base, "build"));
+  fs.writeFileSync(path.join(base, "build/blackseal"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+  native.choose(data, true);
+  const { client } = open(t, data, { base });
+  await client.connect();
+  assert.match(await program(client), /Blackseal agents/);
+  await client.call("shutdown");
 });

@@ -684,6 +684,21 @@ test("claude chats pass plan-usage events on, since they have no status line", (
   assert.deepEqual(got, [["limits", info]]);
 });
 
+test("Codex keeps the last reported window through partial updates until rerouted", async () => {
+  const child = fakeChild(), windows = [];
+  chat.open({ provider: "codex", exe: "codex", args: [], cwd: "/repo", notify: (kind, value) => {
+    if (kind === "usage") windows.push(value.window);
+  } }, () => child);
+  const update = modelContextWindow => ({
+    method: "thread/tokenUsage/updated",
+    params: { tokenUsage: { last: { totalTokens: 180000 }, modelContextWindow } },
+  });
+  child.feed(update(258400), update(), update(null), update(0),
+    { method: "model/rerouted", params: { toModel: "sol" } }, update(), update(475000));
+  await tick();
+  assert.deepEqual(windows, [258400, 258400, 258400, 258400, null, 475000]);
+});
+
 test("codex usage re-sent with the same running total counts once", async () => {
   const child = fakeChild(),
     got = [];
@@ -974,4 +989,107 @@ test("Antigravity handles plain and wrapped delegate receipts and ignores failed
     step(7,"call_mcp_tool",JSON.stringify({receipt:"three"}),"DONE",{ServerName:"blackseal",ToolName:"delegate"}));
   await tick();
   assert.deepEqual(got.filter(([k])=>k==="receipt").map(([,v])=>v),["one","two","three"]);
+});
+
+test("every message sent to codex is either given to it once or returned, never both", async () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    let x = seed * 2654435761 >>> 0;
+    const below = (n) => ((x = Math.imul(x ^ (x >>> 15), 2246822519) + 3266489917 >>> 0) >>> 8) % n;
+    const child = fakeChild(),
+      waiting = new Set(),
+      given = [],
+      returned = [];
+    const s = open("codex", child, {
+      push([kind, value]) {
+        if (kind === "landed") {
+          assert.ok(waiting.delete(value.text), "seed " + seed + ": " + value.text + " was not waiting");
+          given.push(value.text);
+        }
+        if (kind === "done") {
+          returned.push(...waiting);
+          waiting.clear();
+        }
+      },
+    });
+    let read = 0,
+      active = null,
+      turns = 0,
+      sent = 0;
+    const land = (input) =>
+      child.feed({ method: "item/started", params: { item: { type: "userMessage", id: "u" + read, content: input } } });
+    const end = (status) => {
+      child.feed({ method: "turn/completed", params: { turn: { id: active, status } } });
+      active = null;
+    };
+    const serve = () => {
+      const { id, method, params } = child.written[read++];
+      if (id == null) return;
+      const refuse = () => child.feed({ id, error: { message: "no" } });
+      if (method === "thread/start") return child.feed({ id, result: { thread: { id: "th" } } });
+      if (method === "turn/start") {
+        if (active || !below(8)) return refuse();
+        active = "t" + ++turns;
+        const events = [{ id, result: { turn: { id: active } } }, { method: "turn/started", params: { turn: { id: active } } }];
+        child.feed(...(below(2) ? events : events.reverse()));
+        return land(params.input);
+      }
+      if (method === "turn/steer") {
+        if (params.expectedTurnId !== active || !below(4)) return refuse();
+        child.feed({ id, result: {} });
+        return land(params.input);
+      }
+      if (method === "turn/interrupt" && active) end("interrupted");
+      child.feed({ id, result: {} });
+    };
+    for (let step = 0; step < 60; step++) {
+      const what = below(10);
+      if (what < 3) {
+        const text = "m" + ++sent;
+        waiting.add(text);
+        s.send({ text });
+      } else if (what < 8) {
+        if (read < child.written.length) serve();
+      } else if (what === 8) {
+        if (active) end("completed");
+      } else if (!below(3)) s.interrupt();
+      if (below(3)) await tick();
+    }
+    for (let turn = 0; s.busy && turn < 200; turn++) {
+      await tick();
+      while (read < child.written.length) serve();
+      if (active) end("completed");
+    }
+    await tick();
+    assert.equal(s.busy, false, "seed " + seed + " never finished");
+    assert.equal(waiting.size, 0);
+    assert.equal(new Set([...given, ...returned]).size, sent);
+    assert.equal(given.length + returned.length, sent);
+    s.kill();
+  }
+});
+
+test("shortened text never ends inside an emoji", () => {
+  const label = chat.describe("Bash", { command: "a".repeat(138) + "😀" + "b".repeat(9) });
+  assert.equal(label, "a".repeat(138) + "…");
+});
+
+test("Claude uses the active model's reported window without counting usage twice", () => {
+  const events = [];
+  const parse = chat.claudeParser({ cwd: "/repo", model: "opus", emit: (k, v) => {
+    if (k === "usage") events.push(v);
+  } });
+  const model = "claude-opus-5-6";
+  const request = (id) => parse({ type: "assistant", message: { id, model, usage: { input_tokens: 110883 } } });
+  request("first");
+  assert.equal(events[0].window, 1000000);
+  parse({ type: "result", modelUsage: {
+    helper: { contextWindow: 200000 }, [model]: { contextWindow: 500000 }
+  } });
+  assert.deepEqual(events[1], { window: 500000 });
+  parse({ type: "system", subtype: "init", model });
+  request("second");
+  assert.equal(events[2].window, 500000);
+  parse({ type: "result", modelUsage: { helper: { contextWindow: 200000 } } });
+  parse({ type: "result", modelUsage: { [model]: { contextWindow: -1 } } });
+  assert.equal(events.length, 3);
 });

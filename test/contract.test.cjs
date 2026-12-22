@@ -1,4 +1,7 @@
 const test = require("node:test"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  http = require("node:http"),
   assert = require("node:assert/strict"),
   { frames, send } = require("../core/wire.cjs"),
   { until, fakeLog } = require("./fakes.cjs"),
@@ -87,6 +90,18 @@ const lasting = (s) => ({
 });
 
 for (const kind of Object.keys(SERVICES)) {
+  for (const [mail, files, expected] of [
+    ["healthy", { "mail.json": "[]" }, /^undefined$/],
+    ["missing", { "mail.json.backup": "[]" }, /^null$/],
+    ["damaged", { "mail.json": "[{" }, /^"mail\.damaged-.+\.json"$/],
+  ])
+    test(`${kind}: ${mail} mail is reported as ${mail}`, async (t) => {
+      const s = service(t, kind, { state: {} });
+      for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(s.data, name), text, { mode: 0o600 });
+      const c = await s.connect();
+      assert.match(String(JSON.stringify(c.model.mailDamage)), expected);
+    });
+
   test(kind + ": every request is answered once and a window that applies events matches a fresh one", async (t) => {
     const s = service(t, kind),
       c = await s.connect();
@@ -143,6 +158,51 @@ for (const kind of Object.keys(SERVICES)) {
     assert.equal((await c.must("status")).pid, pid);
     const log = require("node:fs").readFileSync(require("node:path").join(s.data, "daemon.log"), "utf8");
     assert.doesNotMatch(log, /TypeError|ReferenceError/);
+  });
+
+  test(kind + ": services started together over a dead socket leave exactly one", async (t) => {
+    const s = service(t, kind);
+    for (let round = 0; round < 6; round++) {
+      await s.connect();
+      await s.kill();
+      const pids = await s.race(6);
+      await s.connect();
+      await until(() => pids.filter(s.alive).length <= 1, 15000);
+      assert.deepEqual(pids.filter(s.alive), [s.pid()]);
+    }
+  });
+
+  test(kind + ": a start that finishes after its agent was deleted or taken runs nothing", async (t) => {
+    const s = service(t, kind),
+      c = await s.connect(),
+      held = [];
+    const server = http.createServer((_, reply) => held.push(reply));
+    await new Promise((done) => server.listen(0, "127.0.0.1", done));
+    t.after(() => server.close() && server.closeAllConnections());
+    const add = async (name) => (await c.must("addAgent", { name, provider: "local", model: "m", url: "http://127.0.0.1:" + server.address().port })).id;
+    const asked = async (op, args) => {
+      const before = held.length,
+        reply = c.call(op, args);
+      await until(() => held.length > before);
+      return { reply, release: () => held.at(before).end("ok") };
+    };
+    for (const [op, args] of [["startTerminal", { cols: 80, rows: 24 }], ["send", { text: "hello" }]]) {
+      const id = await add("Vega"),
+        start = await asked(op, { id, ...args });
+      await c.must("removeAgent", { id });
+      start.release();
+      assert.equal((await start.reply).error, "That agent was deleted.");
+    }
+    const id = await add("Vega"),
+      chat = await asked("send", { id, text: "hello" }),
+      terminal = await asked("startTerminal", { id, cols: 80, rows: 24 });
+    terminal.release();
+    assert.equal((await terminal.reply).error, undefined);
+    chat.release();
+    assert.equal((await chat.reply).error, "End Vega's terminal session to chat.");
+    const starts = () => fakeLog(s.home).filter((l) => l.start).length;
+    await until(starts);
+    assert.equal(starts(), 1);
   });
 
   test(kind + ": a window that follows a chat by its events matches a fresh open, and a dropped connection never repeats a send", async (t) => {

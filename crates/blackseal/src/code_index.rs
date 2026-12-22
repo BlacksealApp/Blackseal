@@ -56,6 +56,12 @@ pub struct Turn {
     scope: HashMap<String, (HashSet<String>, usize)>,
 }
 
+impl Turn {
+    pub fn forget(&mut self) {
+        self.excerpts.clear();
+    }
+}
+
 #[derive(Clone)]
 struct Symbol {
     name: String,
@@ -163,6 +169,32 @@ fn listed(root: &Path, flags: &[&str]) -> io::Result<String> {
         return Err(io::Error::other(problem));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn worktree(cwd: &str, folder: &Value) -> io::Result<String> {
+    let wanted = folder
+        .as_str()
+        .filter(|folder| Path::new(folder).is_absolute())
+        .and_then(|folder| fs::canonicalize(folder).ok());
+    if let Some(wanted) = wanted {
+        let args = ["worktree", "list", "--porcelain", "-z"];
+        let output = capture(
+            Command::new("git").args(args).current_dir(cwd),
+            Some(LISTING_TIME),
+        )?;
+        if let Some(problem) = output.problem(&format!("git {}", args.join(" "))) {
+            return Err(io::Error::other(problem));
+        }
+        let listed = String::from_utf8_lossy(&output.stdout);
+        let known = listed
+            .split('\0')
+            .filter_map(|line| line.strip_prefix("worktree "))
+            .any(|path| fs::canonicalize(path).is_ok_and(|path| path == wanted));
+        if known {
+            return Ok(wanted.to_string_lossy().into_owned());
+        }
+    }
+    refuse("Choose the full path of a worktree of this project.")
 }
 
 impl Project {
@@ -599,7 +631,11 @@ impl CodeIndex {
         page: &mut Page,
         left: usize,
     ) -> io::Result<Value> {
-        let project = Project::open(&self.patterns, cwd)?;
+        let other = match args.get("folder") {
+            None | Some(Value::Null) => None,
+            Some(folder) => Some(worktree(cwd, folder)?),
+        };
+        let project = Project::open(&self.patterns, other.as_deref().unwrap_or(cwd))?;
         let action = args.get("action").and_then(Value::as_str);
         if action == Some("literal") {
             return literal(&self.patterns, &project, args, dir, page);

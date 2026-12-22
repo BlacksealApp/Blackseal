@@ -5,17 +5,18 @@ const fs = require("node:fs"),
   path = require("node:path");
 
 const testSummary = require("./test-summary.cjs");
+const { piece } = require("./semantic.cjs");
 const clip = (s, n) => {
   s = String(s ?? "");
-  return s.length > n
-    ? s.slice(0, n) + "\n… " + (s.length - n) + " more characters"
-    : s;
+  if (s.length <= n) return s;
+  const kept = piece(s, 0, n);
+  return kept + "\n… " + (s.length - kept.length) + " more characters";
 };
 const oneLine = (s, n = 140) => {
   s = String(s ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  return s.length > n ? s.slice(0, n - 1) + "…" : s;
+  return s.length > n ? piece(s, 0, n - 1) + "…" : s;
 };
 const countLines = (s) =>
   s ? String(s).replace(/\n$/, "").split("\n").length : 0;
@@ -148,7 +149,7 @@ function resultText(content) {
   return "";
 }
 const contextWindow = (model) =>
-  /\[1m\]|-1m\b/i.test(model || "") ? 1000000 : 200000;
+  /\[1m\]|-1m\b|^claude-opus-5-6$/i.test(model || "") ? 1000000 : 200000;
 
 function claudeArgs(base, { session, fast, title } = {}) {
   return [
@@ -180,6 +181,7 @@ function claudeParser({ cwd, model, emit }) {
     tools: new Map(),
     seen: new Map(),
     streamed: false,
+    model,
     window: contextWindow(model),
   };
   const key = (msg, type, counter) => {
@@ -278,7 +280,8 @@ function claudeParser({ cwd, model, emit }) {
         )
           emit("session", e.session_id);
         if (typeof e.model === "string" && /^[\w.:\[\]-]{1,80}$/.test(e.model)) {
-          st.window = Math.max(st.window, contextWindow(e.model));
+          if (st.model !== e.model) st.window = Math.max(st.window, contextWindow(e.model));
+          st.model = e.model;
           emit("model", e.model);
         }
       } else if (e.subtype === "compact_boundary")
@@ -292,6 +295,10 @@ function claudeParser({ cwd, model, emit }) {
     if (e.type === "assistant") {
       if (e.parent_tool_use_id) return;
       const m = e.message || {};
+      if (typeof m.model === "string" && m.model && m.model !== st.model && m.model !== "<synthetic>") {
+        st.model = m.model;
+        st.window = Math.max(st.window, contextWindow(m.model));
+      }
       const id = m.id || msg;
       for (const b of m.content || []) {
         const type = b.type === "redacted_thinking" ? "thinking" : b.type;
@@ -382,6 +389,15 @@ function claudeParser({ cwd, model, emit }) {
           id: "result:" + (e.uuid || Date.now()),
           text: e.result,
         });
+      const models = e.modelUsage || {};
+      const name = st.model?.replace(/\[1m\]$/i, "");
+      const active = models[st.model] || models[name] ||
+        (!name?.startsWith("claude-") && Object.keys(models).length === 1 && Object.values(models)[0]);
+      const window = active?.contextWindow;
+      if (Number.isSafeInteger(window) && window > 0 && window !== st.window) {
+        st.window = window;
+        emit("usage", { window });
+      }
       if (e.num_turns === 1 && st.seen.size === 1 && e.usage) {
         const [request] = st.seen.values();
         if (e.usage.output_tokens > (request.output || 0)) reportUsage(request.id, { output_tokens: e.usage.output_tokens });
@@ -721,10 +737,14 @@ function openCodex(o, launch) {
   const pending = new Map(),
     asks = new Map(),
     started = new Map(),
+    steers = new Set(),
     held = [];
   let seq = 0,
     thread = null,
     turn = null,
+    over = null,
+    resting = false,
+    lastWindow = null,
     lastTotal = null,
     lastFresh = 0;
   const write = (obj) => {
@@ -836,14 +856,32 @@ function openCodex(o, launch) {
     });
   }
   function steer(input, retried = false) {
-    const expected = turn;
-    call("turn/steer", { threadId: thread, expectedTurnId: expected, input }).catch(() => {
-      if (s.ended) return;
-      if (turn === expected) held.push(input);
-      else if (turn && !retried) steer(input, true);
-      else if (turn) held.push(input);
-      else startTurn(input);
-    });
+    const expected = turn,
+      mine = {};
+    steers.add(mine);
+    call("turn/steer", { threadId: thread, expectedTurnId: expected, input }).then(
+      () => steers.delete(mine) && rest(),
+      () => {
+        if (!steers.delete(mine) || s.ended) return;
+        if (turn && turn !== expected && !retried) return steer(input, true);
+        held.push(input);
+        rest();
+      },
+    );
+  }
+  function rest() {
+    if (!resting) return;
+    if (held.length) {
+      resting = false;
+      startTurn(held.shift());
+    } else if (!steers.size) finish(false);
+  }
+  function finish(stopped, error = null) {
+    resting = false;
+    held.length = 0;
+    steers.clear();
+    s.turnEnded();
+    s.emit("done", { stopped, error });
   }
   function notification(method, p) {
     if (p.threadId && thread && p.threadId !== thread) return;
@@ -877,6 +915,8 @@ function openCodex(o, launch) {
         );
       case "thread/tokenUsage/updated": {
         const u = p.tokenUsage || {};
+        if (Number.isSafeInteger(u.modelContextWindow) && u.modelContextWindow > 0)
+          lastWindow = u.modelContextWindow;
         const fresh =
           Math.max(0, (u.last?.inputTokens || 0) - (u.last?.cachedInputTokens || 0)) +
           (u.last?.outputTokens || 0);
@@ -895,10 +935,11 @@ function openCodex(o, launch) {
           used: u.last?.totalTokens ?? null,
           fresh: delta,
           ...(repeat && { repeat: true }),
-          window: u.modelContextWindow ?? null,
+          window: lastWindow,
         });
       }
       case "model/rerouted":
+        lastWindow = null;
         if (typeof p.toModel === "string") s.emit("model", p.toModel);
         return;
       case "error":
@@ -912,17 +953,13 @@ function openCodex(o, launch) {
       case "turn/completed": {
         const t = p.turn || {};
         turn = null;
+        over = t.id;
         for (const id of asks.keys()) s.emit("asked", { id });
         asks.clear();
         started.clear();
-        s.turnEnded();
-        s.emit("done", {
-          stopped: t.status === "interrupted",
-          error: null,
-        });
-        if (held.length && t.status !== "interrupted") startTurn(held.splice(0).flat());
-        else held.length = 0;
-        return;
+        if (t.status === "interrupted" || s.stopping) return finish(t.status === "interrupted");
+        resting = true;
+        return rest();
       }
     }
   }
@@ -983,15 +1020,13 @@ function openCodex(o, launch) {
         }),
       )
       .then((r) => {
-        if (r?.turn?.id && !turn) {
+        if (r?.turn?.id && !turn && r.turn.id !== over) {
           turn = r.turn.id;
           while (held.length) steer(held.shift());
         }
       })
       .catch((e) => {
-        if (!s.busy) return;
-        s.turnEnded();
-        s.emit("done", { stopped: false, error: oneLine(e.message, 600) });
+        if (s.busy) finish(false, oneLine(e.message, 600));
       });
   }
   s.send = ({ text, images }) => {
@@ -1006,6 +1041,7 @@ function openCodex(o, launch) {
   };
   s.interrupt = () => {
     if (!s.busy) return;
+    if (resting) return finish(true);
     if (thread && turn)
       call("turn/interrupt", { threadId: thread, turnId: turn }).catch(
         () => {},
@@ -1205,6 +1241,7 @@ function openAntigravity(o, launch) {
       if (pending) return;
       steps.clear();
       usageSeen.clear();
+      unlanded.length = 0;
       s.turnEnded();
       s.emit("done", {
         stopped: !!s.stopping,
@@ -1273,7 +1310,7 @@ function base(o, child) {
   };
   child.stderr?.setEncoding("utf8");
   child.stderr?.on("data", (chunk) => {
-    stderr = (stderr + chunk).slice(-800);
+    stderr = piece(stderr + chunk, Math.max(0, stderr.length + chunk.length - 800));
   });
   child.stdin?.on("error", () => {});
   child.on("error", (err) => s.emit("error", err.message));
@@ -1365,6 +1402,7 @@ module.exports = {
   open,
   claudeArgs,
   claudeParser,
+  claudeWindow: contextWindow,
   codexItem,
   codexOverrides,
   describe,

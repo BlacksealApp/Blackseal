@@ -7,11 +7,18 @@ publish.workspace = true
 [dependencies]
 jiff = { version = "0.2", default-features = false, features = ["serde", "std"] }
 memchr = "2"
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 base64 = "0.22"
-regex = { version = "1", default-features = false, features = ["perf", "std"] }
+pty-process = "0.5"
+regex = { version = "1", default-features = false, features = ["perf", "std", "unicode-gencat"] }
+rustix = { version = "1", features = ["fs", "process", "termios"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10"
+signal-hook = { version = "0.4", default-features = false, features = ["iterator"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std", "preserve_order"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+httparse = "1"
 
 [lints]
 workspace = true

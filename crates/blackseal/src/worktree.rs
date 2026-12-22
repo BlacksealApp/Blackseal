@@ -18,9 +18,9 @@ const CHECK_TIME: Duration = Duration::from_mins(15);
 const PATCH_CHARS: usize = 400_000;
 
 pub(crate) struct Output {
-    status: ExitStatus,
+    pub(crate) status: ExitStatus,
     pub(crate) stdout: Vec<u8>,
-    stderr: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
     overflow: Option<&'static str>,
 }
 
@@ -39,11 +39,26 @@ fn forward(mut from: impl Read + Send + 'static, error: bool, to: mpsc::Sender<(
 }
 
 pub(crate) fn capture(command: &mut Command, limit: Option<Duration>) -> io::Result<Output> {
+    feed(command, None, limit)
+}
+
+pub(crate) fn feed(
+    command: &mut Command,
+    input: Option<Vec<u8>>,
+    limit: Option<Duration>,
+) -> io::Result<Output> {
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        thread::spawn(move || io::Write::write_all(&mut stdin, &input));
+    }
     let (send, receive) = mpsc::channel();
     if let Some(out) = child.stdout.take() {
         forward(out, false, send.clone());

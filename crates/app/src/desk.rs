@@ -248,12 +248,10 @@ impl Desk {
     }
 
     fn connect(&self) -> Result<(), String> {
-        let base = base();
         let setup = Setup {
-            runtime: base.join("node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"),
+            program: base().join("build/blackseal"),
             token: token(&self.data).map_err(text)?,
             data: self.data.clone(),
-            base,
         };
         self.client
             .get_or_init(|| Client::start(setup, Arc::new(Events(self.app.clone()))));

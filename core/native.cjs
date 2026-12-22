@@ -9,6 +9,16 @@ const MAX_ANSWER = 64 * 1024 * 1024;
 const find = (data, built = BUILT) =>
   !WINDOWS && fs.existsSync(built) && !fs.existsSync(path.join(data, "no-rust")) ? built : null;
 
+const chosen = (data) => fs.existsSync(path.join(data, "rust-service"));
+
+const choose = (data, on) => {
+  const file = path.join(data, "rust-service");
+  if (on) fs.writeFileSync(file, "", { mode: 0o600 });
+  else fs.rmSync(file, { force: true });
+};
+
+const service = (data, built) => (chosen(data) ? find(data, built) : null);
+
 const ask = (program, command, request) =>
   new Promise((resolve, reject) => {
     const child = execFile(program, [command], { maxBuffer: MAX_ANSWER }, (error, out, complaint) => {
@@ -24,4 +34,4 @@ const ask = (program, command, request) =>
     child.stdin.end(JSON.stringify(request));
   });
 
-module.exports = { find, ask };
+module.exports = { find, chosen, choose, service, ask };

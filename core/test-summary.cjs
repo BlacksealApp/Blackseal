@@ -1,3 +1,5 @@
+const { piece } = require("./semantic.cjs");
+
 module.exports = function testSummary(output, exit, failed) {
   const clean = output.replace(/\x1b\[[0-9;]*m/g, "");
   const counts = [...clean.matchAll(/^(?:ℹ|#) (tests|pass|fail|skipped|cancelled) (\d+)\s*$/gm)];
@@ -7,7 +9,7 @@ module.exports = function testSummary(output, exit, failed) {
   return [
     counts.map(([, key, n]) => key + " " + n).join(" · "),
     "exit " + (exit ?? (bad ? "failed" : "unknown")),
-    bad ? failure?.trim().slice(0, 320) || "Failure reported. Expand output for details." : "",
+    bad ? piece(failure?.trim() || "", 0, 320) || "Failure reported. Expand output for details." : "",
   ].filter(Boolean).join(" · ");
 };
 

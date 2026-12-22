@@ -53,6 +53,7 @@ function logs(root, since, depth = 4) {
   }
   return out;
 }
+const count = (n) => (typeof n === "number" ? n : 0);
 function tokens(provider, d, seen) {
   if (provider === "claude") {
     const m = d.message,
@@ -60,10 +61,10 @@ function tokens(provider, d, seen) {
     if (d.type !== "assistant" || !u || !m.id || seen.has(m.id)) return null;
     seen.add(m.id);
     return (
-      (u.input_tokens || 0) +
-      (u.cache_read_input_tokens || 0) +
-      (u.cache_creation_input_tokens || 0) +
-      (u.output_tokens || 0)
+      count(u.input_tokens) +
+      count(u.cache_read_input_tokens) +
+      count(u.cache_creation_input_tokens) +
+      count(u.output_tokens)
     );
   }
   if (provider === "gemini") {
@@ -88,12 +89,12 @@ function tokens(provider, d, seen) {
     total = p.info?.total_token_usage?.total_tokens;
   if (!u || (total != null && total === seen.last)) return null;
   seen.last = total;
-  return (u.input_tokens || 0) + (u.output_tokens || 0);
+  return count(u.input_tokens) + count(u.output_tokens);
 }
 function cachedTokens(provider, d) {
-  if (provider === "claude") return d.message.usage.cache_read_input_tokens || 0;
+  if (provider === "claude") return count(d.message.usage.cache_read_input_tokens);
   if (provider === "gemini") return Number(d.tokens?.cached ?? d.cached) || 0;
-  return d.payload.info.last_token_usage.cached_input_tokens || 0;
+  return count(d.payload.info.last_token_usage.cached_input_tokens);
 }
 function parseGeminiLimits(payload, now = Date.now()) {
   const groups = payload?.command?.data?.groups;
@@ -168,7 +169,7 @@ async function readLogs({ start, end, ...dir }) {
             u.cache_creation_input_tokens,
             u.cache_read_input_tokens,
             u.output_tokens,
-          ].forEach((part, i) => (sums[i] += part || 0));
+          ].forEach((part, i) => (sums[i] += count(part)));
         }
       } catch {}
     }
@@ -212,7 +213,7 @@ function limitLog(file, { keepDays = 14 } = {}) {
   let rows = [];
   try {
     rows = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!Array.isArray(rows)) rows = [];
+    rows = Array.isArray(rows) ? rows.filter((r) => r && typeof r === "object") : [];
   } catch {}
   let dirty = false;
   function record(stats, now = Date.now()) {

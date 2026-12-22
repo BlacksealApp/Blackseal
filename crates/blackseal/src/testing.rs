@@ -2,16 +2,17 @@ use std::{
     env,
     error::Error,
     ffi::OsString,
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
 };
 
 use serde_json::Value;
 
 use crate::store::{create_dir, random};
 
-pub type Outcome = Result<(), Box<dyn Error>>;
+pub type Outcome<T = ()> = Result<T, Box<dyn Error>>;
 
 pub struct Folder(pub PathBuf);
 
@@ -58,15 +59,55 @@ pub fn javascript(module: &str, script: &str, input: &Value) -> Result<Value, Bo
         .join("../../core")
         .join(module);
     let script = format!(
-        "const lib = require(process.argv[1]), input = JSON.parse(process.argv[2]); (async () => {{ {script} }})().then(out => process.stdout.write(JSON.stringify(out ?? null)), error => {{ console.error(error); process.exitCode = 1; }});"
+        "const lib = require(process.argv[1]), input = JSON.parse(require(\"node:fs\").readFileSync(0, \"utf8\")); (async () => {{ {script} }})().then(out => process.stdout.write(JSON.stringify(out ?? null)), error => {{ console.error(error); process.exitCode = 1; }});"
     );
-    let output = Command::new("node")
+    let mut child = Command::new("node")
         .args(["-e", &script])
         .arg(file)
-        .arg(input.to_string())
-        .output()?;
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(input.to_string().as_bytes())?;
+    }
+    let output = child.wait_with_output()?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
     }
     Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % u64::try_from(limit.max(1)).unwrap_or(1)).unwrap_or(0)
+    }
+
+    pub fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+        from.get(self.below(from.len()))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn text(&mut self) -> String {
+        const PIECES: &[&str] = &[
+            "a", "Z", "7", " ", "  ", ".", "-", "_", "\n", "é", "Σ", "ς", "İ", "“", "’", "😀",
+            "漢", "\u{301}", "٣", "\u{85}", "\u{feff}", "ß", "ǅ", "ﬃ", "word", "Words", "x9",
+        ];
+        let mut text = String::new();
+        for _ in 0..self.below(400) {
+            if self.below(20) == 0 {
+                let run = "abcdefghij0123456789".repeat(self.below(12));
+                text.push_str(&run);
+            } else {
+                text.push_str(self.pick(PIECES));
+            }
+        }
+        text
+    }
 }

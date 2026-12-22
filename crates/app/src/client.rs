@@ -8,7 +8,7 @@ use std::{
         net::UnixStream,
         process::CommandExt,
     },
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
@@ -19,14 +19,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blackseal::wire::{Frames, MAX_FRAME};
+use blackseal::{
+    service::daemon::fingerprint,
+    wire::{Frames, MAX_FRAME},
+};
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
-use sha1::{Digest, Sha1};
 
 const PROTOCOL: u64 = 1;
 const START: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(60);
+const POLL: Duration = Duration::from_millis(3);
 const RETRY: [u64; 5] = [200, 500, 1500, 4000, 10_000];
 const REPLY: Duration = Duration::from_secs(600);
 const LOG_BYTES: u64 = 2 * 1024 * 1024;
@@ -42,8 +44,7 @@ pub trait Hooks: Send + Sync {
 
 pub struct Setup {
     pub data: PathBuf,
-    pub base: PathBuf,
-    pub runtime: PathBuf,
+    pub program: PathBuf,
     pub token: String,
 }
 
@@ -130,25 +131,6 @@ pub fn quoted(text: &str) -> String {
     Value::from(text).to_string()
 }
 
-fn fingerprint(base: &Path) -> io::Result<String> {
-    let mut names: Vec<PathBuf> = fs::read_dir(base.join("core"))?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<io::Result<_>>()?;
-    names.retain(|name| {
-        name.extension()
-            .is_some_and(|kind| kind == "cjs" || kind == "json")
-    });
-    names.sort();
-    names.push(base.join("ui/js/transcript.js"));
-    let mut hash = Sha1::new();
-    for name in names {
-        hash.update(fs::read(name)?);
-    }
-    let mut text = format!("{:x}", hash.finalize());
-    text.truncate(16);
-    Ok(text)
-}
-
 fn launch(setup: &Setup) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -163,11 +145,10 @@ fn launch(setup: &Setup) -> io::Result<()> {
         .create(true)
         .mode(0o600)
         .open(file)?;
-    let mut child = Command::new(&setup.runtime)
-        .arg(setup.base.join("core/daemon.cjs"))
+    let mut child = Command::new(&setup.program)
+        .arg("daemon")
         .arg(&setup.data)
         .current_dir("/")
-        .env("ELECTRON_RUN_AS_NODE", "1")
         .stdin(Stdio::piped())
         .stdout(log.try_clone()?)
         .stderr(log)
@@ -406,7 +387,7 @@ impl Client {
         let message: Message = serde_json::from_str(&line).map_err(io::Error::from)?;
         let welcome: Welcome =
             serde_json::from_str(raw(message.welcome)).map_err(io::Error::from)?;
-        if welcome.build != Some(fingerprint(&self.setup.base)?) {
+        if welcome.build != Some(fingerprint(&self.setup.program)?) {
             let same = welcome.protocol == Some(PROTOCOL);
             let op = if same { "retire" } else { "shutdown" };
             let reply = self.exchange(reader, &mut held, op, "null")?;

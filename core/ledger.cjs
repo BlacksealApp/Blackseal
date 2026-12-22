@@ -5,6 +5,7 @@ const fs = require("node:fs"),
 const home = os.homedir();
 const MAX_IDS = 5000;
 const TAIL = 4 * 1024 * 1024;
+const count = (n) => (typeof n === "number" ? n : 0);
 function files(p) {
   try {
     return fs.readdirSync(p, { withFileTypes: true });
@@ -57,20 +58,20 @@ function meter(deliver, notify, opts = {}) {
         total = p.info?.total_token_usage?.total_tokens;
       if (!u || (total != null && total === c.last)) return;
       c.last = total;
-      bucket.input += u.input_tokens || 0;
-      bucket.cached += u.cached_input_tokens || 0;
-      bucket.output += u.output_tokens || 0;
+      bucket.input += count(u.input_tokens);
+      bucket.cached += count(u.cached_input_tokens);
+      bucket.output += count(u.output_tokens);
     } else if (provider === "claude") {
       const m = d.message,
         u = m?.usage;
       if (d.type !== "assistant" || !u || !m.id || ids.has(m.id)) return;
       remember(m.id);
       bucket.input +=
-        (u.input_tokens || 0) +
-        (u.cache_read_input_tokens || 0) +
-        (u.cache_creation_input_tokens || 0);
-      bucket.cached += u.cache_read_input_tokens || 0;
-      bucket.output += u.output_tokens || 0;
+        count(u.input_tokens) +
+        count(u.cache_read_input_tokens) +
+        count(u.cache_creation_input_tokens);
+      bucket.cached += count(u.cache_read_input_tokens);
+      bucket.output += count(u.output_tokens);
     } else if (provider === "gemini") {
       const id = d.id || null;
       if (id && ids.has("g:" + id)) return;

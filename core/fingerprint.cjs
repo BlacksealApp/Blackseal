@@ -4,8 +4,12 @@ const fs = require("node:fs"),
 
 const PROTOCOL = 1;
 
-function fingerprint(base) {
-  const hash = crypto.createHash("sha1");
+function fingerprint(base, program) {
+  const hash = crypto.createHash("sha256");
+  if (program) {
+    const { size, mtimeNs } = fs.statSync(program, { bigint: true });
+    return hash.update(`${size}:${mtimeNs}`).digest("hex").slice(0, 16);
+  }
   const files = fs
     .readdirSync(path.join(base, "core"))
     .filter((n) => /\.(cjs|json)$/.test(n))

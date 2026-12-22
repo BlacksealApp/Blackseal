@@ -5,7 +5,7 @@ const fs = require("node:fs"),
 const home = os.homedir();
 function read(p, parse = JSON.parse) {
   try {
-    return parse(fs.readFileSync(p, "utf8"));
+    return parse(fs.readFileSync(p, "utf8")) || {};
   } catch {
     return {};
   }
@@ -30,7 +30,7 @@ function discover() {
       if (
         !/^[\w-]+$/.test(name) ||
         name === "blackseal" ||
-        (!v.command && !v.url)
+        (!v?.command && !v?.url)
       )
         continue;
       found.push({ name, provider, config: v });

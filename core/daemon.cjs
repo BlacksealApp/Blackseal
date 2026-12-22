@@ -14,6 +14,9 @@ const HELLO_MS = 5000;
 const ASK_MS = 5 * 60 * 1000;
 const MAX_TOOL_CALL = 2 * 1024 * 1024;
 const TEMP_KEPT_MS = 7 * 86400000;
+const TAKEOVER_MS = 10000;
+const RETRY_MS = 50;
+const O_EXLOCK = 0x20;
 const TEMP = /^bs-[\w-]+$/;
 
 const same = (a, b) => {
@@ -41,6 +44,20 @@ function listen(server, file) {
       resolve();
     });
   });
+}
+async function own(data, socketFile) {
+  if (process.platform !== "darwin") return null;
+  const { O_RDWR, O_CREAT, O_NONBLOCK } = fs.constants,
+    until = Date.now() + TAKEOVER_MS;
+  for (;;) {
+    try {
+      return fs.openSync(path.join(data, "daemon.lock"), O_RDWR | O_CREAT | O_NONBLOCK | O_EXLOCK, 0o600);
+    } catch (e) {
+      if (e.code !== "EAGAIN") throw e;
+    }
+    if (Date.now() > until || (await answers(socketFile))) return false;
+    await new Promise((r) => setTimeout(r, RETRY_MS));
+  }
 }
 async function claim(server, file) {
   try {
@@ -162,9 +179,13 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
     });
   });
 
+  const lock = await own(data, socketFile);
+  if (lock === false) return null;
+  const release = () => lock !== null && fs.closeSync(lock);
   const temp = fs.mkdtempSync(path.join(tempRoot(), "bs-"));
   if (!(await claim(server, socketAddress(socketFile)))) {
     fs.rmSync(temp, { recursive: true, force: true });
+    release();
     return null;
   }
   try {
@@ -172,6 +193,7 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
   } catch (e) {
     server.close();
     fs.rmSync(socketFile, { force: true });
+    release();
     throw e;
   }
 
@@ -218,6 +240,7 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
     fs.rmSync(socketFile, { force: true });
     fs.rmSync(infoFile, { force: true });
     fs.rmSync(temp, { recursive: true, force: true });
+    release();
     onExit();
   }
   desk.begin();

@@ -121,3 +121,8 @@ test("spelled quota durations include every unit before the overnight retry", ()
     ["resets in 2 months", 0],
   ]) assert.equal(resetWait(text), seconds * 1000, text);
 });
+
+test("a reset on Feb 29 without a year waits for the next one", () => {
+  const now = new Date(2027, 11, 1).getTime();
+  assert.equal(now + resetWait("resets Feb 29 at 3pm", now), new Date(2028, 1, 29, 15).getTime());
+});

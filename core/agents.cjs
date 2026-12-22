@@ -138,8 +138,8 @@ function roles(brain) {
     return [];
   }
 }
-const USAGE = "Start with the project map. Find a symbol, read a small excerpt, then check the nearest test. Reuse unchanged excerpts. Explain any wider read. At handoff include changed paths, checks and the next action.";
-const CODE_SEARCH = "When available, use the code tool for search (symbols and paths), literal (case-sensitive text), read (short ranges) and tests (related files). Otherwise use rg -n and read matching lines.";
+const USAGE = "Start with the project map. Find a symbol, read a small excerpt, then check the nearest test. Reuse unchanged excerpts. In long work, commit each finished piece, then use team handoff to continue in a new conversation. At handoff include changed paths, checks and the next action.";
+const CODE_SEARCH = "When available, use the code tool for search (symbols and paths), literal (case-sensitive text), read (short ranges) and tests (related files). Set folder to read another worktree of this project. Otherwise use rg -n and read matching lines.";
 const CHAT_SEARCH = "For earlier decisions, use conversations search with keywords first. Try semantic=true for paraphrases. Read only around a match using id and from/to. Both tools share a request budget. If more context is needed, repeat the same arguments with the returned cursor.";
 const PREVIOUS_WORKFLOW =
   "Use the Docket only after making a plan. Skip it for quick answers. For planned work, list items, start the matching item or add it with start=true, and mark it done after verification. Always reply in chat with the work, checks and any blockers. Send only finished files for review to Inbox via team send to @user with a short note. Keep drafts and progress out of Inbox.";
@@ -148,7 +148,7 @@ function instructions(state, p) {
   const lines = [
     "You are " + p.name + ", an agent in Blackseal. Handle small tasks yourself unless asked to delegate. Batch independent lookups. Combine related edits and checks when safe. Filter logs to failures and nearby lines, preserving exit status.",
     computerNote(),
-    "Use Blackseal delegate with known names, paths and checks. Set background for independent parallel work. Review returned evidence and rerun checks for gaps or changes. End your turn if queued. Only promise a later check after setting team remind.",
+    "Use Blackseal delegate with known names, paths and checks. Delegate bulk work when a cheaper teammate can meet the bar and briefing plus review costs less than doing it yourself. Set background for independent parallel work. Review returned evidence and rerun checks for gaps or changes. End your turn if queued. Only promise a later check after setting team remind.",
     [USAGE, state.usagePilot && CODE_SEARCH, CHAT_SEARCH].filter(Boolean).join(" "),
     state.usagePilot && "Use code inspect with a file and optional exact text to get source and related test paths together.",
     WORKFLOW,

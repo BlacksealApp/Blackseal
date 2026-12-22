@@ -23,7 +23,7 @@ function rank({ text, candidates }) {
   return candidates
     .map((c) => {
       const role = (c.roles || []).find((r) =>
-        SKILLS[r] ? SKILLS[r].test(text) : new RegExp("\\b" + escaped(r) + "\\b", "i").test(text),
+        Object.hasOwn(SKILLS, r) ? SKILLS[r].test(text) : new RegExp("\\b" + escaped(r) + "\\b", "i").test(text),
       );
       return { ...c, role, fit: role ? 1 : 0, lead: (c.roles || []).some((r) => LEADS.includes(r)) };
     })

@@ -111,3 +111,9 @@ test("no saved shortcuts, including ones from before a default was added, resolv
           assert.ok(!used.some((c) => keybinds.RESERVED.has(c)), JSON.stringify(saved));
         }
 });
+test("names every JavaScript object has are not keys or actions", () => {
+  for (const word of ["constructor", "toString", "__proto__"]) {
+    assert.throws(() => keybinds.normalize("Cmd+K+" + word));
+    assert.throws(() => keybinds.set({}, word, "Cmd+J"));
+  }
+});

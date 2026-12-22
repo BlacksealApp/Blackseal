@@ -6,6 +6,9 @@ Electron Mac app. A background daemon owns agents and chats; the window is a cli
 
 - Pick files from the map below, search them with `rg -n`, then read only the line ranges you need.
 - Do not read all of `core/` or `ui/`, or `docs/INTEGRATION.md`, `notes.md` or `ui/css/screens.css` from top to bottom. They are large. Search them.
+- Port one module per conversation: read it once, write it, test it, commit, then hand off.
+- Send build and test output to a file. Print only failures.
+- Search `docs/SPEC.md` and `docs/RUST.md` for the rows you need. Don't open them whole.
 - `docs/INTEGRATION.md` and `notes.md` are history and old plans, not current instructions.
 
 ## Testing

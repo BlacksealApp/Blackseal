@@ -22,8 +22,20 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S17 | A merge brings in exactly the commit that was rebased and checked, from the agent's own branch, and a failed one loses no commit. A deleted worktree folder comes back from its branch. | Tested on both: `test/worktree.test.cjs`, `crates/blackseal/src/worktree.rs` |
 | S18 | Writing a note without its rev never replaces or doubles a note of that name. With its rev, it replaces only the version that was read. | Tested on both: `test/brain.test.cjs`, `crates/blackseal/src/brain.rs` |
 | S19 | Code search covers every tracked source file under 256 KB, except hidden, ignored, secret, vendored, built, generated and minified ones. | Tested on both: `test/code-index.test.cjs`, `crates/blackseal/src/code_index.rs` |
-| I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
+| S20 | Text shortened for a chat row or a transcript never splits a surrogate pair. | Tested on both by example: `test/chat.test.cjs`, `test/transcript.test.cjs` |
+| S21 | An agent can have any role name. Picking an agent reads it as plain text unless it is a built-in role. | Tested on both by example: `test/pick.test.cjs`, `crates/blackseal/src/pick.rs` |
+| S22 | A reset date without a year means the next day with that date, Feb 29 included. | Tested on both by example: `test/recover.test.cjs`, `crates/blackseal/src/recover.rs` |
+| S23 | A damaged row in the saved limit history or model list costs that row, never the rest of the file or the start of the service. | Tested on both: `test/trends.test.cjs`, `test/models.test.cjs`, `crates/blackseal/tests/usage_group.rs` |
+| S24 | A count or amount that has the wrong type is not guessed at: a token count is 0, a budget is refused. | Tested on both: `test/trends.test.cjs`, `test/openrouter.test.cjs`, `crates/blackseal/tests/usage_group.rs` |
+| S25 | A shortcut names only listed keys and actions. Any other word is refused, including names every JavaScript object has. | Tested on both: `test/keybinds.test.cjs`, `crates/blackseal/src/keybinds.rs` |
+| S26 | A damaged MCP config, or a damaged server in one, costs only that server. The rest are still offered. | Tested on both: `test/providers.test.cjs`, `crates/blackseal/src/providers.rs` |
+| S27 | Starting an agent takes time. If it was deleted, given other work or lost its conversation meanwhile, the start fails and leaves no process. | Tested on both: `test/contract.test.cjs` |
+| I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. Proved model: `proofs/Sends.lean`, which also shows that resending would repeat |
+| I2 | A message sent to a chat is either given to its agent once or returned to the user, never both. | Property tested for Codex against a random fake server: `test/chat.test.cjs`. Claude and Antigravity by example. |
+| I2 | An automatic message is marked on disk before it is sent, so it reaches its agent at most once, plus once for each time the user releases it. After a crash during delivery it is held, not sent again. | Proved model: `proofs/Letters.lean`. Crash tested on both: `test/service-chats.test.cjs`. Assumed: a provider that ended without echoing a message did not act on it |
 | I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
+| I5 | Automatic turns never exceed the concurrency limit, delegation nests at most 2 deep, and nothing runs without a letter someone or some rule created: at most 8 turns per letter, counting 3 retries and the returned result. | Proved model: `proofs/Wakes.lean`. An agent that keeps creating reminders, delegations or handoffs counts as new work and is not bounded. Turns the user starts are not counted, and the limit is assumed not to be lowered midway |
+| I6 | Handed off work belongs to the old conversation, the handoff message or the new conversation, never two, and one handoff opens at most one conversation. | Proved model: `proofs/Handoff.lean`. By example on both: `test/service-chats.test.cjs`. Assumed: the user does not keep working in the old conversation meanwhile |
 | I7 | A change is saved before the service answers it, so an answered change survives the service being killed. If it cannot be saved, the answer is an error. | Property tested for process death: `test/contract.test.cjs`. Power loss is Assumed |
 | S13 | Each chat numbers its events from 1 with no gap or repeat. A window that sees a gap opens the chat again. | Property tested: `test/contract.test.cjs` |
 
@@ -40,6 +52,7 @@ Both services must keep this until phase 7, so either can open the same data and
 | P5 | The service asks with `{ask, kind, ...}`. The window answers `{answer, value}`. No answer in 5 minutes, or the window closing, counts as an error. | Answers tested by example through a desk: `test/chats.test.cjs`, `test/mac-control.test.cjs`. The timeout and closing are Assumed |
 | P6 | A window from a different build asks the service to `retire` with the same `protocol`, or to `shutdown` with a different one. A retiring service closes once no agent is working, and the window starts the new one. | Tested by example: "an idle background service is replaced when the app's code changes" in `test/daemon.test.cjs` |
 | P7 | The tool socket takes one call per connection, at most 2 MB, and answers with one MCP result: text content, `isError` on failure. | Tested on both bridges: `test/bridge.test.cjs` |
+| P8 | One service owns a data folder. It holds an exclusive lock on `daemon.lock` from before it touches the socket until its files are gone. A second service waits up to 10 seconds for the lock and leaves as soon as the owner answers. | Property tested on both services: `test/contract.test.cjs`. Windows relies on named pipes being exclusive and is Assumed |
 
 Operations live in `core/ops.cjs` in three groups. Reads change nothing and save nothing. Live operations act on running processes and terminals. Changes are saved before the answer (I7) and then sent to every window as events (I3). `test/contract.test.cjs` lists the changes it drives; any new operation joins that list.
 
@@ -51,7 +64,7 @@ The data folder is `~/Library/Application Support/Blackseal`. Formats do not cha
 |---|---|---|
 | `workspace.json` | Agents (`panes`), settings, prefs, docket, roles, servers, chat records | Written whole to a temporary file, then renamed. Copied to `.backup` at each start. A damaged file is kept as `workspace.damaged-<time>.json` and the backup is used |
 | `mail.json`, `mail.json.backup` | The newest 300 letters | Same writes. Damaged rows are kept in `mail.damaged-<id>.json`; good rows from both are merged. Recovered wakes are held, not sent |
-| `daemon.json`, `daemon.key`, `daemon.sock`, `daemon.log` | Running service, window token, socket, log | Token and saved files are mode 600 |
+| `daemon.json`, `daemon.key`, `daemon.sock`, `daemon.log`, `daemon.lock` | Running service, window token, socket, log, owner's lock | Token and saved files are mode 600 |
 | `chats/antigravity/<session>.jsonl` | Antigravity transcripts | Appended |
 | `claude-limits.json`, `gemini-limits.json`, `gemini-usage.jsonl`, `limit-history.json`, `openrouter-budget.json`, `usage-cache` | Usage and limits | `usage-cache` may be lost or damaged at any time (S11) |
 | `search-index/history` | History index: offsets and metadata, never message text | May be lost or damaged at any time (H1) |
@@ -93,6 +106,16 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S17 | A worktree on another branch had that branch checked and its own branch merged. A commit made during the check was merged unchecked, or lost if the check failed. A deleted folder could not be created again | 2026-12-21 |
 | S18 | With 600 or more notes, `zeta` was saved as `Notes/zeta.md` although `zeta.md` existed | 2026-12-21 |
 | S19 | Names such as `admin.js` counted as minified and were never searched | 2026-12-21 |
+| I6 | A long first turn after a handoff was asked to hand off, then refused when it did | 2026-12-21 |
+| I2 | A service killed within 150 ms of delivering a teammate message or task delivered it again on restart | 2026-12-21 |
+| I2 | A message waiting when a Codex turn ended or failed was returned as a draft and also run in the next turn | 2026-12-21 |
+| S20 | Long labels, output and errors were cut inside an emoji | 2026-12-21 |
+| S21 | A role named `constructor` stopped every pick with an error | 2026-12-21 |
+| S22 | `resets Feb 29` counted as no date when said in a year without one | 2026-12-21 |
+| S23 | A saved model list holding `[{}]` stopped the service from starting, and a `null` row in the limit history stopped every new reading | 2026-12-21 |
+| S24 | A token count written as text was joined to the total instead of added, and a budget of `true` became $1 | 2026-12-21 |
+| S25 | `Cmd+K+constructor` was accepted as `Cmd+K`, and a shortcut could be saved for an action named `constructor` | 2026-12-21 |
+| S26 | An MCP config holding `null`, or a server set to `null`, stopped the list of found servers with an error | 2026-12-21 |
 | S11 | The order of files on disk decided which copy of a repeated message was counted, and a repeated Codex total was counted again when the first copy fell before the window | 2026-12-20 |
 | S9, S10 | A `null` message threw inside the service, and the requests behind it in the same chunk were never answered | 2026-12-20 |
 | I7 | Changes were answered up to 150 ms before they were saved, so killing the service lost them | 2026-12-20 |
@@ -106,3 +129,5 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | H1, H3 | Titles and snippets were cut between the two halves of a surrogate pair | 2026-12-20 |
 | H1 | Semantic results with equal scores came back in a different order | 2026-12-20 |
 | H2 | Final sigma (ς) lowered differently from σ, so the word filter skipped a chat that matched | 2026-12-20 |
+| P8 | Two services started together after a crash could each remove the other's socket and both run on the same data | 2026-12-21 |
+| S27 | Deleting an agent while its terminal or chat was starting left its process running, and a chat could start beside a terminal | 2026-12-21 |

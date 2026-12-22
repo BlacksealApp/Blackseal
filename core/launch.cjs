@@ -3,6 +3,7 @@ const fs = require("node:fs"),
   crypto = require("node:crypto"),
   { WINDOWS, shellCommand, spawn, stopGroup } = require("./platform.cjs");
 const { launch: providerLaunch, inline, valid } = require("./providers.cjs"),
+  { claudeWindow } = require("./chat.cjs"),
   agents = require("./agents.cjs"),
   { mayDelegate } = require("./team.cjs"),
   naming = require("./names.cjs"),
@@ -261,7 +262,7 @@ module.exports = function launcher(desk) {
     const exe = binary("agy");
     if (!exe) return Promise.resolve(null);
     const st = fs.statSync(exe),
-      stamp = st.size + ":" + st.mtimeMs,
+      stamp = st.size + ":" + Math.floor(st.mtimeMs),
       file = path.join(data, "antigravity-tools.json"),
       known = readJson(file);
     if (known?.stamp === stamp && known.tools?.length) return Promise.resolve(known.tools);
@@ -381,8 +382,12 @@ module.exports = function launcher(desk) {
         terminal && p.provider === "claude" ? statusLine() : undefined,
       );
       const args = [...started.args, ...instruct(p), ...endpointArgs(p)];
-      if (state.claudeCodingTools === true && p.provider === "claude" && !p.endpoint && !terminal)
-        args.push("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch");
+      const claudeChat = p.provider === "claude" && !p.endpoint && !terminal;
+      if (claudeChat) {
+        args.push("--append-system-prompt", "For source reads, use Blackseal code inspect or search then read when available. Otherwise use rg -n and Read with offset and limit. Start with at most 80 lines total per batch. Reuse excerpts. Avoid cat, whole-file dumps and parallel reads of entire modules. Expand only for a named dependency or missing context. Save build and test logs to a file and show only failures.");
+        if (state.claudeCodingTools === true)
+          args.push("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch");
+      }
       const extra = { ...started.env, ...endpointEnv(p) };
       const folders = sharedFolders(cwd, terminal);
       if (p.provider === "antigravity") {
@@ -414,9 +419,16 @@ module.exports = function launcher(desk) {
       if (terminal && p.provider === "codex") extra.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = "blackseal";
       run.args = joinSystemPrompts(args);
       run.env = env.agent(extra);
-      if (p.provider === "claude" && !p.endpoint && !terminal && !state.handoffPercent && !state.handoffTokens &&
-          !run.env.DISABLE_AUTO_COMPACT && !run.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)
-        run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ??= "160000";
+      if (claudeChat) {
+        for (const [key, cap] of [["BASH_MAX_OUTPUT_LENGTH", 6000], ["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS", 2500]]) {
+          const current = Number(run.env[key]);
+          if (!Number.isSafeInteger(current) || current <= 0 || current > cap) run.env[key] = String(cap);
+        }
+        delete run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+        if (!state.handoffPercent && !state.handoffTokens &&
+            !run.env.DISABLE_AUTO_COMPACT && !run.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)
+          run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeWindow(effectiveModel(p)) >= 1000000 ? "500000" : "250000";
+      }
       return run;
     } catch (e) {
       run.cleanup();

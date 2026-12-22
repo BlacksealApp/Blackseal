@@ -8,7 +8,7 @@ This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one 
 
 1. Read this file and the Docket item. Do not read the old JavaScript module until the phase needs it.
 2. Run the checks listed under the last finished phase.
-3. Continue at the first unchecked step. Update the Log at the bottom before you stop.
+3. Continue at the first unchecked step. Add a line to `docs/RUST-LOG.md` before you stop.
 
 ## Goal
 
@@ -19,12 +19,12 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | | Now | Target | Gain |
 |---|---|---|---|
 | App CPU while agents work, window open | 73–93% of a core | under 1% | about 80x |
-| Agent service memory | 32 MB | 10 MB | 3x |
+| Agent service memory | 34 MB | 10 MB, measured; 19 MB on Dash's data against 36 MB | 3x |
 | Tool bridge memory, per running agent | 14 MB | 1.1 MB, measured | 13x |
 | Tool bridge, start to first answer | 65 ms | 1.9 ms, measured | 34x |
 | Window memory | 317 MB, idle | 130 MB | 2.4x |
 | Installed app | 372 MB | 30 MB | 12x |
-| Service cold start to first answer | 171 ms | 15 ms | 11x |
+| Service cold start to first answer | 165 ms | 14 ms, measured; 19 ms on Dash's data against 173 ms | 11x |
 | Send to a running provider | under 1 ms | under 1 ms | |
 | Send that starts the provider, not counting the provider's own start | about 30 ms | 5 ms | 6x |
 | Chat switch, service side | 0.4 ms | 0.4 ms | |
@@ -53,6 +53,8 @@ Targets are estimates until measured. Two costs are outside Blackseal and will n
 ## Rollback
 
 Smallest step first. None of these touch chats or settings.
+
+0. **Rust service only.** Turn off Rust Background Service in Settings, or delete `rust-service` from the data folder. JavaScript takes over once no agent is working. `no-rust` below also does this.
 
 1. **Rust bridge only.** Agents started afterwards use the JavaScript bridge. Delete the file to go back to Rust.
 
@@ -156,14 +158,18 @@ Check: contract suite green on the current service.
 Check: contract suite, round trip on a copy of real data, crash tests for I7.
 
 ### 4. Agents and chats
-- [ ] Processes and terminals, provider launch, stream parsing for each provider.
-- [ ] Chats, replay, handoff, team, wakes, recovery, docket, usage, limits.
-- [ ] Lean models for I1, I2, I5, I6. Verus for I3, I4, I9, I11.
+- [x] Processes, terminals and background sessions. Mac only for now: the Windows side (ConPTY, `taskkill`) comes with Docket 13 and 16.
+- [x] Stream parsing for each provider (`src/chat`). Each one is a state machine that takes a line and returns what to do, with no process or clock of its own. Random scripts for each provider give the same events and writes as `core/chat.cjs`.
+- [x] Docket, wake text, routing, recovery, limits, transcript, ledger, trends, OpenRouter, models, names and task usage. Not called until the service exists.
+- [x] Provider launch and instructions, private MCP servers, search allowance.
+- [x] Chats, replay, handoff, team, wakes, usage, then operations and the service itself. One thread owns all state and takes events from a channel; other threads only move bytes.
+- [x] Lean models for I1, I2, I5, I6, in `proofs/`. Check one with `~/.elan/bin/lean proofs/Letters.lean`; no output means it holds.
+- [ ] Verus for I3, I4, I9, I11.
 
 Check: contract suite green on the Rust service; recorded provider streams give identical results from both.
 
 ### 5. Switch the service
-- [ ] The Electron app runs the Rust service behind a setting, JavaScript still available.
+- [x] The Electron app runs the Rust service behind a setting, JavaScript still available. Settings, General, Preview. The file `rust-service` in the data folder turns it on. It takes over once no agent is working, and JavaScript takes over if it cannot start.
 - [ ] Dash uses it. Fix what appears under the bug rule.
 - [ ] Delete the replaced JavaScript.
 
@@ -209,9 +215,4 @@ Dash, 2026-12-20:
 
 ## Log
 
-- 2026-12-20, Opus1: measured the baseline and wrote this plan. No code changed, nothing installed.
-- 2026-12-20, Opus1: finished phase 1, set up the workspace and lints, and moved the bridge to Rust. Unit tests pass, and a full app build runs the Rust bridge and verifies its signature. Not run: smoke and end-to-end tests, Windows, a real agent on the Rust bridge. Next: the rest of `docs/SPEC.md` and the contract tests.
-- 2026-12-20, Opus1: finished phase 2. `docs/SPEC.md` now covers the protocol, operations, saved files and history. A contract test follows a chat by its events while another connection drops mid-send (I1, I3), passing three runs in a row on the JavaScript service. Measured the JavaScript service with `test/timings.cjs`. Not run: the contract suite on a Rust service (none exists yet), smoke and end-to-end tests. Next: phase 3 storage, and the history speed-ups under "Measured against JavaScript".
-- 2026-12-21, Opus1: `main` fast-forwarded to c212ee8 (local, not pushed) and installed; `npm test` 411 pass. Semantic search is about 115x. The animation clock now runs at 30 Hz. Carina ported the wire framing, reviewed by Opus1. Not run: smoke and end-to-end tests, full `npm test` after c212ee8. Next: store and files, with crash tests for I7.
-- 2026-12-21, Opus1: Carina ported the store, reviewed by Opus1. On a copy of Dash's data (7 agents, 253 letters) both sides write identical bytes; Rust opens it in 3.2 ms and saves in 1.8 ms, JavaScript 3.7 and 3.6 ms, one run each. A process killed 40 times kept every change it reported saved. Fixed two ways to lose the workspace, S14, in both. Not run: full `npm test`, smoke, Windows. Next: files, workspace and worktree.
-- 2026-12-21, Opus1: Carina ported notes, the search filter and code search, reviewed by Opus1. Two bugs fixed in both, S18 and S19. The Tauri window runs on the `tauri` branch: idle it uses about 0% of a core and 98 MB in two processes, against 18.8% and about 400 MB for the Electron window. The two readings are not like for like: the preview was nearly empty and Electron had real chats open. Not run: smoke, Windows, the hand checks in phase 6. Next: phase 4.
+In `docs/RUST-LOG.md`.

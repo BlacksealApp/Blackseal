@@ -253,3 +253,16 @@ test("the limit log is capped and saves through its own temp file", () => {
   log.save();
   assert.ok(Array.isArray(JSON.parse(fs.readFileSync(file, "utf8"))));
 });
+
+test("damaged rows in the limit log are dropped and new ones are still recorded", () => {
+  const file = path.join(temp("bs-damaged-"), "l.json");
+  fs.writeFileSync(file, '[null, 7, "x"]');
+  const log = trends.limitLog(file);
+  log.record({ claude: { limits: { primary: { window_minutes: 300, used_percent: 5 } } } }, 1000);
+  assert.deepEqual(log.rows().map((r) => r.used), [5]);
+});
+
+test("a token count that is not a number counts as nothing", () => {
+  const line = { type: "assistant", message: { id: "m", usage: { input_tokens: "5", output_tokens: 2 } } };
+  assert.equal(trends.tokens("claude", line, new Set()), 2);
+});

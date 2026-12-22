@@ -39,3 +39,15 @@ test("configured Claude directory scopes discovery and model options", (t) => {
   assert.ok(require("../core/providers.cjs").discover().some(s => s.name === "configured"));
   assert.ok(require("../core/models.cjs").models().claude.some(m => m.id === "synthetic"));
 });
+
+test("a damaged MCP config costs only its damaged servers", (t) => {
+  const dir = require("./fakes.cjs").fakeHome(t);
+  process.env.CLAUDE_CONFIG_DIR = process.env.CODEX_HOME = dir;
+  const file = path.join(dir, ".claude.json");
+  const found = (text) => {
+    fs.writeFileSync(file, text);
+    return require("../core/providers.cjs").discover().filter(s => s.provider === "claude").map(s => s.name);
+  };
+  assert.deepEqual(found("null"), []);
+  assert.deepEqual(found('{"mcpServers":{"a":null,"b":{"command":"demo"},"c":3}}'), ["b"]);
+});

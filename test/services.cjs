@@ -6,6 +6,13 @@ const { launch } = require("../core/client.cjs"),
   { socketAddress } = require("../core/platform.cjs"),
   { fakeHome, fakeClaude, until } = require("./fakes.cjs");
 
+const alive = (pid) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
 const token = "c".repeat(64);
 const SERVICES = { javascript: { exe: process.execPath, script: path.join(__dirname, "../core/daemon.cjs") } };
 const rust = path.join(__dirname, "../build/blackseal");
@@ -23,16 +30,20 @@ function apply(model, event, value) {
   }
 }
 
-function service(t, kind) {
+function service(t, kind, { prepare = fakeClaude, state } = {}) {
   const open = new Set();
   let pid = null;
   const home = fakeHome(t, async () => {
     for (const socket of open) socket.destroy();
     if (pid) await api.kill("SIGTERM");
   });
-  fakeClaude(home);
+  prepare(home);
   const data = path.join(home, "data"),
     address = socketAddress(path.join(data, "daemon.sock"));
+  if (state) {
+    fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(data, "workspace.json"), JSON.stringify({ cwd: "", panes: [], servers: [], ...state }), { mode: 0o600 });
+  }
   const dial = () =>
     new Promise((resolve) => {
       const socket = net.connect(address);
@@ -42,6 +53,15 @@ function service(t, kind) {
     home,
     data,
     raw: dial,
+    pid: () => pid,
+    alive,
+    race: async (count) => {
+      const pids = Array.from({ length: count }, () => launch({ data, token, ...SERVICES[kind] }));
+      t.after(() => pids.filter(alive).forEach((one) => process.kill(one, "SIGKILL")));
+      const socket = await until(dial);
+      socket.destroy();
+      return pids;
+    },
     async connect() {
       let socket = await dial();
       if (!socket) {
