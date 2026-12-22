@@ -130,3 +130,4 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | H2 | Final sigma (ς) lowered differently from σ, so the word filter skipped a chat that matched | 2026-12-20 |
 | P8 | Two services started together after a crash could each remove the other's socket and both run on the same data | 2026-12-21 |
 | S27 | Deleting an agent while its terminal or chat was starting left its process running, and a chat could start beside a terminal | 2026-12-21 |
+| I3 | A window that joined while a change was waiting to be sent kept showing that change if it was undone before the send | 2026-12-22 |

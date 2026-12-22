@@ -166,6 +166,7 @@ async function serve({ data, token, base = path.join(__dirname, ".."), version, 
         return client.end();
       }
       known = true;
+      desk.publish();
       clients.add(client);
       send(client, {
         welcome: {

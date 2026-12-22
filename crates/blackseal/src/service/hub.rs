@@ -95,6 +95,7 @@ impl Desk {
     }
 
     pub(super) fn join(&mut self, out: Sender<Line>) -> u64 {
+        self.publish();
         let serial = self.next();
         self.hub.clients.push(Client { serial, out });
         let welcome = json!({ "welcome": {
