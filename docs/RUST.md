@@ -164,7 +164,7 @@ Check: contract suite, round trip on a copy of real data, crash tests for I7.
 - [x] Provider launch and instructions, private MCP servers, search allowance.
 - [x] Chats, replay, handoff, team, wakes, usage, then operations and the service itself. One thread owns all state and takes events from a channel; other threads only move bytes.
 - [x] Lean models for I1, I2, I5, I6, in `proofs/`. Check one with `~/.elan/bin/lean proofs/Letters.lean`; no output means it holds.
-- [ ] Verus for I3, I4, I9, I11.
+- [x] Verus for I3, I4, I9, I11, in `proofs/verus/`. Check one with `~/.local/share/verus/verus proofs/verus/views.rs` (also `chats.rs`, `control.rs`, `ledger.rs`); it must report 0 errors. These prove models, not the compiled code. I3 holds only when a window joins with no change waiting to be published.
 
 Check: contract suite green on the Rust service; recorded provider streams give identical results from both.
 
