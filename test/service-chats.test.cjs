@@ -219,6 +219,13 @@ for (const kind of Object.keys(SERVICES)) {
     await c.must("assign", { to: id, text: "kill the service" }).catch(() => {});
     await c.closed;
     await until(() => !s.alive(s.pid()));
+    const file = path.join(s.data, "mail.json"),
+      box = mailed(s),
+      letter = (Array.isArray(box) ? box : box.mail).find((m) => m.body === "kill the service");
+    assert.ok(letter.dispatching || letter.agentRead);
+    delete letter.agentRead;
+    letter.dispatching = true;
+    fs.writeFileSync(file, JSON.stringify(box));
     c = await s.connect();
     await until(() => c.model.mail.some((m) => /Delivery uncertain/.test(m.held)));
     assert.equal(got(s.home).length, 1);
