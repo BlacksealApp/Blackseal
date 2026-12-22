@@ -1,3 +1,4 @@
+require("./strip.cjs");
 const { app, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");

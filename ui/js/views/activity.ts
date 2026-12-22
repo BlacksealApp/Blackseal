@@ -1,0 +1,97 @@
+import type { Agent, Mail } from "../model.js";
+interface Entry {
+  m: Mail;
+  results: Mail[];
+  state: string;
+  at: number;
+}
+import { esc, icon } from "../dom.js";
+import { act, draw, page } from "../app.js";
+import { avatar } from "../avatar.js";
+import { ago, count, duration, dots } from "../format.js";
+import { markdown, plain } from "../markdown.js";
+import { menu, toast } from "../overlay.js";
+import { agent, agents, call, desk, ui } from "../store.js";
+
+const ROWS = 120;
+const KINDS: Record<string, string> = { remind: "scheduled a reminder for", continue: "scheduled a retry for", task: "assigned", result: "sent a result to", message: "messaged", answer: "answered", handoff: "continued in a new conversation", wrapup: "was asked to hand off" };
+const SELF = new Set(["handoff", "wrapup"]);
+const CHIPS: Record<string, string> = { waiting: "Waiting", working: "Working", done: "Done", moved: "Moved" };
+
+function build() {
+  const replies = new Map<string, Mail[]>();
+  for (const m of desk.mail) if (m.kind === "task") replies.set(m.id, []);
+  for (const m of desk.mail) if (m.kind === "result") replies.get(m.replyTo!)?.push(m);
+  return desk.mail.flatMap((m) => {
+    if (!KINDS[m.kind] || (m.kind === "result" && replies.has(m.replyTo!))) return [];
+    const results = replies.get(m.id) || [];
+    const tracked = ["task", "remind", "continue", "handoff", "wrapup"].includes(m.kind);
+    const state = m.held ? "waiting" : !tracked || results.length ? "done" : m.reassigned ? "moved" :
+      !m.agentRead ? "waiting" : agent(m.toId)?.status === "working" ? "working" : "done";
+    return [{ m, results, state, at: results.reduce((at: number, r: Mail) => Math.max(at, r.at || 0), m.at || 0) }];
+  }).sort((a, b) => b.at - a.at);
+}
+const who = (m: Mail) => (m.user ? "You" : agent(m.fromId)?.name || m.from);
+const heading = (m: Mail) => (m.kind === "handoff" && /^Goal:\n(.*)/.exec(m.body)?.[1]) || m.body;
+const line = (m: Mail, to: Agent | null) => {
+  const name = to?.name || m.toName || "an agent";
+  return SELF.has(m.kind) ? name + " " + KINDS[m.kind] : who(m) + " " + KINDS[m.kind] + " " + name;
+};
+function detail({ m, results, state }: Entry) {
+  const to = agent(m.toId);
+  const held = state === "waiting" && m.held;
+  return `<div class="act-drawer"><div class="act-detail-text md selectable">${markdown(m.body)}</div>
+    ${m.reason ? `<p class="act-why">${icon("sparkle")}<span><b>Why ${esc(to?.name || m.toName)}</b>${esc(m.reason)}</span></p>` : ""}
+    ${results.map((result: Mail) => `<div class="act-result card"><div class="act-handoff">${avatar(agent(result.fromId), "avatar--xs", { still: true })}<b>${esc(result.from)} finished</b><span class="act-metric">${duration(result.at - m.at)}</span></div><div class="act-detail-text md selectable">${markdown(result.body)}</div></div>`).join("")}
+    <div class="act-drawer-foot">${held ? `<span class="act-metric">${esc(m.held)}</span>` : ""}${held ? `<button class="btn btn--pill" data-act="releaseMessage" data-id="${esc(m.id)}">Send Now</button>` : ""}${m.kind === "task" && m.user && !results.length && !m.reassigned ? `<button class="btn btn--pill" data-act="reassign" data-id="${esc(m.id)}" aria-haspopup="menu">Move to…</button>` : ""}${to ? `<button class="btn btn--pill btn--primary" data-agent="${to.id}">Open ${esc(to.name)}</button>` : ""}</div></div>`;
+}
+function item(entry: Entry) {
+  const { m, state } = entry,
+    open = ui.activity.open === m.id,
+    from = agent(m.fromId),
+    to = agent(m.toId);
+  return `<div class="act-item${open ? " open" : ""}" data-key="${esc(m.id)}"><button class="li link act-row" data-act="openActivity" data-id="${esc(m.id)}" aria-expanded="${open}">
+    <span class="avatar-stack">${from && !m.user && from !== to ? avatar(from, "avatar--sm", { still: true }) : ""}${avatar(to, "avatar--sm", { still: true })}</span>
+    <span class="label"><b>${esc(plain(heading(m), 110))}</b><small>${esc(dots(line(m, to), m.reason))}</small></span>
+    <span class="value"><span class="chip${state === "working" ? " chip--accent" : ""}">${state === "done" ? icon("check") : ""}${CHIPS[state]}</span><time>${ago(entry.at)}</time>${icon("chevron-right", "act-chev")}</span></button>${open ? detail(entry) : ""}</div>`;
+}
+page("activity", {
+  html() {
+    const all = build(),
+      q = ui.activity.search.trim().toLowerCase(),
+      found = q ? all.filter(({ m, results }) => [m.body, line(m, agent(m.toId)), m.reason, ...results.map((r: Mail) => r.body)].join(" ").toLowerCase().includes(q)) : all,
+      midnight = new Date().setHours(0, 0, 0, 0),
+      today = found.filter(({ at }) => at >= midnight),
+      earlier = found.slice(today.length);
+    const group = (entries: Entry[], offset: number) => {
+      const rows = entries.slice(0, Math.max(0, ROWS - offset));
+      if (!rows.length) return "";
+      const counts: Record<string, number> = { working: 0, done: 0, waiting: 0, moved: 0 };
+      for (const { state } of entries) counts[state]!++;
+      const summary = dots(count(entries.length, "event"), counts.done + " completed", counts.working && counts.working + " in progress", counts.waiting && counts.waiting + " waiting", counts.moved && counts.moved + " moved");
+      return `${offset ? '<h2 class="list-h">Earlier</h2>' : ""}<p class="act-meta">${summary}</p><div class="list">${rows.map(item).join("")}</div>`;
+    };
+    const scope = (desk.taskUsage || []).filter(t => t.reason && (!q || t.reason.includes(q))).slice(0, 20)
+      .map(t => `<p class="act-meta">${esc(agent(t.agent)?.name || "Agent")} expanded scope for ${esc(t.reason)} · ${t.readFiles} files · ${t.readLines} lines · ${ago(t.expandedAt)}</p>`).join("");
+    const body = found.length
+      ? group(today, 0) + group(earlier, today.length)
+      : scope ? "" : `<div class="empty"><div class="e-icon">${icon("arrow-left-right")}</div><h3>${q ? "No matches" : "No activity yet"}</h3><p>${q ? "Try another search." : "Tasks, results and messages between agents show up here."}</p></div>`;
+    return `<div class="narrow"><div class="act-head"><h2 class="list-h">${today.length ? "Today" : earlier.length ? "Earlier" : "Activity"}</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${scope}${body}</div>`;
+  },
+});
+act({
+  openActivity: (t) => {
+    ui.activity.open = ui.activity.open === t.dataset.id ? null : t.dataset.id!;
+    draw();
+  },
+  activitySearch: (t) => {
+    ui.activity.search = (t as HTMLInputElement).value;
+    draw();
+  },
+  releaseMessage: (t) => call("releaseMessage", { id: t.dataset.id }),
+  reassign: (t) =>
+    menu(t, [{ header: "Move to" }, ...agents().filter((a) => a.chatty && a.id !== desk.mail.find((m) => m.id === t.dataset.id)?.toId).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, run: async () => {
+      await call("reassign", { id: t.dataset.id, to: a.id });
+      toast("Moved to " + a.name, { icon: "arrow-right" });
+    } }))]),
+});
