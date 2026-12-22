@@ -63,6 +63,7 @@ The data folder is `~/Library/Application Support/Blackseal`. Formats do not cha
 | File | Holds | Rules |
 |---|---|---|
 | `workspace.json` | Agents (`panes`), settings, prefs, docket, roles, servers, chat records | Written whole to a temporary file, then renamed. Copied to `.backup` at each start. A damaged file is kept as `workspace.damaged-<time>.json` and the backup is used |
+| `window.json` | A copy of the window's own settings (theme, panels, drafts), an object of strings, for the Tauri window to start from | Written by Electron when the page loads and when the window loses focus or hides, if changed. Written whole, then renamed |
 | `mail.json`, `mail.json.backup` | The newest 300 letters | Same writes. Damaged rows are kept in `mail.damaged-<id>.json`; good rows from both are merged. Recovered wakes are held, not sent |
 | `daemon.json`, `daemon.key`, `daemon.sock`, `daemon.log`, `daemon.lock` | Running service, window token, socket, log, owner's lock | Token and saved files are mode 600 |
 | `chats/antigravity/<session>.jsonl` | Antigravity transcripts | Appended |

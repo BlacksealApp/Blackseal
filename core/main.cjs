@@ -25,6 +25,7 @@ const { createClient } = require("./client.cjs"),
   updater = require("./updater.cjs");
 
 const base = path.join(__dirname, "..");
+const keepSettings = require("./window-settings.cjs");
 const inspection = require("./component-inspection.cjs").selections({ base, allowChartPreview: process.env.BLACKSEAL_CHART_PREVIEW === "1", enabled: !app.isPackaged && process.env.BLACKSEAL_COMPONENT_INSPECTION === "1" });
 const EMERGENCY = "CommandOrControl+Shift+Escape";
 const THUMBS_KEPT = 300;
@@ -377,6 +378,7 @@ function create() {
   win.webContents.on("did-finish-load", syncFullscreen);
   win.webContents.on("did-start-navigation", () => inspection.clear());
   win.webContents.on("render-process-gone", () => inspection.clear());
+  keepSettings(win, path.join(data, "window.json"));
   win.once("ready-to-show", () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => {
     local.openLink({ url }).catch?.(() => {});
