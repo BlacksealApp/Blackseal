@@ -55,11 +55,14 @@ final class Share: NSObject, NSApplicationDelegate, NSSharingServicePickerDelega
 
 if args.count == 4, args[1] == "thumb", let size = Double(args[2]) {
     thumbnail(size, args[3])
+} else if args.count == 3, args[1] == "trusted" {
+    let ask = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: args[2] == "ask"] as CFDictionary
+    print(AXIsProcessTrustedWithOptions(ask), terminator: "")
 } else if args.count > 2, args[1] == "share" {
     let share = Share(Array(args.dropFirst(2)))
     NSApplication.shared.setActivationPolicy(.accessory)
     NSApplication.shared.delegate = share
     NSApplication.shared.run()
 } else {
-    fail("Use thumb <size> <file> or share <files>")
+    fail("Use thumb <size> <file>, trusted <check|ask> or share <files>")
 }

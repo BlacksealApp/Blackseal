@@ -13,7 +13,8 @@ use std::{
 };
 
 use blackseal::store::write_atomic;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use smappservice_rs::{AppService, ServiceStatus, ServiceType};
 use tauri::{
     AppHandle, LogicalPosition, Manager, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -22,11 +23,13 @@ use tauri::{
     window::Color,
 };
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass, clear_liquid_glass};
 
 use crate::{
     client::{Answer, Client, Hooks, Setup, lock, quoted},
+    mac::Mac,
     media::Media,
     voice::Voice,
 };
@@ -40,7 +43,11 @@ const PRIVATE: [&str; 7] = [
     "grant",
     "updateSource",
 ];
-const CONTROL: &str = r#"{"trusted":false,"shortcut":false}"#;
+const LIVE: &str = "dev.blackseal.workspace";
+const EMERGENCY: &str = "CmdOrCtrl+Shift+Escape";
+const ACCESSIBILITY: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+const PREVIEW: &str = "This works in the installed app, not in the preview.";
 const GONE: &str = "That file was moved or deleted.";
 
 pub struct Desk {
@@ -53,6 +60,7 @@ pub struct Desk {
     sounds: AtomicBool,
     zoom: Mutex<f64>,
     media: Media,
+    mac: Mac,
     voice: Arc<Voice>,
 }
 
@@ -126,6 +134,7 @@ impl Desk {
         });
         Self {
             media: Media::new(tools.join("desk")),
+            mac: Mac::new(tools.join("control")),
             voice,
             app,
             data,
@@ -233,6 +242,7 @@ impl Desk {
 
     pub fn close(&self) {
         self.hush();
+        self.mac.stop();
         if let Some(client) = self.client.get() {
             client.close();
         }
@@ -368,9 +378,88 @@ impl Desk {
             .blocking_show()
     }
 
+    fn installed(&self) -> Result<(), String> {
+        if self.app.config().identifier == LIVE {
+            return Ok(());
+        }
+        Err(PREVIEW.into())
+    }
+
+    pub fn guard(&self) {
+        if self.installed().is_err() {
+            return;
+        }
+        self.app
+            .global_shortcut()
+            .on_shortcut(EMERGENCY, |app, _, press| {
+                if press.state() == ShortcutState::Pressed {
+                    let desk = Arc::clone(&app.state::<Arc<Self>>());
+                    thread::spawn(move || {
+                        desk.mac.stop();
+                        desk.call("revoke", "{}").ok();
+                    });
+                }
+            })
+            .ok();
+    }
+
+    fn control(&self) -> Value {
+        let ready = self.installed().is_ok();
+        json!({
+            "trusted": ready && self.media.trusted(false),
+            "shortcut": ready && self.app.global_shortcut().is_registered(EMERGENCY),
+        })
+    }
+
+    fn allow_control(&self) -> Result<(), String> {
+        self.installed()?;
+        self.media.trusted(true);
+        tauri_plugin_opener::open_url(ACCESSIBILITY, None::<&str>).map_err(text)
+    }
+
+    fn grant(&self, x: &Value) -> Answer {
+        self.installed()?;
+        let ready = self.control();
+        if !truthy(&ready, "trusted") {
+            return Err("Turn on Accessibility for Blackseal in System Settings first.".into());
+        }
+        if !truthy(&ready, "shortcut") {
+            return Err(
+                "⌘⇧Esc is taken by another app, so Mac control can't be stopped safely.".into(),
+            );
+        }
+        let mut wanted = Map::new();
+        for name in ["id", "all"] {
+            if let Some(value) = x.get(name) {
+                wanted.insert(name.into(), value.clone());
+            }
+        }
+        self.call("grant", &Value::Object(wanted).to_string())
+    }
+
+    fn login(&self) -> bool {
+        self.installed().is_ok()
+            && AppService::new(ServiceType::MainApp).status() == ServiceStatus::Enabled
+    }
+
+    fn open_at_login(&self, on: bool) -> Result<bool, String> {
+        self.installed()?;
+        let service = AppService::new(ServiceType::MainApp);
+        if on {
+            service.register().ok();
+        } else {
+            service.unregister().ok();
+        }
+        Ok(self.login())
+    }
+
     fn answer(&self, kind: &str, details: &str) -> Answer {
+        if kind == "control" {
+            self.installed()?;
+            return self.mac.ask(details);
+        }
         if kind != "share" {
-            return Err("Mac control isn't available in this preview.".into());
+            return Err(format!("Unknown request: {kind}"));
         }
         let details: Value = serde_json::from_str(details).map_err(text)?;
         let name = string(&details, "name");
@@ -400,6 +489,10 @@ impl Desk {
         let Ok(value) = serde_json::from_str::<Value>(value) else {
             return;
         };
+        let revoked = event == "state" && value.get("control") == Some(&Value::Null);
+        if revoked || (event == "connection" && !truthy(&value, "connected")) {
+            self.mac.stop();
+        }
         let prefs = match event {
             "state" => value.get("prefs"),
             "connection" => value.get("state").and_then(|state| state.get("prefs")),
@@ -545,8 +638,9 @@ impl Desk {
         self.connect()?;
         let state = self.call("snapshot", "{}")?;
         let version = quoted(&self.app.package_info().version.to_string());
+        let (packed, control, login) = (self.installed().is_ok(), self.control(), self.login());
         Ok(format!(
-            r#"{{"state":{state},"version":{version},"packaged":false,"control":{CONTROL},"login":false}}"#
+            r#"{{"state":{state},"version":{version},"packaged":{packed},"control":{control},"login":{login}}}"#
         ))
     }
 
@@ -588,7 +682,7 @@ impl Desk {
                     .map_err(text)
             }
             "openLink" => open_link(string(&x, "url")).map(done),
-            "controlReady" => Ok(CONTROL.into()),
+            "controlReady" => Ok(self.control().to_string()),
             "reconnect" => {
                 self.connect()?;
                 let client = self.client.get().ok_or("Connect to Blackseal first.")?;
@@ -606,8 +700,11 @@ impl Desk {
                 self.voice.cancel(x.get("id").and_then(Value::as_str));
                 Ok(done(()))
             }
-            "allowControl" | "grant" => Err("Mac control works in the installed app.".into()),
-            "openAtLogin" => Err("Opening at login works in the installed app.".into()),
+            "allowControl" => self.allow_control().map(done),
+            "grant" => self.grant(&x),
+            "openAtLogin" => self
+                .open_at_login(truthy(&x, "on"))
+                .map(|on| on.to_string()),
             "checkForUpdates" => Err("Updates apply to the installed app.".into()),
             _ if PRIVATE.contains(&op) => Err(format!("Unknown operation: {op}")),
             _ => self.call(op, args),

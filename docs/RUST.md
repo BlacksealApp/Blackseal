@@ -181,7 +181,9 @@ Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash mo
 - [x] `window.desk` over Tauri, with permissions limited to what it uses.
 - [x] Window glass, menus, notifications, thumbnails, sharing, dictation, recovery from a stuck service or a crashed page.
 - [ ] By hand on an unlocked Mac: the share menu, a real dictation, the window buttons lining up with the sidebar button, dragging the window.
-- [ ] Mac control, the ⌘⇧Esc shortcut, opening at login, component inspection. They wait until the window replaces Electron, because a preview would take the shortcut from the live app.
+- [x] Mac control, the ⌘⇧Esc shortcut and opening at login, in `crates/app/src/{mac,desk}.rs`. They work only under the bundle id `dev.blackseal.workspace`, because a preview would take the shortcut from the live app.
+- [ ] By hand once the window has the real bundle id: Accessibility permission, a granted agent controlling an app, ⌘⇧Esc, the login setting.
+- [ ] Component inspection.
 - [ ] Interface to strict TypeScript. Merge duplicate styles and views.
 - [x] Compare the screens with Electron on the same made-up data: Home, chat, Workspace, Inbox, Notes, Activity, Usage and Settings in dark, chat and Settings in light. They match. The terminal, other sheets and live streaming are not compared.
 

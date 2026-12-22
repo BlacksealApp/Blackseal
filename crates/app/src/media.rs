@@ -51,6 +51,15 @@ impl Media {
         ))
     }
 
+    pub fn trusted(&self, ask: bool) -> bool {
+        Command::new(&self.helper)
+            .args(["trusted", if ask { "ask" } else { "check" }])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|said| said.stdout == b"true")
+    }
+
     pub fn thumbnail(&self, file: &str, size: Option<u64>) -> Value {
         let Ok(meta) = fs::metadata(file) else {
             return json!({ "missing": true });

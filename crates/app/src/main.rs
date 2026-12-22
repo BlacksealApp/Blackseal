@@ -1,5 +1,6 @@
 mod client;
 mod desk;
+mod mac;
 mod media;
 mod menu;
 mod voice;
@@ -49,6 +50,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             app.state::<Arc<Desk>>().show();
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![action, write, resize, listen])
@@ -58,6 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             app.set_menu(menu::build(app.handle())?)?;
             app.on_menu_event(menu::chosen);
             desk.create()?;
+            desk.guard();
             Ok(())
         })
         .on_window_event(|window, event| {
