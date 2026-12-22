@@ -3,27 +3,27 @@ import { layersOpen, sheetOpen } from "./overlay.js";
 import { run } from "./app.js";
 import { desk } from "./store.js";
 
-const SYMBOLS = WINDOWS
+const SYMBOLS: Record<string, string> = WINDOWS
   ? { Cmd: "Ctrl", Ctrl: "Win", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }
   : { Cmd: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Enter: "↩", Tab: "⇥", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
 const ORDER = WINDOWS ? ["Cmd", "Ctrl", "Alt", "Shift"] : ["Ctrl", "Alt", "Shift", "Cmd"];
-export function symbols(combo) {
+export function symbols(combo: string | null | undefined) {
   if (!combo) return "";
   const parts = combo.split("+"),
-    key = parts.pop();
+    key = parts.pop()!;
   return [...ORDER.filter((m) => parts.includes(m)), key].map((p) => SYMBOLS[p] || p).join(WINDOWS ? "+" : "");
 }
-export const kbd = (id) => symbols(desk.settings.keybinds?.[id]);
-export const hint = (id) => (kbd(id) ? ` data-kbd="${kbd(id)}"` : "");
+export const kbd = (id: string) => symbols(desk.settings.keybinds?.[id]);
+export const hint = (id: string) => (kbd(id) ? ` data-kbd="${kbd(id)}"` : "");
 
-const CODES = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`" };
-export function comboOf(e) {
+const CODES: Record<string, string> = { Comma: ",", Period: ".", Slash: "/", Semicolon: ";", Quote: "'", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Minus: "-", Equal: "=", Backquote: "`" };
+export function comboOf(e: KeyboardEvent) {
   const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : CODES[e.code] || e.code;
   const mods = [primary(e) && "Cmd", (WINDOWS ? e.metaKey : e.ctrlKey) && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
   return [...mods, key].join("+");
 }
-const inTerminal = (e) => e.target.closest?.(".xterm");
-const typedInTerminal = (e) => inTerminal(e) && (WINDOWS ? !(e.ctrlKey && e.shiftKey) : !e.metaKey);
+const inTerminal = (e: KeyboardEvent) => (e.target as Element).closest?.(".xterm");
+const typedInTerminal = (e: KeyboardEvent) => inTerminal(e) && (WINDOWS ? !(e.ctrlKey && e.shiftKey) : !e.metaKey);
 addEventListener(
   "keydown",
   (e) => {
@@ -31,7 +31,7 @@ addEventListener(
     if (document.querySelector("[data-recording]")) return;
     if (typedInTerminal(e) || (WINDOWS && e.getModifierState("AltGraph"))) return;
     const combo = comboOf(e);
-    const id = /^Cmd\+[1-9]$/.test(combo) ? "agentNumber" : Object.keys(desk.settings.keybinds || {}).find((k) => desk.settings.keybinds[k] === combo);
+    const id = /^Cmd\+[1-9]$/.test(combo) ? "agentNumber" : Object.keys(desk.settings.keybinds || {}).find((k) => desk.settings.keybinds![k] === combo);
     const close = combo === "Cmd+W";
     if (!id && !close) return;
     if (sheetOpen() || (layersOpen() && close)) return;

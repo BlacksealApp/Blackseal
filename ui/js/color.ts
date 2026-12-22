@@ -1,3 +1,4 @@
+import type { Anchor } from "./overlay.js";
 import { $, $$ } from "./dom.js";
 import { popover, closeLayers } from "./overlay.js";
 
@@ -9,12 +10,12 @@ const SIZE = 208,
   RING = SIZE / 2 - 6;
 const START = "#007aff";
 
-const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
-export const isHex = (h) => /^#[0-9a-f]{6}$/i.test(h || "");
-const channels = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
+export const isHex = (h: string | null | undefined): h is string => /^#[0-9a-f]{6}$/i.test(h || "");
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-export function toHsl(hex) {
-  const [r, g, b] = channels(hex).map((v) => v / 255);
+export function toHsl(hex: string): [number, number, number] {
+  const [r, g, b] = channels(hex).map((v) => v / 255) as [number, number, number];
   const max = Math.max(r, g, b),
     min = Math.min(r, g, b),
     d = max - min,
@@ -24,9 +25,9 @@ export function toHsl(hex) {
   const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return [h * 60, s, l];
 }
-export function toHex(h, s, l) {
+export function toHex(h: number, s: number, l: number) {
   const a = s * Math.min(l, 1 - l);
-  const channel = (n) => {
+  const channel = (n: number) => {
     const k = (n + h / 30) % 12;
     return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
       .toString(16)
@@ -34,18 +35,18 @@ export function toHex(h, s, l) {
   };
   return `#${channel(0)}${channel(8)}${channel(4)}`;
 }
-function luminance(hex) {
+function luminance(hex: string) {
   const [r, g, b] = channels(hex).map((v) => {
     const c = v / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
-export function contrast(a, b) {
-  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+export function contrast(a: string, b: string) {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (high + 0.05) / (low + 0.05);
 }
-export function legible(hex, background, ratio, direction) {
+export function legible(hex: string, background: string, ratio: number, direction: number) {
   const [h, s, start] = toHsl(hex);
   let l = start,
     out = hex;
@@ -56,8 +57,8 @@ export function legible(hex, background, ratio, direction) {
   return out;
 }
 
-const badges = new Map();
-export function badgeVars(hex) {
+const badges = new Map<string, string>();
+export function badgeVars(hex: string) {
   if (!badges.has(hex))
     badges.set(
       hex,
@@ -66,7 +67,7 @@ export function badgeVars(hex) {
   return badges.get(hex);
 }
 
-function accentRules(hex, dark) {
+function accentRules(hex: string, dark: boolean) {
   const background = dark ? "#171920" : "#ffffff",
     direction = dark ? 1 : -1;
   const fill = legible(hex, background, 1.25, direction);
@@ -79,7 +80,7 @@ export const ownAccent = () => {
   const saved = localStorage.getItem("accentHex");
   return isHex(saved) ? saved : null;
 };
-export function applyAccent(id, hex, save = true) {
+export function applyAccent(id: string, hex?: string | null, save = true) {
   if (id !== "custom") {
     if (id === "cobalt") delete root.dataset.accent;
     else root.dataset.accent = id;
@@ -106,7 +107,7 @@ export function applyAccent(id, hex, save = true) {
   localStorage.setItem("accentCss", css);
 }
 
-function drag(event, move, done) {
+function drag(event: PointerEvent, move: (e: PointerEvent) => void, done: () => void) {
   const finish = () => {
     removeEventListener("pointermove", move);
     removeEventListener("pointerup", finish);
@@ -119,7 +120,7 @@ function drag(event, move, done) {
   move(event);
 }
 
-export function openColorPicker(anchor, { hex: from, onInput }) {
+export function openColorPicker(anchor: Anchor, { hex: from, onInput }: { hex?: string | null; onInput: (hex: string, done: boolean) => unknown }) {
   const p = popover(
     anchor,
     `<div class="cw">
@@ -133,33 +134,33 @@ export function openColorPicker(anchor, { hex: from, onInput }) {
     "pop-color",
   );
   if (!p) return;
-  const wheel = $(".cw", p),
-    ring = $(".cw-ring", p),
-    brightness = $(".cw-knob--ring", p),
-    color = $(".cw-knob--disc", p),
-    field = $(".cw-hex input", p);
+  const wheel = $(".cw", p)!,
+    ring = $(".cw-ring", p)!,
+    brightness = $(".cw-knob--ring", p)!,
+    color = $(".cw-knob--disc", p)!,
+    field = $<HTMLInputElement>(".cw-hex input", p)!;
   let hex = isHex(from) ? from.toLowerCase() : START,
     side = 1,
     [h, s, l] = toHsl(hex);
 
-  const put = (el, degrees, r) => {
+  const put = (el: HTMLElement, degrees: number, r: number) => {
     const a = (degrees * Math.PI) / 180;
     el.style.left = SIZE / 2 + Math.sin(a) * r + "px";
     el.style.top = SIZE / 2 - Math.cos(a) * r + "px";
   };
   function draw() {
-    const at = (v) => toHex(h, s, v),
+    const at = (v: number) => toHex(h, s, v),
       middle = (LIGHT_MIN + LIGHT_MAX) / 2;
     ring.style.background = `conic-gradient(${at(LIGHT_MIN)}, ${at(middle)} 90deg, ${at(LIGHT_MAX)} 180deg, ${at(middle)} 270deg, ${at(LIGHT_MIN)})`;
     put(brightness, (side * 180 * (clamp(l, LIGHT_MIN, LIGHT_MAX) - LIGHT_MIN)) / (LIGHT_MAX - LIGHT_MIN), RING);
     put(color, h, s * DISC);
-    p.style.setProperty("--k", hex);
-    brightness.setAttribute("aria-valuenow", Math.round(l * 100));
-    color.setAttribute("aria-valuenow", Math.round(h) % 360);
+    p!.style.setProperty("--k", hex);
+    brightness.setAttribute("aria-valuenow", Math.round(l * 100) as unknown as string);
+    color.setAttribute("aria-valuenow", (Math.round(h) % 360) as unknown as string);
     color.setAttribute("aria-valuetext", hex);
     if (document.activeElement !== field) field.value = hex.toUpperCase();
   }
-  function changed(done) {
+  function changed(done: boolean) {
     hex = toHex(h, s, l);
     draw();
     onInput(hex, done);
@@ -194,7 +195,7 @@ export function openColorPicker(anchor, { hex: from, onInput }) {
     const onRing = e.target === brightness || (e.target !== color && far);
     (onRing ? brightness : color).focus({ preventScroll: true });
     wheel.classList.add("dragging");
-    const move = (ev) => {
+    const move = (ev: PointerEvent) => {
       const dx = (ev.clientX - cx) / scale,
         dy = (ev.clientY - cy) / scale,
         degrees = (Math.atan2(dx, -dy) * 180) / Math.PI;
@@ -226,10 +227,10 @@ export function openColorPicker(anchor, { hex: from, onInput }) {
     changed(true);
   });
 }
-export function openAccentPicker(anchor, onChange) {
+export function openAccentPicker(anchor: Anchor, onChange: () => unknown) {
   const saved = ownAccent(),
     shown = getComputedStyle(root).getPropertyValue("--accent").trim();
-  const pick = (hex, done) => {
+  const pick = (hex: string, done: boolean) => {
     applyAccent("custom", hex, done);
     onChange();
   };

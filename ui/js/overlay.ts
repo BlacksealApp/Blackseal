@@ -1,6 +1,42 @@
 import { primary } from "./system.js";
 import { $, $$, element, esc, icon } from "./dom.js";
 import { readable } from "./format.js";
+import type { On } from "./model.js";
+
+export interface Anchor {
+  getBoundingClientRect(): Pick<DOMRect, "left" | "right" | "top" | "bottom" | "width" | "height">;
+  setAttribute?(name: string, value: string): void;
+  removeAttribute?(name: string): void;
+  closest?(selector: string): Element | null;
+}
+export type Align = "start" | "center" | "end";
+type Run = (() => unknown) | undefined;
+export interface MenuItem {
+  header?: string;
+  label?: string;
+  check?: unknown;
+  danger?: boolean;
+  disabled?: boolean;
+  avatar?: string;
+  icon?: string;
+  sub?: string;
+  kbd?: string;
+  run?: () => unknown;
+  keep?: () => boolean | undefined;
+  action?: { label: string; icon: string; danger?: boolean; instant?: boolean; disabled?: boolean; run: (e: MouseEvent) => unknown };
+}
+export type Sheet = HTMLElement & { close(): void };
+interface Layer {
+  el: HTMLElement;
+  anchor: Anchor;
+  parent: Element | null;
+  focus: HTMLElement | null;
+}
+interface SheetEntry {
+  el: Sheet;
+  close(): void;
+  recording?: () => unknown;
+}
 
 const EDGE = 8;
 const GONE_MS = 220;
@@ -10,24 +46,24 @@ const ERROR_MS = 8000;
 const TIP_MS = 650;
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]';
 
-let stack = [],
-  sheets = [],
-  justClosed = null;
-const layer = () => $("#layer");
+let stack: Layer[] = [],
+  sheets: SheetEntry[] = [],
+  justClosed: Anchor | null = null;
+const layer = () => $("#layer")!;
 
-function removeLayer({ el, anchor, focus }) {
+function removeLayer({ el, anchor, focus }: Layer) {
   anchor?.removeAttribute?.("aria-expanded");
   const hadFocus = el.contains(document.activeElement);
   el.classList.add("out");
   setTimeout(() => el.remove(), 140);
   if (hadFocus && focus?.isConnected) focus.focus({ preventScroll: true });
 }
-const closeFrom = (index) => stack.splice(index).reverse().forEach(removeLayer);
-export const closeLayers = (except) => closeFrom(except ? stack.findIndex((x) => x.el === except) + 1 : 0);
+const closeFrom = (index: number) => stack.splice(index).reverse().forEach(removeLayer);
+export const closeLayers = (except?: Element | null) => closeFrom(except ? stack.findIndex((x) => x.el === except) + 1 : 0);
 export const layersOpen = () => stack.length > 0;
 export const sheetOpen = () => sheets.length > 0;
 
-function place(el, anchor, align) {
+function place(el: HTMLElement, anchor: Anchor, align: Align) {
   const r = anchor.getBoundingClientRect(),
     w = el.offsetWidth,
     h = el.offsetHeight;
@@ -40,7 +76,7 @@ function place(el, anchor, align) {
   const origin = Math.max(12, Math.min(w - 12, r.left + r.width / 2 - x));
   el.style.setProperty("--origin", `${origin}px ${y > r.top ? 0 : h}px`);
 }
-function push(anchor, el, align) {
+function push(anchor: Anchor, el: HTMLElement, align: Align) {
   if (justClosed === anchor) return (justClosed = null);
   const same = stack.findIndex((x) => x.anchor === anchor);
   if (same >= 0) {
@@ -53,14 +89,14 @@ function push(anchor, el, align) {
   layer().append(el);
   place(el, anchor, align);
   anchor.setAttribute?.("aria-expanded", "true");
-  stack.push({ el, anchor, parent, focus: document.activeElement });
+  stack.push({ el, anchor, parent, focus: document.activeElement as HTMLElement | null });
   return el;
 }
-export const at = (x, y) => ({
+export const at = (x: number, y: number) => ({
   getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }),
 });
 
-const itemHtml = (it) => {
+const itemHtml = (it: "-" | MenuItem) => {
   if (it === "-") return '<hr role="separator">';
   if (it.header) return `<div class="mh">${esc(it.header)}</div>`;
   const checkable = it.check !== undefined;
@@ -68,31 +104,31 @@ const itemHtml = (it) => {
   if (!it.action) return primary;
   return `<div class="mi-row" role="none">${primary}<button class="mi-action${it.action.danger ? " danger" : ""}${it.action.instant ? " instant" : ""}" role="menuitem" aria-label="${esc(it.action.label)}" title="${esc(it.action.label)}"${it.action.disabled ? " disabled" : ""}>${icon(it.action.icon)}</button></div>`;
 };
-export function menu(anchor, items, align = "start") {
-  const listed = items.filter(Boolean);
+export function menu(anchor: Anchor, items: ("-" | MenuItem | false | null | undefined)[], align: Align = "start") {
+  const listed = items.filter(Boolean) as ("-" | MenuItem)[];
   const el = element(`<div class="menu glass" role="menu"><div class="menu-scroll" role="none">${listed.map(itemHtml).join("")}</div></div>`);
   if (!push(anchor, el, align)) return null;
-  const choices = listed.filter((x) => x !== "-" && !x.header);
-  const parent = stack.at(-1).parent;
+  const choices = listed.filter((x): x is MenuItem => x !== "-" && !x.header);
+  const parent = stack.at(-1)!.parent;
   const buttons = $$(".mi", el);
   buttons.forEach((b, i) =>
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (choices[i].keep) {
-        attempt(choices[i].run);
+      if (choices[i]!.keep) {
+        attempt(choices[i]!.run);
         return buttons.forEach((other, n) => {
-          const on = choices[n].keep?.();
+          const on = choices[n]!.keep?.();
           if (on === undefined) return;
-          other.setAttribute("aria-checked", on);
-          $(".check", other).innerHTML = on ? icon("check") : "";
+          other.setAttribute("aria-checked", on as unknown as string);
+          $(".check", other)!.innerHTML = on ? icon("check") : "";
         });
       }
       closeLayers(parent);
-      attempt(choices[i].run);
+      attempt(choices[i]!.run);
     }),
   );
   $$(".mi-action", el).forEach((b, i) => {
-    const action = choices.filter((it) => it.action)[i].action;
+    const action = choices.filter((it) => it.action)[i]!.action!;
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       closeLayers(parent);
@@ -100,16 +136,16 @@ export function menu(anchor, items, align = "start") {
     });
   });
   el.addEventListener("keydown", (e) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const step = ({ ArrowDown: 1, ArrowUp: -1 } as Record<string, number>)[e.key];
     if (!step) return;
     e.preventDefault();
-    const open = $$(".mi, .mi-action", el).filter((b) => !b.disabled);
-    open[(open.indexOf(document.activeElement) + step + open.length) % open.length]?.focus();
+    const open = $$<HTMLButtonElement>(".mi, .mi-action", el).filter((b) => !b.disabled);
+    open[(open.indexOf(document.activeElement as HTMLButtonElement) + step + open.length) % open.length]?.focus();
   });
   (buttons.find((b) => b.getAttribute("aria-checked") === "true") || buttons[0])?.focus({ preventScroll: true });
   return el;
 }
-export function popover(anchor, html, align = "center", cls = "") {
+export function popover(anchor: Anchor, html: string, align: Align = "center", cls = "") {
   return push(anchor, element(`<div class="popover glass ${cls}" role="dialog">${html}</div>`), align);
 }
 
@@ -119,9 +155,9 @@ document.addEventListener(
     if (!stack.length) return;
     const path = e.composedPath();
     for (let i = stack.length - 1; i >= 0; i--) {
-      if (path.includes(stack[i].el)) return closeFrom(i + 1);
-      if (path.includes(stack[i].anchor)) {
-        const anchor = (justClosed = stack[i].anchor);
+      if (path.includes(stack[i]!.el)) return closeFrom(i + 1);
+      if (path.includes(stack[i]!.anchor as unknown as EventTarget)) {
+        const anchor = (justClosed = stack[i]!.anchor);
         setTimeout(() => justClosed === anchor && (justClosed = null), 350);
         return closeFrom(i);
       }
@@ -131,11 +167,11 @@ document.addEventListener(
   true,
 );
 
-const trackShift = (e) => document.documentElement.classList.toggle("shift-held", e.shiftKey);
+const trackShift = (e: Event) => document.documentElement.classList.toggle("shift-held", (e as KeyboardEvent).shiftKey);
 for (const type of ["keydown", "keyup", "pointermove"]) document.addEventListener(type, trackShift, true);
 globalThis.addEventListener?.("blur", () => document.documentElement.classList.remove("shift-held"));
 
-function keepFocusInside(el, e) {
+function keepFocusInside(el: HTMLElement, e: KeyboardEvent) {
   if (e.key !== "Tab") return;
   const items = $$(FOCUSABLE, el).filter((x) => x.offsetParent !== null);
   if (!items.length) return;
@@ -144,7 +180,7 @@ function keepFocusInside(el, e) {
     here = document.activeElement;
   if (!el.contains(here) || (e.shiftKey && here === first) || (!e.shiftKey && here === last)) {
     e.preventDefault();
-    (e.shiftKey ? last : first).focus();
+    (e.shiftKey ? last! : first!).focus();
   }
 }
 document.addEventListener(
@@ -168,15 +204,15 @@ document.addEventListener(
   true,
 );
 
-export function sheet(html, { cls = "", label = "", onClose, recording, role = "dialog", clear = false } = {}) {
+export function sheet(html: string, { cls = "", label = "", onClose, recording, role = "dialog", clear = false }: { cls?: string; label?: string; onClose?: () => unknown; recording?: () => unknown; role?: string; clear?: boolean } = {}) {
   closeLayers();
-  const before = document.activeElement;
+  const before = document.activeElement as HTMLElement | null;
   const scrim = element(`<div class="scrim${clear ? " scrim--clear" : ""}"></div>`);
-  const el = element(`<div class="${cls.startsWith("=") ? cls.slice(1) : "sheet " + cls}" role="${role}" aria-modal="true">${html}</div>`);
+  const el = element(`<div class="${cls.startsWith("=") ? cls.slice(1) : "sheet " + cls}" role="${role}" aria-modal="true">${html}</div>`) as Sheet;
   const title = label || $("h2", el)?.textContent;
   if (title) el.setAttribute("aria-label", title);
-  scrim.style.zIndex = 94 + sheets.length * 2;
-  el.style.zIndex = 95 + sheets.length * 2;
+  scrim.style.zIndex = (94 + sheets.length * 2) as unknown as string;
+  el.style.zIndex = (95 + sheets.length * 2) as unknown as string;
   document.body.append(scrim, el);
   const entry = { el, close, recording };
   sheets.push(entry);
@@ -196,7 +232,7 @@ export function sheet(html, { cls = "", label = "", onClose, recording, role = "
   }
   scrim.addEventListener("click", close);
   el.addEventListener("click", (e) => {
-    if (e.target.closest("[data-close]")) close();
+    if ((e.target as Element).closest("[data-close]")) close();
   });
   el.close = close;
   requestAnimationFrame(() => {
@@ -205,7 +241,7 @@ export function sheet(html, { cls = "", label = "", onClose, recording, role = "
   });
   return el;
 }
-export function confirm({ art = "", title, text, actions }) {
+export function confirm({ art = "", title, text, actions }: { art?: string; title: string; text: string; actions: { label: string; style?: string; run?: () => unknown }[] }) {
   const el = sheet(
     `<div class="sheet-body">${art ? `<div class="alert-icon">${art}</div>` : ""}<h2>${esc(title)}</h2><p>${esc(text)}</p></div>
     <div class="sheet-foot">${actions.map((a, i) => `<button class="btn ${a.style || ""}" data-i="${i}">${esc(a.label)}</button>`).join("")}</div>`,
@@ -214,13 +250,13 @@ export function confirm({ art = "", title, text, actions }) {
   $$(".sheet-foot .btn", el).forEach((b) =>
     b.addEventListener("click", () => {
       el.close();
-      attempt(actions[+b.dataset.i].run);
+      attempt(actions[+b.dataset.i!]!.run);
     }),
   );
   return el;
 }
 
-export function toast(text, { icon: name = "circle-check", undo, action, stay, alert } = {}) {
+export function toast(text: string, { icon: name = "circle-check", undo, action, stay, alert }: { icon?: string; undo?: Run; action?: { label: string; run?: () => unknown }; stay?: number; alert?: boolean } = {}) {
   $$(".toast").forEach((t) => t.remove());
   const act = action || (undo && { label: "Undo", run: undo });
   const t = element(
@@ -232,34 +268,34 @@ export function toast(text, { icon: name = "circle-check", undo, action, stay, a
     setTimeout(() => t.remove(), GONE_MS);
   };
   if (act)
-    $("button", t).addEventListener("click", () => {
+    $("button", t)!.addEventListener("click", () => {
       t.remove();
       attempt(act.run);
     });
   setTimeout(leave, stay || (act ? TOAST_ACTION_MS : TOAST_MS));
 }
-export const complain = (error) =>
+export const complain = (error: unknown) =>
   toast(readable(error), { icon: "triangle-alert", stay: ERROR_MS, alert: true });
-export async function attempt(run) {
+export async function attempt<T>(run: (() => T) | undefined): Promise<Awaited<T> | void> {
   try {
     return await run?.();
   } catch (e) {
     complain(e);
   }
 }
-export const copy = async (text, message = "Copied") => {
+export const copy = async (text: string, message = "Copied") => {
   await navigator.clipboard.writeText(text);
   toast(message, { icon: "copy" });
 };
 
-let tipTimer = null,
-  tip = null;
+let tipTimer: number | null = null,
+  tip: HTMLElement | null = null;
 function hideTip() {
-  clearTimeout(tipTimer);
+  clearTimeout(tipTimer!);
   tip?.remove();
   tip = null;
 }
-function showTip(el) {
+function showTip(el: HTMLElement) {
   if (!el.isConnected) return;
   tip = element(`<div class="tip" role="tooltip">${esc(el.dataset.tip)}${el.dataset.kbd ? `<kbd>${esc(el.dataset.kbd)}</kbd>` : ""}</div>`);
   document.body.append(tip);
@@ -270,17 +306,17 @@ function showTip(el) {
   tip.style.top = (below ? r.bottom + EDGE : r.top - tip.offsetHeight - EDGE) + "px";
 }
 document.addEventListener("pointerover", (e) => {
-  const el = e.target.closest?.("[data-tip]");
+  const el = (e.target as Element).closest?.<HTMLElement>("[data-tip]");
   hideTip();
   if (el) tipTimer = setTimeout(showTip, TIP_MS, el);
 });
 document.addEventListener("focusin", (e) => {
   hideTip();
-  if (e.target.matches?.("[data-tip]:focus-visible")) tipTimer = setTimeout(showTip, TIP_MS, e.target);
+  if ((e.target as Element).matches?.("[data-tip]:focus-visible")) tipTimer = setTimeout(showTip, TIP_MS, e.target as HTMLElement);
 });
 document.addEventListener("pointerout", (e) => {
-  const owner = e.target.closest?.("[data-tip]");
-  if (owner && !owner.contains(e.relatedTarget)) hideTip();
+  const owner = (e.target as Element).closest?.("[data-tip]");
+  if (owner && !owner.contains(e.relatedTarget as Node | null)) hideTip();
 });
 window.addEventListener("blur", hideTip);
 document.addEventListener("pointerdown", hideTip, true);

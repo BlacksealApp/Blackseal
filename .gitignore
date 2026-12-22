@@ -16,3 +16,11 @@ uploads-*/
 /ui/js/theme.js
 /ui/js/caption.js
 /ui/js/format.js
+/ui/js/store.js
+/ui/js/keys.js
+/ui/js/dom.js
+/ui/js/overlay.js
+/ui/js/layout.js
+/ui/js/app.js
+/ui/js/avatar.js
+/ui/js/color.js

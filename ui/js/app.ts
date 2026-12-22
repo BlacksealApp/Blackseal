@@ -1,27 +1,34 @@
+export type Action = (target: HTMLElement, event: Event) => unknown;
+export interface Page {
+  html(): string;
+  enter?(host: HTMLElement): unknown;
+  leave?(): unknown;
+  update?(host: HTMLElement): unknown;
+}
 import { $, $$, paint } from "./dom.js";
 import { attempt, closeLayers } from "./overlay.js";
 import { agent, call, desk, on, remember, ui } from "./store.js";
 
 const actions = new Map();
-export function act(handlers) {
+export function act(handlers: Record<string, Action>) {
   for (const [name, fn] of Object.entries(handlers)) actions.set(name, fn);
 }
-const pages = new Map();
-export const page = (name, spec) => pages.set(name, spec);
-const regions = [];
-export const region = (selector, html) => regions.push({ selector, html });
+const pages = new Map<string, Page>();
+export const page = (name: string, spec: Page) => pages.set(name, spec);
+const regions: { selector: string; html: () => string }[] = [];
+export const region = (selector: string, html: () => string) => regions.push({ selector, html });
 
 let frame = 0,
   route = "",
-  after = [];
+  after: (() => unknown)[] = [];
 const FILL = new Set(["agent", "inbox", "notes", "workspace"]);
 const routeOf = () => ui.page + ":" + (ui.page === "agent" ? ui.agent : "");
 
-export function settle(root = document) {
+export function settle(root: ParentNode = document) {
   for (const seg of $$(".seg", root)) placeThumb(seg);
-  for (const area of $$("textarea[data-grow]", root)) grow(area);
+  for (const area of $$<HTMLTextAreaElement>("textarea[data-grow]", root)) grow(area);
 }
-export function placeThumb(seg) {
+export function placeThumb(seg: Element) {
   const thumb = $(".thumb", seg),
     chosen = $('[aria-selected="true"]', seg);
   if (!thumb || !chosen || !chosen.offsetWidth) return;
@@ -31,21 +38,21 @@ export function placeThumb(seg) {
   thumb.style.transform = `translateX(${chosen.offsetLeft - 2}px)`;
   if (first) requestAnimationFrame(() => (thumb.style.transition = ""));
 }
-export const seg = (name, act, options, chosen, cls = "", label = "") =>
+export const seg = (name: string, act: string, options: [value: unknown, text: string, extra?: string][], chosen: unknown, cls = "", label = "") =>
   `<div class="seg ${cls}" data-seg="${name}" role="tablist"${label ? ` aria-label="${label}"` : ""}><span class="thumb" data-own="style"></span>${options.map(([value, text, extra = ""]) => `<button type="button" role="tab" data-act="${act}" data-v="${value}" aria-selected="${chosen === value}" ${extra}>${text}</button>`).join("")}</div>`;
-export function grow(area) {
+export function grow(area: HTMLTextAreaElement) {
   const limit = Number(area.dataset.grow) || 180;
   area.style.height = "auto";
   area.style.height = Math.min(area.scrollHeight, limit) + "px";
 }
 
 function paintPage() {
-  const host = $(".page"),
-    spec = pages.get(ui.page),
+  const host = $(".page")!,
+    spec = pages.get(ui.page)!,
     next = routeOf(),
     moved = next !== route;
   if (moved) {
-    pages.get(route.split(":")[0])?.leave?.();
+    pages.get(route.split(":")[0]!)?.leave?.();
     host.className = "page" + (FILL.has(ui.page) ? " fill" : "");
     host.replaceChildren();
     paint(host, "");
@@ -54,7 +61,7 @@ function paintPage() {
   if (moved) {
     route = next;
     host.scrollTop = 0;
-    $(".content").classList.remove("scrolled");
+    $(".content")!.classList.remove("scrolled");
     spec.enter?.(host);
   }
   spec.update?.(host);
@@ -68,7 +75,7 @@ function flush() {
   after = [];
   tasks.forEach((fn) => fn());
 }
-export function draw(then) {
+export function draw(then?: () => unknown) {
   if (then) after.push(then);
   frame ||= requestAnimationFrame(flush);
 }
@@ -77,12 +84,12 @@ export function drawNow() {
   flush();
 }
 
-export function go(name, id) {
+export function go(name: string, id?: string) {
   if (name === "agent") {
     if (!agent(id)) return;
-    ui.agent = id;
-    ui.used = [id, ...ui.used.filter((x) => x !== id)];
-    if (!ui.panels.includes(id)) ui.panels = [...ui.panels, id];
+    ui.agent = id!;
+    ui.used = [id!, ...ui.used.filter((x) => x !== id)];
+    if (!ui.panels.includes(id!)) ui.panels = [...ui.panels, id!];
     call("used", { id }).catch(() => {});
   }
   ui.page = name;
@@ -91,12 +98,12 @@ export function go(name, id) {
   draw();
 }
 
-export function run(name, target, event) {
+export function run(name: string, target?: EventTarget | null, event?: Event): Promise<unknown> | void {
   const fn = actions.get(name);
-  if (fn) return attempt(() => fn(target, event));
+  if (fn) return attempt(() => fn(target as HTMLElement, event!));
 }
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("[data-act], [data-go], [data-agent], [data-link]");
+  const t = (e.target as Element).closest<HTMLElement>("[data-act], [data-go], [data-agent], [data-link]");
   if (!t) return;
   if (t.dataset.link) {
     e.preventDefault();
@@ -108,23 +115,23 @@ document.addEventListener("click", (e) => {
   if (t.dataset.agent) go("agent", t.dataset.agent);
 });
 document.addEventListener("keydown", (e) => {
-  if (!["Enter", " "].includes(e.key) || e.target.getAttribute?.("role") !== "button" || e.target.tagName === "BUTTON") return;
+  if (!["Enter", " "].includes(e.key) || (e.target as HTMLElement).getAttribute?.("role") !== "button" || (e.target as HTMLElement).tagName === "BUTTON") return;
   e.preventDefault();
-  e.target.click();
+  (e.target as HTMLElement).click();
 });
 document.addEventListener("submit", (e) => {
   e.preventDefault();
-  if (e.target.dataset.form) run(e.target.dataset.form, e.target, e);
+  if ((e.target as HTMLElement).dataset.form) run((e.target as HTMLElement).dataset.form!, e.target, e);
 });
 document.addEventListener("input", (e) => {
-  if (e.target.matches("textarea[data-grow]")) grow(e.target);
-  if (e.target.dataset.input) run(e.target.dataset.input, e.target, e);
+  if ((e.target as Element).matches("textarea[data-grow]")) grow(e.target as HTMLTextAreaElement);
+  if ((e.target as HTMLElement).dataset.input) run((e.target as HTMLElement).dataset.input!, e.target, e);
 });
 document.addEventListener(
   "scroll",
   (e) => {
-    if (e.target.matches?.(".page, .convo, .split-list, .split-detail"))
-      $(".content").classList.toggle("scrolled", e.target.scrollTop > 4);
+    if ((e.target as Element).matches?.(".page, .convo, .split-list, .split-detail"))
+      $(".content")!.classList.toggle("scrolled", (e.target as Element).scrollTop > 4);
   },
   true,
 );
