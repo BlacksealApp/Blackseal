@@ -1,0 +1,72 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { ensureIdentity } from "./signing.mjs";
+
+if (process.platform !== "darwin") throw Error("The Tauri app is packaged on a Mac.");
+
+const run = (cmd, args, env = {}) =>
+  execFileSync(cmd, args, { stdio: "inherit", env: { ...process.env, ...env } });
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+const at = process.argv.indexOf("--out");
+const out = at > 0 ? path.resolve(process.argv[at + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), "blackseal-tauri-"));
+const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
+const { identifier } = JSON.parse(fs.readFileSync("crates/app/tauri.conf.json", "utf8"));
+const NAME = "Blackseal Preview";
+const HELPERS = ["blackseal", "desk", "control", "dictation", "search"];
+
+run(process.execPath, ["scripts/prepare.cjs", "--tauri"]);
+run(
+  "cargo",
+  ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol", "--target-dir", "target"],
+  { PATH: path.join(os.homedir(), ".cargo/bin") + ":" + process.env.PATH },
+);
+run("swift", ["native/Icon.swift"]);
+run("iconutil", ["-c", "icns", "build/Blackseal.iconset"]);
+
+const bundle = path.join(out, NAME + ".app");
+const contents = path.join(bundle, "Contents");
+const resources = path.join(contents, "Resources");
+fs.rmSync(bundle, { recursive: true, force: true });
+fs.mkdirSync(path.join(contents, "MacOS"), { recursive: true });
+fs.mkdirSync(path.join(resources, "build"), { recursive: true });
+fs.copyFileSync("target/release/blackseal-app", path.join(contents, "MacOS/Blackseal"));
+for (const name of HELPERS) fs.copyFileSync(path.join("build", name), path.join(resources, "build", name));
+fs.copyFileSync("build/Blackseal.icns", path.join(resources, "Blackseal.icns"));
+
+const save = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
+save(path.join(resources, "package.json"), { name: "blackseal", version });
+save(path.join(resources, "update.json"), {
+  source: process.cwd(),
+  commit: git("rev-parse", "HEAD"),
+  branch: git("rev-parse", "--abbrev-ref", "HEAD"),
+  version,
+  builtAt: new Date().toISOString(),
+});
+const plist = path.join(contents, "Info.plist");
+save(plist, {
+  CFBundleDevelopmentRegion: "en",
+  CFBundleDisplayName: NAME,
+  CFBundleExecutable: "Blackseal",
+  CFBundleIconFile: "Blackseal",
+  CFBundleIdentifier: identifier,
+  CFBundleInfoDictionaryVersion: "6.0",
+  CFBundleName: NAME,
+  CFBundlePackageType: "APPL",
+  CFBundleShortVersionString: version,
+  CFBundleVersion: version,
+  LSApplicationCategoryType: "public.app-category.developer-tools",
+  NSHighResolutionCapable: true,
+  NSMicrophoneUsageDescription: "Use your microphone when you start dictation.",
+  NSSpeechRecognitionUsageDescription: "Turn speech into editable text on this Mac.",
+  NSAccessibilityUsageDescription: "Interact with native controls when you grant a terminal Mac control.",
+});
+run("plutil", ["-convert", "xml1", plist]);
+
+const identity = process.argv.includes("--allow-adhoc") ? "-" : ensureIdentity();
+for (const name of HELPERS)
+  run("codesign", ["--force", "--sign", identity, path.join(resources, "build", name)]);
+run("codesign", ["--force", "--sign", identity, bundle]);
+run("codesign", ["--verify", "--strict", "--deep", bundle]);
+console.log(bundle);

@@ -2,10 +2,11 @@ const fs = require("node:fs"),
   cp = require("node:child_process");
 cp.execFileSync(process.execPath, ["scripts/icons.mjs"], { stdio: "inherit" });
 const MAC = process.platform === "darwin";
+const TAURI = process.argv.includes("--tauri");
 if (MAC) {
   fs.mkdirSync("build", { recursive: true });
   cp.execFileSync("swiftc", ["-O", "native/Search.swift", "-o", "build/search"], { stdio: "inherit" });
-  fs.chmodSync(
+  if (!TAURI) fs.chmodSync(
     "node_modules/node-pty/prebuilds/darwin-" + process.arch + "/spawn-helper",
     0o755,
   );
@@ -32,6 +33,8 @@ if (MAC) {
     ],
     { stdio: "inherit" },
   );
+}
+if (MAC && !TAURI) {
   const headers = [
     require("node:path").join(process.execPath, "../../include/node"),
     "/usr/local/include/node",
@@ -70,9 +73,10 @@ if (MAC) {
       env: { ...process.env, PATH: bin + ":" + process.env.PATH },
     });
     fs.copyFileSync("target/release/blackseal", "build/blackseal");
-  } else console.log("Rust is not installed, so Blackseal will use its JavaScript bridge.");
+  } else if (TAURI) throw Error("Install Rust to build the Tauri app.");
+  else console.log("Rust is not installed, so Blackseal will use its JavaScript bridge.");
 }
-if (!fs.existsSync("node_modules/electron/dist/" + (MAC ? "Electron.app" : "electron.exe")))
+if (!TAURI && !fs.existsSync("node_modules/electron/dist/" + (MAC ? "Electron.app" : "electron.exe")))
   cp.execFileSync(process.execPath, ["node_modules/electron/install.js"], {
     stdio: "inherit",
   });

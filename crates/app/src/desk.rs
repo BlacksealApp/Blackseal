@@ -71,6 +71,14 @@ fn truthy(value: &Value, name: &str) -> bool {
 }
 
 fn base() -> PathBuf {
+    let packed = std::env::current_exe()
+        .and_then(fs::canonicalize)
+        .ok()
+        .and_then(|program| Some(program.parent()?.parent()?.join("Resources")))
+        .filter(|folder| folder.join("build/blackseal").is_file());
+    if let Some(folder) = packed {
+        return folder;
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::canonicalize(&root).unwrap_or(root)
 }
