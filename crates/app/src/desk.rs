@@ -1,7 +1,8 @@
 use std::{
     fmt::Write,
     fs,
-    io::{self, Read},
+    io::Read,
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -12,7 +13,7 @@ use std::{
     thread,
 };
 
-use blackseal::store::write_atomic;
+use blackseal::{providers::valid, store::write_atomic};
 use serde_json::{Map, Value, json};
 use smappservice_rs::{AppService, ServiceStatus, ServiceType};
 use tauri::{
@@ -31,6 +32,7 @@ use crate::{
     client::{Answer, Client, Hooks, Setup, lock, quoted},
     mac::Mac,
     media::Media,
+    vault::Vault,
     voice::Voice,
 };
 
@@ -61,6 +63,7 @@ pub struct Desk {
     zoom: Mutex<f64>,
     media: Media,
     mac: Mac,
+    vault: Vault,
     voice: Arc<Voice>,
 }
 
@@ -91,21 +94,42 @@ fn base() -> PathBuf {
     fs::canonicalize(&root).unwrap_or(root)
 }
 
-fn token(data: &Path) -> io::Result<String> {
-    let file = data.join("window.key");
-    if let Ok(saved) = fs::read_to_string(&file)
-        && saved.len() == 64
-    {
+fn token(data: &Path, vault: Option<&Vault>) -> Result<String, String> {
+    let file = data.join(if vault.is_some() {
+        "daemon.key"
+    } else {
+        "window.key"
+    });
+    let saved = fs::read_to_string(&file)
+        .ok()
+        .and_then(|saved| vault.map_or(Some(saved.clone()), |vault| vault.open(&saved)))
+        .filter(|saved| {
+            saved.len() == 64
+                && saved
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        });
+    if let Some(saved) = saved {
         return Ok(saved);
     }
     let mut bytes = [0; 32];
-    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    fs::File::open("/dev/urandom")
+        .and_then(|mut random| random.read_exact(&mut bytes))
+        .map_err(text)?;
     let token = bytes.iter().fold(String::new(), |mut token, byte| {
         write!(token, "{byte:02x}").ok();
         token
     });
-    fs::create_dir_all(data)?;
-    write_atomic(&file, &token)?;
+    let kept = match vault {
+        Some(vault) => vault.seal(&token)?,
+        None => token.clone(),
+    };
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(data)
+        .map_err(text)?;
+    write_atomic(&file, &kept).map_err(text)?;
     Ok(token)
 }
 
@@ -123,6 +147,10 @@ impl Hooks for Events {
     fn ask(&self, kind: &str, details: &str) -> Answer {
         self.0.state::<Arc<Desk>>().answer(kind, details)
     }
+
+    fn open(&self, sealed: &[String]) -> Value {
+        self.0.state::<Arc<Desk>>().vault.open_all(sealed)
+    }
 }
 
 impl Desk {
@@ -135,6 +163,11 @@ impl Desk {
         Self {
             media: Media::new(tools.join("desk")),
             mac: Mac::new(tools.join("control")),
+            vault: Vault::new(if app.config().identifier == LIVE {
+                "Blackseal"
+            } else {
+                "Blackseal Preview"
+            }),
             voice,
             app,
             data,
@@ -268,7 +301,7 @@ impl Desk {
     fn connect(&self) -> Result<(), String> {
         let setup = Setup {
             program: base().join("build/blackseal"),
-            token: token(&self.data).map_err(text)?,
+            token: token(&self.data, self.installed().is_ok().then_some(&self.vault))?,
             data: self.data.clone(),
         };
         self.client
@@ -435,6 +468,35 @@ impl Desk {
             }
         }
         self.call("grant", &Value::Object(wanted).to_string())
+    }
+
+    fn save_key(&self, x: &Value) -> Answer {
+        let plain = string(x, "key").trim();
+        if plain.encode_utf16().count() > 300 {
+            return Err("Paste a valid API key.".into());
+        }
+        let args = if plain.is_empty() {
+            json!({})
+        } else {
+            json!({ "sealed": self.vault.seal(plain)?, "plain": plain })
+        };
+        self.call("saveKey", &args.to_string())?;
+        self.call("openrouter", r#"{"force":true}"#)
+    }
+
+    fn add_server(&self, x: &Value) -> Answer {
+        let (name, source) = (string(x, "name"), string(x, "source"));
+        if !source.is_empty() {
+            let args = json!({ "name": name, "source": source });
+            return self.call("addServer", &args.to_string());
+        }
+        let config = valid(x.get("config").unwrap_or(&Value::Null)).map_err(text)?;
+        let args = json!({
+            "name": name,
+            "config": config,
+            "sealed": self.vault.seal(&config.to_string())?,
+        });
+        self.call("addServer", &args.to_string())
     }
 
     fn login(&self) -> bool {
@@ -702,6 +764,8 @@ impl Desk {
             }
             "allowControl" => self.allow_control().map(done),
             "grant" => self.grant(&x),
+            "saveKey" => self.save_key(&x),
+            "addServer" => self.add_server(&x),
             "openAtLogin" => self
                 .open_at_login(truthy(&x, "on"))
                 .map(|on| on.to_string()),

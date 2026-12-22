@@ -40,6 +40,7 @@ pub type Answer = Result<String, String>;
 pub trait Hooks: Send + Sync {
     fn event(&self, name: &str, value: &str);
     fn ask(&self, kind: &str, details: &str) -> Answer;
+    fn open(&self, sealed: &[String]) -> Value;
 }
 
 pub struct Setup {
@@ -399,7 +400,8 @@ impl Client {
             }
         }
         if !welcome.sealed.is_empty() {
-            self.exchange(reader, &mut held, "secrets", "{}")?;
+            let opened = self.hooks.open(&welcome.sealed);
+            self.exchange(reader, &mut held, "secrets", &opened.to_string())?;
         }
         self.settle(Phase::Up);
         self.hooks.event(

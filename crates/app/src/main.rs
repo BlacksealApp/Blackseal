@@ -3,6 +3,7 @@ mod desk;
 mod mac;
 mod media;
 mod menu;
+mod vault;
 mod voice;
 
 use std::{error::Error, path::PathBuf, sync::Arc};

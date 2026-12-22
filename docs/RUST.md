@@ -190,7 +190,7 @@ Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash mo
 Check: screen comparison, window CPU and memory targets.
 
 ### 7. Cut over
-- [ ] Move saved secrets. Electron's `safeStorage` encrypts them, so the last Electron build must hand them to the Keychain.
+- [x] Saved secrets need no move. `crates/app/src/vault.rs` reads and writes Electron's `safeStorage` format with the same Keychain item, so either app opens what the other saved. macOS may ask once to let the new app use that item. The preview uses its own item and never the real one.
 - [ ] Move interface settings out of Electron's local storage.
 - [ ] Keep the bundle id `dev.blackseal.workspace`. Expect macOS to ask again for Accessibility and Screen Recording.
 - [ ] Updater with rollback, then delete Electron, `node-pty` and the old scripts.
