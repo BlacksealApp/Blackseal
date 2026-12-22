@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fmt::Write,
     fs,
     io::Read,
@@ -92,6 +93,16 @@ fn base() -> PathBuf {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::canonicalize(&root).unwrap_or(root)
+}
+
+fn carried(data: &Path) -> String {
+    let saved = fs::read_to_string(data.join("window.json"))
+        .ok()
+        .and_then(|saved| serde_json::from_str::<BTreeMap<String, String>>(&saved).ok())
+        .and_then(|saved| serde_json::to_string(&saved).ok());
+    saved.map_or_else(String::new, |saved| {
+        format!("({})({saved});", include_str!("carry.js").trim_end())
+    })
 }
 
 fn token(data: &Path, vault: Option<&Vault>) -> Result<String, String> {
@@ -192,6 +203,7 @@ impl Desk {
             .transparent(true)
             .disable_drag_drop_handler()
             .initialization_script(include_str!("desk.js"))
+            .initialization_script(carried(&self.data))
             .on_navigation(|url| url.scheme() == "tauri")
             .on_new_window(move |url, _| {
                 open_link(url.as_str()).ok();
