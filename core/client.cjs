@@ -8,7 +8,7 @@ const { frames, send } = require("./wire.cjs"),
   { socketAddress } = require("./platform.cjs");
 
 const START_MS = 20000;
-const POLL_MS = 60;
+const POLL_MS = 5;
 const RETRY_MS = [200, 500, 1500, 4000, 10000];
 const LOG_BYTES = 2 * 1024 * 1024;
 const REPLY_MS = 10 * 60 * 1000;
