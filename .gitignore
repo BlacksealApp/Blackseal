@@ -24,3 +24,6 @@ uploads-*/
 /ui/js/app.js
 /ui/js/avatar.js
 /ui/js/color.js
+/ui/js/markdown.js
+/ui/js/chats.js
+/ui/js/convo.js

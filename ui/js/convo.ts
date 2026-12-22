@@ -1,3 +1,21 @@
+import type { Agent } from "./model.js";
+import type { Ask, Attachment, Item, Transcript } from "./transcript.js";
+
+export interface ConvoOptions {
+  agentId: string;
+  empty?: () => string;
+  compact?: boolean;
+}
+export type ConvoHost = HTMLElement & { convo?: Convo };
+type Slot = HTMLDivElement & { live?: boolean | undefined; ms?: number | null | undefined };
+interface Block {
+  type: string;
+  key: string;
+  items: Item[];
+  closed?: boolean;
+  live?: boolean;
+  ms?: number | null;
+}
 import "./transcript.js";
 import { element, esc, icon, parse, patchChildren, spinner } from "./dom.js";
 import { avatar } from "./avatar.js";
@@ -12,7 +30,7 @@ const PINNED_PX = 48;
 const WORK = new Set(["think", "tool"]);
 const OUTPUT_SHOWN = 4000;
 
-const TOOL_WORDS = {
+const TOOL_WORDS: Record<string, string> = {
   Bash: "Run",
   Read: "Read",
   Write: "Write",
@@ -25,15 +43,15 @@ const TOOL_WORDS = {
   Task: "Hand off",
   Agent: "Hand off",
 };
-const toolName = (name) => TOOL_WORDS[name] || String(name || "Tool").replace(/^mcp__/, "").replace(/__/g, ".").replace(/^blackseal\./, "");
+const toolName = (name: unknown) => TOOL_WORDS[name as string] || String(name || "Tool").replace(/^mcp__/, "").replace(/__/g, ".").replace(/^blackseal\./, "");
 
 const messageActions = `<div class="m-acts"><button type="button" class="ib grip" draggable="true" data-tip="Drag to Another Agent" aria-label="Drag to Another Agent">${icon("grip-vertical")}</button><button type="button" class="ib" data-act="quoteMessage" data-tip="Quote in Reply" aria-label="Quote in Reply">${icon("text-quote")}</button><button type="button" class="ib" data-act="copyMessage" data-tip="Copy" aria-label="Copy">${icon("copy")}</button></div>`;
 
-const ATTACHED = { image: "image", note: "notebook", file: "file-text" };
-const attached = (f) =>
-  `<span class="att att--sent"><span class="att-ic">${icon(ATTACHED[f.kind] || "file-text")}</span><span class="att-t"><b>${esc(f.name || baseName(f.path || f))}</b></span></span>`;
+const ATTACHED: Record<string, string> = { image: "image", note: "notebook", file: "file-text" };
+const attached = (f: Attachment) =>
+  `<span class="att att--sent"><span class="att-ic">${icon(ATTACHED[f.kind] || "file-text")}</span><span class="att-t"><b>${esc(f.name || baseName(f.path || f as unknown as string))}</b></span></span>`;
 
-function userHtml(it) {
+function userHtml(it: Item) {
   const files = it.files?.length ? `<div class="m-att">${it.files.map(attached).join("")}</div>` : "";
   const time = it.at ? `<time>${clock(it.at)}</time>` : "";
   if (it.wake) {
@@ -43,7 +61,7 @@ function userHtml(it) {
   const how = it.pending ? "sending" : it.steered ? "added while working" : "";
   return `<div class="m m-user m-directive"><div class="dir-head"><span class="dir-mark"></span><b>You</b>${how ? `<span>${how}</span>` : ""}${time}</div>${files}${it.text ? `<div class="dir-body selectable">${esc(it.text)}</div>` : ""}</div>`;
 }
-function stepHtml(it) {
+function stepHtml(it: Item) {
   if (it.kind === "think")
     return it.text
       ? `<li class="step-think"><b>Thought</b> <span class="selectable">${esc(it.text.trim())}</span></li>`
@@ -56,10 +74,10 @@ function stepHtml(it) {
   const cut = output.length > OUTPUT_SHOWN ? output.slice(0, OUTPUT_SHOWN) + "\n…" : output;
   return `<li><details class="step"><summary>${head}</summary><pre class="selectable">${esc(cut)}</pre></details></li>`;
 }
-function workHtml(items, live, ms) {
+function workHtml(items: Item[], live: boolean | undefined, ms: number | null | undefined) {
   const tools = items.filter((it) => it.kind === "tool"),
     now = tools.findLast((it) => it.status === "running");
-  const names = new Map();
+  const names = new Map<string, number>();
   for (const it of tools) names.set(toolName(it.name), (names.get(toolName(it.name)) || 0) + 1);
   const summary = now
     ? toolName(now.name) + " " + (now.label || "")
@@ -69,13 +87,13 @@ function workHtml(items, live, ms) {
   if (!steps && !live) return "";
   return `<details class="m m-work"><summary><span class="w-mark">${live ? spinner() : icon("check")}</span><span>${title}</span><span class="w-sum">${esc(summary)}</span>${icon("chevron-right", "w-chev")}</summary><ol>${steps}</ol></details>`;
 }
-const replyHtml = (it) =>
+const replyHtml = (it: Item) =>
   `<div class="m m-agent"><div class="selectable md">${markdown(it.text)}</div>${it.streaming ? "" : messageActions}</div>`;
-const noteHtml = (it) => `<div class="m m-note"><span>${esc(it.text)}</span></div>`;
-const errorHtml = (it) => `<div class="m m-error" role="alert">${icon("triangle-alert")}<span class="selectable">${esc(it.text)}</span></div>`;
+const noteHtml = (it: Item) => `<div class="m m-note"><span>${esc(it.text)}</span></div>`;
+const errorHtml = (it: Item) => `<div class="m m-error" role="alert">${icon("triangle-alert")}<span class="selectable">${esc(it.text)}</span></div>`;
 
-function group(t) {
-  const out = [];
+function group(t: Transcript) {
+  const out: Block[] = [];
   for (const it of t.items) {
     const last = out.at(-1);
     if (WORK.has(it.kind)) {
@@ -91,19 +109,39 @@ function group(t) {
   if (t.busy && tail?.type === "work") tail.live = true;
   return out;
 }
-function blockHtml(b) {
-  const it = b.items[0];
+function blockHtml(b: Block) {
+  const it = b.items[0]!;
   if (b.type === "mail") return `<article class="m mail-card"><b>${esc(it.title)}</b><div class="md selectable">${markdown(it.text)}</div><button class="btn btn--plain" data-act="openMail" data-id="${esc(it.mailId)}">View in ${it.team ? "Team" : "Inbox"}</button></article>`;
   if (b.type === "user") return userHtml(it);
   if (b.type === "work") return workHtml(b.items, b.live, b.ms);
   if (b.type === "text") return replyHtml(it);
   return b.type === "error" ? errorHtml(it) : noteHtml(it);
 }
-const askHtml = (id, a) =>
+const askHtml = (id: string, a: Ask) =>
   `<div class="q-card card q-card--perm" data-key="ask-${esc(a.id)}">${avatar(agent(id), "avatar--md")}<div class="q-body"><div class="q-head"><b>${esc(agent(id)?.name)} wants to use ${esc(toolName(a.tool))}</b></div>${a.detail || a.label ? `<pre class="q-cmd selectable">${esc(a.detail || a.label)}</pre>` : ""}<div class="q-actions"><button type="button" class="btn btn--pill btn--primary" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1">Allow Once</button><button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}">Don’t Allow</button></div></div></div>`;
 
 export class Convo {
-  constructor(host, { agentId, empty, compact = false }) {
+  declare host: ConvoHost;
+  declare agentId: string;
+  declare empty: (() => string) | undefined;
+  declare compact: boolean;
+  declare shown: number;
+  declare nodes: Map<string, Slot>;
+  declare html: Map<string, string>;
+  declare dirty: Set<string>;
+  declare inner: HTMLElement;
+  declare notice: HTMLElement;
+  declare resized: ResizeObserver;
+  declare pinned: boolean;
+  declare onScroll?: (left: number) => unknown;
+  declare wasBusy?: boolean;
+  declare t?: Transcript;
+  declare all?: boolean;
+  declare opened?: boolean;
+  declare frame?: number;
+  declare more?: HTMLElement;
+  declare foot?: HTMLElement & { was?: string };
+  constructor(host: ConvoHost, { agentId, empty, compact = false }: ConvoOptions) {
     this.host = host;
     this.agentId = agentId;
     this.empty = empty;
@@ -131,7 +169,7 @@ export class Convo {
     const calm = !smooth || document.documentElement.dataset.motion === "reduce";
     this.host.scrollTo({ top: this.host.scrollHeight, behavior: calm ? "auto" : "smooth" });
   }
-  show(transcript) {
+  show(transcript: Transcript) {
     this.notice.textContent = "";
     this.wasBusy = transcript.busy;
     this.t = transcript;
@@ -144,13 +182,13 @@ export class Convo {
     this.draw();
     this.opened = true;
   }
-  changed(items) {
+  changed(items: Item[] | null | undefined) {
     if (!items) this.all = true;
     else for (const it of items) this.dirty.add(it.key);
     this.frame ||= requestAnimationFrame(() => this.draw());
   }
   draw() {
-    cancelAnimationFrame(this.frame);
+    cancelAnimationFrame(this.frame!);
     this.frame = 0;
     if (!this.t) return;
     if (this.wasBusy !== this.t.busy) {
@@ -169,7 +207,7 @@ export class Convo {
       }
     let before = this.edge(hidden);
     for (const b of wanted) {
-      const node = this.block(b, this.opened && b === wanted.at(-1));
+      const node = this.block(b, this.opened! && b === wanted.at(-1));
       const next = before ? before.nextSibling : this.inner.firstChild;
       if (node !== next) this.inner.insertBefore(node, next);
       before = node;
@@ -179,12 +217,12 @@ export class Convo {
     this.dirty.clear();
     if (this.pinned) this.toEnd();
   }
-  block(b, fresh) {
+  block(b: Block, fresh: boolean): Slot {
     const known = this.nodes.get(b.key);
     const stale = !known || this.all || b.live || known.live || b.items.some((it) => this.dirty.has(it.key)) || known.ms !== b.ms;
     if (!stale) return known;
     const html = blockHtml(b);
-    const node = known || document.createElement("div");
+    const node = known || document.createElement("div") as Slot;
     if (this.html.get(b.key) !== html) {
       patchChildren(node, parse(html));
       this.html.set(b.key, html);
@@ -198,7 +236,7 @@ export class Convo {
     node.ms = b.ms;
     return node;
   }
-  edge(hidden) {
+  edge(hidden: number) {
     this.more ??= element('<button type="button" class="btn btn--pill convo-more" data-act="showEarlier">Show Earlier Messages</button>');
     if (!hidden) {
       this.more.remove();
@@ -214,12 +252,12 @@ export class Convo {
     this.draw();
     this.host.scrollTop = this.host.scrollHeight - from;
   }
-  tail(before) {
-    const { t, agentId } = this;
+  tail(before: ChildNode | null) {
+    const { t, agentId } = this as this & { t: Transcript };
     const last = t.items.at(-1);
     const quiet = t.busy && !t.asks.length && !(last && WORK.has(last.kind)) && !(last?.kind === "text" && last.streaming);
     const html =
-      (!t.items.length && !t.busy ? this.empty() : "") +
+      (!t.items.length && !t.busy ? this.empty!() : "") +
       t.asks.map((a) => askHtml(agentId, a)).join("") +
       (quiet ? `<div class="m m-live">${spinner()}<span class="shimmer">${esc(t.status || "Thinking")}</span></div>` : "");
     this.foot ??= element('<div class="convo-foot"></div>');
@@ -230,20 +268,20 @@ export class Convo {
     const next = before ? before.nextSibling : this.inner.firstChild;
     if (this.foot !== next) this.inner.insertBefore(this.foot, next);
   }
-  text(key) {
-    return this.t.items.find((it) => it.key === key)?.text || "";
+  text(key: string) {
+    return this.t!.items.find((it) => it.key === key)?.text || "";
   }
   close() {
-    cancelAnimationFrame(this.frame);
+    cancelAnimationFrame(this.frame!);
     this.resized.disconnect();
     this.host.replaceChildren();
   }
 }
-export const convoAt = (node) => node.closest(".convo, .tile-body")?.convo;
-export const emptyState = (a, extra = "") =>
+export const convoAt = (node: Element) => (node.closest(".convo, .tile-body") as ConvoHost | null)?.convo;
+export const emptyState = (a: Agent | null | undefined, extra = "") =>
   a
     ? `<div class="empty">${avatar(a, "avatar--xl", { still: true })}<h3>${esc(a.name)}</h3><p>${esc([a.role, a.label].filter(Boolean).join(" · "))}</p>${extra}</div>`
     : "";
 export const create = () => Transcript.create();
-export const apply = (t, kind, value, at) => Transcript.apply(t, kind, value, at);
-export const restore = (saved) => Transcript.create(saved);
+export const apply = (t: Transcript, kind: string, value: unknown, at?: number) => Transcript.apply(t, kind, value, at);
+export const restore = (saved: Partial<Transcript>) => Transcript.create(saved);

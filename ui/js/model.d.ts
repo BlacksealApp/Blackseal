@@ -1,3 +1,5 @@
+import type { Transcript } from "./transcript.js";
+
 export type Status = "idle" | "working" | "needs-you" | "stopped";
 
 export interface Presence {
@@ -34,7 +36,7 @@ export interface AgentView {
   resumes: boolean;
   enabled: boolean;
   ownFolder: string | null;
-  folder: string;
+  folder: { path: string; missing: boolean };
   worktree: { path: string; branch: string; base?: string } | null;
   look: Look | null;
   last: { at: number; ended: "done" | "error" | "stopped" } | null;
@@ -289,3 +291,31 @@ export interface Desk extends Partial<Omit<Snapshot, "agents" | "mail" | "live" 
 }
 
 export type On<E extends Event, T extends Element = HTMLElement> = E & { target: T };
+
+export interface ChatRecord {
+  id: string;
+  title: string;
+  at: number;
+  provider: string;
+  cwd?: string;
+  started: boolean;
+  current: boolean;
+  readOnly: boolean;
+}
+
+export interface OpenedChat {
+  agent: string;
+  chat: ChatRecord;
+  seq: number;
+  transcript: Partial<Transcript>;
+  plan: boolean;
+}
+
+export interface ChatEvent {
+  agent: string;
+  chat: string;
+  seq: number;
+  at: number;
+  kind: string;
+  value: unknown;
+}
