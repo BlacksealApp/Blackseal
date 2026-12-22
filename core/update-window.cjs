@@ -6,7 +6,7 @@ const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 const tail = (e) =>
   e.output ? "\n\n" + e.output.trim().split("\n").slice(-15).join("\n") : "";
 
-module.exports = function updates({ target, installed, source, remember, ask, chooseFolder, show, quit }) {
+module.exports = function updates({ target, installed, source, remember, ask, chooseFolder, show, quit, pid = process.pid }) {
   let open = false;
   const progress = (step) => show(step ? { step } : null);
   const notice = (message, detail = "") => ask({ type: "info", message, detail });
@@ -72,7 +72,7 @@ module.exports = function updates({ target, installed, source, remember, ask, ch
     }
     if (!fs.existsSync(built.app)) return progress(null);
     progress("Reopening…");
-    updater.install({ ...built, target, pid: process.pid, keep: updater.KEPT });
+    updater.install({ ...built, target, pid, keep: updater.KEPT });
     quit();
   }
   return async function check() {

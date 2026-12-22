@@ -9,23 +9,31 @@ if (process.platform !== "darwin") throw Error("The Tauri app is packaged on a M
 const run = (cmd, args, env = {}) =>
   execFileSync(cmd, args, { stdio: "inherit", env: { ...process.env, ...env } });
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const at = process.argv.indexOf("--out");
-const out = at > 0 ? path.resolve(process.argv[at + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), "blackseal-tauri-"));
+const option = (name) => {
+  const at = process.argv.indexOf("--" + name);
+  return at > 0 ? process.argv[at + 1] : undefined;
+};
+const live = process.argv.includes("--live");
+const out = option("out") ? path.resolve(option("out")) : fs.mkdtempSync(path.join(os.tmpdir(), "blackseal-tauri-"));
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8"));
-const { identifier } = JSON.parse(fs.readFileSync("crates/app/tauri.conf.json", "utf8"));
-const NAME = "Blackseal Preview";
+const { identifier: preview } = JSON.parse(fs.readFileSync("crates/app/tauri.conf.json", "utf8"));
+const identifier = live ? "dev.blackseal.workspace" : preview;
+const NAME = live ? "Blackseal" : "Blackseal Preview";
 const HELPERS = ["blackseal", "desk", "control", "dictation", "search"];
 
 run(process.execPath, ["scripts/prepare.cjs", "--tauri"]);
 run(
   "cargo",
   ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol", "--target-dir", "target"],
-  { PATH: path.join(os.homedir(), ".cargo/bin") + ":" + process.env.PATH },
+  {
+    PATH: path.join(os.homedir(), ".cargo/bin") + ":" + process.env.PATH,
+    TAURI_CONFIG: JSON.stringify({ identifier }),
+  },
 );
 run("swift", ["native/Icon.swift"]);
 run("iconutil", ["-c", "icns", "build/Blackseal.iconset"]);
 
-const bundle = path.join(out, NAME + ".app");
+const bundle = path.join(out, live ? "Blackseal-darwin-" + process.arch : "", NAME + ".app");
 const contents = path.join(bundle, "Contents");
 const resources = path.join(contents, "Resources");
 fs.rmSync(bundle, { recursive: true, force: true });
@@ -38,9 +46,9 @@ fs.copyFileSync("build/Blackseal.icns", path.join(resources, "Blackseal.icns"));
 const save = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
 save(path.join(resources, "package.json"), { name: "blackseal", version });
 save(path.join(resources, "update.json"), {
-  source: process.cwd(),
-  commit: git("rev-parse", "HEAD"),
-  branch: git("rev-parse", "--abbrev-ref", "HEAD"),
+  source: option("source") || process.cwd(),
+  commit: option("commit") || git("rev-parse", "HEAD"),
+  branch: option("branch") || git("rev-parse", "--abbrev-ref", "HEAD"),
   version,
   builtAt: new Date().toISOString(),
 });

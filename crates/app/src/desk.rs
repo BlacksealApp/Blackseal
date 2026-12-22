@@ -33,6 +33,7 @@ use crate::{
     client::{Answer, Client, Hooks, Setup, lock, quoted},
     mac::Mac,
     media::Media,
+    update::{self, Said},
     vault::Vault,
     voice::Voice,
 };
@@ -46,7 +47,7 @@ const PRIVATE: [&str; 7] = [
     "grant",
     "updateSource",
 ];
-const LIVE: &str = "dev.blackseal.workspace";
+pub const LIVE: &str = "dev.blackseal.workspace";
 const EMERGENCY: &str = "CmdOrCtrl+Shift+Escape";
 const ACCESSIBILITY: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
@@ -64,6 +65,7 @@ pub struct Desk {
     zoom: Mutex<f64>,
     media: Media,
     mac: Mac,
+    updating: AtomicBool,
     vault: Vault,
     voice: Arc<Voice>,
 }
@@ -174,6 +176,7 @@ impl Desk {
         Self {
             media: Media::new(tools.join("desk")),
             mac: Mac::new(tools.join("control")),
+            updating: AtomicBool::new(false),
             vault: Vault::new(if app.config().identifier == LIVE {
                 "Blackseal"
             } else {
@@ -511,6 +514,87 @@ impl Desk {
         self.call("addServer", &args.to_string())
     }
 
+    fn notice(&self, message: &str, detail: &str) {
+        self.show();
+        self.app
+            .dialog()
+            .message(detail)
+            .title(message)
+            .kind(MessageDialogKind::Info)
+            .blocking_show();
+    }
+
+    fn update(&self) -> Result<(), String> {
+        self.installed()?;
+        if self.updating.swap(true, Ordering::Relaxed) {
+            return Ok(());
+        }
+        let ended = self.update_from_source();
+        self.updating.store(false, Ordering::Relaxed);
+        if let Err(problem) = ended {
+            self.emit("update", "null");
+            self.notice("Update failed. Blackseal wasn't changed.", &problem);
+        }
+        Ok(())
+    }
+
+    fn update_from_source(&self) -> Result<(), String> {
+        let known = self.fetch("updateFolder", &json!({}))?;
+        let source = if let Some(known) = known.as_str() {
+            known.to_owned()
+        } else {
+            let ask = json!({ "title": "Choose the Blackseal source checkout" });
+            let chosen: Value = serde_json::from_str(&self.choose_folder(&ask)?).map_err(text)?;
+            let Some(chosen) = chosen.as_str() else {
+                return Ok(());
+            };
+            chosen.to_owned()
+        };
+        let Some(script) = update::script(Path::new(&source)) else {
+            self.notice(
+                "That folder isn't a Blackseal checkout.",
+                "Choose the folder cloned from GitHub. It contains package.json and .git.",
+            );
+            return Ok(());
+        };
+        if known.is_null() {
+            self.call("updateSource", &json!({ "path": source }).to_string())?;
+        }
+        let program = std::env::current_exe().map_err(text)?;
+        let target = program
+            .ancestors()
+            .nth(3)
+            .ok_or("The app folder is missing.")?;
+        let mut command =
+            Command::new(update::node().ok_or("Install Node.js to update Blackseal.")?);
+        command
+            .arg(script)
+            .arg(target)
+            .arg(std::process::id().to_string());
+        update::run(command, |said| match said {
+            Said::Show(step) => {
+                self.emit("update", &step.to_string());
+                None
+            }
+            Said::Ask(ask) => {
+                let (message, detail) = (string(&ask, "message"), string(&ask, "detail"));
+                let button = |at: usize| {
+                    let name = ask.get("buttons").and_then(|buttons| buttons.get(at));
+                    name.and_then(Value::as_str)
+                };
+                let (Some(yes), Some(no)) = (button(0), button(1)) else {
+                    self.notice(message, detail);
+                    return Some(0);
+                };
+                Some(usize::from(!self.confirm(message, detail, yes, no)))
+            }
+            Said::Quit => {
+                self.app.exit(0);
+                None
+            }
+        })
+    }
+
     fn login(&self) -> bool {
         self.installed().is_ok()
             && AppService::new(ServiceType::MainApp).status() == ServiceStatus::Enabled
@@ -781,7 +865,7 @@ impl Desk {
             "openAtLogin" => self
                 .open_at_login(truthy(&x, "on"))
                 .map(|on| on.to_string()),
-            "checkForUpdates" => Err("Updates apply to the installed app.".into()),
+            "checkForUpdates" => self.update().map(done),
             _ if PRIVATE.contains(&op) => Err(format!("Unknown operation: {op}")),
             _ => self.call(op, args),
         }

@@ -193,8 +193,10 @@ Check: screen comparison, window CPU and memory targets.
 ### 7. Cut over
 - [x] Saved secrets need no move. `crates/app/src/vault.rs` reads and writes Electron's `safeStorage` format with the same Keychain item, so either app opens what the other saved. macOS may ask once to let the new app use that item. The preview uses its own item and never the real one.
 - [x] Interface settings. Electron keeps a copy of its local storage in `window.json` in the data folder, and the Tauri window takes it once, the first time it opens. Electron keeps its own, so going back works. An Electron build with this must run on Dash's data before the switch.
-- [ ] Keep the bundle id `dev.blackseal.workspace`. Expect macOS to ask again for Accessibility and Screen Recording.
-- [ ] Updater with rollback, then delete Electron, `node-pty` and the old scripts.
+- [x] Keep the bundle id `dev.blackseal.workspace`. A `--live` build has the same signing requirement as the installed app, so macOS may keep its permissions. Unproven until the switch.
+- [x] Updater with rollback. An update keeps the previous app in `Blackseal Backups/previous`, puts it back if the new one does not start within 20 seconds, and `node scripts/update.cjs --back` swaps them by hand. The Tauri app runs `scripts/update-app.cjs` from the source checkout, so both apps share the rules in `core/updater.cjs`.
+- [ ] Make the switch: `scripts/package.mjs` calls `scripts/package-tauri.mjs --live`. The installed Electron app must first be a build whose updater accepts the Tauri app. Never open a `--live` build by hand: it uses the live data.
+- [ ] Delete Electron, `node-pty` and the old scripts.
 - [ ] Windows, according to the decision below.
 
 Check: upgrade and rollback on a copy of real data, then Dash's approval.

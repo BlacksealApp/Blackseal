@@ -3,6 +3,7 @@ mod desk;
 mod mac;
 mod media;
 mod menu;
+mod update;
 mod vault;
 mod voice;
 
@@ -43,8 +44,14 @@ fn listen(desk: State<'_, Arc<Desk>>, channel: Channel<InvokeResponseBody>) {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let context = tauri::generate_context!();
+    let live = context.config().identifier == desk::LIVE;
     let data = std::env::var_os("BLACKSEAL_DATA")
         .map(PathBuf::from)
+        .or_else(|| {
+            let home = std::env::home_dir().filter(|_| live)?;
+            Some(home.join("Library/Application Support/Blackseal"))
+        })
         .ok_or("Set BLACKSEAL_DATA to a test folder. This preview never opens live data.")?;
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -82,7 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             std::thread::spawn(move || desk.crashed());
             page.reload().ok();
         })
-        .build(tauri::generate_context!())?;
+        .build(context)?;
     app.run(|app, event| match event {
         RunEvent::Reopen { .. } => app.state::<Arc<Desk>>().show(),
         RunEvent::Exit => app.state::<Arc<Desk>>().close(),
