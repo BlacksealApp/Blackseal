@@ -184,7 +184,8 @@ Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash mo
 - [x] Mac control, the ⌘⇧Esc shortcut and opening at login, in `crates/app/src/{mac,desk}.rs`. They work only under the bundle id `dev.blackseal.workspace`, because a preview would take the shortcut from the live app.
 - [ ] By hand once the window has the real bundle id: Accessibility permission, a granted agent controlling an app, ⌘⇧Esc, the login setting.
 - Component inspection is not ported. It only runs from a source checkout with `BLACKSEAL_COMPONENT_INSPECTION=1`, never in an installed app, and the Rust service refuses it. It goes when Electron does, unless Dash wants it kept.
-- [ ] Interface to strict TypeScript. Merge duplicate styles and views.
+- [x] Interface to strict TypeScript. `transcript.js` stays JavaScript while the JavaScript service loads it. `component-inspection.js` goes with Electron.
+- [ ] Generate the interface types from the Rust types; `ui/js/model.d.ts` is written by hand. Cut down the 515 `!` assertions. Merge duplicate styles and views.
 - [x] Compare the screens with Electron on the same made-up data: Home, chat, Workspace, Inbox, Notes, Activity, Usage and Settings in dark, chat and Settings in light. They match. The terminal, other sheets and live streaming are not compared.
 
 Check: screen comparison, window CPU and memory targets.

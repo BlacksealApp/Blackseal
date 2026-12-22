@@ -122,9 +122,9 @@ async function history(t: HTMLElement, scroll?: number | Event) {
     open && { icon: "pencil", label: "Rename Conversation…", run: () => renameChat(a.id, open) },
     open && { icon: "trash-2", label: "Remove Conversation…", danger: true, run: () => removeHere(open) },
   ]);
-  if (scroll !== undefined && shown?.style) {
+  if (typeof scroll === "number" && shown?.style) {
     shown.style.animation = "none";
-    $(".menu-scroll", shown)!.scrollTop = scroll as number;
+    $(".menu-scroll", shown)!.scrollTop = scroll;
   }
 }
 async function fromBrief(id: string) {
