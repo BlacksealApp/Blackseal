@@ -684,6 +684,21 @@ test("claude chats pass plan-usage events on, since they have no status line", (
   assert.deepEqual(got, [["limits", info]]);
 });
 
+test("Codex keeps the last reported window through partial updates until rerouted", async () => {
+  const child = fakeChild(), windows = [];
+  chat.open({ provider: "codex", exe: "codex", args: [], cwd: "/repo", notify: (kind, value) => {
+    if (kind === "usage") windows.push(value.window);
+  } }, () => child);
+  const update = modelContextWindow => ({
+    method: "thread/tokenUsage/updated",
+    params: { tokenUsage: { last: { totalTokens: 180000 }, modelContextWindow } },
+  });
+  child.feed(update(258400), update(), update(null), update(0),
+    { method: "model/rerouted", params: { toModel: "sol" } }, update(), update(475000));
+  await tick();
+  assert.deepEqual(windows, [258400, 258400, 258400, 258400, null, 475000]);
+});
+
 test("codex usage re-sent with the same running total counts once", async () => {
   const child = fakeChild(),
     got = [];

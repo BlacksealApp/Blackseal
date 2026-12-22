@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use antigravity::Antigravity;
 use claude::Claude;
+pub(crate) use claude::window as claude_window;
 use codex::Codex;
 pub use rows::{Diff, Place, diff_from_edit, test_summary, tool_name};
 

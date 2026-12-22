@@ -58,6 +58,7 @@ pub(super) struct Codex {
     turn: Option<String>,
     over: Option<String>,
     resting: bool,
+    window: Option<i64>,
     total: Option<i64>,
     fresh: i64,
     plan: Option<bool>,
@@ -88,6 +89,7 @@ impl Codex {
             turn: None,
             over: None,
             resting: false,
+            window: None,
             total: None,
             fresh: 0,
             plan: None,
@@ -538,7 +540,10 @@ impl Codex {
             "thread/tokenUsage/updated" => {
                 self.usage(base, params.get("tokenUsage").unwrap_or(&Value::Null));
             }
-            "model/rerouted" => base.emit(Event::Model(field(params, "toModel").to_owned())),
+            "model/rerouted" => {
+                self.window = None;
+                base.emit(Event::Model(field(params, "toModel").to_owned()));
+            }
             "error" if set(params, "willRetry").is_some() => {
                 base.emit(Event::Status("Retrying after a provider error…"));
             }
@@ -583,6 +588,11 @@ impl Codex {
         let repeat = total.is_some() && total == self.total;
         let before = if repeat { self.fresh } else { 0 };
         self.total = total.or(self.total);
+        self.window = usage
+            .get("modelContextWindow")
+            .and_then(Value::as_i64)
+            .filter(|size| *size > 0)
+            .or(self.window);
         self.fresh = fresh.max(before);
         base.emit(Event::Usage(Box::new(Usage {
             request: Some(Request {
@@ -594,7 +604,7 @@ impl Codex {
             used: number("last", "totalTokens"),
             fresh: Some((fresh - before).max(0)),
             repeat,
-            window: count(usage.get("modelContextWindow")),
+            window: self.window,
             ..Usage::default()
         })));
     }

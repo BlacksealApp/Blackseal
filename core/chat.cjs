@@ -744,6 +744,7 @@ function openCodex(o, launch) {
     turn = null,
     over = null,
     resting = false,
+    lastWindow = null,
     lastTotal = null,
     lastFresh = 0;
   const write = (obj) => {
@@ -914,6 +915,8 @@ function openCodex(o, launch) {
         );
       case "thread/tokenUsage/updated": {
         const u = p.tokenUsage || {};
+        if (Number.isSafeInteger(u.modelContextWindow) && u.modelContextWindow > 0)
+          lastWindow = u.modelContextWindow;
         const fresh =
           Math.max(0, (u.last?.inputTokens || 0) - (u.last?.cachedInputTokens || 0)) +
           (u.last?.outputTokens || 0);
@@ -932,10 +935,11 @@ function openCodex(o, launch) {
           used: u.last?.totalTokens ?? null,
           fresh: delta,
           ...(repeat && { repeat: true }),
-          window: u.modelContextWindow ?? null,
+          window: lastWindow,
         });
       }
       case "model/rerouted":
+        lastWindow = null;
         if (typeof p.toModel === "string") s.emit("model", p.toModel);
         return;
       case "error":
@@ -1398,6 +1402,7 @@ module.exports = {
   open,
   claudeArgs,
   claudeParser,
+  claudeWindow: contextWindow,
   codexItem,
   codexOverrides,
   describe,

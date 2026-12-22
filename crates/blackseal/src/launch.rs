@@ -916,7 +916,7 @@ impl Launcher {
                 .map(|(name, value)| (name.into(), value.into())),
         );
         if kind == Kind::Claude && chat {
-            claude_limits(request.state, &mut run.env);
+            claude_limits(request.state, &mut run.env, &self.effective_model(pane));
         }
         Ok(run)
     }
@@ -995,7 +995,7 @@ fn list(value: Option<&Value>) -> &[Value] {
     value.and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-fn claude_limits(state: &Map<String, Value>, env: &mut Env) {
+fn claude_limits(state: &Map<String, Value>, env: &mut Env, model: &str) {
     for (key, cap) in [
         ("BASH_MAX_OUTPUT_LENGTH", 6000),
         ("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS", 2500),
@@ -1019,7 +1019,12 @@ fn claude_limits(state: &Map<String, Value>, env: &mut Env) {
     {
         return;
     }
-    env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), "250000".into());
+    let limit = if crate::chat::claude_window(model) >= 1_000_000 {
+        "500000"
+    } else {
+        "250000"
+    };
+    env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), limit.into());
 }
 
 #[test]
@@ -1032,11 +1037,13 @@ fn claude_chat_limits_replace_stale_windows_and_keep_smaller_reads() {
         (bash.clone(), "30000".into()),
         (read.clone(), "1500".into()),
     ]);
-    claude_limits(&Map::new(), &mut env);
+    claude_limits(&Map::new(), &mut env, "haiku");
     assert_eq!(env[&key], "250000");
     assert_eq!(env[&bash], "6000");
     assert_eq!(env[&read], "1500");
+    claude_limits(&Map::new(), &mut env, "claude-opus-5-6");
+    assert_eq!(env.get(&key).and_then(|v| v.to_str()), Some("500000"));
     env.insert("DISABLE_AUTO_COMPACT".into(), "1".into());
-    claude_limits(&Map::new(), &mut env);
+    claude_limits(&Map::new(), &mut env, "haiku");
     assert!(!env.contains_key(&key));
 }

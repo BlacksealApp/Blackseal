@@ -215,6 +215,7 @@ test("a Codex rollout comes back with commands, patches, reasoning, plans and tu
           model_context_window: 475000,
         },
       }),
+      ev(9, { type: "token_count", info: { last_token_usage: { total_tokens: 4250 } } }),
       ev(10, { type: "task_complete", duration_ms: 9000 }),
       item(20, {
         type: "UserMessage",
@@ -255,7 +256,7 @@ test("a Codex rollout comes back with commands, patches, reasoning, plans and tu
   );
   assert.equal(tools[2].diff.plus, 2);
   assert.deepEqual(events[7], { kind: "turn", value: { ms: 9000 }, at: ms(9) });
-  assert.deepEqual(usage, { used: 4200, window: 475000 });
+  assert.deepEqual(usage, { used: 4250, window: 475000 });
   assert.equal(model, "gpt-6.3-astra");
 });
 

@@ -212,6 +212,7 @@ function codexEvents(records, { cwd } = {}) {
   let when = null,
     prev = null,
     usage = null,
+    window,
     model = null,
     items = 0;
   const ctx = {
@@ -257,13 +258,15 @@ function codexEvents(records, { cwd } = {}) {
       r.push("note", "Interrupted", t);
       r.close(Number(p.duration_ms) || null);
     }
-    if (d.type === "event_msg" && p.type === "token_count" && p.info)
-      usage = {
-        used: p.info.last_token_usage?.total_tokens,
-        window: p.info.model_context_window,
-      };
-    if (d.type === "event_msg" && p.type === "thread_settings_applied")
-      model = p.thread_settings?.model || model;
+    if (d.type === "event_msg" && p.type === "token_count" && p.info) {
+      const reported = p.info.model_context_window;
+      if (Number.isSafeInteger(reported) && reported > 0) window = reported;
+      usage = { used: p.info.last_token_usage?.total_tokens, window };
+    }
+    if (d.type === "event_msg" && p.type === "thread_settings_applied" && p.thread_settings?.model) {
+      if (model !== p.thread_settings.model) window = undefined;
+      model = p.thread_settings.model;
+    }
     if (
       d.type === "response_item" &&
       p.type === "function_call" &&

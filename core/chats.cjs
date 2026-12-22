@@ -368,7 +368,8 @@ module.exports = function chats(desk) {
   const sizeLimit = (record) => {
     if (state.handoffTokens && !state.handoffPercent) return state.handoffTokens;
     const size = Math.round((record?.contextWindow || 200000) * handoffPercent() / 100);
-    return record?.provider === "claude" && !state.handoffPercent ? Math.min(size, 150000) : size;
+    if (record?.provider !== "claude" || state.handoffPercent) return size;
+    return Math.min(size, record.contextWindow >= 1000000 ? 400000 : 150000);
   };
   function noteContext(session, tokens) {
     if (!session || !tokens) return;
@@ -437,7 +438,7 @@ module.exports = function chats(desk) {
     const c = sessions.get(id);
     if (!c?.session.busy) throw Error("Only a chat that is replying can hand off.");
     const { record } = c;
-    if (record.fromHandoff && !record.turns)
+    if (record.fromHandoff && !record.turns && !record.asked)
       throw Error("This conversation just started from a handoff. Do some of the work first.");
     const part = (key, title, required) => {
       const value = typeof args[key] === "string" ? args[key].trim() : "";

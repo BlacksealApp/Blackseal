@@ -3,6 +3,7 @@ const fs = require("node:fs"),
   crypto = require("node:crypto"),
   { WINDOWS, shellCommand, spawn, stopGroup } = require("./platform.cjs");
 const { launch: providerLaunch, inline, valid } = require("./providers.cjs"),
+  { claudeWindow } = require("./chat.cjs"),
   agents = require("./agents.cjs"),
   { mayDelegate } = require("./team.cjs"),
   naming = require("./names.cjs"),
@@ -426,7 +427,7 @@ module.exports = function launcher(desk) {
         delete run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
         if (!state.handoffPercent && !state.handoffTokens &&
             !run.env.DISABLE_AUTO_COMPACT && !run.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)
-          run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "250000";
+          run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeWindow(effectiveModel(p)) >= 1000000 ? "500000" : "250000";
       }
       return run;
     } catch (e) {
