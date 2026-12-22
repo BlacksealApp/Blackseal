@@ -68,15 +68,8 @@ impl Desk {
             .map_err(|refusal| refusal.to_string().into())
     }
 
-    fn waking(&self, agent: &str) -> Option<i64> {
-        match &self.job(agent)?.kind {
-            Kind::Chat { waking, .. } => waking.as_ref().map(|waking| waking.depth),
-            _ => None,
-        }
-    }
-
     pub(super) fn depth(&self, agent: &str) -> i64 {
-        self.waking(agent).unwrap_or_default()
+        self.waking(agent).map_or(0, |waking| waking.depth)
     }
 
     fn whereabouts(&self, pane: &Value) -> String {
@@ -186,7 +179,7 @@ impl Desk {
             "at": at,
             "body": trim(body),
             "depth": self.depth(sender),
-        }));
+        }))?;
         let when = Timestamp::from_millisecond(at).unwrap_or_default();
         Ok(json!({
             "scheduled": true,

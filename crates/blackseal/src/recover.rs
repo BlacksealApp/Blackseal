@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 
 use crate::{limits::json_number, text};
 
-const TRIES: u32 = 3;
+pub const TRIES: u32 = 3;
 pub const BACKOFF: [f64; 3] = [30e3, 120e3, 600e3];
-const QUOTA_TRIES: u32 = 3;
+pub const QUOTA_TRIES: u32 = 3;
 pub const QUOTA_DEFAULT: f64 = 1800e3;
 pub const QUOTA_SLACK: f64 = 60e3;
 const HALF_YEAR: f64 = 182.0 * 24.0 * 3600e3;

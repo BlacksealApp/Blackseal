@@ -1,5 +1,6 @@
 mod assign;
 mod changes;
+mod chats;
 mod consult;
 mod control;
 pub mod daemon;
@@ -169,6 +170,8 @@ pub(crate) struct Desk {
     views: views::Sent,
     usage: usage::Usage,
     control: control::Control,
+    wakes: wakes::Wakes,
+    chats: chats::Chats,
     launcher: Launcher,
     hub: hub::Hub,
 }
@@ -280,9 +283,12 @@ impl Desk {
             views: views::Sent::new(start.home),
             usage: usage::Usage::new(&data, now()),
             control: control::Control::default(),
+            wakes: wakes::Wakes::default(),
+            chats: chats::Chats::default(),
             data,
         };
         desk.prepare(&organization)?;
+        desk.migrate_wakes();
         desk.migrate_chats();
         Ok(desk)
     }

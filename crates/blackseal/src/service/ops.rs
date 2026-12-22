@@ -2,7 +2,7 @@ use std::{fs, path::Path, process::Command, time::Duration};
 
 use serde_json::{Map, Value, json};
 
-use super::{Answer, Desk, Kind, Outcome, fail, folder_at, text};
+use super::{Answer, Desk, Kind, Outcome, fail, folder_at, text, wakes::Wake};
 use crate::{
     agents, files,
     process::Env,
@@ -39,7 +39,7 @@ pub(super) struct Sending {
     pub mode: Option<Mode>,
     pub fast: bool,
     pub client: Value,
-    pub wake: Option<Value>,
+    pub wake: Option<Wake>,
 }
 
 pub(super) fn yes(args: &Value, name: &str) -> bool {
