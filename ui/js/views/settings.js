@@ -57,6 +57,7 @@ const PAGES = {
         "Notifications",
       ) +
       group(toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "Only while an agent is working. The display can still sleep."), "Long Runs") +
+      (desk.rustService == null ? "" : group(toggle("Rust Background Service", desk.rustService, "rustService", "Uses less memory. Switches over once no agent is working. Turn it off to go back."), "Preview")) +
       `<p class="set-note">Agents keep working when you close the window or quit Blackseal. To stop them all, choose Quit and Stop All Agents from the Blackseal menu.</p>`;
   },
   appearance() {
@@ -327,6 +328,10 @@ const SET = {
     $(".sw-body", win).scrollTop = 0;
   },
   closeForm: () => put({}),
+  rustService: async () => {
+    desk.rustService = await call("rustService", { on: !desk.rustService });
+    show();
+  },
   login: async () => {
     desk.login = await call("openAtLogin", { on: !desk.login });
     show();

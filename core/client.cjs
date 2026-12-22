@@ -3,6 +3,7 @@ const fs = require("node:fs"),
   path = require("node:path"),
   { spawn } = require("node:child_process");
 const { frames, send } = require("./wire.cjs"),
+  native = require("./native.cjs"),
   { PROTOCOL, fingerprint } = require("./fingerprint.cjs"),
   { socketAddress } = require("./platform.cjs");
 
@@ -20,7 +21,7 @@ function openLog(data) {
   } catch {}
   return fs.openSync(file, "a", 0o600);
 }
-function launch({ data, token, exe = process.helperExecPath || process.execPath, script = path.join(__dirname, "daemon.cjs") }) {
+function launch({ data, token, exe = process.helperExecPath || process.execPath, script = path.join(__dirname, "daemon.cjs"), failed = () => {} }) {
   fs.mkdirSync(data, { recursive: true, mode: 0o700 });
   const log = openLog(data);
   const child = spawn(exe, [script, data], {
@@ -30,7 +31,8 @@ function launch({ data, token, exe = process.helperExecPath || process.execPath,
     stdio: ["pipe", log, log],
     env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
   });
-  child.on("error", () => {});
+  child.on("error", failed);
+  child.on("exit", (code, signal) => (code || signal) && failed());
   child.stdin.on("error", () => {});
   child.stdin.end(token);
   child.unref();
@@ -51,13 +53,21 @@ function dial(file) {
 
 function createClient({ data, token, base = path.join(__dirname, ".."), onEvent, onAsk, unseal = () => ({}), start = launch }) {
   const file = path.join(data, "daemon.sock"),
-    build = fingerprint(base),
+    builds = new Map(),
     waiting = new Map();
   let socket = null,
     connecting = null,
     ended = false,
     next = 0,
-    last = null;
+    last = null,
+    broken = false;
+
+  const program = () => (broken ? null : native.service(data, path.join(base, "build/blackseal")));
+  function expected() {
+    const exe = program();
+    if (!builds.has(exe)) builds.set(exe, fingerprint(base, exe));
+    return builds.get(exe);
+  }
 
   function failAll(message) {
     for (const w of waiting.values()) {
@@ -102,13 +112,24 @@ function createClient({ data, token, base = path.join(__dirname, ".."), onEvent,
   }
   async function reach() {
     const until = Date.now() + START_MS;
-    let started = false;
+    let started = false,
+      waitingForStart = true;
     for (;;) {
       try {
-        return await dial(file);
+        const s = await dial(file);
+        waitingForStart = false;
+        return s;
       } catch {
-        if (!started) start({ data, token });
-        started = true;
+        if (!started) {
+          const exe = program();
+          const failed = () => {
+            if (!waitingForStart || broken) return;
+            broken = true;
+            started = false;
+          };
+          start(exe ? { data, token, exe, script: "daemon", failed } : { data, token });
+          started = true;
+        }
       }
       if (ended) throw Error("Blackseal is closing.");
       if (Date.now() > until) throw Error("Blackseal's background service didn't start. See daemon.log.");
@@ -143,7 +164,7 @@ function createClient({ data, token, base = path.join(__dirname, ".."), onEvent,
     });
     if (ended || s.destroyed) throw Error("Blackseal disconnected during startup.");
     socket = s;
-    if (welcome.build !== build) {
+    if (welcome.build !== expected()) {
       const replaced =
         welcome.protocol !== PROTOCOL
           ? await request(s, "shutdown").then(() => true)
@@ -192,6 +213,10 @@ function createClient({ data, token, base = path.join(__dirname, ".."), onEvent,
     },
     notify(op, args) {
       if (socket) send(socket, { op, args });
+    },
+    renew() {
+      broken = false;
+      socket?.destroy();
     },
     connected: () => !!socket && !connecting,
     welcome: () => last,

@@ -18,6 +18,7 @@ const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto");
 const { createClient } = require("./client.cjs"),
+  native = require("./native.cjs"),
   { valid } = require("./providers.cjs"),
   { writeAtomic } = require("./store.cjs"),
   { WINDOWS, liveBlur } = require("./platform.cjs"),
@@ -193,6 +194,7 @@ const local = {
     packaged: app.isPackaged,
     control: controlReady(),
     login: app.getLoginItemSettings().openAtLogin,
+    rustService: native.find(data) ? native.chosen(data) : null,
   }),
   chooseFolder: ({ title, start, message }) =>
     chooseFolder(String(title || "Choose a folder"), start, message),
@@ -284,6 +286,11 @@ const local = {
     return app.getLoginItemSettings().openAtLogin;
   },
   checkForUpdates: () => void checkForUpdates(),
+  rustService: ({ on }) => {
+    native.choose(data, on === true);
+    client.renew();
+    return native.chosen(data);
+  },
   reconnect: () => client.connect().then(() => null),
 };
 const inspectComponent = require("./component-inspection.cjs").endpoint({ window: () => win, client: () => client, store: inspection });
