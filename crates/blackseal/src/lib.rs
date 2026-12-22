@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod brain;
 pub mod chat;
 pub mod clock;
@@ -5,7 +6,11 @@ pub mod code_index;
 pub mod docket;
 pub mod files;
 #[cfg(unix)]
+pub mod history;
+#[cfg(unix)]
 pub mod jobs;
+#[cfg(unix)]
+pub mod launch;
 pub mod ledger;
 pub mod limits;
 pub mod logs;
@@ -15,11 +20,20 @@ pub mod names;
 pub mod openrouter;
 pub mod pick;
 #[cfg(unix)]
+pub mod private;
+#[cfg(unix)]
 pub mod process;
+#[cfg(unix)]
+pub mod providers;
 pub mod recover;
+#[cfg(unix)]
+pub mod replay;
+pub mod search_budget;
 pub mod search_index;
+pub mod secrets;
 pub mod store;
 pub mod task_usage;
+pub mod team;
 #[cfg(unix)]
 pub mod terminals;
 pub mod testing;

@@ -14,8 +14,8 @@ use memchr::memchr_iter;
 use serde::{Deserialize, Deserializer as _, Serialize, de::Visitor};
 use serde_json::value::RawValue;
 
-use blackseal::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
-use blackseal::text::{Ruler, collapse, cut, mend, slice, trim, units};
+use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
+use crate::text::{Ruler, collapse, cut, mend, slice, trim, units};
 
 const LIST_LIMIT: usize = 20;
 const WINDOW: u64 = 128 << 10;
@@ -155,7 +155,7 @@ enum Entry {
     Message(Message),
 }
 
-fn clean(whole: String) -> String {
+pub(crate) fn clean(whole: String) -> String {
     const OPEN: &str = "<system-reminder>";
     const CLOSE: &str = "</system-reminder>";
     if !whole.contains(OPEN) {
@@ -179,7 +179,7 @@ fn clean(whole: String) -> String {
     trim(&kept).to_owned()
 }
 
-fn noise(text: &str) -> bool {
+pub(crate) fn noise(text: &str) -> bool {
     let named = trim(text).strip_prefix('<');
     named.is_some_and(|text| {
         NOISE.iter().any(|name| {
@@ -1313,6 +1313,23 @@ fn read(request: &Request, ask: &Read) -> Option<Excerpt> {
     })
 }
 
+pub(crate) struct Spoken {
+    pub user: bool,
+    pub at: Option<String>,
+    pub text: String,
+}
+
+pub(crate) fn codex_message(line: &[u8]) -> Option<Spoken> {
+    match Provider::Codex.entry(line)? {
+        Entry::Message(message) if !message.text.is_empty() => Some(Spoken {
+            user: message.speaker == Speaker::User,
+            at: message.at,
+            text: message.text,
+        }),
+        _ => None,
+    }
+}
+
 pub fn run() -> ExitCode {
     let out = io::stdout().lock();
     let answer = serde_json::from_reader(io::stdin().lock()).and_then(|request: Request| {
@@ -1334,7 +1351,7 @@ pub fn run() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{Ranker, SNIPPET, STEP, collapse, slice, units};
-    use blackseal::testing::Random;
+    use crate::testing::Random;
 
     fn plain(ranker: &Ranker, text: &str) -> Option<(f64, String)> {
         let mut best: Option<(f64, &str)> = None;

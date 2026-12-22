@@ -599,7 +599,7 @@ impl Codex {
         })));
     }
 
-    fn item(&mut self, base: &mut Base, item: &Value, done: bool, now: i64) {
+    pub(super) fn item(&mut self, base: &mut Base, item: &Value, done: bool, now: i64) {
         let id = field(item, "id").to_owned();
         let whole = |text: &str| Event::Text {
             id: id.clone(),

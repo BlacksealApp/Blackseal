@@ -327,6 +327,12 @@ impl Chat {
         }
     }
 
+    pub(crate) fn item(&mut self, item: &Value, now: i64) {
+        if let Stream::Codex(codex) = &mut self.stream {
+            codex.item(&mut self.base, item, true, now);
+        }
+    }
+
     pub fn send(&mut self, message: Message) -> Result<bool, &'static str> {
         if self.base.ended {
             return Err("This chat session has ended. Start a new message to reopen it.");

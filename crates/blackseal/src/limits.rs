@@ -208,6 +208,27 @@ pub fn statusline(
     run(chained, input)
 }
 
+#[cfg(unix)]
+pub fn run_statusline(out: Option<&Path>, chained: Option<&str>) {
+    let mut input = Vec::new();
+    if io::Read::read_to_end(&mut io::stdin().lock(), &mut input).is_err() {
+        return;
+    }
+    let input = String::from_utf8_lossy(&input);
+    let millis = jiff::Timestamp::now().as_millisecond();
+    let now = SignedDuration::from_millis(millis).as_millis_f64();
+    let shell = |command: &str, input: &str| {
+        let mut shell = std::process::Command::new("/bin/sh");
+        shell.args(["-c", command]);
+        let limit = Some(std::time::Duration::from_secs(5));
+        let output = crate::worktree::feed(&mut shell, Some(input.into()), limit).ok()?;
+        output.status.success().then_some(output.stdout)
+    };
+    if let Some(printed) = statusline(out, &input, chained, now, &TimeZone::system(), shell) {
+        let _ = io::Write::write_all(&mut io::stdout().lock(), &printed);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

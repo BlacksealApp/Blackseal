@@ -165,6 +165,25 @@ pub struct Reply {
     pub text: String,
 }
 
+pub fn get(call: &Call) -> io::Result<Reply> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(call.timeout))
+        .build()
+        .into();
+    let mut response = agent
+        .get(call.url)
+        .header("authorization", &call.authorization)
+        .call()
+        .map_err(ureq::Error::into_io)?;
+    let status = response.status().as_u16();
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(ureq::Error::into_io)?;
+    Ok(Reply { status, text })
+}
+
 impl Reply {
     fn ok(&self) -> bool {
         (200..300).contains(&self.status)
