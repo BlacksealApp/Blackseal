@@ -4,12 +4,12 @@ use serde_json::{Value, json};
 
 use super::{
     Answer, Desk, Job, Kind, Outcome, fail,
-    pipes::{Opening, Reader, codex_overrides},
+    pipes::{Opening, Reader, Said, codex_overrides},
     text, tools, uuid,
 };
 use crate::{
     agents,
-    chat::{Event, Message, Part, Place, Provider, Setup},
+    chat::{Event, Message, Place, Provider, Setup},
     clock::Timer,
     process::Env,
     providers::{Places, Source, discover},
@@ -31,7 +31,7 @@ pub(super) struct Advice {
     sender: String,
     caller: u64,
     inline: bool,
-    texts: Vec<(String, String)>,
+    texts: Said,
     failure: String,
     reply: String,
     killed: bool,
@@ -50,7 +50,7 @@ struct Plan {
     text: String,
 }
 
-fn advisor_args(target: &Value, off: &[String], inline: bool) -> Vec<String> {
+pub(super) fn advisor_args(target: &Value, off: &[String], inline: bool) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     let mut add = |more: &[&str]| args.extend(more.iter().map(|&one| one.to_owned()));
     if text(target, "provider") == "claude" {
@@ -172,7 +172,7 @@ impl Desk {
                 sender: sender.to_owned(),
                 caller: serial,
                 inline,
-                texts: Vec::new(),
+                texts: Said::default(),
                 failure: String::new(),
                 reply: String::new(),
                 killed: false,
@@ -267,19 +267,7 @@ impl Desk {
             return;
         };
         match event {
-            Event::Text { id, part } => {
-                let place = advice.texts.iter().position(|(known, _)| *known == id);
-                let place = place.unwrap_or_else(|| {
-                    advice.texts.push((id, String::new()));
-                    advice.texts.len() - 1
-                });
-                if let Some((_, text)) = advice.texts.get_mut(place) {
-                    match part {
-                        Part::Delta(more) => text.push_str(&more),
-                        Part::Whole(whole) => *text = whole,
-                    }
-                }
-            }
+            Event::Text { id, part } => advice.texts.hear(id, part),
             Event::Usage(usage) => {
                 let usage = serde_json::to_value(*usage).unwrap_or_default();
                 self.advisor_usage(serial, &usage);
@@ -287,8 +275,7 @@ impl Desk {
             Event::Ask { id, .. } => pipe.chat.answer(&id, false),
             Event::Error(error) => advice.failure = error,
             Event::Done { stopped, error } => {
-                let whole = advice.texts.iter().map(|(_, text)| text.as_str());
-                let whole = whole.collect::<Vec<_>>().join("\n\n");
+                let whole = advice.texts.whole();
                 let reply = trim(&whole);
                 if !reply.is_empty() && !stopped {
                     if advice.inline && units(reply) > ANSWER_CHARS {

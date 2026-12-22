@@ -2,7 +2,7 @@ use std::io;
 
 use serde_json::{Value, json};
 
-use super::{Answer, Desk, Outcome, fail, tools::Caller};
+use super::{Answer, Desk, Outcome, fail, ops::Sending, tools::Caller};
 use crate::{
     chat::Event,
     openrouter::{Call, Reply},
@@ -90,5 +90,82 @@ impl Desk {
 
     pub(super) fn wait_for_result(&mut self, _: u64, result: Value, answer: Answer) {
         answer(self, Ok(result));
+    }
+
+    pub(super) fn idle_sessions(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    pub(super) fn chats(&mut self, _: &str) -> Outcome {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn open_chat(&mut self, _: &str, _: &str) -> Outcome {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn new_chat(&mut self, _: &str, _: &[Value]) -> Outcome {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn rename_chat(&mut self, _: &str, _: &str, _: &str) -> Outcome<()> {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn remove_chat(&mut self, _: &str, _: &str) -> Outcome {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn permit(&mut self, _: &str, _: &str, _: bool) {}
+
+    pub(super) fn set_plan(&mut self, _: &str, _: bool) -> Outcome<()> {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn ask_handoff(&mut self, _: &str, answer: Answer) {
+        answer(self, fail("Not ported yet."));
+    }
+
+    pub(super) fn send_chat(&mut self, _: &str, _: Sending, answer: Answer) {
+        answer(self, fail("Not ported yet."));
+    }
+
+    pub(super) fn stop_chat(&mut self, _: &str) {}
+
+    pub(super) fn close_chat(&mut self, _: &str) {}
+
+    pub(super) fn leave_chat(&mut self, _: &str) {}
+
+    pub(super) fn forget_chats(&mut self, _: &str) {}
+
+    pub(super) fn stop_follow(&mut self, _: &str) {}
+
+    pub(super) fn attach_terminal(&mut self, _: &str) -> Outcome {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn start_terminal(
+        &mut self,
+        _: &str,
+        _: (Option<&Value>, Option<&Value>),
+        answer: Answer,
+    ) {
+        answer(self, fail("Not ported yet."));
+    }
+
+    pub(super) fn forget_terminal(&mut self, _: &str) {}
+
+    pub(super) fn release_message(&mut self, _: &str) -> Outcome {
+        fail("Not ported yet.")
+    }
+
+    pub(super) fn drop_resumes(&mut self, _: &str) {}
+
+    pub(super) fn set_resumes(&mut self, _: bool, _: Option<&str>) {}
+
+    pub(super) fn set_automatic(&mut self, _: bool) {}
+
+    pub(super) fn source_folder(&self) -> Option<String> {
+        None
     }
 }

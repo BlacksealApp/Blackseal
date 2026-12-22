@@ -2,9 +2,9 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::{Desk, Outcome, Step, consult::Advice};
+use super::{Desk, Outcome, Step, assign::Route, consult::Advice};
 use crate::{
-    chat::{Act, Chat, Event, Force, Provider, Setup, arguments},
+    chat::{Act, Chat, Event, Force, Part, Provider, Setup, arguments},
     clock::Timer,
     process::{Child, Ended, Env, Input, Life, Program},
 };
@@ -12,7 +12,32 @@ use crate::{
 pub(super) enum Reader {
     Chat(String),
     Advisor(Box<Advice>),
+    Router(Route),
     Closed,
+}
+
+#[derive(Default)]
+pub(super) struct Said(Vec<(String, String)>);
+
+impl Said {
+    pub(super) fn hear(&mut self, id: String, part: Part) {
+        let place = self.0.iter().position(|(known, _)| *known == id);
+        let place = place.unwrap_or_else(|| {
+            self.0.push((id, String::new()));
+            self.0.len() - 1
+        });
+        if let Some((_, text)) = self.0.get_mut(place) {
+            match part {
+                Part::Delta(more) => text.push_str(&more),
+                Part::Whole(whole) => *text = whole,
+            }
+        }
+    }
+
+    pub(super) fn whole(&self) -> String {
+        let parts: Vec<&str> = self.0.iter().map(|(_, text)| text.as_str()).collect();
+        parts.join("\n\n")
+    }
 }
 
 pub(super) struct Pipe {
@@ -117,7 +142,7 @@ impl Desk {
         match pipe.reader {
             Reader::Chat(chat) => self.chat_exited(&chat, serial, ended.code),
             Reader::Advisor(advice) => self.advised(serial, *advice, false),
-            Reader::Closed => {}
+            Reader::Router(_) | Reader::Closed => {}
         }
     }
 
@@ -182,6 +207,7 @@ impl Desk {
                 self.heard(&chat, serial, event);
             }
             Some(Reader::Advisor(_)) => self.advisor_said(serial, event),
+            Some(Reader::Router(_)) => self.router_said(serial, event),
             Some(Reader::Closed) | None => {}
         }
     }

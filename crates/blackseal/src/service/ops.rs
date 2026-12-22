@@ -1,0 +1,430 @@
+use std::{fs, path::Path, process::Command, time::Duration};
+
+use serde_json::{Map, Value, json};
+
+use super::{Answer, Desk, Kind, Outcome, fail, folder_at, text};
+use crate::{
+    agents, files,
+    process::Env,
+    scope::Mode,
+    text::{trim, units},
+    workspace,
+    worktree::{self, Worktree, capture},
+};
+
+const MAX_MESSAGE: usize = 100_000;
+const FILES_SENT: usize = 20;
+const IMAGES_SENT: usize = 10;
+const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+const LIST_REPOS: [&str; 4] = [
+    "api",
+    "user/repos?sort=pushed&per_page=60",
+    "--jq",
+    "map(.full_name)",
+];
+const REPOS_WAIT: Duration = Duration::from_secs(15);
+const CLONE_WAIT: Duration = Duration::from_mins(3);
+const GET_GH: &str = if cfg!(windows) {
+    "Install the GitHub CLI first: winget install GitHub.cli, then gh auth login."
+} else {
+    "Install the GitHub CLI first: brew install gh, then gh auth login."
+};
+
+pub(super) struct Sending {
+    pub chat: String,
+    pub text: String,
+    pub shown: String,
+    pub files: Vec<Value>,
+    pub images: Vec<String>,
+    pub mode: Option<Mode>,
+    pub fast: bool,
+    pub client: Value,
+    pub wake: Option<Value>,
+}
+
+pub(super) fn yes(args: &Value, name: &str) -> bool {
+    args.get(name) == Some(&Value::Bool(true))
+}
+
+pub(super) fn array<'a>(args: &'a Value, name: &str) -> &'a [Value] {
+    args.get(name)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+fn is_picture(file: &str) -> bool {
+    let path = Path::new(file);
+    let end = path.extension().and_then(|end| end.to_str());
+    end.is_some_and(|end| PICTURES.iter().any(|known| end.eq_ignore_ascii_case(known)))
+        && path.is_file()
+}
+
+fn run(exe: &Path, args: &[&str], env: &Env, wait: Duration) -> Option<Vec<u8>> {
+    let mut command = Command::new(exe);
+    command.args(args).env_clear().envs(env);
+    let output = capture(&mut command, Some(wait)).ok()?;
+    output.problem("gh").is_none().then_some(output.stdout)
+}
+
+fn repository(repo: &str) -> Option<&str> {
+    let sound = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
+    };
+    let (owner, name) = repo.split_once('/')?;
+    (sound(owner) && sound(name) && !repo.contains("..")).then_some(name)
+}
+
+impl Desk {
+    pub(super) fn operate(&mut self, op: &str, args: &Value, answer: Answer) {
+        let nothing = Value::Object(Map::new());
+        let args = if args.is_object() { args } else { &nothing };
+        if let Some(result) = self.read(op, args).or_else(|| self.respond(op, args)) {
+            return answer(self, result);
+        }
+        if let Some(result) = self.change(op, args) {
+            if result.is_ok() {
+                self.save();
+                if op == "addAgent" {
+                    self.publish();
+                } else {
+                    self.sync();
+                }
+            }
+            return answer(self, result);
+        }
+        self.slow(op, args, answer);
+    }
+
+    fn read(&mut self, op: &str, args: &Value) -> Option<Outcome> {
+        let id = text(args, "id");
+        Some(match op {
+            "findTools" => {
+                self.env.recheck();
+                let snapshot = self.snapshot();
+                self.sync();
+                let installed = snapshot.pointer("/tools/installed");
+                Ok(json!({ "installed": installed }))
+            }
+            "snapshot" => Ok(self.snapshot()),
+            "brief" => self.own_brief(id),
+            "notes" => Ok(self.notes()),
+            "noteFile" => self.note_file(text(args, "name")),
+            "chats" => self.chats(id),
+            "inspectComponent" => fail("Component inspection is disabled."),
+            "suggestName" => {
+                let except = Some(id).filter(|id| !id.is_empty());
+                Ok(agents::suggest(&self.store.state, except).into())
+            }
+            "terminal" => self.attach_terminal(id),
+            "role" => self.role(text(args, "name")),
+            "mailFile" => Ok(self.mail_file(id, args.get("n"))),
+            "previewFile" => {
+                let file = self.previews.resolve(id, text(args, "path"));
+                Ok(file.map_or(
+                    Value::Null,
+                    |file| json!({ "path": file, "opens": files::opens_directly(&file) }),
+                ))
+            }
+            "updateFolder" => Ok(self.source_folder().into()),
+            "preview" => {
+                let on = crate::store::truthy(args.get("on"));
+                self.preview(args, on)
+            }
+            "attach" => self.adopt(id, args),
+            _ => return None,
+        })
+    }
+
+    fn respond(&mut self, op: &str, args: &Value) -> Option<Outcome> {
+        let (id, chat) = (text(args, "id"), text(args, "chat"));
+        let done = |()| Value::Null;
+        Some(match op {
+            "openChat" => self.open_chat(id, chat),
+            "newChat" => self.new_chat(id, array(args, "drafts")),
+            "renameChat" => self.rename_chat(id, chat, text(args, "title")).map(done),
+            "removeChat" => self.remove_chat(id, chat),
+            "permit" => {
+                self.permit(id, text(args, "ask"), yes(args, "allow"));
+                Ok(Value::Null)
+            }
+            "plan" => self.set_plan(id, yes(args, "on")).map(done),
+            "stop" => {
+                self.stop_agent(id);
+                Ok(Value::Null)
+            }
+            "releaseMessage" => self.release_message(id),
+            "cancelResume" => match self.agent(id) {
+                Ok(_) => {
+                    self.drop_resumes(id);
+                    Ok(Value::Null)
+                }
+                Err(fault) => Err(fault),
+            },
+            "grant" => self
+                .grant(&json!({ "agent": args.get("id"), "all": yes(args, "all") }))
+                .map(done),
+            "revoke" => {
+                self.revoke();
+                Ok(Value::Null)
+            }
+            _ => return None,
+        })
+    }
+
+    fn slow(&mut self, op: &str, args: &Value, answer: Answer) {
+        let id = text(args, "id");
+        match op {
+            "usage" => self.trend(answer),
+            "openrouter" => self.openrouter(yes(args, "force"), answer),
+            "worktreeStatus" => self.look_at_copy(id, answer, |copy| {
+                let status = worktree::status(copy);
+                Ok(status.map_or_else(
+                    |error| json!({ "error": error.to_string() }),
+                    |status| serde_json::to_value(status).unwrap_or_default(),
+                ))
+            }),
+            "worktreeDiff" => self.look_at_copy(id, answer, |copy| {
+                Ok(serde_json::to_value(worktree::diff(copy)?).unwrap_or_default())
+            }),
+            "repos" => self.repos(answer),
+            "askHandoff" => self.ask_handoff(id, answer),
+            "send" => match self.sending(args) {
+                Ok(message) => self.send_chat(id, message, answer),
+                Err(fault) => answer(self, Err(fault)),
+            },
+            "startTerminal" => {
+                self.stop_follow(id);
+                self.close_chat(id);
+                self.start_terminal(id, (args.get("cols"), args.get("rows")), answer);
+            }
+            "assign" => self.assign(text(args, "text"), text(args, "to"), answer),
+            "clone" => self.clone_repo(args, Self::kept(answer)),
+            "worktreeOn" => self.worktree_on(id, Self::kept(answer)),
+            "worktreeMerge" => self.worktree_merge(id, Self::kept(answer)),
+            "reassign" => self.reassign(id, text(args, "to"), Self::kept(answer)),
+            _ => answer(self, fail(format!("Unknown operation: {op}"))),
+        }
+    }
+
+    fn kept(answer: Answer) -> Answer {
+        Box::new(move |desk, result| {
+            if result.is_ok() {
+                desk.save();
+                desk.sync();
+            }
+            answer(desk, result);
+        })
+    }
+
+    fn own_brief(&mut self, id: &str) -> Outcome {
+        let name = format!("Briefs/{}", text(self.agent(id)?, "name"));
+        let root = self.setting("brainRoot").to_owned();
+        let args = json!({ "action": "brief", "name": name });
+        Ok(self.brain.tool(&root, &args)?)
+    }
+
+    fn role(&self, name: &str) -> Outcome {
+        let name = agents::valid_role(name)?;
+        let file = agents::role_path(Path::new(self.setting("brainRoot")), &name);
+        let bytes = fs::read(file)?;
+        Ok(json!({ "name": name, "text": String::from_utf8_lossy(&bytes) }))
+    }
+
+    fn mail_file(&self, id: &str, n: Option<&Value>) -> Value {
+        let place = n
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok());
+        let file = self
+            .letter(id)
+            .zip(place)
+            .and_then(|(letter, n)| letter.get("files")?.get(n)?.as_str());
+        let sound = |file: &&str| {
+            let real = fs::canonicalize(file);
+            real.is_ok_and(|real| real == Path::new(file) && real.is_file())
+        };
+        file.filter(sound).map_or(
+            Value::Null,
+            |file| json!({ "path": file, "exists": true, "opens": files::opens_directly(file) }),
+        )
+    }
+
+    fn adopt(&self, id: &str, args: &Value) -> Outcome {
+        let root = if id.is_empty() {
+            self.setting("cwd").to_owned()
+        } else {
+            workspace::working_directory(&self.store.state, self.agent(id)?)?
+        };
+        let files = files::adopt(&root, array(args, "paths"), array(args, "blobs"))?;
+        Ok(serde_json::to_value(files).unwrap_or_default())
+    }
+
+    fn sending(&self, args: &Value) -> Outcome<Sending> {
+        let message = text(args, "text");
+        if trim(message).is_empty() || units(message) > MAX_MESSAGE {
+            return fail("Enter a message up to 100,000 characters.");
+        }
+        let shown = args.get("shown").and_then(Value::as_str);
+        let images = array(args, "images").iter().filter_map(Value::as_str);
+        let mode = Mode::named(args.get("mode").and_then(Value::as_str));
+        Ok(Sending {
+            chat: text(args, "chat").to_owned(),
+            text: message.to_owned(),
+            shown: shown.unwrap_or(message).to_owned(),
+            files: array(args, "files")
+                .iter()
+                .take(FILES_SENT)
+                .cloned()
+                .collect(),
+            images: images
+                .filter(|file| is_picture(file))
+                .take(IMAGES_SENT)
+                .map(str::to_owned)
+                .collect(),
+            mode: mode.filter(|_| self.on("usagePilot")),
+            fast: yes(args, "fast"),
+            client: args.get("client").cloned().unwrap_or_default(),
+            wake: None,
+        })
+    }
+
+    fn stop_agent(&mut self, id: &str) {
+        self.stop_advisors_of(id);
+        match self.job(id).map(|job| (&job.kind, job.life.clone())) {
+            Some((Kind::Chat { .. }, _)) => self.stop_chat(id),
+            Some((Kind::Terminal, life)) => {
+                let _ = life.hang_up();
+            }
+            _ => {}
+        }
+    }
+
+    fn copy_of(&self, id: &str) -> Outcome<Option<Worktree>> {
+        let copy = self.agent(id)?.get("worktree");
+        Ok(copy.and_then(|copy| serde_json::from_value(copy.clone()).ok()))
+    }
+
+    fn look_at_copy(
+        &mut self,
+        id: &str,
+        answer: Answer,
+        look: impl FnOnce(&Worktree) -> Outcome + Send + 'static,
+    ) {
+        match self.copy_of(id) {
+            Ok(Some(copy)) => self.work(move || look(&copy), |desk, found| answer(desk, found)),
+            Ok(None) => answer(self, Ok(Value::Null)),
+            Err(fault) => answer(self, Err(fault)),
+        }
+    }
+
+    fn repos(&mut self, answer: Answer) {
+        let Some(gh) = self.env.binary("gh") else {
+            return answer(self, fail(GET_GH));
+        };
+        let env = self.env.cli();
+        self.work(
+            move || run(&gh, &LIST_REPOS, &env, REPOS_WAIT),
+            |desk, found| {
+                let list = found.and_then(|found| serde_json::from_slice(&found).ok());
+                let list = list.map_or_else(
+                    || fail("Check GitHub CLI sign-in and connectivity."),
+                    Ok::<Value, _>,
+                );
+                answer(desk, list);
+            },
+        );
+    }
+
+    fn clone_repo(&mut self, args: &Value, answer: Answer) {
+        let repo = text(args, "repo").to_owned();
+        let planned = (|| {
+            let Some(name) = repository(&repo) else {
+                return fail("Choose a repository first.");
+            };
+            let target = Path::new(&folder_at(text(args, "parent"))?).join(name);
+            if target.exists() {
+                return fail("Folder already exists. Open it instead.");
+            }
+            match self.env.binary("gh") {
+                Some(gh) => Ok((gh, target.to_string_lossy().into_owned())),
+                None => fail(GET_GH),
+            }
+        })();
+        let (gh, target) = match planned {
+            Ok(planned) => planned,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let (env, folder) = (self.env.cli(), target.clone());
+        self.work(
+            move || run(&gh, &["repo", "clone", &repo, &target], &env, CLONE_WAIT).is_some(),
+            move |desk, cloned| {
+                let result = if cloned {
+                    desk.set_folder(&folder).map(|()| Value::Null)
+                } else {
+                    fail("GitHub clone failed. Check authentication and folder permissions.")
+                };
+                answer(desk, result);
+            },
+        );
+    }
+
+    fn worktree_on(&mut self, id: &str, answer: Answer) {
+        let planned = self.idle(id).cloned().and_then(|mut pane| {
+            if let Some(pane) = pane.as_object_mut() {
+                pane.shift_remove("worktree");
+            }
+            let dir = workspace::working_directory(&self.store.state, &pane)?;
+            Ok((dir, text(&pane, "name").to_owned()))
+        });
+        let (dir, name) = match planned {
+            Ok(planned) => planned,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let (id, agent) = (id.to_owned(), id.to_owned());
+        let data = self.data.to_string_lossy().into_owned();
+        self.work(
+            move || worktree::create(&data, &dir, &name, &id),
+            move |desk, made| {
+                let result = match made {
+                    Ok(made) => {
+                        let made = serde_json::to_value(made).unwrap_or_default();
+                        if let Some(pane) = desk.agent_mut(&agent) {
+                            pane.insert("worktree".into(), made);
+                        }
+                        desk.close_chat(&agent);
+                        desk.leave_chat(&agent);
+                        Ok(Value::Null)
+                    }
+                    Err(error) => Err(error.into()),
+                };
+                answer(desk, result);
+            },
+        );
+    }
+
+    fn worktree_merge(&mut self, id: &str, answer: Answer) {
+        let copy = match self.idle(id).map(|_| ()).and_then(|()| self.copy_of(id)) {
+            Ok(Some(copy)) => copy,
+            Ok(None) => return answer(self, fail("This agent isn't on a separate copy.")),
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let check = text(self.state("checks"), &copy.repo).to_owned();
+        let turn = self.merging.clone();
+        self.work(
+            move || {
+                let turn = turn.lock();
+                let merged = worktree::merge(&copy, &check);
+                drop(turn);
+                merged
+            },
+            |desk, merged| {
+                let merged = merged
+                    .map(|merged| serde_json::to_value(merged).unwrap_or_default())
+                    .map_err(Into::into);
+                answer(desk, merged);
+            },
+        );
+    }
+}

@@ -1,12 +1,18 @@
+mod assign;
+mod changes;
 mod consult;
 mod control;
+mod notes;
+mod ops;
 mod pipes;
+mod previews;
 mod recall;
 mod stubs;
 mod team;
 mod tools;
 mod usage;
 mod views;
+mod wakes;
 
 use std::{
     borrow::Cow,
@@ -151,6 +157,8 @@ pub(crate) struct Desk {
     brain: Brain,
     code: Arc<Mutex<Option<CodeIndex>>>,
     previews: Previews,
+    watching: Vec<previews::Watching>,
+    merging: Arc<Mutex<()>>,
     views: views::Sent,
     usage: usage::Usage,
     control: control::Control,
@@ -158,6 +166,13 @@ pub(crate) struct Desk {
 
 fn text<'a>(value: &'a Value, name: &str) -> &'a str {
     value.get(name).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn folder_at(dir: &str) -> Outcome<String> {
+    if !Path::new(dir).is_absolute() || !workspace::is_folder(dir) {
+        return fail("That folder no longer exists. Choose another.");
+    }
+    Ok(fs::canonicalize(dir)?.to_string_lossy().into_owned())
 }
 
 fn uuid() -> String {
@@ -232,6 +247,8 @@ impl Desk {
             brain: Brain::default(),
             code: Arc::default(),
             previews: Previews::new(&start.home.to_string_lossy()),
+            watching: Vec::new(),
+            merging: Arc::default(),
             views: views::Sent::new(start.home),
             usage: usage::Usage::new(&data, now()),
             control: control::Control::default(),
