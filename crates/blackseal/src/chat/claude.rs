@@ -12,7 +12,7 @@ use super::{
     rows::{
         clip, count, count_lines, diff_from_hunks, field, list, one_line, receipt, result_text, set,
     },
-    test_summary, tool_name,
+    same_ask, test_summary, tool_name,
 };
 use crate::{text, transcript::string};
 
@@ -151,11 +151,9 @@ impl Claude {
         self.control(base, "mode", &request);
     }
 
-    pub(super) fn answer(&mut self, base: &mut Base, id: &Value, allow: bool) -> bool {
-        let Some(at) = self.asks.iter().position(|(ask, _)| ask == id) else {
-            return false;
-        };
-        let (_, request) = self.asks.remove(at);
+    pub(super) fn answer(&mut self, base: &mut Base, id: &Value, allow: bool) -> Option<Value> {
+        let at = self.asks.iter().position(|(ask, _)| same_ask(ask, id))?;
+        let (id, request) = self.asks.remove(at);
         let response = if allow {
             let input = set(&request, "input").cloned();
             json!({ "behavior": "allow", "updatedInput": input.unwrap_or_else(|| json!({})) })
@@ -166,7 +164,7 @@ impl Claude {
             "type": "control_response",
             "response": { "subtype": "success", "request_id": id, "response": response },
         }));
-        true
+        Some(id)
     }
 
     pub(super) fn line(&mut self, base: &mut Base, line: &Value, now: i64) {

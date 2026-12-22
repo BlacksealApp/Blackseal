@@ -11,7 +11,7 @@ use super::{
         clip, count, count_lines, diff_from_text, field, list, one_line, plain, receipt,
         result_text, set,
     },
-    test_summary,
+    same_ask, test_summary,
 };
 use crate::transcript::string;
 
@@ -145,11 +145,9 @@ impl Codex {
         self.plan = Some(on);
     }
 
-    pub(super) fn answer(&mut self, base: &mut Base, id: &Value, allow: bool) -> bool {
-        let Some(at) = self.asks.iter().position(|(ask, _)| ask == id) else {
-            return false;
-        };
-        let (_, ask) = self.asks.remove(at);
+    pub(super) fn answer(&mut self, base: &mut Base, id: &Value, allow: bool) -> Option<Value> {
+        let at = self.asks.iter().position(|(ask, _)| same_ask(ask, id))?;
+        let (id, ask) = self.asks.remove(at);
         let result = match ask {
             Ask::Elicit(content) if allow => json!({ "action": "accept", "content": content }),
             Ask::Elicit(_) => json!({ "action": "decline" }),
@@ -168,7 +166,7 @@ impl Codex {
             }
         };
         base.write(json!({ "id": id, "result": result }));
-        true
+        Some(id)
     }
 
     pub(super) fn line(&mut self, base: &mut Base, line: &Value, now: i64) {
