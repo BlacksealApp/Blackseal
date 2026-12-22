@@ -1033,9 +1033,9 @@ fn claude_chat_limits_replace_stale_windows_and_keep_smaller_reads() {
         (read.clone(), "1500".into()),
     ]);
     claude_limits(&Map::new(), &mut env);
-    assert_eq!(env[&key], "250000");
-    assert_eq!(env[&bash], "6000");
-    assert_eq!(env[&read], "1500");
+    assert_eq!(env.get(&key).and_then(|v| v.to_str()), Some("250000"));
+    assert_eq!(env.get(&bash).and_then(|v| v.to_str()), Some("6000"));
+    assert_eq!(env.get(&read).and_then(|v| v.to_str()), Some("1500"));
     env.insert("DISABLE_AUTO_COMPACT".into(), "1".into());
     claude_limits(&Map::new(), &mut env);
     assert!(!env.contains_key(&key));

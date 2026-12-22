@@ -331,7 +331,7 @@ impl Claude {
                 if matches(&MODEL, model) {
                     if self.model != model {
                         self.window = self.window.max(window(model));
-                        self.model = model.to_owned();
+                        model.clone_into(&mut self.model);
                     }
                     base.emit(Event::Model(model.to_owned()));
                 }
@@ -348,7 +348,7 @@ impl Claude {
     fn assistant(&mut self, base: &mut Base, message: &Value) {
         let model = field(message, "model");
         if !model.is_empty() && model != self.model && model != "<synthetic>" {
-            self.model = model.to_owned();
+            model.clone_into(&mut self.model);
             self.window = self.window.max(window(model));
         }
         let id = match field(message, "id") {

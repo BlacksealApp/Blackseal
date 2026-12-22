@@ -738,7 +738,7 @@ impl Desk {
     }
 
     pub(super) fn spend_wake(&mut self, agent: &str, usage: &Value) {
-        if usage.get("fresh").is_none() {
+        if usage.get("fresh").is_none_or(Value::is_null) {
             return;
         }
         let Some(Some(waking)) = self.waking_mut(agent) else {
