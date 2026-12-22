@@ -38,6 +38,7 @@ use crate::{
     wire::{Frames, MAX_FRAME},
 };
 
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
 const HELLO: Duration = Duration::from_secs(5);
 const TOOL_CALL: usize = 2 * 1024 * 1024;
 const TEMP_KEPT: Duration = Duration::from_hours(7 * 24);
@@ -158,6 +159,13 @@ fn accept(listener: &UnixListener, serve: impl Fn(UnixStream) + Clone + Send + '
     }
 }
 
+fn waited(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
 fn write_lines(mut stream: UnixStream, lines: &Receiver<Line>) {
     for line in lines {
         if stream
@@ -200,7 +208,7 @@ impl Door {
         let message: Value = serde_json::from_str(message).ok()?;
         let token = message.pointer("/hello/token").and_then(Value::as_str);
         if token.is_some_and(|token| same(token, &self.token)) {
-            stream.set_read_timeout(None).ok()?;
+            stream.set_read_timeout(Some(LOOK_AGAIN)).ok()?;
             return self.join(stream);
         }
         let mut out = stream;
@@ -224,6 +232,7 @@ impl Door {
                 Ok(0) => break,
                 Ok(count) => count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if known.is_some() && waited(&error) => continue,
                 Err(_) => break,
             };
             let open = frames.push(chunk.get(..count).unwrap_or_default(), |message| {
