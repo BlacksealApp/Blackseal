@@ -12,7 +12,7 @@ use std::{
 
 use memchr::memchr_iter;
 use serde::{Deserialize, Deserializer as _, Serialize, de::Visitor};
-use serde_json::value::RawValue;
+use serde_json::{Value, value::RawValue};
 
 use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
 use crate::text::{Ruler, collapse, cut, mend, slice, trim, units};
@@ -1327,6 +1327,15 @@ pub(crate) fn codex_message(line: &[u8]) -> Option<Spoken> {
             text: message.text,
         }),
         _ => None,
+    }
+}
+
+pub fn answer(request: Value) -> serde_json::Result<Value> {
+    let request = Request::deserialize(request)?;
+    match &request.ask {
+        Ask::List => serde_json::to_value(list(&request)),
+        Ask::Search(ask) => serde_json::to_value(search(&request, ask)),
+        Ask::Read(ask) => serde_json::to_value(read(&request, ask)),
     }
 }
 

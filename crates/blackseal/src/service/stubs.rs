@@ -2,7 +2,7 @@ use std::io;
 
 use serde_json::{Value, json};
 
-use super::{Answer, Desk, Outcome, fail};
+use super::{Answer, Desk, Outcome, fail, tools::Caller};
 use crate::{
     chat::Event,
     openrouter::{Call, Reply},
@@ -75,4 +75,20 @@ impl Desk {
     }
 
     pub(super) fn pump(&mut self) {}
+
+    pub(super) fn conversation(&self, _: &str) -> Option<(String, String)> {
+        None
+    }
+
+    pub(super) fn idle_caller(&self, _: &str) -> Option<Caller> {
+        None
+    }
+
+    pub(super) fn handoff(&mut self, _: &str, _: &Value, answer: Answer) {
+        answer(self, fail("Not ported yet."));
+    }
+
+    pub(super) fn wait_for_result(&mut self, _: u64, result: Value, answer: Answer) {
+        answer(self, Ok(result));
+    }
 }

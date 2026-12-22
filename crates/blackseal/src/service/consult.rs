@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::{
     Answer, Desk, Job, Kind, Outcome, fail,
     pipes::{Opening, Reader, codex_overrides},
-    text, uuid,
+    text, tools, uuid,
 };
 use crate::{
     agents,
@@ -228,6 +228,7 @@ impl Desk {
             },
             started_at: self.now,
             life,
+            search: tools::Searches::default(),
             kind: Kind::Advisor {
                 advises: advises.clone(),
                 inline,

@@ -17,7 +17,7 @@ struct Access {
 
 struct Use {
     agent: String,
-    job: u64,
+    job: Option<u64>,
     grant: Option<u64>,
 }
 
@@ -85,10 +85,16 @@ impl Desk {
         asked.grant.is_some()
             && self.control.access.as_ref().map(|access| access.grant) == asked.grant
             && workspace::permits(Some(&self.access()), &asked.agent, float(self.now))
-            && self.job(&asked.agent).map(|job| job.serial) == Some(asked.job)
+            && (asked.job.is_none() || self.job(&asked.agent).map(|job| job.serial) == asked.job)
     }
 
-    pub(super) fn use_control(&mut self, agent: &str, job: u64, args: Value, answer: Answer) {
+    pub(super) fn use_control(
+        &mut self,
+        agent: &str,
+        job: Option<u64>,
+        args: Value,
+        answer: Answer,
+    ) {
         let asked = Use {
             agent: agent.to_owned(),
             job,

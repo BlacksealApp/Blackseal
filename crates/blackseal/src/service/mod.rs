@@ -1,8 +1,10 @@
 mod consult;
 mod control;
 mod pipes;
+mod recall;
 mod stubs;
 mod team;
+mod tools;
 mod usage;
 mod views;
 
@@ -12,7 +14,7 @@ use std::{
     env, fmt, fs, io,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         mpsc::{Receiver, RecvTimeoutError, Sender},
     },
     thread,
@@ -24,8 +26,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::{
-    agents, brain,
+    agents,
+    brain::Brain,
     clock::{Timer, Timers},
+    code_index::CodeIndex,
     files::Previews,
     openrouter,
     process::{Env, Environment, Life},
@@ -111,6 +115,7 @@ pub(crate) struct Job {
     pub provider: String,
     pub started_at: i64,
     pub life: Life,
+    pub search: tools::Searches,
     pub kind: Kind,
 }
 
@@ -143,6 +148,8 @@ pub(crate) struct Desk {
     pipes: BTreeMap<u64, pipes::Pipe>,
     rows: Vec<Row>,
     secrets: Secrets,
+    brain: Brain,
+    code: Arc<Mutex<Option<CodeIndex>>>,
     previews: Previews,
     views: views::Sent,
     usage: usage::Usage,
@@ -222,6 +229,8 @@ impl Desk {
             pipes: BTreeMap::new(),
             rows: Vec::new(),
             secrets: Secrets::new(),
+            brain: Brain::default(),
+            code: Arc::default(),
             previews: Previews::new(&start.home.to_string_lossy()),
             views: views::Sent::new(start.home),
             usage: usage::Usage::new(&data, now()),

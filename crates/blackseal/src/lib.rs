@@ -27,6 +27,8 @@ pub mod process;
 #[cfg(unix)]
 pub mod providers;
 pub mod recover;
+#[cfg(unix)]
+pub mod replay;
 pub mod scope;
 #[cfg(unix)]
 pub mod replay;
