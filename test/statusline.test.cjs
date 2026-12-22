@@ -1,3 +1,4 @@
+require("../scripts/strip.cjs");
 const test = require("node:test"),
   assert = require("node:assert/strict");
 const fs = require("node:fs"),

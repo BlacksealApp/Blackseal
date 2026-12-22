@@ -1,6 +1,6 @@
 (function () {
   const root = document.documentElement;
-  const read = (key) => localStorage.getItem(key);
+  const read = (key: string) => localStorage.getItem(key);
   const theme = read("theme") || "auto";
   const dark = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
   root.dataset.theme = dark ? "dark" : "light";

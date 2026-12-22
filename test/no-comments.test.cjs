@@ -6,7 +6,7 @@ const test = require("node:test"),
   { execFileSync } = require("node:child_process");
 
 const ROOT = path.join(__dirname, "..");
-const EXTENSIONS = new Set([".cjs", ".mjs", ".js", ".css", ".html", ".swift", ".rs"]);
+const EXTENSIONS = new Set([".cjs", ".mjs", ".js", ".ts", ".css", ".html", ".swift", ".rs"]);
 const SKIPPED_FOLDERS = new Set(["node_modules", "build", "target"]);
 const REGEX_AFTER_WORD = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await",
@@ -215,6 +215,7 @@ const SCANNERS = {
   ".cjs": jsComments,
   ".mjs": jsComments,
   ".js": jsComments,
+  ".ts": jsComments,
   ".css": cssComments,
   ".html": htmlComments,
   ".swift": swiftComments,

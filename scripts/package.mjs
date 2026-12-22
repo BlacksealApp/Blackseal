@@ -54,6 +54,8 @@ const [dir] = await packager({
     /^\/uploads-[^/]*(\/|$)/,
     /^\/design\/seal\.svg$/,
     /\.md$/,
+    /^\/ui\/.*\.ts$/,
+    /^\/tsconfig\.json$/,
     /^\/(Cargo\.(toml|lock)|rust-toolchain\.toml)$/,
     /(^|\/)\.DS_Store$/,
   ],

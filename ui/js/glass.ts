@@ -2,7 +2,7 @@ import { call } from "./store.js";
 
 const root = document.documentElement;
 const reduced = matchMedia("(prefers-reduced-transparency: reduce)");
-let wanted;
+let wanted: boolean | undefined;
 async function sync() {
   const on = !reduced.matches && root.dataset.transparency !== "reduce";
   if (on === wanted) return;

@@ -1,14 +1,20 @@
 export const FRAME_MS = 33;
 export const LOOPS = new Set(["shimmer", "dict-pulse"]);
 
-export function createMotion(doc, { now = () => performance.now(), every = setInterval, cancel = clearInterval } = {}) {
-  let timer = null;
+interface Clock {
+  now?: () => number;
+  every?: (tick: () => void, ms: number) => number;
+  cancel?: (timer: number) => void;
+}
+
+export function createMotion(doc: Document, { now = () => performance.now(), every = setInterval, cancel = clearInterval }: Clock = {}) {
+  let timer: number | null = null;
   const stop = () => {
     if (timer !== null) cancel(timer);
     timer = null;
   };
   const tick = () => {
-    const loops = doc.hidden ? [] : doc.getAnimations().filter((a) => LOOPS.has(a.animationName));
+    const loops = doc.hidden ? [] : doc.getAnimations().filter((a) => LOOPS.has((a as CSSAnimation).animationName));
     if (!loops.length) return stop();
     const time = now();
     for (const loop of loops) loop.currentTime = time;

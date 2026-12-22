@@ -9,3 +9,10 @@ uploads-*/
 /target/
 /crates/app/dist/
 /crates/app/gen/
+/ui/js/system.js
+/ui/js/note-save.js
+/ui/js/motion.js
+/ui/js/glass.js
+/ui/js/theme.js
+/ui/js/caption.js
+/ui/js/format.js

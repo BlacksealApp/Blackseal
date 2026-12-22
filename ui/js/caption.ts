@@ -13,9 +13,9 @@ if (WINDOWS) {
     ([act, label, path]) => `<button type="button" tabindex="-1" data-window="${act}" aria-label="${label}"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="${path}"/></svg></button>`,
   ).join("");
   bar.addEventListener("click", (e) => {
-    const act = e.target.closest("[data-window]")?.dataset.window;
+    const act = (e.target as Element).closest<HTMLElement>("[data-window]")?.dataset.window;
     if (act) call("window", { act }).catch(() => {});
   });
-  on("fullscreen", (full) => (bar.hidden = full));
+  on("fullscreen", (full: boolean) => (bar.hidden = full));
   document.body.append(bar);
 }

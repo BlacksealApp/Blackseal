@@ -1,3 +1,4 @@
+require("../scripts/strip.cjs");
 const test = require("node:test"),
   fs = require("node:fs"),
   path = require("node:path"),

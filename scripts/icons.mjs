@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import "./strip.cjs";
 import { fileURLToPath } from "node:url";
 import * as lucide from "lucide";
 

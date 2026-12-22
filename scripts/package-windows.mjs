@@ -61,6 +61,8 @@ const [dir] = await packager({
   icon: ICON,
   win32metadata: { CompanyName: "Blackseal", FileDescription: "Blackseal", ProductName: "Blackseal" },
   ignore: [
+    /^\/ui\/.*\.ts$/,
+    /^\/tsconfig\.json$/,
     /^\/(dist|test|scripts|docs|native|crates|proofs|target|build|\.git)(\/|$)/,
     /^\/uploads-[^/]*(\/|$)/,
     /^\/design\/seal\.svg$/,
