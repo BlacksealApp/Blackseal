@@ -352,6 +352,9 @@ fn brain_and_code_search_give_the_same_results_as_the_javascript() -> Outcome {
         json!({ "action": "read", "file": "src/handle02.js" }),
         json!({ "action": "read", "file": "src/handle03.js" }),
         json!({ "action": "read", "file": "src/handle04.js" }),
+        json!({ "action": "search", "query": "handle2", "folder": &code }),
+        json!({ "action": "search", "query": "handle2", "folder": "/" }),
+        json!({ "action": "search", "query": "handle2", "folder": "src" }),
     ];
     let script = "const answer = async run => { try { return await run(); } catch (e) { return e.message; } }; const out = []; for (const args of input.notes) out.push(await answer(() => lib.tool(input.vault, args))); const { lookup } = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'code-index.cjs')); const turn = { task: { mode: 'quick', id: 'a' } }; for (const args of input.lookups) out.push(await answer(() => lookup(input.code, turn, args, input.index))); return { out, task: turn.task };";
     let input = json!({ "vault": vault, "notes": notes, "code": code, "lookups": lookups, "index": temp.text("js") });

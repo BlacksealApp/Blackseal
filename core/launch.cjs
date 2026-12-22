@@ -416,7 +416,7 @@ module.exports = function launcher(desk) {
       run.env = env.agent(extra);
       if (p.provider === "claude" && !p.endpoint && !terminal && !state.handoffPercent && !state.handoffTokens &&
           !run.env.DISABLE_AUTO_COMPACT && !run.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE)
-        run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ??= "160000";
+        run.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ??= "250000";
       return run;
     } catch (e) {
       run.cleanup();

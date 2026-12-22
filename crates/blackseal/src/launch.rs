@@ -1008,5 +1008,5 @@ fn limit_window(state: &Map<String, Value>, env: &mut Env) {
         return;
     }
     env.entry("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into())
-        .or_insert_with(|| "160000".into());
+        .or_insert_with(|| "250000".into());
 }

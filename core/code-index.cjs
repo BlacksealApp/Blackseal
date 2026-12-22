@@ -53,8 +53,18 @@ async function source(root, file, cache, fresh, filter, words) {
   return entry;
 }
 
+async function worktree(cwd, folder) {
+  const wanted = typeof folder === "string" && path.isAbsolute(folder) && await fs.realpath(folder).catch(() => null);
+  if (wanted) {
+    const { stdout } = await git("git", ["worktree", "list", "--porcelain", "-z"], { cwd, maxBuffer: 4000000, timeout: 5000 });
+    for (const line of stdout.split("\0"))
+      if (line.startsWith("worktree ") && await fs.realpath(line.slice(9)).catch(() => null) === wanted) return wanted;
+  }
+  throw Error("Choose the full path of a worktree of this project.");
+}
+
 async function lookup(cwd, turn, args, dir, page = { start: 0 }, left = Infinity) {
-  const root = await fs.realpath(cwd);
+  const root = args.folder == null ? await fs.realpath(cwd) : await worktree(cwd, args.folder);
   const task = turn.task;
   const tracked = await files(root);
   if (args.action === "literal") {
