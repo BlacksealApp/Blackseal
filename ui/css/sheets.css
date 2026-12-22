@@ -371,13 +371,14 @@ body.is-dragging-tile * {
 .convo-wrap .unit-strip + .convo {
   padding-top: 22px !important;
 }
-.unit-strip::after {
+.convo-wrap .unit-strip + .convo::before {
   content: "";
-  position: absolute;
-  top: calc(100% + 4px);
-  left: -18px;
-  right: -18px;
+  display: block;
+  position: sticky;
+  z-index: 1;
+  top: -22px;
   height: 24px;
+  margin: -22px 0 -2px;
   background: linear-gradient(var(--bg), transparent);
   pointer-events: none;
 }

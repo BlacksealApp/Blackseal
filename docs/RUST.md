@@ -18,11 +18,11 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 
 | | Now | Target | Gain |
 |---|---|---|---|
-| App CPU, three made-up agents streaming, one chat open | 36–39% of a core | 17–18%, measured; the target of 1% is not met | 2x |
+| App CPU, window open | working without writing: the shimmer alone took about 15% of a core; three agents writing, one chat open: 36–39% in Electron, 17–18% in Tauri before this work | 0.2% while agents work without writing; about 6% while three write at once; 2% when hidden. Add about 2.5% while the message box has the blinking cursor | 6x while writing |
 | Agent service memory | 34 MB | 10 MB, measured; 19 MB on Dash's data against 36 MB | 3x |
 | Tool bridge memory, per running agent | 14 MB | 1.1 MB, measured | 13x |
 | Tool bridge, start to first answer | 65 ms | 1.9 ms, measured | 34x |
-| Window memory, same load, every process counted | 408–418 MB | 303–313 MB, measured; the target of 130 MB is not met | 1.3x |
+| Window memory, every process counted | 408–418 MB while three agents write | 158–165 MB while three write, 130 MB otherwise. An empty Tauri window is 94 MB, so 100 MB is not reachable with the interface in it | 2.6x |
 | Installed app | 379 MB | 12 MB, measured on the packaged preview | 31x |
 | Service cold start to first answer | 165 ms | 14 ms, measured; 19 ms on Dash's data against 173 ms | 11x |
 | Send to a running provider | under 1 ms | under 1 ms | |
@@ -189,7 +189,8 @@ Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash mo
 - [x] Interface to strict TypeScript. `transcript.js` stays JavaScript while the JavaScript service loads it. `component-inspection.js` goes with Electron.
 - [x] Check the interface types against the services. The plan was to generate them from Rust types, but every saved record in the service is loose JSON so that unknown fields survive, and a second set of Rust types would drift as easily as `ui/js/model.d.ts`. Instead `test/shapes.test.cjs` starts each service, takes what it really sends and has the strict TypeScript compiler check it. Missing, unknown and null fields all fail. The same check on a private copy of Dash's data found 13 kinds of mismatch, now corrected; none changed what the interface does.
 - [x] Merge duplicates. 114 declarations that a later rule for the same selector always replaced are gone, with every winning value compared before and after. The setting row was drawn by three copies of one function; no other view code is repeated. The 515 `!` assertions stay: most are array and match lookups that a type cannot prove, and rewriting them would only add branches.
-- [ ] Bring the window's cost down. Measured on 2026-12-22 on an unlocked Mac, both windows from the same code with three made-up agents streaming 20 updates a second each and one chat open. Tauri: page 8–9% of a core, app process 5%, graphics process 4%, 303–313 MB. Electron: 36–39%, 408–418 MB. The macOS window server used 42–47% with either. In one reading the page held 163 MB of graphics memory, so drawn layers are the first thing to cut; passing messages to the page is the second. Earlier window figures here (97 and 130 MB) left out WebKit's graphics and networking processes and had no chat open.
+- [x] Bring the window's cost down. Measured on 2026-12-22 in the packaged app with three made-up agents writing 20 updates a second each. What it took: streamed updates reach the page together five times a second, or once a second when it is hidden (`crates/app/src/relay.rs`); a growing reply redraws only its last block; the shimmer and the recording dot only move or fade a layer, so the page's animation clock is gone; a chat resting at its end does not scroll until the first gesture, which spares WebKit's extra tiles; the fade at the top of a chat is a gradient, not a mask over the whole chat; the terminal library loads with the first terminal. Drawn pixels were compared with the version before, light and dark, chat and workspace.
+- Left alone: the blinking text cursor costs about 2.5% of a core while Blackseal is in front. macOS draws it, and hiding it would put dictated text at risk. Any moving ring makes the macOS window server draw at the screen's full rate, about 42% of a core here, the same as with Electron.
 - [x] Compare the screens with Electron on the same made-up data: Home, chat, Workspace, Inbox, Notes, Activity, Usage and Settings in dark, chat and Settings in light. They match. The terminal, other sheets and live streaming are not compared.
 
 Check: screen comparison, window CPU and memory targets.

@@ -27,6 +27,9 @@
           for (const [kind, value] of batch) for (const each of heard) each(kind, value);
         });
         invoke("listen", { channel });
+        const seen = () => void invoke("seen", { on: !document.hidden });
+        document.addEventListener("visibilitychange", seen);
+        seen();
       }
       return () => {
         heard.delete(fn);

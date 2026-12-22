@@ -6,6 +6,6 @@ declare global {
   interface Window {
     Terminal: typeof Terminal;
     FitAddon: { FitAddon: typeof FitAddon };
-    WebLinksAddon: { WebLinksAddon: typeof WebLinksAddon };
+    WebLinksAddon?: { WebLinksAddon: typeof WebLinksAddon };
   }
 }

@@ -178,6 +178,9 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
   background: linear-gradient(var(--bg), transparent);
   pointer-events: none;
 }
+:root[data-theme="dark"] .tile-head:has(+ .tile-body:not([data-kind="terminal"]))::after {
+  background: linear-gradient(color-mix(in srgb, #fff 5%, var(--bg-2)), transparent);
+}
 .tile-body > * { flex: none; }
 .tile-body[data-kind="terminal"] { padding: 0; overflow: hidden; }
 .tile-body > .term-native { flex: 1; margin: 0; }

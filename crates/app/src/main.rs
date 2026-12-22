@@ -44,6 +44,11 @@ fn listen(desk: State<'_, Arc<Desk>>, channel: Channel<InvokeResponseBody>) {
     desk.listen(channel);
 }
 
+#[tauri::command]
+fn seen(desk: State<'_, Arc<Desk>>, on: bool) {
+    desk.seen(on);
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let context = tauri::generate_context!();
     let live = context.config().identifier == desk::LIVE;
@@ -62,7 +67,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![action, write, resize, listen])
+        .invoke_handler(tauri::generate_handler![
+            action, write, resize, listen, seen
+        ])
         .setup(move |app| {
             let desk = Arc::new(Desk::new(app.handle().clone(), data));
             app.manage(Arc::clone(&desk));

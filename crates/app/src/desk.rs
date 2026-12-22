@@ -246,6 +246,13 @@ impl Desk {
         self.sync_fullscreen();
     }
 
+    pub fn seen(&self, on: bool) {
+        self.relay.seen(on);
+        if on {
+            self.emit("seen", "true");
+        }
+    }
+
     pub fn hush(&self) {
         self.voice.cancel(None);
     }

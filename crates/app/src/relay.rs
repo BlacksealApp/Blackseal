@@ -1,5 +1,9 @@
 use std::{
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -7,6 +11,7 @@ use std::{
 use serde::Deserialize;
 
 pub const PACE: Duration = Duration::from_millis(200);
+const UNSEEN: Duration = Duration::from_secs(1);
 const STREAMED: [&str; 4] = ["text", "think", "tool", "usage"];
 
 struct Said {
@@ -14,19 +19,35 @@ struct Said {
     waits: bool,
 }
 
-pub struct Relay(Sender<Said>);
+pub struct Relay {
+    inbox: Sender<Said>,
+    unseen: Arc<AtomicBool>,
+}
 
 impl Relay {
     pub fn start(pace: Duration, deliver: impl FnMut(&str) + Send + 'static) -> Self {
         let (inbox, said) = mpsc::channel();
-        thread::spawn(move || run(pace, &said, deliver));
-        Self(inbox)
+        let unseen = Arc::new(AtomicBool::new(false));
+        let away = Arc::clone(&unseen);
+        let wait = move || {
+            if away.load(Ordering::Relaxed) {
+                pace.max(UNSEEN)
+            } else {
+                pace
+            }
+        };
+        thread::spawn(move || run(wait, &said, deliver));
+        Self { inbox, unseen }
     }
 
     pub fn say(&self, kind: &str, value: &str) {
         let line = format!("[{},{value}]", crate::client::quoted(kind));
         let waits = streamed(kind, value);
-        self.0.send(Said { line, waits }).ok();
+        self.inbox.send(Said { line, waits }).ok();
+    }
+
+    pub fn seen(&self, seen: bool) {
+        self.unseen.store(!seen, Ordering::Relaxed);
     }
 }
 
@@ -44,7 +65,7 @@ fn streamed(kind: &str, value: &str) -> bool {
     }
 }
 
-fn run(pace: Duration, said: &Receiver<Said>, mut deliver: impl FnMut(&str)) {
+fn run(pace: impl Fn() -> Duration, said: &Receiver<Said>, mut deliver: impl FnMut(&str)) {
     let mut due = Instant::now();
     while let Ok(first) = said.recv() {
         let mut waits = first.waits;
@@ -62,7 +83,7 @@ fn run(pace: Duration, said: &Receiver<Said>, mut deliver: impl FnMut(&str)) {
         }
         batch.push(']');
         deliver(&batch);
-        due = Instant::now() + pace;
+        due = Instant::now() + pace();
     }
 }
 
@@ -110,6 +131,26 @@ mod tests {
             all.push_str(&seen.recv_timeout(LONG)?);
         }
         assert!(all.starts_with(r#"[["live",1]"#));
+        Ok(())
+    }
+
+    #[test]
+    fn an_unseen_window_hears_streamed_events_later_and_others_at_once()
+    -> Result<(), Box<dyn Error>> {
+        let (out, seen) = mpsc::channel();
+        let relay = Relay::start(Duration::from_millis(1), move |batch| {
+            out.send(batch.to_owned()).ok();
+        });
+        relay.seen(false);
+        relay.say("done", "0");
+        seen.recv_timeout(LONG)?;
+        relay.say("live", "1");
+        assert!(seen.recv_timeout(Duration::from_millis(200)).is_err());
+        relay.say("finished", "2");
+        assert_eq!(
+            seen.recv_timeout(Duration::from_millis(500))?,
+            r#"[["live",1],["finished",2]]"#
+        );
         Ok(())
     }
 }

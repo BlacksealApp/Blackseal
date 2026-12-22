@@ -29,6 +29,8 @@ const MORE = 120;
 const PINNED_PX = 48;
 const WORK = new Set(["think", "tool"]);
 const OUTPUT_SHOWN = 4000;
+const REST_MS = 1000;
+const GESTURE_MS = 150;
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
 
 const TOOL_WORDS: Record<string, string> = {
@@ -121,6 +123,14 @@ function blockHtml(b: Block) {
 const askHtml = (id: string, a: Ask) =>
   `<div class="q-card card q-card--perm" data-key="ask-${esc(a.id)}">${avatar(agent(id), "avatar--md")}<div class="q-body"><div class="q-head"><b>${esc(agent(id)?.name)} wants to use ${esc(toolName(a.tool))}</b></div>${a.detail || a.label ? `<pre class="q-cmd selectable">${esc(a.detail || a.label)}</pre>` : ""}<div class="q-actions"><button type="button" class="btn btn--pill btn--primary" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1">Allow Once</button><button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}">Don’t Allow</button></div></div></div>`;
 
+function scrollsItself(from: Element, host: Element, by: number) {
+  for (let el: Element | null = from; el && el !== host; el = el.parentElement) {
+    const room = by < 0 ? el.scrollTop : el.scrollHeight - el.clientHeight - el.scrollTop;
+    if (room > 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+  }
+  return false;
+}
+
 export class Convo {
   declare host: ConvoHost;
   declare agentId: string;
@@ -135,6 +145,8 @@ export class Convo {
   declare resized: ResizeObserver;
   declare pinned: boolean;
   declare onScroll?: (left: number) => unknown;
+  declare waking?: ReturnType<typeof setTimeout>;
+  declare resting?: ReturnType<typeof setTimeout>;
   declare wasBusy?: boolean;
   declare t?: Transcript;
   declare all?: boolean;
@@ -159,20 +171,37 @@ export class Convo {
     this.resized.observe(host);
     this.pinned = true;
     host.addEventListener("scroll", () => this.scrolled(), { passive: true });
-    host.addEventListener("pointerenter", this.wake);
-    host.addEventListener("wheel", this.wake, { passive: true });
-    host.addEventListener("pointerleave", this.rest);
+    host.addEventListener("pointerdown", this.wake);
     document.addEventListener("keydown", this.keyed, true);
     this.rest();
   }
-  wake = () => this.host.classList.remove("still");
+  wake = () => {
+    clearTimeout(this.waking);
+    clearTimeout(this.resting);
+    this.host.removeEventListener("wheel", this.pull);
+    this.host.classList.remove("still");
+    if (this.pinned) this.resting = setTimeout(this.rest, REST_MS);
+  };
+  pull = (e: WheelEvent) => {
+    if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || scrollsItself(e.target as Element, this.host, e.deltaY)) return;
+    e.preventDefault();
+    this.host.scrollTop += e.deltaY;
+    clearTimeout(this.waking);
+    this.waking = setTimeout(this.wake, GESTURE_MS);
+  };
   keyed = (e: KeyboardEvent) => {
     if (SCROLL_KEYS.has(e.key) && !(e.target as Element).closest("input, textarea, .xterm")) this.wake();
   };
-  rest = () => void this.host.classList.toggle("still", this.pinned && !this.host.matches(":hover"));
+  rest = () => {
+    if (!this.pinned || this.host.classList.contains("still")) return;
+    this.host.classList.add("still");
+    this.host.addEventListener("wheel", this.pull, { passive: false });
+  };
   scrolled() {
     const left = this.host.scrollHeight - this.host.scrollTop - this.host.clientHeight;
     this.pinned = left < PINNED_PX;
+    clearTimeout(this.resting);
+    if (this.pinned) this.resting = setTimeout(this.rest, REST_MS);
     this.onScroll?.(left);
   }
   toEnd(smooth = false) {
@@ -302,11 +331,10 @@ export class Convo {
     return this.t!.items.find((it) => it.key === key)?.text || "";
   }
   close() {
-    this.host.removeEventListener("pointerenter", this.wake);
-    this.host.removeEventListener("wheel", this.wake);
-    this.host.removeEventListener("pointerleave", this.rest);
+    this.wake();
+    clearTimeout(this.resting);
+    this.host.removeEventListener("pointerdown", this.wake);
     document.removeEventListener("keydown", this.keyed, true);
-    this.host.classList.remove("still");
     cancelAnimationFrame(this.frame!);
     this.resized.disconnect();
     this.host.replaceChildren();
