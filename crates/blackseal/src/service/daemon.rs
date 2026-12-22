@@ -52,22 +52,11 @@ fn same(one: &str, other: &str) -> bool {
     Sha256::digest(one) == Sha256::digest(other)
 }
 
-fn fingerprint(base: &Path, program: &Path) -> io::Result<String> {
-    let mut files: Vec<PathBuf> = fs::read_dir(base.join("core"))?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|file| {
-            file.extension()
-                .is_some_and(|ending| ending == "cjs" || ending == "json")
-        })
-        .collect();
-    files.sort();
-    files.push(base.join("ui/js/transcript.js"));
-    files.push(program.to_owned());
+fn fingerprint(program: &Path) -> io::Result<String> {
+    let found = fs::metadata(program)?;
+    let changed = i128::from(found.mtime()) * 1_000_000_000 + i128::from(found.mtime_nsec());
     let mut hash = Sha256::new();
-    for file in files {
-        hash.update(fs::read(file)?);
-    }
+    hash.update(format!("{}:{changed}", found.size()));
     let start = hash
         .finalize()
         .iter()
@@ -342,7 +331,7 @@ fn open(places: &Places, inbox: Sender<Step>) -> Outcome<(Desk, UnixListener)> {
         .and_then(Path::parent)
         .ok_or("The app folder is missing.")?;
     let home = env::home_dir().ok_or("The home folder is missing.")?;
-    let build = fingerprint(base, &program)?;
+    let build = fingerprint(&program)?;
     let desk = Desk::open(Start {
         data: &places.data,
         temp: &places.temp,

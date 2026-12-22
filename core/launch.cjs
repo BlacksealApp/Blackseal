@@ -262,7 +262,7 @@ module.exports = function launcher(desk) {
     const exe = binary("agy");
     if (!exe) return Promise.resolve(null);
     const st = fs.statSync(exe),
-      stamp = st.size + ":" + st.mtimeMs,
+      stamp = st.size + ":" + Math.floor(st.mtimeMs),
       file = path.join(data, "antigravity-tools.json"),
       known = readJson(file);
     if (known?.stamp === stamp && known.tools?.length) return Promise.resolve(known.tools);
