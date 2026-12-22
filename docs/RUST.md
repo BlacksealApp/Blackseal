@@ -19,12 +19,12 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | | Now | Target | Gain |
 |---|---|---|---|
 | App CPU while agents work, window open | 73–93% of a core | under 1% | about 80x |
-| Agent service memory | 32 MB | 10 MB | 3x |
+| Agent service memory | 34 MB | 10 MB, measured; 19 MB on Dash's data against 36 MB | 3x |
 | Tool bridge memory, per running agent | 14 MB | 1.1 MB, measured | 13x |
 | Tool bridge, start to first answer | 65 ms | 1.9 ms, measured | 34x |
 | Window memory | 317 MB, idle | 130 MB | 2.4x |
 | Installed app | 372 MB | 30 MB | 12x |
-| Service cold start to first answer | 171 ms | 15 ms | 11x |
+| Service cold start to first answer | 165 ms | 14 ms, measured; 19 ms on Dash's data against 173 ms | 11x |
 | Send to a running provider | under 1 ms | under 1 ms | |
 | Send that starts the provider, not counting the provider's own start | about 30 ms | 5 ms | 6x |
 | Chat switch, service side | 0.4 ms | 0.4 ms | |
@@ -53,6 +53,8 @@ Targets are estimates until measured. Two costs are outside Blackseal and will n
 ## Rollback
 
 Smallest step first. None of these touch chats or settings.
+
+0. **Rust service only.** Turn off Rust Background Service in Settings, or delete `rust-service` from the data folder. JavaScript takes over once no agent is working. `no-rust` below also does this.
 
 1. **Rust bridge only.** Agents started afterwards use the JavaScript bridge. Delete the file to go back to Rust.
 
@@ -167,7 +169,7 @@ Check: contract suite, round trip on a copy of real data, crash tests for I7.
 Check: contract suite green on the Rust service; recorded provider streams give identical results from both.
 
 ### 5. Switch the service
-- [ ] The Electron app runs the Rust service behind a setting, JavaScript still available.
+- [x] The Electron app runs the Rust service behind a setting, JavaScript still available. Settings, General, Preview. The file `rust-service` in the data folder turns it on. It takes over once no agent is working, and JavaScript takes over if it cannot start.
 - [ ] Dash uses it. Fix what appears under the bug rule.
 - [ ] Delete the replaced JavaScript.
 
