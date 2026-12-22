@@ -370,6 +370,17 @@ impl Desk {
         );
     }
 
+    fn free_to_chat(&self, pane: &Value) -> Outcome<()> {
+        let name = text(pane, "name");
+        match self.job(text(pane, "id")) {
+            Some(job) if job.advisor() => fail(format!(
+                "{name} is giving a second opinion. Try again in a moment."
+            )),
+            Some(job) if !job.chat() => fail(format!("End {name}'s terminal session to chat.")),
+            _ => Ok(()),
+        }
+    }
+
     fn place_for(&mut self, agent: &str, message: &Sending) -> Outcome<(Value, String)> {
         let pane = self.agent(agent)?.clone();
         let name = text(&pane, "name");
@@ -378,21 +389,13 @@ impl Desk {
         }
         let other = format!("Another conversation with {name} is replying. Stop it or wait.");
         let elsewhere = |chat: &str| !message.chat.is_empty() && message.chat != chat;
-        let job = self.job(agent);
-        if job.is_some_and(Job::advisor) {
-            return fail(format!(
-                "{name} is giving a second opinion. Try again in a moment."
-            ));
-        }
+        self.free_to_chat(&pane)?;
         if let Some(follow) = self.chats.follows.get(agent) {
             if elsewhere(&follow.record) {
                 return fail(other);
             }
             let chat = follow.record.clone();
             return Ok((pane, chat));
-        }
-        if job.is_some_and(|job| !job.chat()) {
-            return fail(format!("End {name}'s terminal session to chat."));
         }
         if self.replying(agent)
             && let Some(session) = self.chats.sessions.get(agent)
@@ -609,12 +612,7 @@ impl Desk {
         run: Run,
     ) -> Outcome<()> {
         let pane = self.agent(agent)?.clone();
-        if self.job(agent).is_some() {
-            return fail(format!(
-                "{} is busy. Try again in a moment.",
-                text(&pane, "name")
-            ));
-        }
+        self.free_to_chat(&pane)?;
         let record = self.record(agent, chat).ok_or(GONE)?;
         let (cwd, session) = (
             text(record, "cwd").to_owned(),
