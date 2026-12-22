@@ -278,7 +278,7 @@ fn compare(ours: &[Value], theirs: &Value) {
 }
 
 #[test]
-fn replayed_sessions_match_the_javascript() -> Outcome {
+fn replayed_sessions_match_the_recording() -> Outcome {
     let mut random = Random(31);
     let claude: Vec<Value> = (0..300)
         .map(|_| {
@@ -296,9 +296,7 @@ fn replayed_sessions_match_the_javascript() -> Outcome {
         .collect();
     let home = "/Users/nobody";
     let expected = recorded(
-        "replayed_sessions_match_the_javascript",
-        "replay.cjs",
-        "process.env.HOME = input.home; return { claude: input.claude.map(r => lib.claudeEvents(r, { cwd: input.cwd, model: 'm' })), codex: input.codex.map(r => lib.codexEvents(r, { cwd: input.cwd })) };",
+        "replayed_sessions_match_the_recording",
         &json!({"home": home, "cwd": CWD, "claude": claude, "codex": codex}),
     )?;
     let records = |case: &Value| case.as_array().cloned().unwrap_or_default();
@@ -316,7 +314,7 @@ fn replayed_sessions_match_the_javascript() -> Outcome {
 }
 
 #[test]
-fn long_sessions_are_trimmed_like_the_javascript() -> Outcome {
+fn long_sessions_are_trimmed_like_the_recording() -> Outcome {
     let turns = |count: usize, size: usize| -> Vec<Value> {
         (0..count)
             .flat_map(|n| {
@@ -336,9 +334,7 @@ fn long_sessions_are_trimmed_like_the_javascript() -> Outcome {
         Vec::new(),
     ];
     let expected = recorded(
-        "long_sessions_are_trimmed_like_the_javascript",
-        "replay.cjs",
-        "return input.map(events => lib.trim(events));",
+        "long_sessions_are_trimmed_like_the_recording",
         &json!(cases),
     )?;
     let ours: Vec<Value> = cases.map(|case| replay::trim(case).into()).to_vec();
@@ -347,7 +343,7 @@ fn long_sessions_are_trimmed_like_the_javascript() -> Outcome {
 }
 
 #[test]
-fn saved_sessions_are_found_like_the_javascript() -> Outcome {
+fn saved_sessions_are_found_like_the_recording() -> Outcome {
     let home = Folder::new()?;
     let dirs = Dirs::new(&home.0, |_| None);
     let now = Timestamp::now().to_zoned(TimeZone::UTC);
@@ -388,11 +384,8 @@ fn saved_sessions_are_found_like_the_javascript() -> Outcome {
         cwd: Some("/other".into()),
         session: ids.get(3).cloned(),
     }];
-    let script = "process.env.TZ = 'UTC'; const d = { claude: input.home + '/.claude', codex: input.home + '/.codex' }; const jobs = new Map([['you', { provider: 'claude', cwd: '/other', session: { conversation: input.busy } }]]); return ['claude', 'codex'].map(provider => lib.find({ state: input.state, jobs, agent: 'me', provider, cwd: input.cwd, d }).map(c => c.id).sort()).concat([lib.load({ session: input.busy, provider: 'claude', cwd: input.cwd }, d).events]);";
     let expected = recorded(
-        "saved_sessions_are_found_like_the_javascript",
-        "replay.cjs",
-        script,
+        "saved_sessions_are_found_like_the_recording",
         &json!({"home": home.text(""), "state": state, "cwd": CWD, "busy": ids.get(3)}),
     )?;
     let state = state.as_object().cloned().unwrap_or_default();

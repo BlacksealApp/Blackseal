@@ -74,7 +74,7 @@ Only connect commands and servers you trust. They run with the permissions of yo
 
 ## Mac Control
 
-Open **Settings → Mac Control**, allow Accessibility in macOS System Settings, then choose **Allow for 10 Minutes** for an agent. In development, macOS may identify Electron as the responsible app. Restart it if macOS requires that after granting access.
+Open **Settings → Mac Control**, allow Accessibility in macOS System Settings, then choose **Allow for 10 Minutes** for an agent. Restart Blackseal if macOS requires that after granting access.
 
 Use **Stop** in Mac Control or **⌘⇧Esc** from any app to revoke the grant. Granting access to another agent replaces the previous grant. Blackseal refuses to grant control if its emergency shortcut is unavailable.
 
@@ -119,20 +119,21 @@ These are the defaults. Change them in **Settings → Keyboard**.
 
 ## Build on macOS
 
-Install Node.js with npm and its headers, and Xcode command line tools. Then, from the checkout:
+Install Node.js with npm, Xcode command line tools and [Rust](https://rustup.rs). Then, from the checkout:
 
 ```sh
 npm ci
-npm start
+npm run package -- --preview --out build/preview
+BLACKSEAL_DATA="$PWD/build/preview-data" "build/preview/Blackseal Preview.app/Contents/MacOS/Blackseal"
 ```
 
-Dependency installation also generates icons and compiles the native helpers. For validation, run the unit test that covers your change:
+Dependency installation also generates icons and compiles the service and the native helpers. The preview has its own name and refuses to open without `BLACKSEAL_DATA`, so it never touches your real data. For validation, run the unit test that covers your change:
 
 ```sh
 node --test test/renderer.test.cjs
 ```
 
-`npm test` runs all unit test files. The smoke and `v2-*` scripts are for explicitly requested test-build checks; see [repository instructions](../AGENTS.md).
+`npm test` runs all Node tests and `cargo test --workspace` all Rust tests; see [repository instructions](../AGENTS.md).
 
 `npm run package` creates a locally signed Mac app for the current architecture in a temporary folder. Pass `--out DIR` to choose an output folder or `--zip` to produce a shareable ZIP:
 
@@ -141,20 +142,6 @@ npm run package -- --zip
 ```
 
 The preview uses ad-hoc signing, without Apple Developer ID signing or notarization. For distribution, sign and notarize a reviewed build, or build locally. Do not disable Gatekeeper.
-
-## Build on Windows
-
-The same source builds the Windows app. Install Node.js with npm, then run the same commands from the checkout:
-
-```sh
-npm ci
-npm start
-npm run package -- --zip
-```
-
-`npm run package` builds for the system it runs on. On Windows it creates an unsigned x64 app; pass `--arch arm64` for ARM. `npm run package:windows` makes the Windows app from a Mac. Dictation, Mac Control and in-app updates are not available on Windows. Liquid Glass uses your desktop wallpaper there; it follows the Windows **Transparency effects** setting.
-
-Run **Check Blackseal.cmd** beside `Blackseal.exe` to test a build. It uses separate data and saves a report and pictures in `check results`.
 
 ### Updates
 
@@ -169,6 +156,5 @@ Updates reject tracked changes or a checkout that has diverged from upstream. Un
 - [Repository instructions and module map](../AGENTS.md)
 - [Current frontend structure](../design/README.md)
 - [Contribution and validation workflow](../CONTRIBUTING.md)
-- [Screenshot workflow](screenshots/README.md)
 
 `PLAN.md`, `notes.md` and `docs/INTEGRATION.md` are historical plans and implementation records, not the current user guide.

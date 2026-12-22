@@ -31,38 +31,6 @@ case "$*" in
 esac
 "#;
 
-const JS: &str = r#"
-const path = require("node:path"), fs = require("node:fs"), os = require("node:os");
-for (const key of Object.keys(process.env)) delete process.env[key];
-Object.assign(process.env, input.env);
-if (os.homedir() !== input.env.HOME) throw Error("not the temporary home");
-const core = path.dirname(path.resolve(process.argv[1])) + path.sep;
-for (const key of Object.keys(require.cache)) if (key.startsWith(core)) delete require.cache[key];
-require(path.join(core, "native.cjs")).find = () => input.program;
-const desk = {
-  state: input.state,
-  env: require(path.join(core, "env.cjs")).environment({ data: input.data, home: input.env.HOME, env: input.env }),
-  base: input.base, data: input.data, temp: input.temp, bridgeSocket: input.socket,
-  transcripts: { claude: path.join(input.env.HOME, ".claude") },
-  files: { claudeLimits: input.limits },
-  secrets: { open: (sealed) => sealed },
-};
-const launcher = require(process.argv[1])(desk);
-const node = "ELECTRON_RUN_AS_NODE=1 '" + process.execPath + "' '" + path.join(core, "statusline.cjs") + "'";
-const read = (file) => (file && fs.existsSync(file) ? fs.readFileSync(file, "utf8").split(node).join("'" + input.program + "' statusline") : null);
-const out = [];
-for (const c of input.cases) {
-  const run = await launcher.prepare(c.pane, input.cwd, { terminal: c.terminal, title: "T" });
-  out.push({
-    exe: run.exe, args: run.args, env: run.env, key: run.key,
-    ticket: read(run.ticket), config: read(run.cfg), settings: read(run.cfg.replace(/\.json$/, ".settings.json")),
-    agent: read(run.agentFile), shared: read(path.join(input.env.HOME, ".gemini/config/mcp_config.json")),
-  });
-  run.cleanup();
-}
-return { out, tools: read(path.join(input.data, "antigravity-tools.json")) };
-"#;
-
 fn put(file: &Path, text: &str, mode: u32) -> std::io::Result<()> {
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
@@ -196,7 +164,7 @@ fn without_key(mut record: Value) -> Value {
 }
 
 #[test]
-fn launches_like_the_javascript() -> Outcome {
+fn launches_like_the_recording() -> Outcome {
     let folder = Folder::new()?;
     home(&folder)?;
     let short = Folder::known(PathBuf::from(format!(
@@ -264,9 +232,7 @@ fn launches_like_the_javascript() -> Outcome {
     fs::remove_file(folder.file(".gemini/config/mcp_config.json"))?;
     let env: Map<String, Value> = environment_base(&folder);
     let theirs = recorded(
-        "launches_like_the_javascript",
-        "launch.cjs",
-        JS,
+        "launches_like_the_recording",
         &json!({
             "env": env, "state": state, "cases": cases, "program": program,
             "data": folder.file("data"), "base": folder.file("nowhere"), "temp": short.0,
@@ -317,7 +283,7 @@ fn environment_base(folder: &Folder) -> Map<String, Value> {
 }
 
 #[test]
-fn delegation_rules_match_the_javascript() -> Outcome {
+fn delegation_rules_match_the_recording() -> Outcome {
     let mut random = Random(11);
     let mut cases = Vec::new();
     for _ in 0..400 {
@@ -335,13 +301,7 @@ fn delegation_rules_match_the_javascript() -> Outcome {
             "delegateSame": random.below(2) == 1, "delegateUp": random.below(2) == 1,
         }}));
     }
-    let script = r#"return input.map((c) => { try { lib.checkDelegation(c.state, "a", "b", c.depth); return [lib.mayDelegate(c.state, "a", "b"), null]; } catch (e) { return [lib.mayDelegate(c.state, "a", "b"), e.message]; } });"#;
-    let theirs = recorded(
-        "delegation_rules_match_the_javascript",
-        "team.cjs",
-        script,
-        &json!(cases),
-    )?;
+    let theirs = recorded("delegation_rules_match_the_recording", &json!(cases))?;
     for (case, theirs) in cases.iter().zip(theirs.as_array().ok_or("list")?) {
         let state = case
             .get("state")

@@ -16,7 +16,7 @@ use blackseal::{
 use serde_json::{Map, Value, json};
 
 #[test]
-fn workspace_gives_the_same_results_as_the_javascript() -> Outcome {
+fn workspace_gives_the_same_results_as_the_recording() -> Outcome {
     let temp = Folder::new()?;
     fs::create_dir(temp.file("vault"))?;
     let vault = temp.text("vault");
@@ -39,11 +39,8 @@ fn workspace_gives_the_same_results_as_the_javascript() -> Outcome {
         json!({ "until": 4, "agent": "a" }),
     ];
     let organization = temp.text("org");
-    let script = "return { states: input.states.map(state => { const root = lib.initialize(state, input.organization); return { root, owns: lib.ownsBrain(state), folders: input.panes.map(pane => { let used; try { used = lib.workingDirectory(state, pane); } catch (e) { used = e.message; } return [lib.folder(state, pane), used]; }) }; }), grants: input.grants.map(access => lib.permits(access, 'a', 5)) };";
     let expected = recorded(
-        "workspace_gives_the_same_results_as_the_javascript",
-        "workspace.cjs",
-        script,
+        "workspace_gives_the_same_results_as_the_recording",
         &json!({ "states": states, "panes": panes, "grants": grants, "organization": organization }),
     )?;
     let mut results = Vec::new();
@@ -79,7 +76,7 @@ fn age(file: &std::path::Path, seconds: u64) -> io::Result<()> {
 }
 
 #[test]
-fn files_give_the_same_results_as_the_javascript() -> Outcome {
+fn files_give_the_same_results_as_the_recording() -> Outcome {
     let temp = Folder::new()?;
     let root = temp.text("work");
     for dir in ["work/a/b/c/d", "work/build", "work/.hide", "out"] {
@@ -137,11 +134,8 @@ fn files_give_the_same_results_as_the_javascript() -> Outcome {
         json!({ "name": "/", "data": "ab=cd=" }),
         json!({ "name": "s", "data": "!!aGk" }),
     ];
-    let script = "const fs = require('fs'); const strip = list => list.map(f => [f.path.replace(/uploads-\\w{6}/, 'uploads'), f.name, f.size, [...fs.readFileSync(f.path)]]); const view = lib.previews((_, e) => { view.done(e); }); const listed = new Promise(done => view.done = done); view.watch('a', input.root); const listing = await listed; const resolved = input.names.map(n => view.resolve('a', n)); view.closeAll(); return { secrets: input.secrets.map(f => lib.isSecret(f, { home: input.home })), opens: input.secrets.map(lib.opensDirectly), listing, resolved, attached: strip(lib.adopt(input.root, input)) };";
     let expected = recorded(
-        "files_give_the_same_results_as_the_javascript",
-        "files.cjs",
-        script,
+        "files_give_the_same_results_as_the_recording",
         &json!({ "root": root, "home": home, "secrets": secrets, "names": names, "paths": paths, "blobs": blobs }),
     )?;
     let mut view = Previews::new(&home);
@@ -385,7 +379,7 @@ fn timeless(mut value: Value) -> Value {
 }
 
 #[test]
-fn brain_and_code_search_give_the_same_results_as_the_javascript() -> Outcome {
+fn brain_and_code_search_give_the_same_results_as_the_recording() -> Outcome {
     let temp = Folder::new()?;
     let (code, vault) = project(&temp)?;
     let notes = [
@@ -419,12 +413,9 @@ fn brain_and_code_search_give_the_same_results_as_the_javascript() -> Outcome {
         json!({ "action": "search", "query": "handle2", "folder": "/" }),
         json!({ "action": "search", "query": "handle2", "folder": "src" }),
     ];
-    let script = "const answer = async run => { try { return await run(); } catch (e) { return e.message; } }; const out = []; for (const args of input.notes) out.push(await answer(() => lib.tool(input.vault, args))); const { lookup } = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'code-index.cjs')); const turn = { task: { mode: 'quick', id: 'a' } }; for (const args of input.lookups) out.push(await answer(() => lookup(input.code, turn, args, input.index))); return { out, task: turn.task };";
     let input = json!({ "vault": vault, "notes": notes, "code": code, "lookups": lookups, "index": temp.text("js") });
     let expected = recorded(
-        "brain_and_code_search_give_the_same_results_as_the_javascript",
-        "brain.cjs",
-        script,
+        "brain_and_code_search_give_the_same_results_as_the_recording",
         &input,
     )?;
     let answer =

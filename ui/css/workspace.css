@@ -244,7 +244,3 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .task-usage summary { cursor: pointer; }
 .task-usage details { margin-top: 6px; }
 .task-usage details div { margin-top: 3px; }
-.inspection-body { display: grid; gap: var(--s3); }
-.inspection-body label { display: grid; gap: var(--s2); }
-.inspection-body pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.inspection-body textarea { min-height: 72px; resize: vertical; }

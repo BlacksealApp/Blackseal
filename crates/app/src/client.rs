@@ -504,3 +504,193 @@ fn plain(error: &Value) -> String {
         .as_str()
         .map_or_else(|| error.to_string(), str::to_owned)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use blackseal::testing::{Folder, Outcome};
+    use std::path::Path;
+
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<(String, Value)>>);
+
+    impl Hooks for Heard {
+        fn event(&self, name: &str, value: &str) {
+            let value = serde_json::from_str(value).unwrap_or_default();
+            lock(&self.0).push((name.to_owned(), value));
+        }
+        fn ask(&self, _: &str, _: &str) -> Answer {
+            Ok("true".into())
+        }
+        fn open(&self, _: &[String]) -> Value {
+            json!({})
+        }
+    }
+
+    impl Heard {
+        fn wait(&self, connected: bool, count: usize) -> Option<Value> {
+            let until = Instant::now() + START;
+            while Instant::now() < until {
+                let found: Vec<Value> = lock(&self.0)
+                    .iter()
+                    .filter(|(name, value)| {
+                        name == "connection" && value.get("connected") == Some(&connected.into())
+                    })
+                    .map(|(_, value)| value.clone())
+                    .collect();
+                if found.len() >= count {
+                    return found.last().cloned();
+                }
+                thread::sleep(POLL);
+            }
+            None
+        }
+    }
+
+    struct Window {
+        folder: Folder,
+        heard: Arc<Heard>,
+        client: Arc<Client>,
+    }
+
+    impl Window {
+        fn open(folder: Folder, token: &str) -> Self {
+            let heard = Arc::new(Heard::default());
+            let setup = Setup {
+                data: folder.file("data"),
+                program: folder.file("blackseal"),
+                token: token.repeat(64),
+            };
+            let client = Client::start(setup, heard.clone());
+            Self {
+                folder,
+                heard,
+                client,
+            }
+        }
+
+        fn new() -> Result<Self, Box<dyn std::error::Error>> {
+            let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/blackseal");
+            let folder = Folder::new()?;
+            fs::copy(built, folder.file("blackseal"))?;
+            Ok(Self::open(folder, "a"))
+        }
+
+        fn pid(&self) -> Result<String, Box<dyn std::error::Error>> {
+            let note: Value =
+                serde_json::from_str(&fs::read_to_string(self.folder.file("data/daemon.json"))?)?;
+            Ok(note.get("pid").ok_or("pid")?.to_string())
+        }
+
+        fn agents(&self) -> Result<usize, Box<dyn std::error::Error>> {
+            let state: Value = serde_json::from_str(&self.client.call("snapshot", "{}")?)?;
+            Ok(state
+                .get("agents")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len))
+        }
+
+        fn add(&self) -> Answer {
+            self.client
+                .call("addAgent", r#"{"name":"Vega","provider":"shell"}"#)
+        }
+    }
+
+    impl Drop for Window {
+        fn drop(&mut self) {
+            if let Ok(pid) = self.pid() {
+                Command::new("kill").arg(pid).status().ok();
+            }
+            self.client.close();
+            let note = self.folder.file("data/daemon.json");
+            let until = Instant::now() + START;
+            while note.exists() && Instant::now() < until {
+                thread::sleep(POLL);
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_starts_the_service_and_finds_it_again_after_it_dies() -> Outcome {
+        let window = Window::new()?;
+        assert!(window.heard.wait(true, 1).is_some());
+        window.add()?;
+        assert!(window.client.call("nonsense", "{}").is_err());
+        let first = window.pid()?;
+        Command::new("kill").args(["-9", &first]).status()?;
+        assert!(window.heard.wait(false, 1).is_some());
+        let again = window.heard.wait(true, 2).ok_or("no second connection")?;
+        assert_ne!(window.pid()?, first);
+        assert_eq!(
+            again
+                .pointer("/state/agents")
+                .and_then(Value::as_array)
+                .map(Vec::len),
+            Some(1)
+        );
+        assert_eq!(window.agents()?, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn an_idle_service_from_another_build_is_replaced_and_a_busy_one_is_kept() -> Outcome {
+        let window = Window::new()?;
+        let agent: Value = serde_json::from_str(&window.add()?)?;
+        let first = window.pid()?;
+        window.client.close();
+        let program = window.folder.file("blackseal");
+        let update = |seconds| {
+            let next = window.folder.file("next");
+            fs::copy(&program, &next)?;
+            let later = std::time::SystemTime::now() + Duration::from_secs(seconds);
+            let times = fs::FileTimes::new().set_modified(later);
+            fs::File::open(&next)?.set_times(times)?;
+            fs::rename(&next, &program)
+        };
+        let reopen = || {
+            let heard = Arc::new(Heard::default());
+            let setup = Setup {
+                data: window.folder.file("data"),
+                program: program.clone(),
+                token: "a".repeat(64),
+            };
+            Client::start(setup, heard)
+        };
+        update(60)?;
+        let second = reopen();
+        let from = Instant::now();
+        second.connected()?;
+        assert!(from.elapsed() < START / 4, "{:?}", from.elapsed());
+        let replaced = window.pid()?;
+        assert_ne!(replaced, first);
+        let start = json!({ "id": agent.get("id"), "cols": 80, "rows": 24 });
+        second.call("startTerminal", &start.to_string())?;
+        second.close();
+        update(120)?;
+        let third = reopen();
+        third.connected()?;
+        assert_eq!(window.pid()?, replaced);
+        third.close();
+        Ok(())
+    }
+
+    #[test]
+    fn a_window_with_the_wrong_token_is_refused_and_says_so() -> Outcome {
+        let window = Window::new()?;
+        window.client.connected()?;
+        let heard = Arc::new(Heard::default());
+        let setup = Setup {
+            data: window.folder.file("data"),
+            program: window.folder.file("blackseal"),
+            token: "b".repeat(64),
+        };
+        let stranger = Client::start(setup, heard.clone());
+        assert!(stranger.connected().is_err());
+        let told = heard.wait(false, 1).ok_or("no refusal")?;
+        assert_eq!(told.get("refused"), Some(&json!(true)));
+        assert!(stranger.call("snapshot", "{}").is_err());
+        stranger.close();
+        assert!(window.client.call("snapshot", "{}").is_ok());
+        Ok(())
+    }
+}

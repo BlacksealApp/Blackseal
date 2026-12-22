@@ -10,9 +10,6 @@ test("a temporary home outlives every final write and is removed after shutdown"
     let home, complete = false;
     await t.test(String(writes), (child) => {
       home = fakeHome(child, async () => {
-        const { environment } = require("../core/env.cjs");
-        const env = environment({ data: path.join(home, "data"), home });
-        assert.equal(env.binary("agy"), path.join(home, ".local/bin/agy"));
         for (let i = 0; i < writes; i++) await fs.promises.writeFile(path.join(home, "state"), String(i));
         complete = true;
       });

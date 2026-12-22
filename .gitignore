@@ -1,7 +1,6 @@
 node_modules/
 /ui/js/**/*.js
 !/ui/js/transcript.js
-!/ui/js/component-inspection.js
 dist/
 build/
 .DS_Store

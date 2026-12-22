@@ -130,7 +130,7 @@ fn line(random: &mut Random) -> (Provider, Value) {
 }
 
 #[test]
-fn ledger_matches_the_javascript() -> Outcome {
+fn ledger_matches_the_recording() -> Outcome {
     let mut random = Random(11);
     let lines: Vec<(Provider, Value)> = (0..600).map(|_| line(&mut random)).collect();
     let temp = Folder::new()?;
@@ -163,11 +163,8 @@ fn ledger_matches_the_javascript() -> Outcome {
         .iter()
         .map(|(provider, line)| json!([provider.name(), line]))
         .collect();
-    let script = "const fs = require('fs'); process.env.TZ = 'UTC'; process.env.HOME = input.root + '/home'; process.env.CLAUDE_CONFIG_DIR = input.root + '/c'; process.env.CODEX_HOME = input.root + '/x'; delete require.cache[require.resolve(process.argv[1])]; const fresh = require(process.argv[1]); const m = fresh.meter(() => {}, () => {}), c = { codex: {}, claude: {}, gemini: {} }; for (const [p, l] of input.lines) { try { m.ingest(p, l, c[p]); } catch {} } const t = fresh.meter(() => {}, () => {}, { geminiFile: input.root + '/g.jsonl' }); await new Promise(r => setTimeout(r, 20)); for (const f of input.files) fs.writeFileSync(input.root + '/' + f, input.text); t.tick(); t.tick(); return [m.stats, t.stats];";
     let expected = recorded(
-        "ledger_matches_the_javascript",
-        "ledger.cjs",
-        script,
+        "ledger_matches_the_recording",
         &json!({ "lines": named, "root": temp.text(""), "files": files, "text": text }),
     )?;
     let since = |at: usize| {
@@ -299,7 +296,7 @@ fn limit_records(random: &mut Random) -> Vec<(i64, Value)> {
 const DAMAGED: &str = "[null, 7, \"x\", {}]";
 
 #[test]
-fn trends_match_the_javascript() -> Outcome {
+fn trends_match_the_recording() -> Outcome {
     let mut random = Random(23);
     let zone = TimeZone::posix(EASTERN)?;
     let lines: Vec<(Provider, Value)> = (0..500).map(|_| line(&mut random)).collect();
@@ -325,12 +322,9 @@ fn trends_match_the_javascript() -> Outcome {
         .map(|(provider, line)| json!([provider.name(), line]))
         .collect();
     fs::write(temp.file("js.json"), DAMAGED)?;
-    let script = "process.env.TZ = 'America/New_York'; const seen = { claude: new Set(), codex: {}, gemini: new Set() }; const tokens = input.lines.map(([p, l]) => { try { return lib.tokens(p, l, seen[p]); } catch { return null; } }); const limits = input.payloads.map(p => lib.parseGeminiLimits(p, input.at)); const log = lib.limitLog(input.log); for (const [now, stats] of input.records) log.record(stats, now); log.save(); const trend = await lib.scan({ days: 20, now: input.now, dir: { claude: input.root + '/c', codex: '/none', gemini: [] } }); const last = input.records.at(-1); const summary = input.records.slice(-60).map(([now, stats]) => lib.summarize(trend, log.rows(), stats, now)); return { tokens, limits, rows: log.rows(), trend, summary, dirs: lib.dirs(input.env, '/h', { geminiUsage: '/u' }) };";
     let at = 1_796_000_000_000_i64;
     let expected = recorded(
-        "trends_match_the_javascript",
-        "trends.cjs",
-        script,
+        "trends_match_the_recording",
         &json!({ "lines": named, "payloads": payloads, "records": records, "log": temp.text("js.json"), "root": temp.text(""), "now": now, "at": at, "env": env }),
     )?;
     let part = |name: &str| expected.get(name).cloned().unwrap_or_default();
@@ -453,7 +447,7 @@ fn key_replies(random: &mut Random) -> Vec<Value> {
 }
 
 #[test]
-fn openrouter_matches_the_javascript() -> Outcome {
+fn openrouter_matches_the_recording() -> Outcome {
     let mut random = Random(37);
     let amounts = [
         json!(0),
@@ -488,11 +482,8 @@ fn openrouter_matches_the_javascript() -> Outcome {
         .chain([Value::Null, json!(3), json!("x"), json!([])])
         .collect();
     let replies = key_replies(&mut random);
-    let script = "const budgets = input.inputs.map(i => { try { return lib.validBudget(i); } catch (e) { return e.message; } }); const out = []; for (const [index, [key, credits]] of input.replies.entries()) { let status; try { status = await lib.fetchStatus('k', async url => { const [code, text] = url.endsWith('/key') ? key : credits; return { ok: code < 300, status: code, text: async () => text }; }); } catch (e) { out.push(e.message); continue; } status.at = 5; const budget = budgets[index]; out.push([status, lib.summarize(status, typeof budget === 'string' ? null : budget)]); } return { budgets, out };";
     let expected = recorded(
-        "openrouter_matches_the_javascript",
-        "openrouter.cjs",
-        script,
+        "openrouter_matches_the_recording",
         &json!({ "inputs": inputs, "replies": replies }),
     )?;
     let budgets: Vec<_> = inputs.iter().map(openrouter::valid_budget).collect();
@@ -572,7 +563,7 @@ fn model_files(temp: &Folder) -> Outcome {
 }
 
 #[test]
-fn models_match_the_javascript() -> Outcome {
+fn models_match_the_recording() -> Outcome {
     let mut random = Random(41);
     let parts = [
         "gemini", "4", "neon", "-", "low", "high", "max", "xhigh", "medium", "x",
@@ -589,11 +580,8 @@ fn models_match_the_javascript() -> Outcome {
         .collect();
     let temp = Folder::new()?;
     model_files(&temp)?;
-    let script = "process.env.HOME = input.root + '/home'; process.env.CODEX_HOME = input.root + '/codex'; process.env.CLAUDE_CONFIG_DIR = input.root + '/claude'; delete require.cache[require.resolve(process.argv[1])]; const fresh = require(process.argv[1]); return { lists: input.lists.map(fresh.withLevels), catalog: fresh.models() };";
     let expected = recorded(
-        "models_match_the_javascript",
-        "models.cjs",
-        script,
+        "models_match_the_recording",
         &json!({ "lists": lists, "root": temp.text("") }),
     )?;
     let levelled: Vec<_> = lists
@@ -721,7 +709,7 @@ fn pane_groups(random: &mut Random) -> Vec<Value> {
 }
 
 #[test]
-fn names_match_the_javascript() -> Outcome {
+fn names_match_the_recording() -> Outcome {
     let mut random = Random(53);
     let groups = pane_groups(&mut random);
     let temp = Folder::new()?;
@@ -741,11 +729,8 @@ fn names_match_the_javascript() -> Outcome {
             settings.to_string(),
         )?;
     }
-    let script = "const defaults = [0, 1, 2].map(at => { process.env.CODEX_HOME = process.env.CLAUDE_CONFIG_DIR = input.root + '/' + at; return lib.defaults(); }); return { defaults, out: input.groups.map((panes, i) => { const d = defaults[i % 3], runs = lib.effective(panes, d), labels = panes.map((p, j) => lib.label(p, runs[j])), names = lib.names(panes, d), changed = lib.apply(panes, d); return { runs, labels, names, changed, panes }; }) };";
     let expected = recorded(
-        "names_match_the_javascript",
-        "names.cjs",
-        script,
+        "names_match_the_recording",
         &json!({ "groups": groups, "root": temp.text("") }),
     )?;
     let defaults: Vec<_> = (0..3)
@@ -821,14 +806,11 @@ fn task_steps(random: &mut Random) -> (Value, Vec<Value>) {
 }
 
 #[test]
-fn task_usage_matches_the_javascript() -> Outcome {
+fn task_usage_matches_the_recording() -> Outcome {
     let mut random = Random(67);
     let (docket, steps) = task_steps(&mut random);
-    let script = "const state = { docket: input.docket }, sessions = [{}, {}], made = []; Date.now = () => 7; for (const [kind, a, b, c, d, e] of input.steps) { if (kind === 'begin') made.push(lib.begin(state, a, b, c, e ? d : undefined)); else if (kind === 'switch') sessions[a].turn = { task: made[made.length - 1 - b] }; else lib.record(sessions[a], kind, kind === 'usage' ? { request: b } : b); } return state.taskUsage;";
     let expected = recorded(
-        "task_usage_matches_the_javascript",
-        "task-usage.cjs",
-        script,
+        "task_usage_matches_the_recording",
         &json!({ "docket": docket, "steps": steps }),
     )?;
     let mut rows = Vec::new();

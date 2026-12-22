@@ -136,7 +136,7 @@ mod tests {
     use crate::testing::{Outcome, Random, recorded};
 
     #[test]
-    fn read_targets_match_the_javascript() -> Outcome {
+    fn read_targets_match_the_recording() -> Outcome {
         let mut random = Random(5);
         let reads: Vec<Value> = (0..400)
             .map(|_| {
@@ -156,16 +156,8 @@ mod tests {
                 })
                 .collect()
         };
-        let expected = recorded("read_targets_match_the_javascript", 
-            "scope.cjs",
-            "const turn = {};
-             const said = input.reads.map(([n, file, lines, reason]) => {
-               turn.task = input.tasks[n];
-               try { lib.charge(turn, file, lines, reason); return null; } catch (e) { return e.message; }
-             });
-             for (const t of input.tasks) delete t.expandedAt;
-             const prompts = ['quick', 'standard', 'deep'].map(m => lib.prompt(m));
-             return [said, input.tasks, prompts, prompts.map(p => lib.strip(p + 'hi')), lib.strip('[Blackseal · x')];",
+        let expected = recorded(
+            "read_targets_match_the_recording",
             &json!({ "reads": reads, "tasks": tasks() }),
         )?;
         let mut scope = Scope::default();

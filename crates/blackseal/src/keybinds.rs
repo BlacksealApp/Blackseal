@@ -342,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn shortcuts_match_the_javascript() -> Outcome {
+    fn shortcuts_match_the_recording() -> Outcome {
         let mut random = Random(41);
         let ids: Vec<_> = shortcuts()
             .map(|one| one.id)
@@ -356,13 +356,7 @@ mod tests {
                 json!([overrides, random.pick(&ids), combo(&mut random)])
             })
             .collect();
-        let expected = recorded("shortcuts_match_the_javascript", 
-            "keybinds.cjs",
-            "const attempt = f => { try { return f(); } catch (e) { return e.message; } };
-             return [lib.DEFS, input.map(([o, id, combo]) => [
-               lib.resolve(o), attempt(() => lib.set(o, id, combo)), attempt(() => lib.reset(o, id))])];",
-            &cases.clone().into(),
-        )?;
+        let expected = recorded("shortcuts_match_the_recording", &cases.clone().into())?;
         let shown = |result: io::Result<Map<String, Value>>| match result {
             Ok(map) => Value::from(map),
             Err(error) => error.to_string().into(),

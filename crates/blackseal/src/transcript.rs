@@ -444,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn recorded_turn_matches_javascript() -> Outcome {
+    fn recorded_turn_matches_the_recording() -> Outcome {
         replay(
             r#"[{"kind":"start","value":{},"at":1000},{"kind":"user","value":{"key":"k1","text":"hi","pending":true},"at":1001},{"kind":"landed","value":{"key":"k1"},"at":1002},{"kind":"think","value":{"id":"k","delta":"hmm "},"at":1100},{"kind":"text","value":{"id":"a","delta":"partial 😀"},"at":1200},{"kind":"tool","value":{"id":"t1","name":"Bash","label":"ls","status":"running"},"at":1300},{"kind":"tool","value":{"id":"t1","append":"file1\n"},"at":1301},{"kind":"tool","value":{"id":"t1","label":""},"at":1302},{"kind":"tool","value":{"id":"ghost","status":"done"},"at":1303},{"kind":"status","value":"Compacting","at":1304},{"kind":"usage","value":{"used":100,"window":200000,"cost":null},"at":1305},{"kind":"usage","value":{"cost":0.5},"at":1306},{"kind":"done","value":{},"at":4000}]"#,
             r#"{"items":[{"kind":"user","key":"k1","text":"hi","pending":false,"at":1001},{"kind":"think","id":"k","text":"hmm ","key":"n1","at":1100,"done":true,"ms":2900},{"kind":"text","id":"a","text":"partial 😀","key":"n2","at":1200,"streaming":false},{"kind":"tool","id":"t1","name":"Bash","label":"ls","status":"done","key":"n3","at":1300,"output":"file1\n"},{"kind":"turn","ms":3000,"key":"n4","at":4000}],"asks":[],"todos":null,"usage":{"used":100,"window":200000,"cost":0.5},"model":null,"status":"","busy":false,"startedAt":null,"count":4}"#,
@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn recorded_stopped_matches_javascript() -> Outcome {
+    fn recorded_stopped_matches_the_recording() -> Outcome {
         replay(
             r#"[{"kind":"user","value":{"key":"u1","text":"one","pending":true},"at":1},{"kind":"text","value":{"id":"a","delta":"x"},"at":2},{"kind":"user","value":{"key":"u2","text":"two"},"at":3},{"kind":"tool","value":{"id":7,"name":"Edit"},"at":4},{"kind":"returned","value":{"keys":["u1"]},"at":5},{"kind":"text","value":{"id":"a","text":"final"},"at":6},{"kind":"start","value":{},"at":7},{"kind":"ask","value":{"id":"q1","tool":"Bash"},"at":8},{"kind":"ask","value":{"id":"q1","tool":"Bash"},"at":9},{"kind":"ask","value":{"id":"q2"},"at":10},{"kind":"asked","value":{"id":"q1"},"at":11},{"kind":"todos","value":[{"text":"a","status":"pending"}],"at":12},{"kind":"done","value":{"stopped":true,"error":"Not logged in"},"at":20}]"#,
             r#"{"items":[{"kind":"text","id":"a","text":"final","key":"n1","at":2,"streaming":false},{"kind":"user","key":"u2","text":"two","at":3},{"kind":"tool","id":7,"name":"Edit","label":"","status":"stopped","key":"n2","at":4},{"kind":"error","text":"Not logged in","key":"n3","at":20},{"kind":"note","text":"Stopped","key":"n4","at":20},{"kind":"turn","ms":13,"key":"n5","at":20}],"asks":[],"todos":[{"text":"a","status":"pending"}],"usage":null,"model":null,"status":"","busy":false,"startedAt":null,"count":5}"#,
@@ -462,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn recorded_cards_matches_javascript() -> Outcome {
+    fn recorded_cards_matches_the_recording() -> Outcome {
         replay(
             r#"[{"kind":"mail","value":{"from":"Vega","text":"note","kind":"x"},"at":5},{"kind":"note","value":"one","at":6},{"kind":"status","value":"Working","at":7},{"kind":"error","value":"Boom","at":8},{"kind":"bogus","value":{"x":1},"at":9},{"kind":"model","value":"claude-fake","at":10},{"kind":"turn","value":{"ms":12},"at":11},{"kind":"turn","at":12},{"kind":"think","value":{"id":"k","text":"all","sealed":true,"ms":0,"done":true},"at":13}]"#,
             r#"{"items":[{"from":"Vega","text":"note","kind":"mail","key":"n1","at":5},{"kind":"note","text":"one","key":"n2","at":6},{"kind":"error","text":"Boom","key":"n3","at":8},{"kind":"turn","ms":12,"key":"n4","at":11},{"kind":"turn","ms":null,"key":"n5","at":12},{"kind":"think","id":"k","text":"all","key":"n6","at":13,"sealed":true,"ms":0,"done":true}],"asks":[],"todos":null,"usage":null,"model":"claude-fake","status":"","busy":false,"startedAt":null,"count":6}"#,
@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn recorded_open_matches_javascript() -> Outcome {
+    fn recorded_open_matches_the_recording() -> Outcome {
         replay(
             r#"[{"kind":"user","value":{"text":"hi"},"at":1},{"kind":"think","value":{"id":"k","delta":"hm"},"at":null},{"kind":"text","value":{"id":"a","delta":"part"},"at":3}]"#,
             r#"{"items":[{"kind":"user","text":"hi","key":"n1","at":1},{"kind":"think","id":"k","text":"hm","key":"n2","at":null,"done":true},{"kind":"text","id":"a","text":"part","key":"n3","at":3,"streaming":false}],"asks":[],"todos":null,"usage":null,"model":null,"status":"","busy":false,"startedAt":null,"count":3}"#,

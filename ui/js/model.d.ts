@@ -289,7 +289,6 @@ export interface Hello {
   packaged: boolean;
   control: { trusted: boolean; shortcut: boolean };
   login: boolean;
-  rustService: boolean | null;
 }
 
 export interface Desk extends Partial<Omit<Snapshot, "agents" | "mail" | "live" | "settings" | "prefs" | "workspace" | "tools" | "models" | "docket">> {
@@ -308,7 +307,6 @@ export interface Desk extends Partial<Omit<Snapshot, "agents" | "mail" | "live" 
   version?: string;
   packaged?: boolean;
   login?: boolean;
-  rustService?: boolean | null;
 }
 
 export type On<E extends Event, T extends Element = HTMLElement> = E & { target: T };

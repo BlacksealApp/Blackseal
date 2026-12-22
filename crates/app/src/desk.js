@@ -14,7 +14,6 @@
     throw Error(typeof error === "string" ? error : error?.message || String(error));
   };
   window.desk = Object.freeze({
-    inspectComponent: () => Promise.reject(Error("Component inspection is off.")),
     platform: "darwin",
     action: (op, args) => invoke("action", { op, args: JSON.stringify(sendable(op, args) ?? {}) }).catch(fail),
     write: (id, text) => void invoke("write", { id, text }),

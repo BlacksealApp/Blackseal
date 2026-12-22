@@ -58,14 +58,8 @@ async function bridge(command, args, env) {
 }
 
 (async () => {
-  const inside = path.join(app, "Contents/Resources/app"),
-    main = path.join(app, "Contents/MacOS/Blackseal");
-  const script = path.join(inside, "core/bridge.cjs");
-  const built = [path.join(inside, "build/blackseal"), path.join(__dirname, "../build/blackseal")].find((f) => fs.existsSync(f));
+  const built = [path.join(app, "Contents/Resources/build/blackseal"), path.join(__dirname, "../build/blackseal")].find((f) => fs.existsSync(f));
   console.log(app, "installed size", Math.round(run("du", "-sk", app).split("\t")[0] / 1024), "MB");
   console.table(live());
-  console.table({
-    ...(fs.existsSync(script) && { "JavaScript bridge": await bridge(main, [script], { ELECTRON_RUN_AS_NODE: "1" }) }),
-    ...(built && { "Rust bridge": await bridge(built, ["bridge"], {}) }),
-  });
+  if (built) console.table({ Bridge: await bridge(built, ["bridge"], {}) });
 })();

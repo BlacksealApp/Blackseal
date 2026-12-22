@@ -28,13 +28,14 @@ Connect MCP servers in **Settings → Tools and Servers**, choose which agents c
 
 ## Run from source
 
-You need macOS, Node.js and npm, Xcode command line tools, and a supported provider CLI installed and signed in. The build compiles native Mac helpers; it is not a cross-platform app.
+You need macOS, Node.js and npm, Xcode command line tools, Rust, and a supported provider CLI installed and signed in. The build compiles native Mac helpers; it is not a cross-platform app.
 
 ```sh
 git clone https://github.com/oMustang/Blackseal.git
 cd Blackseal
 npm ci
-npm start
+npm run package -- --preview --out build/preview
+BLACKSEAL_DATA="$PWD/build/preview-data" "build/preview/Blackseal Preview.app/Contents/MacOS/Blackseal"
 ```
 
 On first launch, open **Settings → Connections**, then add an agent with **+** beside Team. Choose its provider, model and working folder. Describe a task on Home or open the agent to chat.
@@ -49,7 +50,7 @@ Mac Control uses macOS Accessibility and requires an explicit, temporary grant. 
 
 ## Inside the app
 
-Electron renders the interface; a separate Node daemon owns agents, chats and background work. Native helpers provide Mac integration. The app is built with Node.js, Swift, Objective-C++, xterm.js and Lucide.
+A Tauri window shows the interface; a separate Rust service owns agents, chats and background work. Small Swift helpers provide Mac integration. The interface is TypeScript with xterm.js and Lucide.
 
 - [User guide](docs/GUIDE.md)
 - [Interface and frontend map](design/README.md)

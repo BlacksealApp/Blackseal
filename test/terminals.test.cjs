@@ -1,33 +1,15 @@
 const test = require("node:test"),
-  assert = require("node:assert/strict"),
-  path = require("node:path"),
-  fs = require("node:fs");
-const { createClient } = require("../core/client.cjs"),
-  { fakeHome, until } = require("./fakes.cjs");
-
-const token = "t".repeat(64);
+  assert = require("node:assert/strict");
+const { until } = require("./fakes.cjs"),
+  { service } = require("./services.cjs"),
+  { send } = require("./wire.cjs");
 
 async function connect(t) {
-  const home = fakeHome(t, async () => {
-    try {
-      if (client.connected()) await client.call("shutdown");
-    } finally {
-      client.close();
-    }
-    await until(() => !fs.existsSync(path.join(data, "daemon.json")));
-  }),
-    data = path.join(home, "data");
-  const events = [];
-  const client = createClient({
-    data,
-    token,
-    onEvent: (event, value) => events.push({ event, value }),
-    onAsk: async () => true,
-  });
-  await client.connect();
-  const out = (id) => events.filter((e) => e.event === "output" && e.value.agent === id).map((e) => e.value.chunk).join("");
-  const { id } = await client.call("addAgent", { name: "Vega", provider: "shell" });
-  return { client, events, out, id, home };
+  const c = await service(t).connect(),
+    { id } = await c.must("addAgent", { name: "Vega", provider: "shell" }),
+    out = () => c.events.filter((e) => e.event === "output" && e.value.agent === id).map((e) => e.value.chunk).join("");
+  const client = { call: c.must, notify: (op, args) => send(c.socket, { op, args }) };
+  return { client, events: c.events, out, id };
 }
 
 test("a terminal runs a shell, streams output and keeps its screen for a reattaching window", async (t) => {

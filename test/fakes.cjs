@@ -127,36 +127,7 @@ const until = async (check, ms = 10000) => {
   }
 };
 
-function makeDesk(t, prepare, { answer = async () => true } = {}) {
-  let desk;
-  const home = fakeHome(t, () => desk?.close());
-  prepare(home);
-  const { createDesk } = require("../core/desk.cjs");
-  const data = path.join(home, "data"),
-    temp = path.join(home, "tmp");
-  fs.mkdirSync(temp, { recursive: true });
-  const events = [];
-  const create = () => createDesk({
-    data,
-    temp,
-    base: path.join(__dirname, ".."),
-    emit: (event, value) => events.push({ event, value }),
-    ask: answer,
-    home,
-    env: { HOME: home, PATH: process.env.PATH, SHELL: "/bin/sh" },
-    version: "test",
-  });
-  desk = create();
-  function restart() {
-    desk.close();
-    desk = create();
-    desk.begin();
-    return desk;
-  }
-  return { desk, events, data, home, restart };
-}
-
-module.exports = { fakeHome, fakeAgy, fakeClaude, fakeLog, until, makeDesk, install };
+module.exports = { fakeHome, fakeAgy, fakeClaude, fakeLog, until, install };
 
 const family = (id, label, levels) => levels.map((l) => [`${id}-${l}`, `${label} (${{ low: "Low", medium: "Medium", high: "High", xhigh: "XHigh" }[l]})`]);
 const GEMINI = [
@@ -179,41 +150,4 @@ module.exports.modelFixtures = (home) => {
   fs.writeFileSync(path.join(dir, "models_cache.json"), JSON.stringify({ models }));
   install(home, "codex", "#!/bin/sh\nexit 1\n");
   install(home, "agy", "#!/bin/sh\n[ \"$1\" = models ] || exit 1\ncat <<'LIST'\n" + GEMINI.map((row) => row.join("\t")).join("\n") + "\nLIST\n");
-};
-
-module.exports.closeProfile = (home) => {
-  assertPrivate();
-  if (process.versions.electron) require("electron").app.emit("before-quit");
-  const file = path.join(home, "data/daemon.json");
-  if (fs.existsSync(file)) {
-    const { pid } = JSON.parse(fs.readFileSync(file));
-    if (!Number.isSafeInteger(pid) || pid <= 1) throw Error("Invalid fixture PID");
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
-    const wait = new Int32Array(new SharedArrayBuffer(4));
-    for (let i = 0; i < 100 && fs.existsSync(file); i++) Atomics.wait(wait, 0, 0, 20);
-    if (fs.existsSync(file)) throw Error("Fixture daemon did not finish shutdown");
-  }
-  const cleanup = `
-    n=0
-    while kill -0 "$1" 2>/dev/null; do
-      n=$((n+1))
-      [ "$n" -lt 300 ] || exit 1
-      /bin/sleep 0.1
-    done
-    [ "$(/usr/bin/stat -f %i "$2")" = "$3" ] && /bin/rm -rf -- "$2"
-  `;
-  require("node:child_process").spawn("/bin/sh",
-    ["-c", cleanup, "cleanup", String(process.pid), home, String(fs.statSync(home).ino)],
-    { cwd: "/private/tmp", stdio: "ignore", detached: true, env: { PATH: "/usr/bin:/bin" } }
-  ).unref();
-
-  function assertPrivate() {
-    if (!/^\/private\/tmp\/bs-v2-[\w-]{6}$/.test(home) || fs.realpathSync(home) !== home ||
-        fs.statSync(home).mode & 0o077 || process.env.BLACKSEAL_DATA !== path.join(home, "data"))
-      throw Error("Expected a private test profile");
-  }
 };

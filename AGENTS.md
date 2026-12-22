@@ -1,11 +1,11 @@
 # Blackseal
 
-Electron Mac app. A background daemon owns agents and chats; the window is a client of it.
+Tauri Mac app with a Rust service. The service owns agents and chats; the window is a client of it.
 
 ## Keep context small
 
 - Pick files from the map below, search them with `rg -n`, then read only the line ranges you need.
-- Do not read all of `core/` or `ui/`, or `docs/INTEGRATION.md`, `notes.md` or `ui/css/screens.css` from top to bottom. They are large. Search them.
+- Do not read all of `crates/` or `ui/`, or `docs/INTEGRATION.md`, `notes.md` or `ui/css/screens.css` from top to bottom. They are large. Search them.
 - Port one module per conversation: read it once, write it, test it, commit, then hand off.
 - Send build and test output to a file. Print only failures.
 - Search `docs/SPEC.md` and `docs/RUST.md` for the rows you need. Don't open them whole.
@@ -15,27 +15,37 @@ Electron Mac app. A background daemon owns agents and chats; the window is a cli
 
 Blackseal is in production. Check a change with the test that covers it:
 
+    cargo test -p blackseal --test <name>
     node --test test/<name>.test.cjs
 
-Do not run `test/smoke.cjs` or any `test/v2-*` script unless Dash asks. They are for test builds. `npm run update` runs `npm test` itself. Say what you did not check.
+Node tests that start the service use `build/blackseal`. After changing Rust, run `node scripts/prepare.cjs` first. `npm run update` runs `npm test` itself, but not `cargo test`. Say what you did not check.
+
+`crates/blackseal/tests/recorded/` holds answers of the JavaScript service that Rust replaced. They cannot be made again. If a behavior changes on purpose, change or remove the test that reads the recording and say so.
 
 ## Map
 
-Backend, `core/`:
+Service, `crates/blackseal/src/`:
 
 | Area | Files |
 |---|---|
-| App process, window, IPC | `main.cjs` `preload.cjs` `glass.cjs` `update-window.cjs` |
-| Daemon and connection | `daemon.cjs` `desk.cjs` (wires the modules together) `client.cjs` `wire.cjs` |
-| Requests from the window | `ops.cjs` |
-| Chats | `chat.cjs` (provider streams) `chats.cjs` (records, handoff) `replay.cjs` `history.cjs` |
-| Starting providers | `launch.cjs` `providers.cjs` `models.cjs` `env.cjs` `terminals.cjs` `jobs.cjs` |
-| Agents and teamwork | `agents.cjs` (names, roles, instructions) `team.cjs` `wakes.cjs` `wake-text.cjs` `recover.cjs` `pick.cjs` `consult.cjs` `docket.cjs` (shared checklist) |
-| Tools agents call | `bridge.cjs` (MCP definitions) `tools.cjs` (handlers) `mcp-private.cjs` |
-| Usage and limits | `usage.cjs` `ledger.cjs` `trends.cjs` `claude-limits.cjs` `statusline.cjs` `openrouter.cjs` |
-| Storage and folders | `store.cjs` `brain.cjs` `workspace.cjs` `worktree.cjs` `files.cjs` `secrets.cjs` |
-| Mac features | `mac-control.cjs` `control.cjs` `dictation.cjs` `awake.cjs` `keybinds.cjs` |
-| Updates | `updater.cjs` `fingerprint.cjs` |
+| Entry and connection | `main.rs` `wire.rs` `service/{daemon,hub,mod}.rs` |
+| Requests from the window | `service/{ops,changes,notes,previews,views}.rs` |
+| Chats | `chat/` (provider streams) `service/{chats,records,follows}.rs` `transcript.rs` `replay.rs` `history.rs` `logs.rs` |
+| Starting providers | `launch.rs` `providers.rs` `models.rs` `process.rs` `terminals.rs` `jobs.rs` `service/{runs,terminals}.rs` |
+| Agents and teamwork | `agents.rs` `team.rs` `wake_text.rs` `recover.rs` `pick.rs` `docket.rs` `service/{team,wakes,consult,assign}.rs` |
+| Tools agents call | `bridge.rs` `bridge-tools.json` (definitions) `service/tools.rs` (handlers) `private.rs` |
+| Usage and limits | `usage.rs` `ledger.rs` `trends.rs` `limits.rs` `openrouter.rs` `service/usage.rs` |
+| Storage and folders | `store.rs` `brain.rs` `workspace.rs` `worktree.rs` `files.rs` `secrets.rs` |
+| Search | `code_index.rs` `search_index.rs` `search_budget.rs` `scope.rs` |
+
+Window, `crates/app/src/`:
+
+| Area | Files |
+|---|---|
+| Start, menus, page | `main.rs` `desk.rs` `desk.js` `menu.rs` `media.rs` `carry.js` |
+| Connection to the service | `client.rs` `relay.rs` |
+| Mac features | `mac.rs` `voice.rs` `vault.rs` |
+| Updates | `update.rs`, which runs `scripts/update-app.cjs` with the rules in `scripts/updater.cjs` |
 
 Frontend, `ui/`:
 
@@ -47,9 +57,7 @@ Frontend, `ui/`:
 | Shared pieces | `js/dom.js` `js/format.js` `js/overlay.js` `js/layout.js` `js/icons.js` |
 | Styles | `css/<area>.css`, colors and sizes in `css/tokens.css` |
 
-Rust, `crates/blackseal`: `bridge.rs` (MCP tools for agents). `core/bridge.cjs` is the fallback. Tool definitions for both are in `core/bridge-tools.json`. Plan and rollback in `docs/RUST.md`, invariants in `docs/SPEC.md`.
-
-Other: `native/` Swift and Objective-C helpers, `scripts/` build and update, `test/fakes.cjs` shared fakes.
+Other: `native/` Swift helpers, `scripts/` build and update, `test/services.cjs` starts a service for Node tests, `test/fakes.cjs` fake providers. Plan and rollback in `docs/RUST.md`, invariants in `docs/SPEC.md`.
 
 ## Code
 

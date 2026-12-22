@@ -5,7 +5,7 @@ const test = require("node:test"),
   path = require("node:path"),
   { spawnSync } = require("node:child_process"),
   { until } = require("./fakes.cjs"),
-  { SERVICES, service } = require("./services.cjs");
+  { service } = require("./services.cjs");
 
 const ROOT = path.join(__dirname, "..");
 const GLOBALS = ["desk.d.ts", "transcript.d.ts", "xterm.d.ts"].map((name) => path.join(ROOT, "ui/js", name));
@@ -26,9 +26,8 @@ function check(t, values) {
   return { status, stdout: stdout.replaceAll(/^\S*values\.ts\((\d+)/gm, named) };
 }
 
-for (const kind of Object.keys(SERVICES))
-  test(kind + ": what the service sends has the types the interface expects", async (t) => {
-    const c = await service(t, kind).connect(),
+  test("what the service sends has the types the interface expects", async (t) => {
+    const c = await service(t).connect(),
       first = structuredClone(c.model),
       { id } = await c.must("addAgent", { name: "Vega", provider: "claude", tier: 1, assign: "any" });
     await c.must("addAgent", { name: "Lyra", provider: "shell", tier: 2, assign: "solo" });

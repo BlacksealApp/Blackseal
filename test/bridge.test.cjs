@@ -5,12 +5,11 @@ const fs = require("node:fs"),
   path = require("node:path"),
   net = require("node:net"),
   cp = require("node:child_process");
-const BRIDGES = require("./bridges.cjs");
+const { PROGRAM } = require("./services.cjs");
 
-for (const [kind, [command, ...start]] of Object.entries(BRIDGES)) {
 function ask(requests, env) {
   return new Promise((resolve, reject) => {
-    const child = cp.spawn(command, start, {
+    const child = cp.spawn(PROGRAM, ["bridge"], {
       env: { ...process.env, BLACKSEAL_TICKET: "", ...env },
     });
     let out = "";
@@ -23,7 +22,7 @@ function ask(requests, env) {
   });
 }
 
-test(kind + ": without a launch ticket tools/call is refused cleanly", async () => {
+test("without a launch ticket tools/call is refused cleanly", async () => {
   const [reply] = await ask([
     { id: 1, method: "tools/call", params: { name: "team", arguments: { action: "list" } } },
   ]);
@@ -31,7 +30,7 @@ test(kind + ": without a launch ticket tools/call is refused cleanly", async () 
   assert.equal(reply.result, undefined);
 });
 
-test(kind + ": multi-byte text split across socket chunks arrives intact", async (t) => {
+test("multi-byte text split across socket chunks arrives intact", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-br-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const sock = path.join(dir, "s.sock"),
@@ -56,7 +55,7 @@ test(kind + ": multi-byte text split across socket chunks arrives intact", async
   assert.equal(reply.result.content[0].text, "snowman \u2603 and \u{1F600}");
 });
 
-test(kind + ": compact delegation defaults to the checked full-tool route", async t => {
+test("compact delegation defaults to the checked full-tool route", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-short-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const socket = path.join(dir, "s.sock");
@@ -84,7 +83,7 @@ test(kind + ": compact delegation defaults to the checked full-tool route", asyn
   assert.equal(received.args.wait, false);
 });
 
-test(kind + ": a refused socket, an empty reply and odd arguments all come back as readable errors", async t => {
+test("a refused socket, an empty reply and odd arguments all come back as readable errors", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-bad-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const socket = path.join(dir, "s.sock"), ticket = path.join(dir, "ticket"), got = [];
@@ -101,17 +100,41 @@ test(kind + ": a refused socket, an empty reply and odd arguments all come back 
   assert.deepEqual(replies.map(r => [r.id, r.result.isError, r.result.content[0].text]).sort(), [1, 2, 3].map(id => [id, true, "Session closed"]));
   assert.deepEqual(got.map(g => JSON.stringify(g)).sort(), [{}, {}, { big: 12345678901, text: "\u2028\ud800" }].map(args => JSON.stringify({ token: "k", name: "team", args })).sort());
 });
+
+const random = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+const PIECES = ["a", "\u2028", "\u2029", "\u0085", "\r", "\n", '"', "\\", "\u2603", "\u{1F600}", "\0", " ", "{}", "\ud800"];
+const textOf = (next) => Array.from({ length: Math.floor(next() * 8) }, () => PIECES[Math.floor(next() * PIECES.length)]).join("");
+const NOISE = ["null", "", "7", '"x"', "true", "{", "[1", "\u2028"];
+
+function cut(bytes, next) {
+  const chunks = [];
+  for (let at = 0; at < bytes.length; ) {
+    const size = 1 + Math.floor(next() * 9);
+    chunks.push(bytes.subarray(at, (at += size)));
+  }
+  return chunks;
 }
 
-test("agents get the Rust bridge when it is built, and a no-rust file switches back", t => {
-  const { bridgeCommand } = require("../core/launch.cjs");
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), "bs-switch-"));
-  t.after(() => fs.rmSync(data, { recursive: true, force: true }));
-  const built = path.join(data, "blackseal");
-  const kind = () => bridgeCommand("ticket", data, built).args[0];
-  assert.match(kind(), /bridge\.cjs$/);
-  fs.writeFileSync(built, "");
-  assert.equal(kind(), process.platform === "win32" ? path.join(__dirname, "../core/bridge.cjs") : "bridge");
-  fs.writeFileSync(path.join(data, "no-rust"), "");
-  assert.match(kind(), /bridge\.cjs$/);
+test("the bridge answers every request once, whatever else arrives", async () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const next = random(seed),
+      lines = [],
+      wanted = [];
+    for (let id = 1; id <= 60; id++) {
+      if (next() < 0.5) lines.push(NOISE[Math.floor(next() * NOISE.length)]);
+      if (next() < 0.2) lines.push(JSON.stringify({ method: "notifications/x", params: null }));
+      const method = ["ping", "initialize", "tools/list", "tools/call", "nope"][Math.floor(next() * 5)];
+      const params = [undefined, null, 3, { name: "team", x: textOf(next) }, { protocolVersion: textOf(next) }][Math.floor(next() * 5)];
+      lines.push(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+      wanted.push(id);
+    }
+    const child = cp.spawn(PROGRAM, ["bridge"], { env: { ...process.env, BLACKSEAL_TICKET: "" }, stdio: ["pipe", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stdin.on("error", () => {});
+    child.stdin.end(lines.join("\n") + "\n");
+    const code = await new Promise((done) => child.on("close", done));
+    const ids = out.split("\n").filter(Boolean).map((l) => JSON.parse(l).id);
+    assert.deepEqual([code, ids.sort((a, b) => a - b)], [0, wanted], "seed " + seed);
+  }
 });
