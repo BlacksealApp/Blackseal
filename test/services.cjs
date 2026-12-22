@@ -77,7 +77,7 @@ function service(t, kind, { prepare = fakeClaude, state } = {}) {
         welcomed;
       const welcome = new Promise((done) => (welcomed = done));
       const closed = new Promise((done) => socket.once("close", done));
-      const c = { socket, events, replies, closed, model: null };
+      const c = { socket, events, replies, closed, model: null, decide: () => true };
       frames(socket, (m) => {
         if (m.welcome) {
           pid = m.welcome.pid;
@@ -88,7 +88,7 @@ function service(t, kind, { prepare = fakeClaude, state } = {}) {
           events.push(m);
           return apply(c.model, m.event, structuredClone(m.value));
         }
-        if (m.ask) return send(socket, { answer: m.ask, value: true });
+        if (m.ask) return void Promise.resolve(c.decide(m)).then((value) => send(socket, { answer: m.ask, value }));
         replies.set(m.id, (replies.get(m.id) || 0) + 1);
         waiting.get(m.id)?.(m);
       });

@@ -5,11 +5,12 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path"),
   cp = require("node:child_process");
-const script = path.join(__dirname, "../core/statusline.cjs");
+const program = path.join(__dirname, "../build/blackseal");
+const skip = !fs.existsSync(program);
 
 function runHook(out, input, chained) {
   return new Promise((resolve) => {
-    const child = cp.spawn(process.execPath, [script, out, ...(chained ? [chained] : [])], {
+    const child = cp.spawn(program, ["statusline", out, ...(chained ? [chained] : [])], {
       stdio: ["pipe", "pipe", "ignore"],
     });
     let text = "";
@@ -19,7 +20,7 @@ function runHook(out, input, chained) {
   });
 }
 
-test("parallel status line hooks each write limits without sharing a temp file", async (t) => {
+test("parallel status line hooks each write limits without sharing a temp file", { skip }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-status-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, "claude-limits.json");
@@ -35,7 +36,7 @@ test("parallel status line hooks each write limits without sharing a temp file",
   assert.deepEqual(fs.readdirSync(dir), ["claude-limits.json"]);
 });
 
-test("a fixed .tmp file in the way no longer blocks the write", async (t) => {
+test("a fixed .tmp file in the way no longer blocks the write", { skip }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-status-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, "claude-limits.json");
@@ -44,7 +45,7 @@ test("a fixed .tmp file in the way no longer blocks the write", async (t) => {
   assert.deepEqual(JSON.parse(fs.readFileSync(out, "utf8")).rate_limits, { a: 1 });
 });
 
-test("the user's own status line still prints", async (t) => {
+test("the user's own status line still prints", { skip }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bs-status-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const r = await runHook(path.join(dir, "l.json"), "{}", "echo mine");

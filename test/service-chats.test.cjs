@@ -1,11 +1,11 @@
 const test = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs"),
-  net = require("node:net"),
   path = require("node:path"),
   crypto = require("node:crypto");
 const { until, fakeLog, fakeAgy, fakeClaude } = require("./fakes.cjs"),
   { SERVICES, service } = require("./services.cjs"),
+  { tool, holder } = require("./tickets.cjs"),
   history = require("../core/history.cjs");
 
 const TIMEOUT = { timeout: 60000 };
@@ -17,35 +17,6 @@ const idle = (c, id, chat) => until(async () => (await items(c, id, chat)).busy 
 const mailed = (s) => JSON.parse(fs.readFileSync(path.join(s.data, "mail.json"), "utf8"));
 const saved = (s) => JSON.parse(fs.readFileSync(path.join(s.data, "workspace.json"), "utf8"));
 
-function ticketOf(start) {
-  const config = start.start[start.start.indexOf("--mcp-config") + 1];
-  const text = config.trim().startsWith("{") ? config : fs.readFileSync(config, "utf8");
-  const servers = JSON.parse(text).mcpServers;
-  const file = Object.values(servers).flatMap((v) => v.args || []).find((a) => a.endsWith(".ticket"));
-  return JSON.parse(fs.readFileSync(file, "utf8"));
-}
-function tool(ticket, name, args) {
-  return new Promise((resolve, reject) => {
-    const socket = net.connect(ticket.socket),
-      chunks = [];
-    socket.on("connect", () => socket.write(JSON.stringify({ token: ticket.key, name, args }) + "\n"));
-    socket.on("data", (d) => chunks.push(d)).on("error", reject);
-    socket.on("end", () => {
-      const reply = JSON.parse(Buffer.concat(chunks).toString("utf8")),
-        text = reply.content.map((part) => part.text).join("");
-      if (reply.isError) return reject(Error(text));
-      try {
-        resolve(JSON.parse(text));
-      } catch {
-        resolve(text);
-      }
-    });
-  });
-}
-const holder = (home, words) => {
-  const { pid } = got(home).find((l) => l.got.includes(words));
-  return ticketOf(starts(home).find((l) => l.pid === pid));
-};
 const claude = (c, name, model = "opus") => c.must("addAgent", { name, provider: "claude", model });
 
 for (const kind of Object.keys(SERVICES)) {
