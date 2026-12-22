@@ -77,4 +77,6 @@ for (const name of HELPERS)
   run("codesign", ["--force", "--sign", identity, path.join(resources, "build", name)]);
 run("codesign", ["--force", "--sign", identity, bundle]);
 run("codesign", ["--verify", "--strict", "--deep", bundle]);
+if (process.argv.includes("--zip"))
+  run("ditto", ["-c", "-k", "--keepParent", bundle, path.join(out, NAME.replace(" ", "-") + "-" + process.arch + ".zip")]);
 console.log(bundle);
