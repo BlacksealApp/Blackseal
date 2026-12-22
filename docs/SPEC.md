@@ -105,6 +105,7 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S17 | A worktree on another branch had that branch checked and its own branch merged. A commit made during the check was merged unchecked, or lost if the check failed. A deleted folder could not be created again | 2026-12-21 |
 | S18 | With 600 or more notes, `zeta` was saved as `Notes/zeta.md` although `zeta.md` existed | 2026-12-21 |
 | S19 | Names such as `admin.js` counted as minified and were never searched | 2026-12-21 |
+| I6 | A long first turn after a handoff was asked to hand off, then refused when it did | 2026-12-21 |
 | I2 | A service killed within 150 ms of delivering a teammate message or task delivered it again on restart | 2026-12-21 |
 | I2 | A message waiting when a Codex turn ended or failed was returned as a draft and also run in the next turn | 2026-12-21 |
 | S20 | Long labels, output and errors were cut inside an emoji | 2026-12-21 |

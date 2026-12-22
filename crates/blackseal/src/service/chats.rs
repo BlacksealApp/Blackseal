@@ -1357,7 +1357,10 @@ impl Desk {
         };
         let chat = session.record.clone();
         let record = self.record(agent, &chat).ok_or(GONE)?;
-        if truthy(record.get("fromHandoff")) && !truthy(record.get("turns")) {
+        if truthy(record.get("fromHandoff"))
+            && !truthy(record.get("turns"))
+            && !truthy(record.get("asked"))
+        {
             return fail(
                 "This conversation just started from a handoff. Do some of the work first.",
             );

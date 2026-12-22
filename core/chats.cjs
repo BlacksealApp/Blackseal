@@ -437,7 +437,7 @@ module.exports = function chats(desk) {
     const c = sessions.get(id);
     if (!c?.session.busy) throw Error("Only a chat that is replying can hand off.");
     const { record } = c;
-    if (record.fromHandoff && !record.turns)
+    if (record.fromHandoff && !record.turns && !record.asked)
       throw Error("This conversation just started from a handoff. Do some of the work first.");
     const part = (key, title, required) => {
       const value = typeof args[key] === "string" ? args[key].trim() : "";

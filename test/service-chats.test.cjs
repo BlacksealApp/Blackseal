@@ -224,4 +224,24 @@ for (const kind of Object.keys(SERVICES)) {
     assert.equal(got(s.home).length, 1);
     assert.ok(s.alive(s.pid()));
   });
+
+  test(kind + ": a first turn after a handoff can hand off again only once it was asked to", TIMEOUT, async (t) => {
+    const s = service(t, kind, { state: { handoffTokens: 100 } }),
+      c = await s.connect(),
+      { id } = await claude(c, "Vega");
+    await c.must("send", { id, text: "begin slow" });
+    await until(() => got(s.home).length);
+    const pass = (words, goal) => tool(holder(s.home, words), "team", { action: "handoff", goal, next: "Go on" });
+    await pass("begin slow", "slow plain");
+    await until(() => got(s.home).some((l) => l.got.includes("slow plain")));
+    await assert.rejects(pass("slow plain", "early"), /just started from a handoff/);
+    await idle(c, id);
+    await c.must("send", { id, text: "again slow" });
+    await until(() => got(s.home).some((l) => l.got.includes("again slow")));
+    await pass("again slow", "slow, use tools");
+    await until(() => got(s.home).some((l) => l.got.startsWith("[Blackseal · time to hand off")));
+    await pass("slow, use tools", "Third part");
+    await until(() => got(s.home).some((l) => l.got.includes("Third part")));
+    await idle(c, id);
+  });
 }

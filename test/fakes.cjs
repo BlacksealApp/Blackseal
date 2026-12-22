@@ -51,7 +51,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     out({ type: "system", subtype: "init", session_id: session, model: "claude-fake" });
   }
   out({ type: "user", isReplay: true, message: { role: "user", content: text } });
-  const wait = /slow/.test(text) ? 400 : 5;
+  const wait = /slow|time to hand off/.test(text) ? 400 : 5;
   if (/use tools/.test(text)) for (const n of [turn + "a", turn + "b"])
     out({ type: "assistant", message: { id: "t" + n, content: [{ type: "tool_use", id: "tool" + n, name: "Bash", input: { command: "ls" } }], usage: { input_tokens: 500, output_tokens: 1 } } });
   if (/check it/.test(text)) {
