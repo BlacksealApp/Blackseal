@@ -8,6 +8,7 @@ const test = require("node:test"),
   Transcript = require("../ui/js/transcript.js"),
   { SERVICES, service } = require("./services.cjs");
 
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const random = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 const JUNK = [undefined, null, 0, -1, 1e999, "", "x", "\u2028\ud800", true, [], [null], {}, { id: null }, "__proto__", "constructor"];
 
@@ -119,6 +120,20 @@ for (const kind of Object.keys(SERVICES)) {
       await agree(c, "seed " + seed + "\n" + trace.join("\n"));
     }
     assert.ok([...c.replies.values()].every((n) => n === 1));
+  });
+
+  test(kind + ": a window that joins while a change waits to be sent still sees it undone", async (t) => {
+    const s = service(t, kind),
+      first = await s.connect();
+    for (let round = 0; round < 8; round++) {
+      await first.must("pref", { key: "Vega", value: null });
+      await wait(80);
+      first.call("pref", { key: "Vega", value: round + 1 });
+      const joined = await s.connect();
+      await joined.must("pref", { key: "Vega", value: null });
+      await wait(80);
+      assert.deepEqual(joined.model.prefs, (await s.connect()).model.prefs);
+    }
   });
 
   test(kind + ": a change that was answered survives the service being killed", async (t) => {

@@ -23,7 +23,7 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | Tool bridge memory, per running agent | 14 MB | 1.1 MB, measured | 13x |
 | Tool bridge, start to first answer | 65 ms | 1.9 ms, measured | 34x |
 | Window memory | 317 MB, idle | 130 MB | 2.4x |
-| Installed app | 372 MB | 30 MB | 12x |
+| Installed app | 379 MB | 12 MB, measured on the packaged preview | 31x |
 | Service cold start to first answer | 165 ms | 14 ms, measured; 19 ms on Dash's data against 173 ms | 11x |
 | Send to a running provider | under 1 ms | under 1 ms | |
 | Send that starts the provider, not counting the provider's own start | about 30 ms | 5 ms | 6x |
@@ -164,7 +164,7 @@ Check: contract suite, round trip on a copy of real data, crash tests for I7.
 - [x] Provider launch and instructions, private MCP servers, search allowance.
 - [x] Chats, replay, handoff, team, wakes, usage, then operations and the service itself. One thread owns all state and takes events from a channel; other threads only move bytes.
 - [x] Lean models for I1, I2, I5, I6, in `proofs/`. Check one with `~/.elan/bin/lean proofs/Letters.lean`; no output means it holds.
-- [ ] Verus for I3, I4, I9, I11.
+- [x] Verus for I3, I4, I9, I11, in `proofs/verus/`. Check one with `~/.local/share/verus/verus proofs/verus/views.rs` (also `chats.rs`, `control.rs`, `ledger.rs`); it must report 0 errors. These prove models, not the compiled code. I3 needs a window to join with no change waiting to be published, so both services now send waiting changes before a join.
 
 Check: contract suite green on the Rust service; recorded provider streams give identical results from both.
 
@@ -176,7 +176,7 @@ Check: contract suite green on the Rust service; recorded provider streams give 
 Check: Dash's approval, and the memory and delay targets.
 
 ### 6. Tauri window
-Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash moved this phase ahead of the service on 2026-12-21. It still talks to the JavaScript service, which needs Electron's Node, so it cannot replace the app before phase 5.
+Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash moved this phase ahead of the service on 2026-12-21. It uses only the Rust service. `npm run package:tauri -- --out <folder>` builds a signed preview app; it opens only the folder in `BLACKSEAL_DATA`.
 
 - [x] `window.desk` over Tauri, with permissions limited to what it uses.
 - [x] Window glass, menus, notifications, thumbnails, sharing, dictation, recovery from a stuck service or a crashed page.
