@@ -204,7 +204,7 @@ impl Desk {
         let blocking = args.get("blocking") == Some(&Value::Bool(true));
         let name = text(me, "name");
         let mut question = json!({ "id": id, "kind": "question" });
-        if let Some(origin) = self.chat_of(sender) {
+        if let Some(origin) = self.origin_of(sender) {
             put(&mut question, "origin", origin);
         }
         for (field, value) in [
@@ -292,7 +292,7 @@ impl Desk {
                 put(reply, "resultIds", ids);
             }
         }
-        if task && let Some(origin) = self.chat_of(sender) {
+        if task && let Some(origin) = self.origin_of(sender) {
             put(&mut letter, "origin", origin);
             put(&mut letter, "autoReturn", true);
             if let Some(group) = self.task_of(sender) {

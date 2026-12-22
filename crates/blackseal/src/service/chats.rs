@@ -248,6 +248,11 @@ impl Desk {
             .map(|session| session.record.clone())
     }
 
+    pub(super) fn origin_of(&self, agent: &str) -> Option<String> {
+        self.chat_of(agent)
+            .or_else(|| Some(self.chats.sessions.get(agent)?.record.clone()))
+    }
+
     pub(super) fn task_of(&self, agent: &str) -> Option<String> {
         self.job_session(agent)?.turn.as_ref()?.task.clone()
     }

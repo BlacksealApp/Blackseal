@@ -27,6 +27,14 @@ const CLAUDE = `#!${process.execPath}
 const fs = require("node:fs"), crypto = require("node:crypto");
 const log = (o) => fs.appendFileSync(process.env.HOME + "/fake-claude.log", JSON.stringify(o) + "\\n");
 const argv = process.argv.slice(2);
+if (argv[0] === "agents") {
+  try { process.stdout.write(fs.readFileSync(process.env.HOME + "/fake-agents.json", "utf8")); } catch { process.stdout.write("[]"); }
+  process.exit(0);
+}
+if (argv[0] === "stop") {
+  log({ stop: argv[1] });
+  process.exit(0);
+}
 const resumed = argv.includes("--resume") ? argv[argv.indexOf("--resume") + 1] : null;
 const session = resumed || crypto.randomUUID();
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
@@ -45,6 +53,10 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   const wait = /slow/.test(text) ? 400 : 5;
   if (/use tools/.test(text)) for (const n of [turn + "a", turn + "b"])
     out({ type: "assistant", message: { id: "t" + n, content: [{ type: "tool_use", id: "tool" + n, name: "Bash", input: { command: "ls" } }], usage: { input_tokens: 500, output_tokens: 1 } } });
+  if (/check it/.test(text)) {
+    out({ type: "assistant", message: { id: "c" + turn, content: [{ type: "tool_use", id: "check" + turn, name: "Bash", input: { command: "node --test" } }] } });
+    out({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "check" + turn, content: "# tests 3\\n# pass 3\\n# fail 0" }] }, tool_use_result: { exitCode: 0 } });
+  }
   setTimeout(() => {
     const failing = /explode/.test(text);
     out({ type: "assistant", message: { id: "m" + ++turn, content: [{ type: "text", text: "echo: " + text.slice(0, 40) }] } });
