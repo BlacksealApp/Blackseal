@@ -294,7 +294,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::testing::{Outcome, Random, javascript};
+    use crate::testing::{Outcome, Random, recorded};
 
     const PARTS: [&str; 26] = [
         "Cmd",
@@ -356,7 +356,7 @@ mod tests {
                 json!([overrides, random.pick(&ids), combo(&mut random)])
             })
             .collect();
-        let expected = javascript(
+        let expected = recorded("shortcuts_match_the_javascript", 
             "keybinds.cjs",
             "const attempt = f => { try { return f(); } catch (e) { return e.message; } };
              return [lib.DEFS, input.map(([o, id, combo]) => [

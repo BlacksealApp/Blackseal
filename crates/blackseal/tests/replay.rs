@@ -5,7 +5,7 @@ use std::fs;
 use blackseal::{
     chat::Provider,
     replay::{self, Dirs, Job, Replay, Want},
-    testing::{Folder, Outcome, Random, javascript},
+    testing::{Folder, Outcome, Random, recorded},
 };
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Map, Value, json};
@@ -295,7 +295,8 @@ fn replayed_sessions_match_the_javascript() -> Outcome {
         })
         .collect();
     let home = "/Users/nobody";
-    let expected = javascript(
+    let expected = recorded(
+        "replayed_sessions_match_the_javascript",
         "replay.cjs",
         "process.env.HOME = input.home; return { claude: input.claude.map(r => lib.claudeEvents(r, { cwd: input.cwd, model: 'm' })), codex: input.codex.map(r => lib.codexEvents(r, { cwd: input.cwd })) };",
         &json!({"home": home, "cwd": CWD, "claude": claude, "codex": codex}),
@@ -334,7 +335,8 @@ fn long_sessions_are_trimmed_like_the_javascript() -> Outcome {
         turns(1, 4_000_000),
         Vec::new(),
     ];
-    let expected = javascript(
+    let expected = recorded(
+        "long_sessions_are_trimmed_like_the_javascript",
         "replay.cjs",
         "return input.map(events => lib.trim(events));",
         &json!(cases),
@@ -387,7 +389,8 @@ fn saved_sessions_are_found_like_the_javascript() -> Outcome {
         session: ids.get(3).cloned(),
     }];
     let script = "process.env.TZ = 'UTC'; const d = { claude: input.home + '/.claude', codex: input.home + '/.codex' }; const jobs = new Map([['you', { provider: 'claude', cwd: '/other', session: { conversation: input.busy } }]]); return ['claude', 'codex'].map(provider => lib.find({ state: input.state, jobs, agent: 'me', provider, cwd: input.cwd, d }).map(c => c.id).sort()).concat([lib.load({ session: input.busy, provider: 'claude', cwd: input.cwd }, d).events]);";
-    let expected = javascript(
+    let expected = recorded(
+        "saved_sessions_are_found_like_the_javascript",
         "replay.cjs",
         script,
         &json!({"home": home.text(""), "state": state, "cwd": CWD, "busy": ids.get(3)}),

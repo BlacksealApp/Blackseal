@@ -1,10 +1,16 @@
-use std::{fs, io, os::unix::fs::symlink, path::Path, process::Command, time::Duration};
+use std::{
+    fs, io,
+    os::unix::fs::symlink,
+    path::Path,
+    process::Command,
+    time::{Duration, SystemTime},
+};
 
 use blackseal::{
     brain::Brain,
     code_index::{CodeIndex, Page, Turn},
     files::{self, Previews},
-    testing::{Folder, Outcome, javascript},
+    testing::{Folder, Outcome, recorded},
     workspace, worktree,
 };
 use serde_json::{Map, Value, json};
@@ -34,7 +40,8 @@ fn workspace_gives_the_same_results_as_the_javascript() -> Outcome {
     ];
     let organization = temp.text("org");
     let script = "return { states: input.states.map(state => { const root = lib.initialize(state, input.organization); return { root, owns: lib.ownsBrain(state), folders: input.panes.map(pane => { let used; try { used = lib.workingDirectory(state, pane); } catch (e) { used = e.message; } return [lib.folder(state, pane), used]; }) }; }), grants: input.grants.map(access => lib.permits(access, 'a', 5)) };";
-    let expected = javascript(
+    let expected = recorded(
+        "workspace_gives_the_same_results_as_the_javascript",
         "workspace.cjs",
         script,
         &json!({ "states": states, "panes": panes, "grants": grants, "organization": organization }),
@@ -131,7 +138,8 @@ fn files_give_the_same_results_as_the_javascript() -> Outcome {
         json!({ "name": "s", "data": "!!aGk" }),
     ];
     let script = "const fs = require('fs'); const strip = list => list.map(f => [f.path.replace(/uploads-\\w{6}/, 'uploads'), f.name, f.size, [...fs.readFileSync(f.path)]]); const view = lib.previews((_, e) => { view.done(e); }); const listed = new Promise(done => view.done = done); view.watch('a', input.root); const listing = await listed; const resolved = input.names.map(n => view.resolve('a', n)); view.closeAll(); return { secrets: input.secrets.map(f => lib.isSecret(f, { home: input.home })), opens: input.secrets.map(lib.opensDirectly), listing, resolved, attached: strip(lib.adopt(input.root, input)) };";
-    let expected = javascript(
+    let expected = recorded(
+        "files_give_the_same_results_as_the_javascript",
         "files.cjs",
         script,
         &json!({ "root": root, "home": home, "secrets": secrets, "names": names, "paths": paths, "blobs": blobs }),
@@ -209,53 +217,97 @@ fn advance(dir: &str, file: &str, text: &str) -> Outcome {
 }
 
 #[test]
-fn worktrees_give_the_same_results_as_the_javascript() -> Outcome {
+fn a_worktree_is_created_compared_and_merged() -> Outcome {
     let temp = Folder::new()?;
     let repo = repository(&temp)?;
     let data = temp.text("data");
-    let made = worktree::create(&data, &repo, " Vega İ — 2! ", "id:v/1")?;
-    let input = json!({ "data": data, "repo": repo, "w": made });
-    let create = "return lib.create(input.data, input.repo, ' Vega İ — 2! ', 'id:v/1');";
-    assert_eq!(json!(made), javascript("worktree.cjs", create, &input)?);
-    let look = "const fail = async p => p.then(() => null, e => e.message); return { root: await lib.root(input.w.path), none: await lib.root(input.data), status: await lib.status(input.w), diff: await lib.diff(input.w), dirty: await fail(lib.merge(input.w, '')) };";
+    let create = || worktree::create(&data, &repo, " Vega İ — 2! ", "id:v/1");
+    let made = create()?;
+    assert_eq!(json!(made), json!(create()?));
+    assert_eq!(made.repo, repo);
+    assert_eq!(made.branch, "blackseal/vega-i-2-idv1");
+    assert_eq!(made.base, "main");
+    assert!(made.path.starts_with(&format!("{data}/worktrees/")));
+    assert!(made.path.ends_with("/vega-i-2-idv1"));
     advance(&made.path, "é.txt", "agent\n")?;
     advance(&repo, "é.txt", "base\n")?;
     fs::write(format!("{}/loose", made.path), "x")?;
-    let dirty = worktree::merge(&made, "")
-        .err()
-        .map(|error| error.to_string());
-    let actual = json!({
-        "root": worktree::root(&made.path),
-        "none": worktree::root(&data),
-        "status": worktree::status(&made)?,
-        "diff": worktree::diff(&made)?,
-        "dirty": dirty,
-    });
-    assert_eq!(actual, javascript("worktree.cjs", look, &input)?);
-    fs::remove_file(format!("{}/loose", made.path))?;
-    let merge = "return lib.merge(input.w, input.check).catch(e => e.message);";
-    let both = |check: &str| -> Result<(Value, Value), Box<dyn std::error::Error>> {
-        let ours = worktree::merge(&made, check)
-            .map_or_else(|error| json!(error.to_string()), |done| json!(done));
-        let theirs = javascript("worktree.cjs", merge, &json!({ "w": made, "check": check }))?;
-        Ok((ours, theirs))
+    let merged = |check: &str| {
+        worktree::merge(&made, check)
+            .map_or_else(|error| json!(error.to_string()), |done| json!(done))
     };
-    let (ours, theirs) = both("")?;
-    assert_eq!(ours, theirs);
-    assert_eq!(ours.get("conflict"), Some(&json!(true)));
+    assert_eq!(json!(worktree::root(&made.path)), json!(made.path));
+    assert_eq!(json!(worktree::root(&data)), Value::Null);
+    let quoted = r#""\303\251.txt""#;
+    assert_eq!(
+        json!(worktree::status(&made)?),
+        json!({ "behind": 1, "ahead": 1, "dirty": 1, "overlap": [quoted] })
+    );
+    let patch = [
+        r#"diff --git "a/\303\251.txt" "b/\303\251.txt""#,
+        "index 5626abf..b6b0be9 100644",
+        r#"--- "a/\303\251.txt""#,
+        r#"+++ "b/\303\251.txt""#,
+        "@@ -1 +1 @@",
+        "-one",
+        "+agent",
+    ];
+    assert_eq!(
+        json!(worktree::diff(&made)?),
+        json!({
+            "files": [
+                { "file": "é.txt", "added": 1, "removed": 1 },
+                { "file": "loose", "added": 0, "removed": 0, "fresh": true },
+            ],
+            "patch": patch.join("\n"),
+            "cut": false,
+        })
+    );
+    assert_eq!(
+        merged(""),
+        "The agent has uncommitted changes. Ask it to commit on its branch first."
+    );
+    fs::remove_file(format!("{}/loose", made.path))?;
+    assert_eq!(
+        merged(""),
+        json!({
+            "conflict": true,
+            "base": "main",
+            "branch": "blackseal/vega-i-2-idv1",
+            "files": [quoted],
+        })
+    );
     git(&made.path, &["reset", "-q", "--hard", "HEAD~1"])?;
     advance(&made.path, "b.txt", "agent\n")?;
-    for check in ["exit 3", "seq 20; echo bad >&2; false"] {
-        let (ours, theirs) = both(check)?;
-        assert_eq!(ours, theirs);
+    assert_eq!(
+        merged("exit 3"),
+        "Check failed: Command failed: /bin/zsh -lc exit 3\n"
+    );
+    assert_eq!(
+        merged("seq 20; echo bad >&2; false"),
+        "Check failed: 14\n15\n16\n17\n18\n19\n20\nbad"
+    );
+    let done = merged("true");
+    assert_eq!(done.get("base"), Some(&json!("main")));
+    assert!(done.get("commit").is_some_and(Value::is_string), "{done}");
+    assert_eq!(fs::read_to_string(temp.file("repo/b.txt"))?, "agent\n");
+    assert_eq!(merged("true"), done);
+    Ok(())
+}
+
+fn settle(folder: &Path) -> io::Result<()> {
+    let then = SystemTime::UNIX_EPOCH + Duration::from_secs(1_790_000_000);
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            settle(&path)?;
+        } else {
+            fs::File::options()
+                .append(true)
+                .open(path)?
+                .set_modified(then)?;
+        }
     }
-    let done = worktree::merge(&made, "true")?;
-    let again = javascript(
-        "worktree.cjs",
-        merge,
-        &json!({ "w": made, "check": "true" }),
-    )?;
-    assert_eq!(json!(done), again);
     Ok(())
 }
 
@@ -294,6 +346,7 @@ fn project(temp: &Folder) -> Result<(String, String), Box<dyn std::error::Error>
     fs::write(temp.file("vault/Handoff.md"), handoff)?;
     fs::write(temp.file("vault/AGENTS.md"), "rules")?;
     fs::write(temp.file("vault/Briefs/A.md"), "brief \"quoted\" \u{1}")?;
+    settle(&temp.0)?;
     let code = temp.text("code");
     git(&code, &["init", "-q"])?;
     git(&code, &["add", "."])?;
@@ -302,7 +355,17 @@ fn project(temp: &Folder) -> Result<(String, String), Box<dyn std::error::Error>
 
 fn saved(dir: &Path) -> Result<Value, Box<dyn std::error::Error>> {
     let file = fs::read_dir(dir)?.next().ok_or("no index")??.path();
-    Ok(serde_json::from_slice(&fs::read(file)?)?)
+    let mut index: Value = serde_json::from_slice(&fs::read(file)?)?;
+    for entry in index.as_array_mut().into_iter().flatten() {
+        if let Some(entry) = entry.as_array_mut() {
+            entry.truncate(3);
+        }
+        if let Some(stamp) = entry.get_mut(1) {
+            let size = stamp.as_str().and_then(|stamp| stamp.split('/').nth(2));
+            *stamp = size.ok_or("stamp")?.into();
+        }
+    }
+    Ok(index)
 }
 
 fn timeless(mut value: Value) -> Value {
@@ -358,7 +421,12 @@ fn brain_and_code_search_give_the_same_results_as_the_javascript() -> Outcome {
     ];
     let script = "const answer = async run => { try { return await run(); } catch (e) { return e.message; } }; const out = []; for (const args of input.notes) out.push(await answer(() => lib.tool(input.vault, args))); const { lookup } = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'code-index.cjs')); const turn = { task: { mode: 'quick', id: 'a' } }; for (const args of input.lookups) out.push(await answer(() => lookup(input.code, turn, args, input.index))); return { out, task: turn.task };";
     let input = json!({ "vault": vault, "notes": notes, "code": code, "lookups": lookups, "index": temp.text("js") });
-    let expected = javascript("brain.cjs", script, &input)?;
+    let expected = recorded(
+        "brain_and_code_search_give_the_same_results_as_the_javascript",
+        "brain.cjs",
+        script,
+        &input,
+    )?;
     let answer =
         |result: io::Result<Value>| result.unwrap_or_else(|error| Value::from(error.to_string()));
     let mut brain = Brain::default();

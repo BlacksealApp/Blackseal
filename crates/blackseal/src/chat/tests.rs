@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 
 use super::{Act, Chat, Event, Force, Image, Message, Place, Provider, Setup, arguments};
 use crate::{
-    testing::{Folder, Outcome, Random, javascript},
+    testing::{Folder, Outcome, Random, recorded},
     text::tail,
 };
 
@@ -616,7 +616,7 @@ fn wander(provider: Provider, random: &mut Random) -> Outcome<(Value, Value)> {
     Ok((script, json!({ "launched": launched, "out": player.out })))
 }
 
-fn compare(provider: Provider) -> Outcome {
+fn compare(name: &str, provider: Provider) -> Outcome {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     for _ in 0..30 {
         let mut scripts = Vec::new();
@@ -626,7 +626,7 @@ fn compare(provider: Provider) -> Outcome {
             scripts.push(script);
             mine.push(out);
         }
-        let theirs = javascript("chat.cjs", PLAYER, &scripts.clone().into())?;
+        let theirs = recorded(name, "chat.cjs", PLAYER, &scripts.clone().into())?;
         let theirs = theirs.as_array().cloned().unwrap_or_default();
         assert_eq!(theirs.len(), mine.len());
         for ((script, theirs), mine) in scripts.iter().zip(theirs).zip(mine) {
@@ -649,17 +649,17 @@ fn compare(provider: Provider) -> Outcome {
 
 #[test]
 fn claude_streams_match_the_javascript() -> Outcome {
-    compare(Provider::Claude)
+    compare("claude_streams", Provider::Claude)
 }
 
 #[test]
 fn codex_streams_match_the_javascript() -> Outcome {
-    compare(Provider::Codex)
+    compare("codex_streams", Provider::Codex)
 }
 
 #[test]
 fn antigravity_streams_match_the_javascript() -> Outcome {
-    compare(Provider::Antigravity)
+    compare("antigravity_streams", Provider::Antigravity)
 }
 
 #[test]
@@ -671,7 +671,12 @@ fn claude_images_are_sent_as_data() -> Outcome {
     let mut player = Player::open(Provider::Claude, Setup::default())?;
     player.step("send", json!({ "text": "look", "images": [good, bad] }))?;
     let script = json!([{ "options": { "provider": "claude", "exe": "x", "args": [] }, "steps": player.steps }]);
-    let theirs = javascript("chat.cjs", PLAYER, &script)?;
+    let theirs = recorded(
+        "claude_images_are_sent_as_data",
+        "chat.cjs",
+        PLAYER,
+        &script,
+    )?;
     let theirs = theirs.pointer("/0/out").cloned().map(strip);
     assert_eq!(theirs, Some(player.out.into()));
     Ok(())

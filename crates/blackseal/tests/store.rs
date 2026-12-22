@@ -82,24 +82,17 @@ fn a_killed_process_keeps_every_change_it_reported_saved() -> Outcome {
     Ok(())
 }
 
-fn javascript(data: &Path, script: &str) -> Outcome {
-    let module = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../core/store.cjs");
-    let script = format!(
-        "const assert = require('node:assert/strict'); const store = require(process.argv[1]).openStore(process.argv[2]); {script}"
-    );
-    let status = Command::new("node")
-        .args(["-e", &script])
-        .arg(module)
-        .arg(data)
-        .status()?;
-    assert!(status.success());
-    Ok(())
-}
-
 #[test]
-fn files_written_by_either_side_load_in_the_other() -> Outcome {
+fn files_written_by_the_electron_app_load_and_keep_every_value() -> Outcome {
     let data = Folder::new()?;
+    let kept = r#"{"cwd":"","panes":[],"servers":[],"js":{"n":1e+21,"small":5e-7,"ratio":0.30000000000000004,"cut":"\ud83d"}}"#;
+    fs::write(data.file("workspace.json"), kept)?;
+    fs::write(data.file("mail.json"), r#"[{"id":"j"}]"#)?;
     let mut store = Store::open(&data.0)?;
+    let numbers =
+        json!({ "n": 1e21, "small": 5e-7, "ratio": 0.300_000_000_000_000_04, "cut": "\u{fffd}" });
+    assert_eq!(store.state.get("js"), Some(&numbers));
+    assert_eq!(store.mail.len(), 1);
     let later =
         json!({ "big": 9_007_199_254_740_991_u64, "half": 0.1, "text": "é\u{2028}\u{1}😀" });
     store.state.insert("later".into(), later.clone());
@@ -107,23 +100,15 @@ fn files_written_by_either_side_load_in_the_other() -> Outcome {
         .mail
         .push(json!({ "id": "r", "extra": [1.5e300, null] }));
     store.flush()?;
-    javascript(
-        &data.0,
-        "assert.equal(store.fresh, false); assert.equal(store.state.later.text, 'é\\u2028\\u0001😀'); assert.deepEqual(store.state.mail, [{ id: 'r', extra: [1.5e300, null] }]); store.state.js = { n: 1e21, small: 5e-7, ratio: 0.30000000000000004, cut: '😀'.slice(0, 1) }; store.state.mail.unshift({ id: 'j' }); store.flush();",
-    )?;
-    let mut store = Store::open(&data.0)?;
+    let store = Store::open(&data.0)?;
+    assert_eq!(store.state.get("js"), Some(&numbers));
     assert_eq!(store.state.get("later"), Some(&later));
     assert_eq!(
-        store.state.get("js"),
-        Some(
-            &json!({ "n": 1e21, "small": 5e-7, "ratio": 0.300_000_000_000_000_04, "cut": "\u{fffd}" })
-        )
+        store.mail,
+        [
+            json!({ "id": "j" }),
+            json!({ "id": "r", "extra": [1.5e300, null] })
+        ]
     );
-    assert_eq!(store.mail.len(), 2);
-    store.state.insert("cwd".into(), "/tmp".into());
-    store.flush()?;
-    javascript(
-        &data.0,
-        "assert.equal(store.state.cwd, '/tmp'); assert.equal(store.state.js.n, 1e21); assert.equal(store.state.js.ratio, 0.1 + 0.2); assert.equal(store.state.later.big, Number.MAX_SAFE_INTEGER); assert.deepEqual(store.state.mail.map(m => m.id), ['j', 'r']);",
-    )
+    Ok(())
 }

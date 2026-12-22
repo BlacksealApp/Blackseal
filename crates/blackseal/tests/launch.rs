@@ -13,7 +13,7 @@ use blackseal::{
     process::{Env, Environment},
     secrets::Secrets,
     team,
-    testing::{Folder, Outcome, Random, javascript},
+    testing::{Folder, Outcome, Random, recorded},
 };
 use serde_json::{Map, Value, json};
 
@@ -199,7 +199,7 @@ fn without_key(mut record: Value) -> Value {
 fn launches_like_the_javascript() -> Outcome {
     let folder = Folder::new()?;
     home(&folder)?;
-    let short = Folder(PathBuf::from(format!(
+    let short = Folder::known(PathBuf::from(format!(
         "/tmp/bsh-launch-{}",
         std::process::id()
     )));
@@ -263,7 +263,8 @@ fn launches_like_the_javascript() -> Outcome {
     fs::remove_dir_all(folder.file("data"))?;
     fs::remove_file(folder.file(".gemini/config/mcp_config.json"))?;
     let env: Map<String, Value> = environment_base(&folder);
-    let theirs = javascript(
+    let theirs = recorded(
+        "launches_like_the_javascript",
         "launch.cjs",
         JS,
         &json!({
@@ -277,10 +278,16 @@ fn launches_like_the_javascript() -> Outcome {
     for ((mine, theirs), case) in ours.iter().zip(out).zip(&cases) {
         assert_eq!(*mine, without_key(theirs.clone()), "{case}");
     }
-    assert_eq!(
-        theirs.get("tools").and_then(Value::as_str),
-        Some(saved.as_str())
-    );
+    let tools = |text: &str| -> Result<Value, Box<dyn std::error::Error>> {
+        let mut saved: Value = serde_json::from_str(text)?;
+        if let Some(stamp) = saved.get_mut("stamp") {
+            let size = stamp.as_str().and_then(|stamp| stamp.split_once(':'));
+            *stamp = size.ok_or("stamp")?.0.into();
+        }
+        Ok(saved)
+    };
+    let theirs = theirs.get("tools").and_then(Value::as_str);
+    assert_eq!(tools(theirs.ok_or("tools")?)?, tools(&saved)?);
 
     let pane = json!({"id":"a","name":"Ada","provider":"antigravity","enabled":["Private"]});
     removes_private_servers(launcher.prepare(&request(&pane, false))?, &short.0)?;
@@ -329,7 +336,12 @@ fn delegation_rules_match_the_javascript() -> Outcome {
         }}));
     }
     let script = r#"return input.map((c) => { try { lib.checkDelegation(c.state, "a", "b", c.depth); return [lib.mayDelegate(c.state, "a", "b"), null]; } catch (e) { return [lib.mayDelegate(c.state, "a", "b"), e.message]; } });"#;
-    let theirs = javascript("team.cjs", script, &json!(cases))?;
+    let theirs = recorded(
+        "delegation_rules_match_the_javascript",
+        "team.cjs",
+        script,
+        &json!(cases),
+    )?;
     for (case, theirs) in cases.iter().zip(theirs.as_array().ok_or("list")?) {
         let state = case
             .get("state")

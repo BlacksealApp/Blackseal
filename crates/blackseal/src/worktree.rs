@@ -184,7 +184,7 @@ fn safe_id(id: &str) -> io::Result<String> {
     Ok(text)
 }
 
-fn sha1(data: &[u8]) -> String {
+pub(crate) fn sha1(data: &[u8]) -> String {
     let mut message = data.to_vec();
     message.push(0x80);
     while message.len() % 64 != 56 {

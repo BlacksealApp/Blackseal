@@ -8,7 +8,7 @@ use blackseal::{
     providers::{self, Kind, Places, Start},
     search_budget::{self, Budget, Step},
     secrets::Secrets,
-    testing::{Folder, Outcome, Random, javascript},
+    testing::{Folder, Outcome, Random, recorded},
 };
 use serde_json::{Map, Value, json};
 
@@ -133,7 +133,8 @@ fn agents_match_the_javascript() -> Outcome {
     fs::write(agents::role_path(&brain.0, "long"), long)?;
     fs::write(agents::role_path(&brain.0, "crlf"), "# x\r\nbody\r\n")?;
     let cases = team_cases(&brain);
-    let expected = javascript(
+    let expected = recorded(
+        "agents_match_the_javascript",
         "agents.cjs",
         &format!(
             "{ATTEMPT} return input.map(({{state, name, to}}) => {{ const copy = structuredClone(state); const out = {{ valid: attempt(() => lib.validName(state, name, 'p0')), role: attempt(() => lib.validRole(name)), resolve: attempt(() => lib.resolve(state, new Set(['p1']), to, 'p0', true)), instructions: state.panes.map(p => lib.instructions(state, {{...p, name: p.name || 'n', roles: Array.isArray(p.roles) ? p.roles : []}}).replace(/^You run on a Mac[^\\n]*$/m, 'NOTE')) }}; if (state.panes.every(p => typeof p.name === 'string' && p.name && !/^(7|Agent 2|Team|vega )$/.test(p.name)) && new Set(state.panes.map(p => p.name.trim().toLowerCase())).size === state.panes.length && !(state.shelf && state.panes.some(p => p.name === 'Lyra'))) {{ lib.migrate(copy); out.migrated = copy; }} return out; }});"
@@ -190,7 +191,8 @@ fn notes_folder_files_match_the_javascript() -> Outcome {
             "Briefs/Agent N.md [[Briefs/Agent 1]] · [[Briefs/Agent 2]] your own Briefs/Agent 1–4.md",
         )?;
     }
-    javascript(
+    recorded(
+        "notes_folder_files_match_the_javascript",
         "agents.cjs",
         "lib.seedRoles(input.brainRoot); lib.createRole(input.brainRoot, 'My Role'); lib.migrateBriefs(input); lib.seedBriefs(input); lib.archiveBrief(input.brainRoot, 'a/b');",
         &state(&theirs),
@@ -321,7 +323,8 @@ fn providers_match_the_javascript() -> Outcome {
     let script = format!(
         "{ATTEMPT} process.env.HOME = input.home; if (require('node:os').homedir() !== input.home) throw Error('real home'); delete process.env.CODEX_HOME; delete process.env.CLAUDE_CONFIG_DIR; process.env.TOKEN = 't'; delete process.env.MISSING; const os = require('node:os'); os.homedir = () => input.home; delete require.cache[require.resolve(process.argv[1])]; const providers = require(process.argv[1]); const models = require(require('node:path').join(process.argv[1], '../models.cjs')); models.models = () => ({{ antigravity: input.ids.map(id => ({{ id }})) }}); const fs = require('node:fs'); return {{ found: providers.discover(), cases: input.cases.map(c => attempt(() => {{ const file = input.folder + '/' + c.file; const out = providers.launch(c.provider, c.servers, c.enabled, {{ command: 'b', args: ['bridge', 't'] }}, c.model, file, c.effort, c.line); delete out.env; const read = f => {{ try {{ return JSON.parse(fs.readFileSync(f, 'utf8')); }} catch {{ return null; }} }}; return {{ ...out, args: out.args.map(a => a.replaceAll(input.folder, 'DIR')), file: read(file), settings: read(file.replace(/json$/, 'settings.json')) }}; }})) }};"
     );
-    let expected = javascript(
+    let expected = recorded(
+        "providers_match_the_javascript",
         "providers.cjs",
         &script,
         &json!({"home": home.text(""), "folder": theirs.0, "ids": ids, "cases": cases}),
@@ -405,7 +408,12 @@ fn search_budget_matches_the_javascript() -> Outcome {
         runs.push(Value::from(calls));
     }
     let script = "return Promise.all(input.map(async calls => { const owner = {}; let last; const out = []; for (const call of calls) { const args = last && call.resume ? { ...last.args, cursor: last.cursor } : call.args; try { let seen; const got = await lib.run(owner, 'search', args, async page => { page.advance = call.advance; seen = [page.start, page.seen.size]; return structuredClone(call.result); }); if (got.cursor) { last = { args: call.args, cursor: got.cursor }; got.cursor = 'CURSOR'; } out.push({ got, seen: seen || null }); } catch (e) { out.push({ error: e.message }); } } return out; }));";
-    let expected = javascript("search-budget.cjs", script, &runs.clone().into())?;
+    let expected = recorded(
+        "search_budget_matches_the_javascript",
+        "search-budget.cjs",
+        script,
+        &runs.clone().into(),
+    )?;
     for (calls, expected) in runs.iter().zip(each(&expected)) {
         let mut budget = Budget::default();
         let mut last: Option<(Value, Value)> = None;

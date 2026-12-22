@@ -133,7 +133,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::testing::{Outcome, Random, javascript};
+    use crate::testing::{Outcome, Random, recorded};
 
     #[test]
     fn read_targets_match_the_javascript() -> Outcome {
@@ -156,7 +156,7 @@ mod tests {
                 })
                 .collect()
         };
-        let expected = javascript(
+        let expected = recorded("read_targets_match_the_javascript", 
             "scope.cjs",
             "const turn = {};
              const said = input.reads.map(([n, file, lines, reason]) => {
