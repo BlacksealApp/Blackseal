@@ -29,7 +29,7 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | Send that starts the provider, not counting the provider's own start | about 10 ms | 8 ms, measured | 1.2x |
 | Chat switch, service side | 0.4 ms | 0.4 ms | |
 | Service idle CPU, no agents | under 0.2% | under 0.2% | |
-| Production lines: core, ui, native, scripts | 27,197 | 13,600 | half |
+| Production lines: core, ui, native, scripts, crates | 27,197 | goal 13,600; 43,500 after the removal, not met | 1.6x more |
 
 With three made-up agents streaming 138 updates a second in total, the service used 1.5% of a core in Rust and 1.6% in JavaScript. The time goes to waking threads for each update, not to work Rust makes faster. The first version of this table said 30 ms for a send that starts the provider. That was mostly Node starting the fake provider; with a small compiled one it is about 10 ms in JavaScript and 8 ms in Rust.
 
@@ -200,9 +200,13 @@ Check: screen comparison, window CPU and memory targets.
 - [x] Interface settings. Electron keeps a copy of its local storage in `window.json` in the data folder, and the Tauri window takes it once, the first time it opens. Electron keeps its own, so going back works. An Electron build with this must run on Dash's data before the switch.
 - [x] Keep the bundle id `dev.blackseal.workspace`. A `--live` build has the same signing requirement as the installed app, so macOS may keep its permissions. Unproven until the switch.
 - [x] Updater with rollback. An update keeps the previous app in `Blackseal Backups/previous`, puts it back if the new one does not start within 20 seconds, and `node scripts/update.cjs --back` swaps them by hand. The Tauri app runs `scripts/update-app.cjs` from the source checkout, so both apps share the rules in `core/updater.cjs`.
-- [ ] Make the switch: `scripts/package.mjs` calls `scripts/package-tauri.mjs --live`. The installed Electron app must first be a build whose updater accepts the Tauri app. Never open a `--live` build by hand: it uses the live data.
-- [ ] Delete Electron, `node-pty` and the old scripts.
-- [ ] Windows, according to the decision below.
+- [ ] Make the switch. Ready on the `cutover` branch. It takes two updates, both run with Dash present:
+  1. Update from `main` as it is. This installs the last Electron version, which copies the window's settings to `window.json` and has an updater that accepts the Tauri app. Open it once.
+  2. Merge `cutover` into `main` and push, then update again. This installs the Tauri app. Do not push `cutover` to `main` before step 1: the installed updater would refuse the build.
+  Rehearsed on 2026-12-22 with the updater from `main`: it built, tested, signed and verified the Tauri app in 4.5 minutes and discarded it. Opening the new app beside a running JavaScript service was tried with test data: an idle service is replaced in 0.3 seconds, and a working one is kept until its agents stop.
+  To go back: `node scripts/update.cjs --back`. Never open a `--live` build by hand: it uses the live data.
+- [ ] Delete Electron, `node-pty`, the JavaScript service and the old scripts. Ready as one commit on the `removal` branch, on top of `cutover`. Merge it after Dash has used the Tauri app and approved. Before it, every behavior tested only through the JavaScript got a test on the running Rust service or a recording of the JavaScript's answers. Not covered: a provider that fails at the moment it is started, a budget hold on a busy agent, and the 30-second retry after a failed start.
+- [ ] Windows, according to the decision below. The last Electron version, with its Windows build, is kept on the `electron` branch.
 
 Check: upgrade and rollback on a copy of real data, then Dash's approval. The data half is done: on 2026-12-22 a copy went JavaScript, Rust, JavaScript, Rust with a change made at each step, and nothing was lost. Replacing the app itself has only been tried with fake apps.
 
@@ -211,7 +215,7 @@ Check: upgrade and rollback on a copy of real data, then Dash's approval. The da
 - Safari's engine can draw the glass and terminal differently from Chromium. Phase 6 starts with a one-screen trial.
 - Provider output formats change without notice. Recorded streams are the tests; unknown events are kept and shown, not dropped.
 - Two implementations exist from phase 3 to phase 5. New features wait or go into Rust only.
-- Halving the code depends mostly on styles and duplicate views, not on the language.
+- Halving the code depended mostly on styles and duplicate views, not on the language. It did not happen. Counted on 2026-12-22 on the `removal` branch, without tests: Rust 29,670 lines, interface 7,229, styles 4,876, scripts 1,422, Swift 323. The JavaScript service was 12,353 lines. The Rust one is longer because it spells out types, errors and process handling that Node and Electron supplied, and the formatter puts less on a line. The gain is in memory, size and start time, not in code.
 
 ## Decisions
 
