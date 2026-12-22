@@ -72,7 +72,7 @@ module.exports = function updates({ target, installed, source, remember, ask, ch
     }
     if (!fs.existsSync(built.app)) return progress(null);
     progress("Reopening…");
-    updater.install({ ...built, target, pid: process.pid });
+    updater.install({ ...built, target, pid: process.pid, keep: updater.KEPT });
     quit();
   }
   return async function check() {

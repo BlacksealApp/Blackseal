@@ -5,6 +5,9 @@ const fs = require("node:fs"),
 
 const PREFIX = "blackseal-update-";
 const STAMP = "update.json";
+const BUNDLE_ID = "dev.blackseal.workspace";
+const GRACE_SECONDS = 20;
+const KEPT = path.join(os.homedir(), "Library/Application Support/Blackseal Backups/previous");
 const PATH = [
   "/opt/homebrew/bin",
   "/usr/local/bin",
@@ -58,6 +61,12 @@ function stamp(appDir) {
   } catch {
     return null;
   }
+}
+
+function resourcesOf(app) {
+  const resources = path.join(app, "Contents/Resources"),
+    electron = path.join(resources, "app");
+  return fs.existsSync(electron) ? electron : resources;
 }
 
 function bundleOf(execPath) {
@@ -276,15 +285,12 @@ function checkSignature(next, current) {
 
 async function verify(app, commit, { log, installed } = {}) {
   const exe = path.join(app, "Contents/MacOS/Blackseal"),
-    res = path.join(app, "Contents/Resources/app");
-  for (const f of [
-    exe,
-    path.join(res, "core/main.cjs"),
-    path.join(res, "ui/index.html"),
-    path.join(res, "build/control"),
-    path.join(res, "build/dictation"),
-    path.join(res, "build/glass.node"),
-  ])
+    res = resourcesOf(app),
+    electron = path.basename(res) === "app";
+  const parts = electron
+    ? ["core/main.cjs", "ui/index.html", "build/control", "build/dictation", "build/glass.node"]
+    : ["build/blackseal", "build/control", "build/dictation", "build/desk", "build/search"];
+  for (const f of [exe, ...parts.map((part) => path.join(res, part))])
     if (!fs.existsSync(f))
       throw Error("Build is missing " + path.relative(app, f) + ".");
   if (stamp(res)?.commit !== commit)
@@ -295,6 +301,11 @@ async function verify(app, commit, { log, installed } = {}) {
     ? await run("codesign", ["-dv", "--verbose=2", installed], { log }).catch(() => null)
     : null;
   checkSignature(next, current);
+  if (!electron) {
+    const id = await run("plutil", ["-extract", "CFBundleIdentifier", "raw", path.join(app, "Contents/Info.plist")], { log });
+    if (id !== BUNDLE_ID) throw Error("Build is " + id + ", not the Blackseal app.");
+    return void (await run(path.join(res, "build/blackseal"), ["statusline"], { log, timeout: 60000 }));
+  }
   const probe = [
     "core/providers.cjs",
     "core/workspace.cjs",
@@ -312,7 +323,8 @@ async function verify(app, commit, { log, installed } = {}) {
 }
 
 const SWAP = `
-pid="$1"; new="$2"; target="$3"; work="$4"; reopen="$5"; limit="$6"
+pid="$1"; new="$2"; target="$3"; work="$4"; reopen="$5"; limit="$6"; keep="$7"; grace="$8"
+runs() { ps -axo command= | grep -Fxq "$target/Contents/MacOS/Blackseal"; }
 n=0
 while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; do
   n=$((n+1)); [ "$n" -gt "$limit" ] && { rm -rf "$work"; exit 1; }
@@ -321,8 +333,25 @@ done
 old="$work/previous.app"
 if [ -e "$target" ]; then mv "$target" "$old" || { rm -rf "$work"; exit 1; }; fi
 if mv "$new" "$target"; then
-  [ "$reopen" = 1 ] && open "$target"
-  rm -rf "$work"
+  if [ "$reopen" = 1 ]; then
+    open "$target"
+    if [ -e "$old" ] && [ "$grace" -gt 0 ]; then
+      n=0; seen=0
+      while [ "$n" -lt "$grace" ] && [ "$seen" -lt 20 ]; do
+        n=$((n+1))
+        if runs; then seen=$((seen+1)); else seen=0; fi
+        sleep 0.1
+      done
+      if ! runs; then
+        mv "$target" "$work/failed.app" && mv "$old" "$target" && open "$target" && rm -rf "$work"
+        exit 1
+      fi
+    fi
+  fi
+  if [ -n "$keep" ] && [ -e "$old" ]; then
+    mkdir -p "$keep" && rm -rf "$keep/Blackseal.app" && mv "$old" "$keep/Blackseal.app"
+  fi
+  [ -n "$keep" ] && [ -e "$old" ] || rm -rf "$work"
   exit 0
 fi
 if [ ! -e "$old" ]; then rm -rf "$work"; exit 1; fi
@@ -338,6 +367,8 @@ function install({
   reopen = true,
   wait = false,
   waitSeconds = 60,
+  keep = "",
+  graceSeconds = GRACE_SECONDS,
 }) {
   const args = [
     "-c",
@@ -349,6 +380,8 @@ function install({
     work,
     reopen ? "1" : "0",
     String(waitSeconds * 10),
+    keep,
+    String(graceSeconds * 10),
   ];
   if (wait) {
     const r = cp.spawnSync("/bin/sh", args, { stdio: "inherit" });
@@ -384,6 +417,8 @@ module.exports = {
   sweep,
   stamp,
   bundleOf,
+  resourcesOf,
+  KEPT,
   isSource,
   STAMP,
   PREFIX,

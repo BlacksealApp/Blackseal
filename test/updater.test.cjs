@@ -286,3 +286,50 @@ test("cleanup preserves the previous bundle after failed rollback", t => {
   updater.sweep();
   assert.equal(fs.readFileSync(path.join(old, "v"), "utf8"), "kept");
 });
+
+const launched = (t, script) => {
+  const bin = tmp(),
+    old = process.env.PATH;
+  fs.writeFileSync(path.join(bin, "open"), script, { mode: 0o755 });
+  process.env.PATH = bin + ":" + old;
+  t.after(() => (process.env.PATH = old));
+  return bin;
+};
+const OPENS = `#!/bin/sh
+echo "$(cat "$1/v")" >> "$(dirname "$0")/opened"
+[ "$(cat "$1/v")" = broken ] || "$1/Contents/MacOS/Blackseal" >/dev/null 2>&1 &
+`;
+const runnable = (app) => {
+  fs.mkdirSync(path.join(app, "Contents/MacOS"), { recursive: true });
+  cp.execFileSync("cc", ["-x", "c", "-", "-o", path.join(app, "Contents/MacOS/Blackseal")], { input: "#include <unistd.h>\nint main(void) { sleep(6); return 0; }\n" });
+};
+
+test("an update that opens keeps the previous app, and going back swaps them", { skip: process.platform !== "darwin" }, (t) => {
+  const { root, work, target, app } = apps(),
+    keep = path.join(root, "kept"),
+    bin = launched(t, OPENS);
+  runnable(app);
+  updater.install({ app, work, target, wait: true, keep });
+  assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "new");
+  assert.equal(fs.readFileSync(path.join(keep, "Blackseal.app/v"), "utf8"), "old");
+  assert.equal(fs.existsSync(work), false);
+  const again = fs.mkdtempSync(path.join(root, "work-")),
+    back = path.join(again, "Blackseal.app");
+  fs.cpSync(path.join(keep, "Blackseal.app"), back, { recursive: true });
+  runnable(back);
+  updater.install({ app: back, work: again, target, wait: true, keep });
+  assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "old");
+  assert.equal(fs.readFileSync(path.join(keep, "Blackseal.app/v"), "utf8"), "new");
+  assert.equal(fs.readFileSync(path.join(bin, "opened"), "utf8"), "new\nold\n");
+});
+
+test("an update that never starts is taken out again", { skip: process.platform !== "darwin" }, (t) => {
+  const { root, work, target, app } = apps(),
+    bin = launched(t, OPENS);
+  fs.writeFileSync(path.join(app, "v"), "broken");
+  assert.throws(() => updater.install({ app, work, target, wait: true, keep: path.join(root, "kept"), graceSeconds: 1 }));
+  assert.equal(fs.readFileSync(path.join(target, "v"), "utf8"), "old");
+  assert.equal(fs.readFileSync(path.join(bin, "opened"), "utf8"), "broken\nold\n");
+  assert.equal(fs.existsSync(work), false);
+  assert.equal(fs.existsSync(path.join(root, "kept")), false);
+});

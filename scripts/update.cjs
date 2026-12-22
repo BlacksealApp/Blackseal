@@ -1,4 +1,5 @@
 const fs = require("node:fs"),
+  os = require("node:os"),
   path = require("node:path"),
   cp = require("node:child_process"),
   updater = require("../core/updater.cjs");
@@ -30,9 +31,32 @@ function runningPid() {
   return null;
 }
 
+function quit() {
+  try {
+    cp.execFileSync("osascript", ["-e", 'tell application id "dev.blackseal.workspace" to quit']);
+  } catch {
+    console.log("Quit Blackseal (⌘Q) within 10 minutes to finish. It reopens on the new build.");
+  }
+}
+
+function goBack() {
+  const kept = path.join(updater.KEPT, "Blackseal.app"),
+    was = fs.existsSync(kept) && updater.stamp(updater.resourcesOf(kept));
+  if (!was) throw Error("There is no earlier Blackseal to go back to.");
+  if (flags.has("--check")) return console.log("Can go back to " + short(was.commit) + ".");
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), updater.PREFIX)),
+    app = path.join(work, "Blackseal.app"),
+    pid = runningPid();
+  cp.execFileSync("cp", ["-cR", kept, app]);
+  updater.install({ app, work, target, pid, wait: !pid, waitSeconds: 600, keep: updater.KEPT });
+  console.log("Going back to " + short(was.commit) + ". This build is kept in its place.");
+  if (pid) quit();
+}
+
 (async () => {
   updater.sweep();
-  const installed = updater.stamp(path.join(target, "Contents/Resources/app"));
+  if (flags.has("--back")) return goBack();
+  const installed = updater.stamp(updater.resourcesOf(target));
   const info = await updater.check({ source, installed });
   console.log(
     "Installed " +
@@ -69,27 +93,14 @@ function runningPid() {
 
   const pid = runningPid();
   if (!pid) {
-    updater.install({ ...built, target, wait: true });
+    updater.install({ ...built, target, wait: true, keep: updater.KEPT });
     return console.log(
       "Installed " + short(built.commit) + " and reopened Blackseal.",
     );
   }
-  updater.install({ ...built, target, pid, waitSeconds: 600 });
-  console.log(
-    "Build " +
-      short(built.commit) +
-      " ready. Quitting Blackseal to replace it…",
-  );
-  try {
-    cp.execFileSync("osascript", [
-      "-e",
-      'tell application id "dev.blackseal.workspace" to quit',
-    ]);
-  } catch {
-    console.log(
-      "Quit Blackseal (⌘Q) within 10 minutes to finish. It reopens on the new build.",
-    );
-  }
+  updater.install({ ...built, target, pid, waitSeconds: 600, keep: updater.KEPT });
+  console.log("Build " + short(built.commit) + " ready. Quitting Blackseal to replace it…");
+  quit();
 })().catch((e) => {
   console.error(
     "\nUpdate stopped. " + target + " was not changed.\n" + e.message,
