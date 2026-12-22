@@ -22,7 +22,7 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | Agent service memory | 34 MB | 10 MB, measured; 19 MB on Dash's data against 36 MB | 3x |
 | Tool bridge memory, per running agent | 14 MB | 1.1 MB, measured | 13x |
 | Tool bridge, start to first answer | 65 ms | 1.9 ms, measured | 34x |
-| Window memory | 317 MB, idle | 130 MB | 2.4x |
+| Window memory | 317 MB, idle | 130 MB; 97 MB measured on a copy of Dash's data, no chat open | 3.3x |
 | Installed app | 379 MB | 12 MB, measured on the packaged preview | 31x |
 | Service cold start to first answer | 165 ms | 14 ms, measured; 19 ms on Dash's data against 173 ms | 11x |
 | Send to a running provider | under 1 ms | under 1 ms | |
@@ -199,7 +199,7 @@ Check: screen comparison, window CPU and memory targets.
 - [ ] Delete Electron, `node-pty` and the old scripts.
 - [ ] Windows, according to the decision below.
 
-Check: upgrade and rollback on a copy of real data, then Dash's approval.
+Check: upgrade and rollback on a copy of real data, then Dash's approval. The data half is done: on 2026-12-22 a copy went JavaScript, Rust, JavaScript, Rust with a change made at each step, and nothing was lost. Replacing the app itself has only been tried with fake apps.
 
 ## Risks
 
