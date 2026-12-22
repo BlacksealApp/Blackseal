@@ -1412,8 +1412,8 @@ impl Desk {
         )
     }
 
-    pub(super) fn permit(&mut self, agent: &str, ask: &Value, allow: bool) {
-        self.with_chat(agent, |chat| chat.answer(ask, allow));
+    pub(super) fn permit(&mut self, agent: &str, ask: &Value, allow: bool, kept: &str) {
+        self.with_chat(agent, |chat| chat.answer(ask, allow, kept));
     }
 
     fn with_chat(&mut self, agent: &str, act: impl FnOnce(&mut crate::chat::Chat)) {

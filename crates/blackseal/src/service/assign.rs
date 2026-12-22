@@ -70,7 +70,7 @@ impl Desk {
         };
         match event {
             Event::Text { id, part } => route.said.hear(id, part),
-            Event::Ask { id, .. } => pipe.chat.answer(&id, false),
+            Event::Ask { id, .. } => pipe.chat.answer(&id, false, ""),
             Event::Done { .. } => {
                 route.answer.send(route.said.whole()).ok();
                 pipe.reader = Reader::Closed;

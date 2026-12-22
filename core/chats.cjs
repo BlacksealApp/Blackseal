@@ -1048,8 +1048,8 @@ module.exports = function chats(desk) {
       const record = sessions.get(id)?.record;
       if (record) say(id, record, "status", text);
     },
-    answer(id, askId, allow) {
-      sessions.get(id)?.session.answer(askId, allow);
+    answer(id, askId, allow, kept) {
+      sessions.get(id)?.session.answer(askId, allow, kept);
     },
     transcriptOf: (id) => {
       const record = sessions.get(id)?.record || follows.get(id)?.record || current(id);

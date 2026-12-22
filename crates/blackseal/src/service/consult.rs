@@ -272,7 +272,7 @@ impl Desk {
                 let usage = serde_json::to_value(*usage).unwrap_or_default();
                 self.advisor_usage(serial, &usage);
             }
-            Event::Ask { id, .. } => pipe.chat.answer(&id, false),
+            Event::Ask { id, .. } => pipe.chat.answer(&id, false, ""),
             Event::Error(error) => advice.failure = error,
             Event::Done { stopped, error } => {
                 let whole = advice.texts.whole();

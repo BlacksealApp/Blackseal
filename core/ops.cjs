@@ -195,7 +195,7 @@ module.exports = function operations(desk) {
         client,
       });
     },
-    permit: ({ id, ask, allow }) => desk.chats.answer(id, ask, allow === true),
+    permit: ({ id, ask, allow, keep }) => desk.chats.answer(id, ask, allow === true, keep),
     plan: ({ id, on }) => desk.chats.setPlan(id, on === true),
     startTerminal: ({ id, cols, rows }) => {
       desk.chats.stopFollow(id);

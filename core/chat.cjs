@@ -812,12 +812,16 @@ function openCodex(o, launch) {
         if (v?.default !== undefined) content[k] = v.default;
         else if (v?.type === "boolean") content[k] = true;
       if (p.mode !== "url" && required.every((k) => k in content)) {
-        asks.set(m.id, { elicit: content });
+        const keep = ["session", "always"].filter((k) =>
+          [p._meta?.persist].flat().includes(k),
+        );
+        asks.set(m.id, { elicit: content, keep });
         return s.emit("ask", {
           id: m.id,
           tool: p.serverName ? "mcp__" + p.serverName : "MCP",
           label: oneLine(p.message || "Use an MCP tool", 300),
           detail: "",
+          ...(keep.length ? { keep } : {}),
         });
       }
       return write({ id: m.id, result: { action: "decline" } });
@@ -1049,7 +1053,7 @@ function openCodex(o, launch) {
       );
     s.forceAfter(8000);
   };
-  s.answer = (said, allow) => {
+  s.answer = (said, allow, kept) => {
     const id = askId(asks, said),
       a = asks.get(id);
     if (!a) return;
@@ -1058,7 +1062,11 @@ function openCodex(o, launch) {
       write({
         id,
         result: allow
-          ? { action: "accept", content: a.elicit }
+          ? {
+              action: "accept",
+              content: a.elicit,
+              ...(a.keep.includes(kept) ? { _meta: { persist: kept } } : {}),
+            }
           : { action: "decline" },
       });
     else if (a.permissions)

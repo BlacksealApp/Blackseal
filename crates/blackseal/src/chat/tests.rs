@@ -146,7 +146,7 @@ impl Player {
             "answer" => {
                 let id = value.get(0).unwrap_or(&Value::Null);
                 self.chat
-                    .answer(id, value.get(1) == Some(&Value::Bool(true)));
+                    .answer(id, value.get(1) == Some(&Value::Bool(true)), "");
             }
             "plan" => self.chat.set_plan(value == Value::Bool(true)),
             "ended" => self

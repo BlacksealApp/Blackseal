@@ -37,6 +37,7 @@ export interface Ask {
   tool: string;
   detail?: string;
   label?: string;
+  keep?: string[];
 }
 
 export interface Todo {
