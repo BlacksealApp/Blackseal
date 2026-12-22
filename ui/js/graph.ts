@@ -1,20 +1,26 @@
-export function linksOf(text) {
-  const names = [];
-  for (const m of String(text).matchAll(/\[\[([^\]\n|#]+)/g)) names.push(m[1].trim().toLowerCase());
+export interface Point {
+  name: string;
+  degree: number;
+  x?: number;
+  y?: number;
+}
+export function linksOf(text: unknown) {
+  const names: string[] = [];
+  for (const m of String(text).matchAll(/\[\[([^\]\n|#]+)/g)) names.push(m[1]!.trim().toLowerCase());
   return names;
 }
-export function connect(notes) {
-  const index = new Map();
+export function connect(notes: { name: string; text?: string }[]) {
+  const index = new Map<string, { name: string; text?: string }>();
   for (const n of notes) {
     index.set(n.name.toLowerCase(), n);
-    const base = n.name.split("/").pop().toLowerCase();
+    const base = n.name.split("/").pop()!.toLowerCase();
     if (!index.has(base)) index.set(base, n);
   }
   const seen = new Set(),
-    edges = [];
+    edges: [string, string][] = [];
   for (const n of notes)
     for (const link of linksOf(n.text)) {
-      const to = index.get(link) || index.get(link.split("/").pop());
+      const to = index.get(link) || index.get(link.split("/").pop()!);
       if (!to || to === n) continue;
       const key = [n.name, to.name].sort().join("\n");
       if (seen.has(key)) continue;
@@ -23,14 +29,14 @@ export function connect(notes) {
     }
   return edges;
 }
-export function spread(names, edges) {
-  const points = new Map(names.map(name => [name, { name, degree: 0 }]));
-  const pairs = edges.map(([a, b]) => [points.get(a), points.get(b)]).filter(([a, b]) => a && b);
+export function spread(names: string[], edges: [string, string][]) {
+  const points = new Map(names.map(name => [name, { name, degree: 0 } as Point]));
+  const pairs = edges.map(([a, b]) => [points.get(a), points.get(b)]).filter(([a, b]) => a && b) as [Point, Point][];
   for (const [a, b] of pairs) {
     a.degree++;
     b.degree++;
   }
-  const notes = [], other = [];
+  const notes: Point[] = [], other: Point[] = [];
   for (const p of points.values()) (p.name.startsWith("Notes/") ? notes : other).push(p);
   notes.sort((a, b) => b.degree - a.degree);
   other.sort((a, b) => a.name.localeCompare(b.name));

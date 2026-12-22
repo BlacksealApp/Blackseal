@@ -1,3 +1,26 @@
+import type { Agent, Look, Models, Tools } from "../model.js";
+import type { Align, MenuEntry } from "../overlay.js";
+import type { Kind } from "../store.js";
+
+interface Form {
+  name: string;
+  kind: Kind;
+  provider: string;
+  harness: string;
+  model: string;
+  custom?: boolean;
+  effort: string;
+  preset: string;
+  url: string;
+  serve: string;
+  command: string;
+  roles: string[];
+  folder?: string | null;
+  tier: number | null;
+  assign: string | null;
+  look: Look | null;
+  copy?: boolean;
+}
 import { WINDOWS, primary } from "../system.js";
 import { $, esc, icon, paint } from "../dom.js";
 import { act, go } from "../app.js";
@@ -10,46 +33,46 @@ import { ENGINE, PROVIDERS, agent, agents, call, desk, questions, remember, ui }
 import { effortName, levelsOf } from "./compose.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
 
-export const RULES = [
+export const RULES: [id: string, name: string, about: string][] = [
   ["any", "Any Agent", "All levels, including higher ones"],
   ["same", "Same or Lower", "Peers and agents below this level"],
   ["below", "Agents Below", "Only lower levels"],
   ["solo", "Works Solo", "Doesn’t assign tasks to other agents"],
 ];
-export const LEVELS = [
+export const LEVELS: [level: number, name: string, about: string][] = [
   [3, "Top", "Plans and hard work"],
   [2, "Middle", "Everyday work"],
   [1, "Bottom", "Quick tasks"],
 ];
-const PRESETS = [
+const PRESETS: [id: string, name: string, url: string][] = [
   ["ollama", "Ollama", "http://127.0.0.1:11434"],
   ["llamacpp", "llama.cpp", "http://127.0.0.1:8080"],
   ["other", "Another Server", "http://127.0.0.1:8080"],
 ];
-const ORDER = Object.keys(PROVIDERS);
-export const ruleName = (rule) => RULES.find(([id]) => id === rule)?.[1] || "Team Setting";
-export const roleName = (role) => capital(role).replace(/-/g, " ");
-export function connected(kind) {
-  const { installed = {} } = desk.tools;
+const ORDER = Object.keys(PROVIDERS) as Kind[];
+export const ruleName = (rule: string | null | undefined) => RULES.find(([id]) => id === rule)?.[1] || "Team Setting";
+export const roleName = (role: string) => capital(role).replace(/-/g, " ");
+export function connected(kind: Kind) {
+  const { installed = {} as Partial<Tools["installed"]> } = desk.tools;
   if (kind === "openrouter") return !!desk.settings.keys?.openrouter && (installed.claude || installed.codex);
   if (kind === "local") return installed.claude || installed.codex;
   const tool = PROVIDERS[kind].install;
-  return !tool || !!installed[tool];
+  return !tool || !!installed[tool as keyof Tools["installed"]];
 }
-function rolesMenu(t, now, save) {
-  const item = (label, sub, on, next) => ({ label, sub, check: on(), keep: on, run: () => save(next()) });
-  const toggled = (r) => (now().includes(r) ? now().filter((x) => x !== r) : [...now(), r]);
-  const listed = [...desk.roles].sort((a, b) => (b === "lead") - (a === "lead"));
+function rolesMenu(t: HTMLElement, now: () => string[], save: (roles: string[]) => unknown) {
+  const item = (label: string, sub: string, on: () => boolean, next: () => string[]) => ({ label, sub, check: on(), keep: on, run: () => save(next()) });
+  const toggled = (r: string) => (now().includes(r) ? now().filter((x) => x !== r) : [...now(), r]);
+  const listed = [...desk.roles!].sort((a, b) => ((b === "lead") as unknown as number) - ((a === "lead") as unknown as number));
   menu(t, [{ header: "Choose one or more" }, ...listed.map((r) => item(roleName(r), r === "lead" ? "Plans and hands out work" : "", () => now().includes(r), () => toggled(r))), "-", item("No Role", "Takes any kind of work", () => !now().length, () => [])], "end");
 }
-const isChat = (kind) => !["command", "shell"].includes(kind);
-const popup = (field, text, plain = "") =>
+const isChat = (kind: string) => !["command", "shell"].includes(kind);
+const popup = (field: string, text: string, plain = "") =>
   `<button type="button" class="popup${plain ? " popup--plain" : ""}" data-field="${field}" aria-haspopup="menu">${plain}<span>${esc(text)}</span>${plain ? "" : icon("chevrons-up-down")}</button>`;
-const li = (label, control, note = "") => `<div class="li"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${control}</div>`;
-const textRow = (label, field, value, placeholder, note = "") =>
+const li = (label: string, control: string, note = "") => `<div class="li"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${control}</div>`;
+const textRow = (label: string, field: string, value: string, placeholder: string, note = "") =>
   li(label, `<input class="na-custom-inp" data-text="${field}" value="${esc(value)}" placeholder="${esc(placeholder)}" spellcheck="false" autocomplete="off" aria-label="${label}">`, note);
 
-function badgeRows(draft) {
+function badgeRows(draft: Form) {
   const color = colorOf(draft),
     sigil = sigilOf(draft),
     own = isHex(color);
@@ -58,9 +81,9 @@ function badgeRows(draft) {
     <div class="li na-color-li"><span class="label"><b>Icon</b><small>${sigil}</small></span>
       <div class="na-icon-grid" role="radiogroup" aria-label="Icon">${Object.entries(SIGILS).map(([name, art]) => `<button type="button" role="radio" class="na-icon-btn" data-icon="${name}" aria-checked="${name === sigil}" aria-pressed="${name === sigil}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${art}</svg></button>`).join("")}</div></div>`;
 }
-const modelList = (d) => desk.models[ENGINE[d.kind] || d.kind] || [];
-const modelLabel = (d) => (d.custom ? "Custom" : modelList(d).find((m) => m.id === d.model)?.label || (d.model ? d.model : "Default"));
-function providerRows(d) {
+const modelList = (d: { kind: string }) => desk.models[(ENGINE[d.kind] || d.kind) as keyof Models] || [];
+const modelLabel = (d: Form) => (d.custom ? "Custom" : modelList(d).find((m) => m.id === d.model)?.label || (d.model ? d.model : "Default"));
+function providerRows(d: Form) {
   const rows = [li("Provider", popup("kind", PROVIDERS[d.kind].name), connected(d.kind) ? "" : "Not connected yet. Open Settings, Accounts.")];
   if (["claude", "codex", "gemini"].includes(d.kind)) {
     rows.push(li("Model", popup("model", modelLabel(d))));
@@ -78,7 +101,7 @@ function providerRows(d) {
   if (d.kind === "command") rows.push(textRow("Command", "command", d.command, "aider --model sonnet", "Runs in the agent’s terminal"));
   return rows.join("");
 }
-const form = (d, fresh) => `<div class="na-top"><div class="na-avatar">${avatar(d, "avatar--xxl", { still: true })}</div>
+const form = (d: Form, fresh: boolean | undefined) => `<div class="na-top"><div class="na-avatar">${avatar(d, "avatar--xxl", { still: true })}</div>
     <div class="field field--lg na-name"><input data-text="name" value="${esc(d.name)}" aria-label="Agent name" maxlength="40" spellcheck="false">${fresh ? `<button type="button" class="ib" data-field="shuffle" data-tip="Suggest a Name" aria-label="Suggest a Name">${icon("dices")}</button>` : ""}</div></div>
   <div class="list">${providerRows(d)}</div>
   <div class="list">${li("Role", popup("role", d.roles.map(roleName).join(", ") || "None"), "Optional")}${fresh ? li("Folder", popup("folder", folderName(d.folder), icon("folder"))) : ""}</div>
@@ -89,60 +112,60 @@ const form = (d, fresh) => `<div class="na-top"><div class="na-avatar">${avatar(
     ${fresh && isChat(d.kind) ? li("Work on a separate copy", `<button type="button" class="switch" role="switch" data-field="copy" aria-checked="${!!d.copy}" aria-label="Work on a separate copy"></button>`, "Needs a Git project. You review and merge the changes.") : ""}
   </div></details>`;
 
-function openForm(d, { fresh, save, label }) {
+function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (form: Form) => Promise<unknown>; label: string }) {
   const s = sheet(`<div class="sheet-body na"></div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--wide" data-close>Cancel</button><button type="button" class="btn btn--pill btn--primary btn--wide" data-save>${label}</button></div>`, { cls: "sheet--na glass", label: fresh ? "New Agent" : "Edit Agent" });
   const body = $(".sheet-body", s);
   const draw = () => paint(body, form(d, fresh));
-  const set = (patch) => (Object.assign(d, patch), draw());
+  const set = (patch: Partial<Form>) => (Object.assign(d, patch), draw());
   const choose = {
-    kind: (t) => menu(t, ORDER.map((k) => ({ icon: PROVIDERS[k].icon, label: PROVIDERS[k].name, sub: connected(k) ? PROVIDERS[k].via : "Not connected", check: d.kind === k, run: () => set({ kind: k, provider: ENGINE[k] || k, model: "", custom: false, effort: "", preset: d.preset || "ollama", url: d.url || PRESETS[0][2], harness: desk.tools.installed.claude ? "claude" : "codex" }) })), "end"),
-    model: (t) => menu(t, [{ label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false }) }, ...modelList(d).map((m) => ({ label: m.label, check: !d.custom && d.model === m.id, run: () => set({ model: m.id, custom: false }) })), "-", { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s).focus()) }], "end"),
-    preset: (t) => menu(t, PRESETS.map(([id, name, url]) => ({ label: name, sub: url, check: d.preset === id, run: () => set({ preset: id, url }) })), "end"),
-    harness: (t) => menu(t, [["claude", "Claude Code"], ["codex", "Codex"]].map(([id, name]) => ({ label: name, check: d.harness === id, disabled: !desk.tools.installed[id], run: () => set({ harness: id }) })), "end"),
-    role: (t) => rolesMenu(t, () => d.roles, (roles) => set({ roles })),
-    folder: (t) => chooseFolderMenu(t, d.folder, (folder) => set({ folder }), "end"),
-    effort: (t) => menu(t, ["", ...(modelList(d).find((m) => m.id === d.model)?.levels || ["low", "medium", "high", "xhigh", "max"]).filter((l) => effortName(l) !== "Default" && !["ultra", "persistent"].includes(l))].map((l) => ({ label: effortName(l), check: d.effort === l, run: () => set({ effort: l }) })), "end"),
-    tier: (t) => menu(t, [{ label: "From the Model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
-    assign: (t) => menu(t, [{ label: "Team Setting", check: !d.assign, run: () => set({ assign: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: d.assign === id, run: () => set({ assign: id }) }))], "end"),
+    kind: (t: HTMLElement) => menu(t, ORDER.map((k) => ({ icon: PROVIDERS[k].icon, label: PROVIDERS[k].name, sub: connected(k) ? PROVIDERS[k].via : "Not connected", check: d.kind === k, run: () => set({ kind: k, provider: ENGINE[k] || k, model: "", custom: false, effort: "", preset: d.preset || "ollama", url: d.url || PRESETS[0]![2], harness: desk.tools.installed.claude ? "claude" : "codex" }) })), "end"),
+    model: (t: HTMLElement) => menu(t, [{ label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false }) }, ...modelList(d).map((m) => ({ label: m.label, check: !d.custom && d.model === m.id, run: () => set({ model: m.id, custom: false }) })), "-", { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s)!.focus()) }], "end"),
+    preset: (t: HTMLElement) => menu(t, PRESETS.map(([id, name, url]) => ({ label: name, sub: url, check: d.preset === id, run: () => set({ preset: id, url }) })), "end"),
+    harness: (t: HTMLElement) => menu(t, [["claude", "Claude Code"], ["codex", "Codex"]].map(([id, name]) => ({ label: name, check: d.harness === id, disabled: !desk.tools.installed[id as "claude" | "codex"], run: () => set({ harness: id }) })), "end"),
+    role: (t: HTMLElement) => rolesMenu(t, () => d.roles, (roles) => set({ roles })),
+    folder: (t: HTMLElement) => chooseFolderMenu(t, d.folder, (folder: string | null) => set({ folder }), "end"),
+    effort: (t: HTMLElement) => menu(t, ["", ...(modelList(d).find((m) => m.id === d.model)?.levels || ["low", "medium", "high", "xhigh", "max"]).filter((l) => effortName(l) !== "Default" && !["ultra", "persistent"].includes(l))].map((l) => ({ label: effortName(l), check: d.effort === l, run: () => set({ effort: l }) })), "end"),
+    tier: (t: HTMLElement) => menu(t, [{ label: "From the Model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
+    assign: (t: HTMLElement) => menu(t, [{ label: "Team Setting", check: !d.assign, run: () => set({ assign: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: d.assign === id, run: () => set({ assign: id }) }))], "end"),
     copy: () => set({ copy: !d.copy }),
     shuffle: async () => set({ name: await call("suggestName", {}) }),
-    ownColor: (t) => openColorPicker(t, { hex: isHex(d.look?.color) ? d.look.color : SWATCHES.find(([id]) => id === colorOf(d))?.[2], onInput: (hex) => set({ look: { ...d.look, color: hex } }) }),
+    ownColor: (t: HTMLElement) => openColorPicker(t, { hex: isHex(d.look?.color) ? d.look!.color : SWATCHES.find(([id]) => id === colorOf(d))?.[2], onInput: (hex) => set({ look: { ...d.look, color: hex } }) }),
   };
   draw();
-  body.addEventListener("input", (e) => e.target.dataset.text && (d[e.target.dataset.text] = e.target.value));
-  body.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-field], [data-color], [data-icon]");
+  body!.addEventListener("input", (e) => (e.target as HTMLInputElement).dataset.text && ((d as unknown as Record<string, string>)[(e.target as HTMLInputElement).dataset.text!] = (e.target as HTMLInputElement).value));
+  body!.addEventListener("click", (e): boolean | void => {
+    const t = (e.target as Element).closest<HTMLElement>("[data-field], [data-color], [data-icon]");
     if (!t) return;
     if (t.dataset.color) return set({ look: { ...d.look, color: t.dataset.color } });
     if (t.dataset.icon) return set({ look: { ...d.look, icon: t.dataset.icon.toLowerCase() } });
-    attempt(() => choose[t.dataset.field](t));
+    attempt(() => choose[t.dataset.field as keyof typeof choose](t));
   });
-  const button = $("[data-save]", s);
+  const button = $<HTMLButtonElement>("[data-save]", s);
   async function submit() {
-    if (button.disabled) return;
-    button.disabled = true;
+    if (button!.disabled) return;
+    button!.disabled = true;
     try {
       await save({ ...d, name: d.name.trim() });
       s.close();
     } catch (e) {
       complain(e);
-      button.disabled = false;
+      button!.disabled = false;
     }
   }
-  button.addEventListener("click", submit);
-  body.addEventListener("keydown", (e) => e.key === "Enter" && e.target.matches("input") && submit());
-  $(".na-name input", s).select();
+  button!.addEventListener("click", submit);
+  body!.addEventListener("keydown", (e) => e.key === "Enter" && (e.target as Element).matches("input") && submit());
+  $<HTMLInputElement>(".na-name input", s)!.select();
 }
-const settingsOf = (d) => ({ provider: ENGINE[d.kind] || d.kind, harness: d.harness, model: d.model, effort: d.effort, url: d.url, preset: d.preset, serve: d.serve, command: d.command });
+const settingsOf = (d: Form) => ({ provider: ENGINE[d.kind] || d.kind, harness: d.harness, model: d.model, effort: d.effort, url: d.url, preset: d.preset, serve: d.serve, command: d.command });
 
-export async function newAgent({ kind } = {}) {
+export async function newAgent({ kind }: { kind?: Kind } = {}) {
   const first = kind || ORDER.find(connected) || "claude";
-  const d = { name: await call("suggestName", {}), kind: first, provider: ENGINE[first] || first, harness: "claude", model: "", effort: "", preset: "ollama", url: PRESETS[0][2], serve: "", command: "", roles: [], folder: null, tier: null, assign: null, look: null, copy: false };
+  const d: Form = { name: await call<string>("suggestName", {}), kind: first, provider: ENGINE[first] || first, harness: "claude", model: "", effort: "", preset: "ollama", url: PRESETS[0]![2], serve: "", command: "", roles: [], folder: null, tier: null, assign: null, look: null, copy: false };
   return openForm(d, {
     fresh: true,
     label: "Create Agent",
     save: async (x) => {
-      const { id } = await call("addAgent", { ...settingsOf(x), name: x.name, roles: x.roles, tier: x.tier, assign: x.assign, look: x.look, folder: x.folder });
+      const { id } = await call<{ id: string }>("addAgent", { ...settingsOf(x), name: x.name, roles: x.roles, tier: x.tier, assign: x.assign, look: x.look, folder: x.folder });
       if (x.copy) await call("worktreeOn", { id }).catch(complain);
       const beside = ui.page === "workspace";
       go("agent", id);
@@ -151,16 +174,16 @@ export async function newAgent({ kind } = {}) {
     },
   });
 }
-function editAgent(a) {
+function editAgent(a: Agent) {
   const known = modelList(a).some((m) => m.id === a.model);
-  const d = { name: a.name, kind: a.kind, provider: a.provider, harness: a.provider === "codex" ? "codex" : "claude", model: a.model || "", custom: !!a.model && !known, effort: a.effort || "", preset: a.endpoint?.preset || "other", url: a.endpoint?.url || PRESETS[1][2], serve: a.endpoint?.serve || "", command: a.command || "", roles: a.roles, tier: a.tierSet ? a.tier : null, assign: a.assign, look: a.look };
+  const d: Form = { name: a.name, kind: a.kind, provider: a.provider, harness: a.provider === "codex" ? "codex" : "claude", model: a.model || "", custom: !!a.model && !known, effort: a.effort || "", preset: a.endpoint?.preset || "other", url: a.endpoint?.url || PRESETS[1]![2], serve: a.endpoint?.serve || "", command: a.command || "", roles: a.roles, tier: a.tierSet ? a.tier : null, assign: a.assign, look: a.look };
   const before = settingsOf(d);
   return openForm(d, {
     label: "Save",
     save: async (x) => {
       const { id } = a;
       const settings = settingsOf(x);
-      if (Object.keys(before).some(k => k !== "model" && k !== "effort" && settings[k] !== before[k]))
+      if (Object.keys(before).some(k => k !== "model" && k !== "effort" && (settings as Record<string, unknown>)[k] !== (before as Record<string, unknown>)[k]))
         await call("configure", { id, ...settings });
       else if (x.model !== before.model || x.effort !== before.effort)
         await call("model", { id, model: x.model, effort: x.effort });
@@ -172,7 +195,7 @@ function editAgent(a) {
     },
   });
 }
-export function deleteAgent(a) {
+export function deleteAgent(a: Agent) {
   confirm({
     art: avatar(a, "avatar--lg", { still: true }),
     title: `Delete ${a.name}?`,
@@ -186,50 +209,50 @@ export function deleteAgent(a) {
     ],
   });
 }
-function allowControl(id) {
+function allowControl(id: string) {
   const a = agent(id);
   confirm({
     art: `<span class="privacy-icon">${icon("mouse-pointer-2")}</span>`,
-    title: `Allow ${a.name} to use your Mac?`,
-    text: `${a.name} can click and type in other apps for 10 minutes. Press ⌘⇧Esc at any time to stop it.`,
+    title: `Allow ${a!.name} to use your Mac?`,
+    text: `${a!.name} can click and type in other apps for 10 minutes. Press ⌘⇧Esc at any time to stop it.`,
     actions: [{ label: "Allow for 10 Minutes", style: "btn--primary", run: () => call("grant", { id }) }, { label: "Don’t Allow" }],
   });
 }
-export function assignTask(to) {
+export function assignTask(to?: { id?: string } | null) {
   let target = to?.id || null;
   const s = sheet(
     `<form class="sheet-body"><h2>Assign a Task</h2><textarea class="task-text" rows="5" maxlength="12000" placeholder="What needs doing?" aria-label="Task"></textarea><div class="list"><div class="li"><span class="label"><b>To</b></span><button type="button" class="popup" data-who><span></span>${icon("chevrons-up-down")}</button></div></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-send>Assign</button></div>`,
     { cls: "task-sheet" },
   );
   const who = $("[data-who]", s);
-  const show = () => ($("span", who).textContent = agent(target)?.name || "Assign automatically");
+  const show = () => ($("span", who!)!.textContent = agent(target)?.name || "Assign automatically");
   show();
-  who.addEventListener("click", () =>
-    menu(who, [{ icon: "star", label: "Assign automatically", check: !target, run: () => ((target = null), show()) }, "-", ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, check: a.id === target, run: () => ((target = a.id), show()) }))], "end"),
+  who!.addEventListener("click", () =>
+    menu(who!, [{ icon: "star", label: "Assign automatically", check: !target, run: () => ((target = null), show()) }, "-", ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, check: a.id === target, run: () => ((target = a.id), show()) }))], "end"),
   );
   const send = async () => {
-    const text = $("textarea", s).value.trim();
-    if (!text) return $("textarea", s).focus();
-    const r = await call("assign", { text, to: target });
+    const text = $<HTMLTextAreaElement>("textarea", s)!.value.trim();
+    if (!text) return $("textarea", s)!.focus();
+    const r = await call<{ to: string }>("assign", { text, to: target });
     s.close();
-    toast("Assigned to " + agent(r.to).name, { icon: "arrow-up-right", action: { label: "Open", run: () => go("agent", r.to) } });
+    toast("Assigned to " + agent(r.to)!.name, { icon: "arrow-up-right", action: { label: "Open", run: () => go("agent", r.to) } });
   };
-  $("[data-send]", s).addEventListener("click", () => attempt(send));
-  $("textarea", s).addEventListener("keydown", (e) => e.key === "Enter" && primary(e) && attempt(send));
+  $("[data-send]", s)!.addEventListener("click", () => attempt(send));
+  $("textarea", s)!.addEventListener("keydown", (e) => e.key === "Enter" && primary(e) && attempt(send));
 }
 
-export function openBeside(id) {
+export function openBeside(id: string) {
   if (!ui.panels.includes(id)) ui.panels = [...ui.panels, id];
   remember();
   go("workspace");
 }
-export function closePanel(id) {
+export function closePanel(id: string) {
   ui.panels = ui.panels.filter((x) => x !== id);
   remember();
   go(ui.panels.length ? "workspace" : "home");
-  if (agent(id)?.status === "working") toast(agent(id).name + " keeps working", { icon: "moon", undo: () => openBeside(id) });
+  if (agent(id)?.status === "working") toast(agent(id)!.name + " keeps working", { icon: "moon", undo: () => openBeside(id) });
 }
-const contextMenu = (a) => {
+const contextMenu = (a: Agent): MenuEntry[] => {
   const open = ui.panels.includes(a.id);
   return [
     { icon: "maximize-2", label: "Open", run: () => go("agent", a.id) },
@@ -244,45 +267,45 @@ const contextMenu = (a) => {
   ];
 };
 document.addEventListener("contextmenu", (e) => {
-  const a = agent(e.target.closest('[data-ctx="agent"]')?.dataset.agent);
+  const a = agent((e.target as Element).closest<HTMLElement>('[data-ctx="agent"]')?.dataset.agent);
   if (!a) return;
   e.preventDefault();
-  menu(at(e.clientX, e.clientY), contextMenu(a));
+  menu(at((e as MouseEvent).clientX, (e as MouseEvent).clientY), contextMenu(a));
 });
-function moreMenu(t, align) {
+function moreMenu(t: HTMLElement, align: Align) {
   const a = agent(t.dataset.id),
-    asked = questions(a.id);
+    asked = questions(a!.id);
   menu(t, [
-    ...(asked.length ? [{ icon: "circle-help", label: `Answer ${a.name}’s Question`, run: () => ((ui.mail.selected = asked[0].id), go("inbox")) }, "-"] : []),
-    ...contextMenu(a).slice(1),
+    ...(asked.length ? [{ icon: "circle-help", label: `Answer ${a!.name}’s Question`, run: () => ((ui.mail.selected = asked[0]!.id), go("inbox")) }, "-"] : []) as MenuEntry[],
+    ...contextMenu(a!).slice(1),
   ], align);
 }
 act({
   roleMenu: (t) => {
     const { id } = t.dataset;
-    let roles = agent(id).roles;
-    rolesMenu(t, () => roles, (next) => {
+    let roles = agent(id)!.roles;
+    rolesMenu(t, () => roles, (next: string[]) => {
       roles = next;
       return call("roles", { id, roles });
     });
   },
   effortMenu: (t) => {
     const a = agent(t.dataset.id);
-    menu(t, ["", ...levelsOf(a)].map((l) => ({ label: effortName(l), check: (a.effort || "") === l, run: () => call("model", { id: a.id, effort: l }) })), "end");
+    menu(t, ["", ...levelsOf(a!)].map((l) => ({ label: effortName(l), check: (a!.effort || "") === l, run: () => call("model", { id: a!.id, effort: l }) })), "end");
   },
   assignMenu: (t) => {
     const a = agent(t.dataset.id);
-    menu(t, [{ label: "Team Setting", check: !a.assign, run: () => call("assignRule", { id: a.id, rule: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: a.assign === id, run: () => call("assignRule", { id: a.id, rule: id }) }))], "end");
+    menu(t, [{ label: "Team Setting", check: !a!.assign, run: () => call("assignRule", { id: a!.id, rule: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: a!.assign === id, run: () => call("assignRule", { id: a!.id, rule: id }) }))], "end");
   },
   newAgent: () => newAgent(),
   "key:newAgent": () => newAgent(),
-  editAgent: (t) => editAgent(agent(t.dataset.id)),
-  deleteAgent: (t) => deleteAgent(agent(t.dataset.id)),
+  editAgent: (t) => editAgent(agent(t.dataset.id)!),
+  deleteAgent: (t) => deleteAgent(agent(t.dataset.id)!),
   agentMenu: (t) => moreMenu(t, "start"),
   agentMore: (t) => moreMenu(t, "end"),
-  allowControlFor: (t) => allowControl(t.dataset.id),
-  openBeside: (t) => openBeside(t.dataset.id),
-  closePanel: (t) => closePanel(t.dataset.id),
+  allowControlFor: (t) => allowControl(t.dataset.id!),
+  openBeside: (t) => openBeside(t.dataset.id!),
+  closePanel: (t) => closePanel(t.dataset.id!),
   addPanel: (t) => {
     const others = agents().filter((a) => !ui.panels.includes(a.id));
     menu(t, [{ header: "Open in Workspace" }, ...others.map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, run: () => openBeside(a.id) })), others.length && "-", { icon: "user-round-plus", label: "New Agent…", kbd: kbd("newAgent"), run: () => newAgent() }], "end");

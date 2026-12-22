@@ -1,3 +1,7 @@
+import type { Todo, Transcript } from "../transcript.js";
+import type { Align } from "../overlay.js";
+import type { Agent, Models } from "../model.js";
+import type { Chip } from "../store.js";
 import { DEVICE, WINDOWS } from "../system.js";
 import { $, $$, element, esc, icon, patchChildren, spinner } from "../dom.js";
 import { act, draw, go, placeThumb, run } from "../app.js";
@@ -9,65 +13,71 @@ import { hint, kbd } from "../keys.js";
 import { attempt, copy, menu, popover, toast } from "../overlay.js";
 import { agent, agents, call, current, desk, on, pathFor, rememberDrafts, ui } from "../store.js";
 
+interface PickedFile {
+  path: string;
+  name?: string;
+  size?: number;
+}
+
 const LONG_PASTE = 1500;
 const LONG_LINES = 25;
 const QUOTE = 1200;
-const EFFORTS = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Max", ultra: "Ultra", persistent: "Persistent" };
-const CHIP_ICONS = { file: "file-text", image: "image", paste: "clipboard", note: "notebook" };
+const EFFORTS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Max", ultra: "Ultra", persistent: "Persistent" };
+const CHIP_ICONS: Record<string, string> = { file: "file-text", image: "image", paste: "clipboard", note: "notebook" };
 export const TASK = "task";
-const draftAt = (id) => (id === TASK ? ui.task : draftOf(id));
-export const effortName = (level) => EFFORTS[level] || "Default";
+const draftAt = (id: string) => (id === TASK ? ui.task : draftOf(id));
+export const effortName = (level?: string | null) => EFFORTS[level!] || "Default";
 
-export function chips(id) {
+export function chips(id: string) {
   const list = draftAt(id).chips;
   if (!list.length) return "";
-  const x = (i, name) => `<button type="button" class="att-x" data-act="dropChip" data-id="${id}" data-i="${i}" aria-label="Remove ${esc(name)}">${icon("x")}</button>`;
+  const x = (i: number, name?: string) => `<button type="button" class="att-x" data-act="dropChip" data-id="${id}" data-i="${i}" aria-label="Remove ${esc(name)}">${icon("x")}</button>`;
   return `<div class="chips">${list
     .map((c, i) =>
       c.kind === "quote"
-        ? `<span class="att att--quote"><span class="att-q">${esc(c.text.slice(0, 200))}</span>${x(i, "quote")}</span>`
+        ? `<span class="att att--quote"><span class="att-q">${esc(c.text!.slice(0, 200))}</span>${x(i, "quote")}</span>`
         : `<span class="att"><span class="att-ic">${icon(CHIP_ICONS[c.kind] || "file-text")}</span><span class="att-t"><b>${esc(c.name)}</b><small>${esc(c.meta || "")}</small></span>${x(i, c.name)}</span>`,
     )
     .join("")}</div>`;
 }
-function plan(id) {
+function plan(id: string) {
   const todos = chatOf(id)?.t.todos;
   if (!todos?.length) return "";
   const done = todos.filter((x) => x.status === "completed").length,
     doing = todos.find((x) => x.status === "in_progress");
-  const mark = (x) => (x.status === "completed" ? icon("check") : x.status === "in_progress" ? spinner() : "");
-  const cls = (x) => (x.status === "completed" ? "done" : x.status === "in_progress" ? "doing" : "");
+  const mark = (x: Todo) => (x.status === "completed" ? icon("check") : x.status === "in_progress" ? spinner() : "");
+  const cls = (x: Todo) => (x.status === "completed" ? "done" : x.status === "in_progress" ? "doing" : "");
   return `<div class="todo${ui.todosOpen ? " open" : ""}"><button type="button" class="todo-head" data-act="todos" aria-expanded="${ui.todosOpen}"><span class="todo-ring" style="--p:${(done / todos.length) * 100}"></span><b>${done} of ${todos.length} done</b><span class="todo-now">${esc(doing?.text || doing?.content || "")}</span>${icon("chevron-up", "todo-chev")}</button>
     <ol class="todo-list">${todos.map((x) => `<li class="${cls(x)}"><span class="todo-mark">${mark(x)}</span><span>${esc(x.text || x.content)}</span></li>`).join("")}</ol></div>`;
 }
-function resumeAt(id) {
+function resumeAt(id: string) {
   const times = [
     ...(desk.timers || []).filter((t) => t.reset && t.toId === id).map((t) => t.at),
     ...desk.mail.filter((m) => m.held && m.heldUntil && m.toId === id).map((m) => m.heldUntil),
   ];
-  return times.length ? Math.min(...times) : null;
+  return times.length ? Math.min(...(times as number[])) : null;
 }
-const resuming = (a, at) =>
+const resuming = (a: Agent, at: number) =>
   `<div class="stopped-bar" role="status">${icon("clock")}<span>Usage limit reached. Continues ${when(at)}.</span><button type="button" class="btn btn--pill" data-act="cancelResume" data-id="${a.id}">Don’t Continue</button></div>`;
-const stopped = (a) =>
+const stopped = (a: Agent) =>
   a.status === "stopped" && !isBusy(a)
     ? `<div class="stopped-bar" role="status">${icon("circle-pause")}<span>${esc(a.name)} stopped before finishing.</span><button type="button" class="btn btn--pill btn--primary" data-act="resume" data-id="${a.id}">Resume</button></div>`
     : "";
-export function dictation(id) {
+export function dictation(id: string) {
   const d = ui.dictating;
   if (d?.id !== id) return "";
-  return `<div class="dict-bar glass" role="status"><span class="dict-dot" aria-hidden="true"></span><span class="dict-text">${esc(d.text || (d.state === "working" ? "Finishing…" : "Listening…"))}</span><button type="button" class="btn btn--pill btn--primary" data-act="dictate" data-id="${id}">Insert</button><button type="button" class="btn btn--pill" data-act="dictateCancel">Discard</button></div>`;
+  return `<div class="dict-bar glass" role="status"><span class="dict-dot" aria-hidden="true"></span><span class="dict-text">${esc(d!.text || (d.state === "working" ? "Finishing…" : "Listening…"))}</span><button type="button" class="btn btn--pill btn--primary" data-act="dictate" data-id="${id}">Insert</button><button type="button" class="btn btn--pill" data-act="dictateCancel">Discard</button></div>`;
 }
-const micButton = (id) =>
+const micButton = (id: string) =>
   WINDOWS ? "" : `<button type="button" class="ib${ui.dictating?.id === id ? " on" : ""}" data-act="dictate" data-id="${id}" data-tip="Dictate" aria-label="Dictate" aria-pressed="${ui.dictating?.id === id}"${hint("dictate")}>${icon("mic")}</button>`;
 export { micButton };
 
-const contextShare = (a) => {
+const contextShare = (a: Agent) => {
   const t = chatOf(a.id)?.t.usage || a.context;
   return t?.used && t?.window ? Math.min(100, Math.round((t.used / t.window) * 100)) : null;
 };
-const isBusy = (a) => !!(chatOf(a.id)?.t.busy ?? (a.status === "working"));
-export function composer(a) {
+const isBusy = (a: Agent) => !!(chatOf(a.id)?.t.busy ?? (a.status === "working"));
+export function composer(a: Agent) {
   const waiting = resumeAt(a.id);
   const d = draftOf(a.id),
     busy = isBusy(a),
@@ -82,9 +92,9 @@ export function composer(a) {
       <button type="button" class="ib" data-act="attachMenu" data-id="${a.id}" data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${icon("paperclip")}</button>
       <textarea rows="1" data-grow="220" data-input="draft" data-id="${a.id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(d.text)}</textarea>
       ${modes.filter(Boolean).join("")}
-      ${desk.settings.usagePilot && ui.taskModes[a.id] ? `<button type="button" class="btn btn--plain" data-act="modes" data-id="${a.id}">${taskModes[ui.taskModes[a.id]]}</button>` : ""}
+      ${desk.settings.usagePilot && ui.taskModes[a.id] ? `<button type="button" class="btn btn--plain" data-act="modes" data-id="${a.id}">${taskModes[ui.taskModes[a.id]!]}</button>` : ""}
       ${contextShare(a) != null ? `<button type="button" class="btn btn--plain" data-act="modes" data-id="${a.id}" aria-label="Context ${contextShare(a)}% full">${contextShare(a)}%</button>` : ""}
-      <button type="button" class="ib modes-btn${contextShare(a) >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model and Modes" aria-label="Model and Modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>
+      <button type="button" class="ib modes-btn${contextShare(a)! >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model and Modes" aria-label="Model and Modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>
       ${micButton(a.id)}
       <button type="submit" class="send go" aria-label="Send" data-tip="${busy ? `Send now. ${esc(a.name)} reads it at the next step.` : "Send"}"${ready ? "" : " disabled"}>${icon("arrow-up")}</button>
       ${busy ? `<button type="button" class="send stop" data-act="stop" data-id="${a.id}" aria-label="Stop" data-tip="Stop"${hint("stop")}>${icon("square")}</button>` : ""}
@@ -92,9 +102,9 @@ export function composer(a) {
   </form>`;
 }
 
-const fieldOf = (id) => $(`textarea[data-input="draft"][data-id="${id}"]`);
-const composing = () => current() && fieldOf(current().id) && current();
-export function showDraft(id, focus = true) {
+const fieldOf = (id: string) => $<HTMLTextAreaElement>(`textarea[data-input="draft"][data-id="${id}"]`);
+const composing = () => current() && fieldOf(current()!.id) && current();
+export function showDraft(id: string, focus = true) {
   const field = fieldOf(id);
   if (field && field.value !== draftAt(id).text) field.value = draftAt(id).text;
   rememberDrafts();
@@ -105,36 +115,36 @@ export function showDraft(id, focus = true) {
     f.setSelectionRange(f.value.length, f.value.length);
   });
 }
-on("fields", (id) => showDraft(id, document.activeElement === fieldOf(id)));
-export function attach(id, list, key = draftKey(id)) {
+on("fields", (id: string) => showDraft(id, document.activeElement === fieldOf(id)));
+export function attach(id: string, list: Chip[], key = draftKey(id)) {
   const target = id === TASK ? ui.task : draftOf(id, key);
   target.chips.push(...list);
   if (id !== TASK && key !== draftKey(id)) return rememberDrafts();
   if (id !== TASK && !fieldOf(id)) go("agent", id);
   showDraft(id);
 }
-const asChip = (f) => ({ kind: /\.(png|jpe?g|gif|webp)$/i.test(f.path) ? "image" : "file", name: f.name, path: f.path, meta: size(f.size) || extension(f.path) });
-const agentFor = (id) => (id === TASK ? ui.task.to : id);
-export async function pickFiles(id) {
+const asChip = (f: PickedFile): Chip => ({ kind: /\.(png|jpe?g|gif|webp)$/i.test(f.path) ? "image" : "file", name: f.name, path: f.path, meta: size(f.size!) || extension(f.path) });
+const agentFor = (id: string) => (id === TASK ? ui.task.to : id);
+export async function pickFiles(id: string) {
   const key = draftKey(id);
-  const files = await call("chooseFiles", { id: agentFor(id) });
+  const files = await call<PickedFile[]>("chooseFiles", { id: agentFor(id) });
   if (files.length) attach(id, files.map(asChip), key);
 }
-export async function addFiles(id, list) {
+export async function addFiles(id: string, list: File[]) {
   const key = draftKey(id);
-  const paths = [],
-    blobs = [];
+  const paths: string[] = [],
+    blobs: { name: string; data: Uint8Array }[] = [];
   for (const f of list) {
     const where = pathFor(f);
     if (where) paths.push(where);
     else blobs.push({ name: f.name || "Pasted image.png", data: new Uint8Array(await f.arrayBuffer()) });
   }
-  attach(id, (await call("dropFiles", { id: agentFor(id), paths, blobs })).map(asChip), key);
+  attach(id, (await call<PickedFile[]>("dropFiles", { id: agentFor(id), paths, blobs })).map(asChip), key);
 }
-const quote = (text) => ({ kind: "quote", text: text.length > QUOTE ? text.slice(0, QUOTE).trimEnd() + "…" : text });
+const quote = (text: string) => ({ kind: "quote", text: text.length > QUOTE ? text.slice(0, QUOTE).trimEnd() + "…" : text });
 
-async function attachMenu(t) {
-  const { id } = t.dataset;
+async function attachMenu(t: HTMLElement) {
+  const { id } = t.dataset as { id: string };
   menu(t, [
     { icon: "paperclip", label: "Add Files…", kbd: kbd("attach"), run: () => pickFiles(id) },
     { icon: "notebook", label: "Add a Note…", run: () => noteMenu(t, id) },
@@ -142,19 +152,19 @@ async function attachMenu(t) {
     !WINDOWS && id !== TASK && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => run("allowControlFor", t) },
   ]);
 }
-async function noteMenu(t, id) {
-  const notes = await call("notes");
+async function noteMenu(t: HTMLElement, id: string) {
+  const notes = await call<{ name: string }[]>("notes");
   const recent = notes.filter((n) => !/^(AGENTS|Roles\/)/.test(n.name)).slice(0, 12);
   menu(t, [{ header: "Notes" }, ...recent.map((n) => ({ icon: "file-text", label: n.name.split("/").pop(), sub: n.name.includes("/") ? n.name.split("/").slice(0, -1).join("/") : "", run: () => attach(id, [{ kind: "note", name: n.name, meta: "Note" }]) }))]);
 }
 
-export const modelsFor = (a) => a.endpoint ? [] : desk.models[a.provider] || [];
-export const modelOf = (a) => modelsFor(a).find((m) => m.id === a.model);
-export const levelsOf = (a) => {
+export const modelsFor = (a: Agent) => a.endpoint ? [] : desk.models[a.provider as keyof Models] || [];
+export const modelOf = (a: Agent) => modelsFor(a).find((m) => m.id === a.model);
+export const levelsOf = (a: Agent) => {
   const found = modelOf(a) || modelsFor(a).find((m) => m.id === a.runs?.model);
   return (found?.levels || ["low", "medium", "high"]).filter((l) => l in EFFORTS && l !== "ultra" && l !== "persistent");
 };
-export function modelMenu(t, a, align = "end") {
+export function modelMenu(t: HTMLElement, a: Agent, align: Align = "end") {
   const list = modelsFor(a);
   if (!list.length) return run("editAgent", t);
   menu(t, [
@@ -163,10 +173,10 @@ export function modelMenu(t, a, align = "end") {
     ...list.map((m) => ({ label: m.label, check: a.model === m.id, run: () => call("model", { id: a.id, model: m.id }) })),
   ], align);
 }
-const taskModes = { quick: "Quick Fix", standard: "Standard", deep: "Deep Work" };
-function modesHtml(a) {
+const taskModes: Record<string, string> = { quick: "Quick Fix", standard: "Standard", deep: "Deep Work" };
+function modesHtml(a: Agent) {
   const chat = chatOf(a.id),
-    use = chat?.t.usage || a.context,
+    use = (chat?.t.usage || a.context) as Transcript["usage"],
     share = contextShare(a),
     levels = levelsOf(a),
     effort = a.effort || a.runs?.effort;
@@ -181,12 +191,12 @@ function modesHtml(a) {
     <div class="li"><span class="label"><b>Fast</b><small>Quicker replies that use your limit faster.</small></span>${kbd("fastMode") ? `<kbd>${kbd("fastMode")}</kbd>` : ""}<button class="switch" role="switch" data-act="fast" data-id="${a.id}" aria-label="Fast" aria-checked="${!!ui.fast[a.id]}"></button></div>`}
     ${canContinue(a) ? `<button class="btn btn--plain" data-act="focusedHandoff" data-id="${a.id}">Continue with a handoff in a fresh chat</button>` : ""}
     <div class="ctx"><div class="ctx-head"><b>Context</b><span>${share === null ? "Not measured yet" : share + "% full"}</span></div>
-      <div class="ctx-bar${share >= 80 ? " full" : ""}"><i style="width:${share || 0}%"></i></div>
+      <div class="ctx-bar${share! >= 80 ? " full" : ""}"><i style="width:${share || 0}%"></i></div>
       ${use?.used ? `<div class="ctx-foot"><span>${compact(use.used)}${use.window ? " of " + compact(use.window) : ""} tokens${use.cost ? " · about " + money(use.cost) : ""}</span><button class="btn btn--plain" data-act="newChat" data-id="${a.id}">New Conversation</button></div>` : ""}</div>
   </div>`;
 }
-let openModes = null;
-function modes(t) {
+let openModes: { el: HTMLElement; id: string } | null = null;
+function modes(t: HTMLElement) {
   const a = agent(t.dataset.id);
   if (!a) return;
   const el = popover(t, modesHtml(a), "end", "pop-modes");
@@ -194,7 +204,7 @@ function modes(t) {
   openModes = { el, id: a.id };
   $$(".seg", el).forEach(placeThumb);
 }
-on("change", () => {
+on("change", (): object | null | void => {
   if (!openModes?.el.isConnected) return (openModes = null);
   const a = agent(openModes.id),
     next = a && element(`<div>${modesHtml(a)}</div>`);
@@ -202,117 +212,117 @@ on("change", () => {
   patchChildren(openModes.el, next);
   $$(".seg", openModes.el).forEach(placeThumb);
 });
-async function togglePlan(a) {
+async function togglePlan(a: Agent) {
   const next = !(chatOf(a.id)?.plan ?? a.plan);
   await setPlan(a.id, next);
   toast("Plan First " + (next ? "on" : "off") + " for " + a.name, { icon: "list-checks" });
 }
-function toggleFast(a) {
+function toggleFast(a: Agent) {
   ui.fast[a.id] = !ui.fast[a.id];
   draw();
   toast("Fast " + (ui.fast[a.id] ? "on" : "off") + " for " + a.name, { icon: "zap" });
 }
 
-function grabbed(t) {
-  const slot = t.closest(".m-slot");
-  return { text: convoAt(t)?.text(slot?.dataset.block) || "", id: convoAt(t)?.agentId };
+function grabbed(t: Element) {
+  const slot = t.closest<HTMLElement>(".m-slot");
+  return { text: convoAt(t)?.text(slot?.dataset.block!) || "", id: convoAt(t)?.agentId! };
 }
-const quoteOf = (t) => {
+const quoteOf = (t: Element) => {
   const { text, id } = grabbed(t);
   if (text) attach(id, [quote(text)]);
 };
-export const canContinue = (a) => a.chatty && !isBusy(a) && !chatOf(a.id)?.t.asks?.length && !!chatOf(a.id)?.t.items.length;
-export const continueItem = (a) => ({
+export const canContinue = (a: Agent) => a.chatty && !isBusy(a) && !chatOf(a.id)?.t.asks?.length && !!chatOf(a.id)?.t.items.length;
+export const continueItem = (a: Agent) => ({
   icon: "arrow-right",
   label: "Continue in New Conversation",
   sub: a.name + " writes a handoff first",
   run: () => continueChat(a),
 });
-async function continueChat(a) {
+async function continueChat(a: Agent) {
   await call("askHandoff", { id: a.id });
   toast(a.name + " is writing a handoff", { icon: "arrow-right" });
 }
-export async function startNew(id) {
+export async function startNew(id: string) {
   await newChat(id);
   if (ui.page !== "workspace") go("agent", id);
   draw(() => fieldOf(id)?.focus());
 }
 act({
   attachMenu,
-  resume: (t) => resume(t.dataset.id),
+  resume: (t) => resume(t.dataset.id!),
   cancelResume: async (t) => {
     await call("cancelResume", { id: t.dataset.id });
     toast(agent(t.dataset.id)?.name + " won’t continue after the reset", { icon: "clock" });
   },
-  modelMenu: (t) => modelMenu(t, agent(t.dataset.id)),
+  modelMenu: (t) => modelMenu(t, agent(t.dataset.id)!),
   modes,
-  focusedHandoff: (t) => continueChat(agent(t.dataset.id)),
+  focusedHandoff: (t) => continueChat(agent(t.dataset.id)!),
   taskMode: (t) => {
-    const { id, v } = t.dataset;
+    const { id, v } = t.dataset as { id: string; v: string };
     if (ui.taskModes[id] === v) delete ui.taskModes[id];
     else ui.taskModes[id] = v;
-    for (const b of $$("[data-act=taskMode]", openModes.el)) b.setAttribute("aria-selected", String(ui.taskModes[id] === b.dataset.v));
-    $(".thumb", t.parentElement).hidden = !ui.taskModes[id];
-    placeThumb(t.parentElement);
+    for (const b of $$("[data-act=taskMode]", openModes!.el)) b.setAttribute("aria-selected", String(ui.taskModes[id] === b.dataset.v));
+    $(".thumb", t.parentElement!)!.hidden = !ui.taskModes[id];
+    placeThumb(t.parentElement!);
     draw();
   },
   effort: (t) => call("model", { id: t.dataset.id, effort: t.dataset.v }),
-  planFirst: (t) => togglePlan(agent(t.dataset.id)),
-  fast: (t) => toggleFast(agent(t.dataset.id)),
+  planFirst: (t) => togglePlan(agent(t.dataset.id)!),
+  fast: (t) => toggleFast(agent(t.dataset.id)!),
   todos: () => {
     ui.todosOpen = !ui.todosOpen;
     draw();
   },
   stop: (t) => call("stop", { id: t.dataset.id }),
-  sendMessage: (form) => send(form.dataset.id),
+  sendMessage: (form) => send(form.dataset.id!),
   draft: (field) => {
-    const { id } = field.dataset,
+    const { id } = field.dataset as { id: string },
       had = hasDraft(id);
-    draftOf(id).text = field.value;
+    draftOf(id).text = (field as HTMLTextAreaElement).value;
     if (had !== hasDraft(id)) draw();
     clearTimeout(draftTimer);
     draftTimer = setTimeout(rememberDrafts, 400);
   },
   dropChip: (t) => {
-    draftAt(t.dataset.id).chips.splice(Number(t.dataset.i), 1);
-    showDraft(t.dataset.id);
+    draftAt(t.dataset.id!).chips.splice(Number(t.dataset.i), 1);
+    showDraft(t.dataset.id!);
   },
   quoteMessage: quoteOf,
   copyMessage: (t) => copy(grabbed(t).text),
-  copyCode: (t) => copy($("code", t.closest(".md-code")).textContent),
-  showEarlier: (t) => convoAt(t).earlier(),
+  copyCode: (t) => copy($("code", t.closest(".md-code")!)!.textContent!),
+  showEarlier: (t) => convoAt(t)!.earlier(),
   permit: (t) => call("permit", { id: t.dataset.id, ask: t.dataset.ask, allow: !!t.dataset.allow }),
-  jump: (t) => toBottom(t.dataset.id),
-  newChat: (t) => startNew(t.dataset.id),
-  "key:newChat": () => current() && startNew(current().id),
-  "key:stop": () => {
+  jump: (t) => toBottom(t.dataset.id!),
+  newChat: (t) => startNew(t.dataset.id!),
+  "key:newChat": () => current() && startNew(current()!.id),
+  "key:stop": (): Promise<unknown> | void => {
     const a = composing();
     if (a && isBusy(a)) return call("stop", { id: a.id });
   },
-  "key:jump": () => current() && toBottom(current().id),
-  "key:plan": () => composing() && togglePlan(composing()),
-  "key:fastMode": () => composing() && toggleFast(composing()),
-  "key:attach": () => {
-    const id = composing()?.id || (ui.page === "home" && TASK);
+  "key:jump": () => current() && toBottom(current()!.id),
+  "key:plan": () => composing() && togglePlan(composing() as Agent),
+  "key:fastMode": () => composing() && toggleFast(composing() as Agent),
+  "key:attach": (): Promise<unknown> | void => {
+    const id = (composing() as Agent | null)?.id || (ui.page === "home" && TASK);
     if (id) return pickFiles(id);
   },
-  openConversation: (t) => openChat(t.dataset.id, t.dataset.chat),
+  openConversation: (t) => openChat(t.dataset.id!, t.dataset.chat!),
 });
 let draftTimer = 0;
 
 addEventListener("beforeunload", rememberDrafts);
 document.addEventListener("keydown", (e) => {
-  const field = e.target;
+  const field = e.target as HTMLTextAreaElement;
   if (!field.matches?.("textarea[data-input=draft], textarea[data-input=taskText]") || e.isComposing) return;
   if (suggest && suggestKey(e)) return;
   if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
-    field.form.requestSubmit();
+    field.form!.requestSubmit();
   }
 });
-const fieldId = (field) => (field?.matches?.("textarea[data-input=taskText]") ? TASK : field?.matches?.("textarea[data-input=draft]") ? field.dataset.id : null);
-document.addEventListener("paste", (e) => {
-  const id = fieldId(e.target);
+const fieldId = (field: HTMLElement | null) => (field?.matches?.("textarea[data-input=taskText]") ? TASK : field?.matches?.("textarea[data-input=draft]") ? field.dataset.id : null);
+document.addEventListener("paste", (e): Promise<unknown> | void => {
+  const id = fieldId(e.target as HTMLElement);
   if (!id) return;
   const files = [...(e.clipboardData?.files || [])];
   if (files.length) {
@@ -326,19 +336,19 @@ document.addEventListener("paste", (e) => {
   attach(id, [{ kind: "paste", name: "Pasted text", meta: lines + " lines", text }]);
 });
 
-let dragged = null,
+let dragged: string | null = null,
   depth = 0;
-const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
-const dropId = (target) => {
-  const el = target.closest?.("[data-agent].row--agent, .tile[data-tile]");
+const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files");
+const dropId = (target: Element) => {
+  const el = target.closest?.<HTMLElement>("[data-agent].row--agent, .tile[data-tile]");
   return el?.dataset.agent || el?.dataset.tile || current()?.id || (ui.page === "home" ? TASK : null);
 };
-function zone(shown) {
+function zone(shown: boolean) {
   $(".drop-zone")?.remove();
   if (!shown) return;
   const a = current();
   const where = a ? `Add to your message to ${esc(a.name)}` : ui.page === "home" ? "Add to the task" : "Drop on an agent";
-  $(".content").append(element(`<div class="drop-zone on"><div class="dz-card">${icon("file-plus-2")}<b>${where}</b><span>Files stay on your ${DEVICE} until you send them.</span></div></div>`));
+  $(".content")!.append(element(`<div class="drop-zone on"><div class="dz-card">${icon("file-plus-2")}<b>${where}</b><span>Files stay on your ${DEVICE} until you send them.</span></div></div>`));
 }
 const clearDrop = () => $$(".row--agent.drop, .tile.drop").forEach((el) => el.classList.remove("drop"));
 document.addEventListener("dragenter", (e) => hasFiles(e) && !dragged && depth++ === 0 && zone(true));
@@ -346,7 +356,7 @@ document.addEventListener("dragleave", (e) => hasFiles(e) && !dragged && --depth
 document.addEventListener("dragover", (e) => {
   if (!dragged && !hasFiles(e)) return;
   e.preventDefault();
-  const over = e.target.closest?.(".row--agent, .tile");
+  const over = (e.target as Element).closest?.(".row--agent, .tile");
   if (over?.classList.contains("drop")) return;
   clearDrop();
   over?.classList.add("drop");
@@ -357,7 +367,7 @@ document.addEventListener("drop", (e) => {
   depth = 0;
   zone(false);
   clearDrop();
-  const id = dropId(e.target),
+  const id = dropId(e.target as Element),
     message = dragged;
   dragged = null;
   if (!id) return toast("Drop it on an agent", { icon: "info" });
@@ -365,99 +375,107 @@ document.addEventListener("drop", (e) => {
     if (id !== TASK) attach(id, [quote(message)]);
     return;
   }
-  const files = [...e.dataTransfer.files];
+  const files = [...e.dataTransfer!.files];
   attempt(() => addFiles(id, files));
 });
 document.addEventListener("dragstart", (e) => {
-  const grip = e.target.closest?.(".grip");
+  const grip = (e.target as Element).closest?.(".grip");
   if (!grip) return;
   dragged = grabbed(grip).text;
-  e.dataTransfer.setData("text/plain", dragged);
-  e.dataTransfer.effectAllowed = "copy";
-  $(".sidebar").classList.add("drop-targets");
+  e.dataTransfer!.setData("text/plain", dragged);
+  e.dataTransfer!.effectAllowed = "copy";
+  $(".sidebar")!.classList.add("drop-targets");
 });
 document.addEventListener("dragend", () => {
   dragged = null;
   clearDrop();
-  $(".sidebar").classList.remove("drop-targets");
+  $(".sidebar")!.classList.remove("drop-targets");
 });
 
-let picked = null;
+let picked: HTMLElement | null = null;
 const hidePicked = () => {
   picked?.remove();
   picked = null;
 };
 document.addEventListener("mouseup", (e) => {
-  if (e.target.closest?.(".pick")) return;
+  if ((e.target as Element).closest?.(".pick")) return;
   requestAnimationFrame(() => {
     hidePicked();
     const selection = getSelection(),
       text = selection?.toString().trim();
     if (!text || text.length < 2) return;
-    const node = selection.anchorNode?.parentElement?.closest(".m-slot .selectable"),
+    const node = selection!.anchorNode?.parentElement?.closest(".m-slot .selectable"),
       view = node && convoAt(node);
     if (!view) return;
-    const r = selection.getRangeAt(0).getBoundingClientRect();
+    const r = selection!.getRangeAt(0).getBoundingClientRect();
     picked = element(`<div class="pick"><button data-do="quote">${icon("text-quote")}Quote</button><button data-do="copy">${icon("copy")}Copy</button></div>`);
     document.body.append(picked);
     picked.style.left = Math.max(8, Math.min(innerWidth - picked.offsetWidth - 8, r.left + r.width / 2 - picked.offsetWidth / 2)) + "px";
     picked.style.top = Math.max(8, r.top - picked.offsetHeight - 8) + "px";
     picked.addEventListener("mousedown", (ev) => ev.preventDefault());
     picked.addEventListener("click", (ev) => {
-      const what = ev.target.closest("button")?.dataset.do;
+      const what = (ev.target as Element).closest<HTMLElement>("button")?.dataset.do;
       if (what === "copy") attempt(() => copy(text));
       else if (what) attach(view.agentId, [quote(text)]);
-      selection.removeAllRanges();
+      selection!.removeAllRanges();
       hidePicked();
     });
   });
 });
 document.addEventListener("scroll", hidePicked, true);
 
-let suggest = null,
-  noteNames = [];
+interface Suggest {
+  el: HTMLElement;
+  field: HTMLTextAreaElement;
+  list: ReturnType<typeof choicesFor>;
+  at: number;
+  from: number;
+}
+
+let suggest: Suggest | null = null,
+  noteNames: string[] = [];
 const closeSuggest = () => {
   suggest?.el.remove();
   suggest = null;
 };
-function choicesFor(kind, query) {
+function choicesFor(kind: string, query: string) {
   const q = query.toLowerCase();
   if (kind === "@")
     return agents().filter((a) => a.name.toLowerCase().includes(q)).map((a) => ({ art: avatar(a, "avatar--xs", { still: true }), label: a.name, insert: "@" + a.name + " " }));
   return noteNames.filter((n) => n.toLowerCase().includes(q)).map((n) => ({ art: icon("file-text"), label: n, insert: "[[" + n + "]] " }));
 }
-function showSuggest(field) {
+function showSuggest(field: HTMLTextAreaElement) {
   const before = field.value.slice(0, field.selectionStart),
     m = /(?:^|\s)(@)([\w-]{0,30})$/.exec(before) || /(\[\[)([^\]\n]{0,60})$/.exec(before);
   if (!m) return closeSuggest();
-  const list = choicesFor(m[1], m[2]).slice(0, 7);
+  const list = choicesFor(m[1]!, m[2]!).slice(0, 7);
   if (!list.length) return closeSuggest();
   const at = suggest?.field === field ? Math.min(suggest.at, list.length - 1) : 0;
   closeSuggest();
   const el = element(`<div class="menu glass suggest" role="listbox">${list.map((c, i) => `<button type="button" class="mi" role="option" aria-selected="${i === at}" data-i="${i}">${c.art}<span class="mi-body"><span class="t">${esc(c.label)}</span></span></button>`).join("")}</div>`);
-  $("#layer").append(el);
+  $("#layer")!.append(el);
   const r = field.getBoundingClientRect();
   el.style.left = r.left + "px";
   el.style.top = Math.max(8, r.top - el.offsetHeight - 10) + "px";
-  suggest = { el, field, list, at, from: field.selectionStart - m[1].length - m[2].length };
+  suggest = { el, field, list, at, from: field.selectionStart - m[1]!.length - m[2]!.length };
   el.addEventListener("mousedown", (e) => {
     e.preventDefault();
-    const i = e.target.closest("[data-i]")?.dataset.i;
+    const i = (e.target as Element).closest<HTMLElement>("[data-i]")?.dataset.i;
     if (i !== undefined) takeSuggest(Number(i));
   });
 }
-function takeSuggest(i) {
-  const { field, list, from } = suggest;
-  field.setRangeText(list[i].insert, from, field.selectionStart, "end");
+function takeSuggest(i: number) {
+  const { field, list, from } = suggest!;
+  field.setRangeText(list[i]!.insert, from, field.selectionStart, "end");
   closeSuggest();
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
-function suggestKey(e) {
+function suggestKey(e: KeyboardEvent) {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
   if (step) {
-    suggest.at = (suggest.at + step + suggest.list.length) % suggest.list.length;
-    $$(".mi", suggest.el).forEach((b, i) => b.setAttribute("aria-selected", i === suggest.at));
-  } else if (["Enter", "Tab"].includes(e.key)) takeSuggest(suggest.at);
+    suggest!.at = (suggest!.at + step + suggest!.list.length) % suggest!.list.length;
+    $$(".mi", suggest!.el).forEach((b, i) => b.setAttribute("aria-selected", (i === suggest!.at) as unknown as string));
+  } else if (["Enter", "Tab"].includes(e.key)) takeSuggest(suggest!.at);
   else if (e.key === "Escape") closeSuggest();
   else return false;
   e.preventDefault();
@@ -465,13 +483,13 @@ function suggestKey(e) {
   return true;
 }
 document.addEventListener("input", async (e) => {
-  if (!fieldId(e.target)) return;
-  if (e.target.value.endsWith("[[")) noteNames = (await call("notes").catch(() => [])).map((n) => n.name);
-  showSuggest(e.target);
+  if (!fieldId(e.target as HTMLElement)) return;
+  if ((e.target as HTMLTextAreaElement).value.endsWith("[[")) noteNames = (await call<{ name: string }[]>("notes").catch(() => [])).map((n) => n.name);
+  showSuggest(e.target as HTMLTextAreaElement);
 });
 document.addEventListener("focusout", (e) => suggest?.field === e.target && closeSuggest());
 
-async function startDictation(id) {
+async function startDictation(id?: string | null) {
   if (!id) return;
   if (ui.dictating) await call("voiceCancel", { id: ui.dictating.id });
   ui.dictating = { id, key: draftKey(id), text: "", state: "starting" };
@@ -484,14 +502,14 @@ async function startDictation(id) {
     throw e;
   }
 }
-function dictate(id) {
+function dictate(id?: string | null) {
   if (ui.dictating?.id !== id) return startDictation(id);
-  ui.dictating.state = "working";
+  ui.dictating!.state = "working";
   draw();
   return call("voiceStop", { id });
 }
 const cancelDictation = () => ui.dictating && call("voiceCancel", { id: ui.dictating.id });
-function insertSpoken(id, text, key) {
+function insertSpoken(id: string, text: string, key?: string) {
   const draft = id === TASK ? ui.task : draftOf(id, key),
     said = text.trim();
   if (!said) return;
@@ -500,16 +518,16 @@ function insertSpoken(id, text, key) {
   if (desk.prefs.sendAfterDictation && id !== TASK) return attempt(() => send(id));
   showDraft(id);
 }
-on("voice", ({ id, kind, text }) => {
+on("voice", ({ id, kind, text }: { id: string; kind: string; text: string }) => {
   const d = ui.dictating;
   if (d?.id !== id) return;
   if (kind === "partial" || kind === "listening") {
-    d.text = text || "";
-    if (d.state !== "working") d.state = "listening";
+    d!.text = text || "";
+    if (d!.state !== "working") d!.state = "listening";
     return draw();
   }
   ui.dictating = null;
-  if (kind === "final") insertSpoken(id, text, d.key);
+  if (kind === "final") insertSpoken(id, text, d!.key);
   if (kind === "error") toast(text, { icon: "mic-off", alert: true });
   draw();
 });

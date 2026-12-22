@@ -11,6 +11,7 @@ export interface Anchor {
 }
 export type Align = "start" | "center" | "end";
 type Run = (() => unknown) | undefined;
+export type MenuEntry = "-" | MenuItem | false | null | undefined | 0 | "";
 export interface MenuItem {
   header?: string;
   label?: string;
@@ -104,7 +105,7 @@ const itemHtml = (it: "-" | MenuItem) => {
   if (!it.action) return primary;
   return `<div class="mi-row" role="none">${primary}<button class="mi-action${it.action.danger ? " danger" : ""}${it.action.instant ? " instant" : ""}" role="menuitem" aria-label="${esc(it.action.label)}" title="${esc(it.action.label)}"${it.action.disabled ? " disabled" : ""}>${icon(it.action.icon)}</button></div>`;
 };
-export function menu(anchor: Anchor, items: ("-" | MenuItem | false | null | undefined)[], align: Align = "start") {
+export function menu(anchor: Anchor, items: MenuEntry[], align: Align = "start") {
   const listed = items.filter(Boolean) as ("-" | MenuItem)[];
   const el = element(`<div class="menu glass" role="menu"><div class="menu-scroll" role="none">${listed.map(itemHtml).join("")}</div></div>`);
   if (!push(anchor, el, align)) return null;

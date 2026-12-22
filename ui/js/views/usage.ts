@@ -1,59 +1,80 @@
+import type { ResetWindow } from "../format.js";
 import { taskUsage } from "../task-usage.js";
 import { DEVICE } from "../system.js";
 import { esc, icon } from "../dom.js";
 import { act, draw, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { compact, count, dots, money, resetLabel } from "../format.js";
-import { PROVIDERS, agents, call, desk, on, ui } from "../store.js";
+import { PROVIDERS, agents, call, desk, on, ui, type Kind } from "../store.js";
 import { toolbarFor } from "./toolbar.js";
 
-const PLANS = ["claude", "codex", "gemini"];
-const providers = () => trend?.hours.openrouter ? [...PLANS, "openrouter"] : PLANS;
+interface Trend {
+  start: number;
+  days: number;
+  hours: Record<string, number[]>;
+  claudeUsage?: Record<string, number[]>;
+  reread?: Record<string, number[]>;
+}
+interface Credit {
+  summary?: { cap?: number; remaining: number; spent: number; [key: string]: unknown } | null;
+  error?: string;
+}
+interface LimitWindow extends ResetWindow {
+  used_percent: number;
+  window_minutes: number;
+}
+interface Bar {
+  title: string;
+  values: Record<string, number>;
+}
+
+const PLANS: Kind[] = ["claude", "codex", "gemini"];
+const providers = (): Kind[] => trend?.hours.openrouter ? [...PLANS, "openrouter"] : PLANS;
 const DAY_MS = 86400000;
-const RANGES = { today: ["Today", 1], week: ["Last 7 Days", 7], month: ["Last 28 Days", 28] };
-const WAKES = { task: "Tasks", result: "Results", message: "Messages", answer: "Your answers", continue: "Continued turns", remind: "Reminders", handoff: "Handoffs", wrapup: "Handoff requests" };
-let trend = null,
-  credit = null,
+const RANGES: Record<string, [string, number]> = { today: ["Today", 1], week: ["Last 7 Days", 7], month: ["Last 28 Days", 28] };
+const WAKES: Record<string, string> = { task: "Tasks", result: "Results", message: "Messages", answer: "Your answers", continue: "Continued turns", remind: "Reminders", handoff: "Handoffs", wrapup: "Handoff requests" };
+let trend: Trend | null = null,
+  credit: Credit | null = null,
   asked = 0;
 
-async function refresh(force) {
+async function refresh(force?: boolean) {
   if (!force && Date.now() - asked < 60000) return;
   asked = Date.now();
-  const [t, c] = await Promise.all([call("usage"), call("openrouter", { force: false }).catch(() => null)]);
+  const [t, c] = await Promise.all([call<Trend>("usage"), call<Credit>("openrouter", { force: false }).catch(() => null)]);
   trend = t;
   credit = c;
   if (ui.page === "usage") draw();
 }
-const hourLabel = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" });
-const dayLabel = (at, options) => new Date(at).toLocaleDateString(undefined, options);
-function slots(range) {
-  const total = trend.days * 24,
-    { hours, start } = trend;
-  const sum = (kind, from, to) => hours[kind].slice(Math.max(0, from), to).reduce((a, b) => a + b, 0);
-  const bar = (title, from, to) => ({ title, values: Object.fromEntries(providers().map((k) => [k, sum(k, from, to)])) });
+const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" });
+const dayLabel = (at: number, options: Intl.DateTimeFormatOptions) => new Date(at).toLocaleDateString(undefined, options);
+function slots(range: string) {
+  const total = trend!.days * 24,
+    { hours, start } = trend!;
+  const sum = (kind: string, from: number, to: number) => hours[kind]!.slice(Math.max(0, from), to).reduce((a, b) => a + b, 0);
+  const bar = (title: string, from: number, to: number) => ({ title, values: Object.fromEntries(providers().map((k) => [k, sum(k, from, to)])) });
   if (range === "today") {
     const day = Array.from({ length: 24 }, (_, h) => bar(hourLabel(h), total - 24 + h, total - 23 + h));
     return { bars: day, axis: [0, 6, 12, 18, 23].map((h) => hourLabel(h)) };
   }
-  const days = RANGES[range][1],
+  const days = RANGES[range]![1],
     per = range === "week" ? 2 : 1,
     size = 24 / per,
     first = total - days * 24;
   const bars = Array.from({ length: days * per }, (_, i) => {
-    const day = trend.days - days + Math.floor(i / per),
+    const day = trend!.days - days + Math.floor(i / per),
       name = dayLabel(start + day * DAY_MS + DAY_MS / 2, { weekday: "short", month: "short", day: "numeric" });
     return bar(per === 2 ? name + (i % 2 ? ", afternoon" : ", morning") : name, first + i * size, first + (i + 1) * size);
   });
   const marks = range === "week" ? Array.from({ length: 7 }, (_, d) => d) : [0, 7, 14, 21, 27];
-  const axis = marks.map((d) => dayLabel(start + (trend.days - days + d) * DAY_MS + DAY_MS / 2, range === "week" ? { weekday: "short" } : { month: "short", day: "numeric" }));
+  const axis = marks.map((d) => dayLabel(start + (trend!.days - days + d) * DAY_MS + DAY_MS / 2, range === "week" ? { weekday: "short" } : { month: "short", day: "numeric" }));
   return { bars, axis };
 }
-const sumOf = (values, only) => providers().reduce((n, k) => n + (only && only !== k ? 0 : values[k]), 0);
-function compare(range, only) {
-  const n = RANGES[range][1] * 24,
-    total = trend.days * 24;
-  const span = (from, to) => providers().reduce((a, k) => a + (only && only !== k ? 0 : trend.hours[k].slice(Math.max(0, from), to).reduce((x, y) => x + y, 0)), 0);
-  if (range === "month") return count(trend.days, "day") + " on this " + DEVICE;
+const sumOf = (values: Record<string, number>, only?: string | null) => providers().reduce((n, k) => n + (only && only !== k ? 0 : values[k]!), 0);
+function compare(range: string, only: string | null) {
+  const n = RANGES[range]![1] * 24,
+    total = trend!.days * 24;
+  const span = (from: number, to: number) => providers().reduce((a, k) => a + (only && only !== k ? 0 : trend!.hours[k]!.slice(Math.max(0, from), to).reduce((x, y) => x + y, 0)), 0);
+  if (range === "month") return count(trend!.days, "day") + " on this " + DEVICE;
   const now = range === "today" ? new Date().getHours() + 1 : n,
     current = span(total - n, total - n + now),
     before = span(total - 2 * n, total - 2 * n + now);
@@ -63,18 +84,18 @@ function compare(range, only) {
   if (!change) return "Same as " + against;
   return icon(change > 0 ? "arrow-up-right" : "arrow-down-right") + Math.abs(change) + "% " + (change > 0 ? "more" : "less") + " than " + against;
 }
-function claudeBreakdown(range, only) {
-  if (!trend.claudeUsage || (only && only !== "claude")) return "";
-  const hours = RANGES[range][1] * 24;
-  const total = key => trend.claudeUsage[key].slice(-hours).reduce((sum, value) => sum + value, 0);
-  const parts = [["input", "input"], ["writes", "cache writes"], ["reads", "cache reads"], ["output", "output"]];
+function claudeBreakdown(range: string, only: string | null) {
+  if (!trend!.claudeUsage || (only && only !== "claude")) return "";
+  const hours = RANGES[range]![1] * 24;
+  const total = (key: string) => trend!.claudeUsage![key]!.slice(-hours).reduce((sum, value) => sum + value, 0);
+  const parts: [string, string][] = [["input", "input"], ["writes", "cache writes"], ["reads", "cache reads"], ["output", "output"]];
   if (!parts.some(([key]) => total(key))) return "";
   return `<div class="u-claude-usage">${dots("Claude", ...parts.map(([key, label]) => compact(total(key)) + " " + label))}</div>`;
 }
-function split(range, only, total) {
-  if (!trend.reread || !total) return "";
-  const from = trend.days * 24 - RANGES[range][1] * 24;
-  const again = PLANS.reduce((n, k) => n + (only && only !== k ? 0 : trend.reread[k].slice(from).reduce((a, b) => a + b, 0)), 0);
+function split(range: string, only: string | null, total: number) {
+  if (!trend!.reread || !total) return "";
+  const from = trend!.days * 24 - RANGES[range]![1] * 24;
+  const again = PLANS.reduce((n, k) => n + (only && only !== k ? 0 : trend!.reread![k]!.slice(from).reduce((a, b) => a + b, 0)), 0);
   return `<p class="u-split"><b>${compact(Math.max(0, total - again))}</b> new · <b>${compact(again)}</b> reread from cache. Each request resends the conversation so far, so this grows faster than what you type. Includes Claude, Codex and Gemini used outside Blackseal.</p>`;
 }
 function chart() {
@@ -82,52 +103,52 @@ function chart() {
     { bars, axis } = slots(range),
     most = Math.max(1, ...bars.map((b) => sumOf(b.values))),
     total = bars.reduce((n, b) => n + sumOf(b.values, only), 0);
-  const bar = (b) => {
+  const bar = (b: Bar) => {
     const all = sumOf(b.values);
-    const tip = all ? dots(b.title, compact(all) + " tokens", ...providers().filter((k) => b.values[k]).map((k) => PROVIDERS[k].name + " " + compact(b.values[k]))) : "";
+    const tip = all ? dots(b.title, compact(all) + " tokens", ...providers().filter((k) => b.values[k]).map((k) => PROVIDERS[k].name + " " + compact(b.values[k]!))) : "";
     return `<div class="hb${all ? "" : " hb--empty"}"${tip ? ` data-bar-tip="${esc(tip)}"` : ""}>${providers().map((k) => (b.values[k] ? `<i class="${only ? (only === k ? "hot" : "dim") : ""}" style="height:${((b.values[k] / most) * 100).toFixed(2)}%;background:${PROVIDERS[k].color}"></i>` : "")).join("")}</div>`;
   };
   const whole = Math.max(1, bars.reduce((n, b) => n + sumOf(b.values), 0));
   const legend = providers().map((k) => {
-    const v = bars.reduce((n, b) => n + b.values[k], 0);
+    const v = bars.reduce((n, b) => n + b.values[k]!, 0);
     return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}</small></button>`;
   }).join("");
-  const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2])}${bar(bars[d * 2 + 1])}</div>`).join("") : bars.map(bar).join("");
-  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range][0]}</span><b>${compact(total)}</b><span class="u-unit">tokens processed</span><span class="u-delta">${compare(range, only)}</span></div>${split(range, only, total)}</div>
-    <div class="u-chart" role="img" aria-label="${RANGES[range][0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div>${claudeBreakdown(range, only)}</div>`;
+  const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2]!)}${bar(bars[d * 2 + 1]!)}</div>`).join("") : bars.map(bar).join("");
+  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range]![0]}</span><b>${compact(total)}</b><span class="u-unit">tokens processed</span><span class="u-delta">${compare(range, only)}</span></div>${split(range, only, total)}</div>
+    <div class="u-chart" role="img" aria-label="${RANGES[range]![0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div>${claudeBreakdown(range, only)}</div>`;
 }
 document.addEventListener("pointerover", e => {
-  const bar = e.target.closest?.("[data-bar-tip]");
+  const bar = (e.target as Element).closest?.<HTMLElement>("[data-bar-tip]");
   if (!bar) return;
-  const wrap = bar.closest(".u-hbars-wrap"), cross = wrap.querySelector(".u-crosshair"), tip = wrap.querySelector(".u-tip");
+  const wrap = bar.closest(".u-hbars-wrap")!, cross = wrap.querySelector<HTMLElement>(".u-crosshair")!, tip = wrap.querySelector<HTMLElement>(".u-tip")!;
   const r = bar.getBoundingClientRect(), center = r.left + r.width / 2 - wrap.getBoundingClientRect().left;
-  tip.textContent = bar.dataset.barTip;
+  tip.textContent = bar.dataset.barTip!;
   tip.style.left = Math.max(0, Math.min(wrap.clientWidth - tip.offsetWidth, center - tip.offsetWidth / 2)) + "px";
   cross.style.left = center + "px";
   cross.classList.add("on");
   tip.classList.add("on");
 });
 document.addEventListener("pointerout", e => {
-  const bar = e.target.closest?.("[data-bar-tip]");
-  if (!bar || bar.contains(e.relatedTarget)) return;
-  for (const el of bar.closest(".u-hbars-wrap").querySelectorAll(".on")) el.classList.remove("on");
+  const bar = (e.target as Element).closest?.<HTMLElement>("[data-bar-tip]");
+  if (!bar || bar.contains(e.relatedTarget as Node | null)) return;
+  for (const el of bar.closest(".u-hbars-wrap")!.querySelectorAll(".on")) el.classList.remove("on");
 });
-const meter = (label, w, color, kind) => {
+const meter = (label: string, w: LimitWindow | undefined, color: string, kind: string) => {
   if (!w) return "";
   const left = Math.round(Math.min(100, Math.max(0, 100 - w.used_percent)) * 10) / 10;
   return `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${label}</span><span class="ua-m-val"><b>${left}%</b> left${w.resets_at || kind === "claude" ? " · " + esc(resetLabel(w)) : ""}</span></div><div class="bar bar--slim" role="progressbar" aria-valuenow="${left}" aria-valuemin="0" aria-valuemax="100" aria-label="${label} limit left"><i style="width:${left}%;--c:${left <= 10 ? "var(--warn)" : color}"></i></div></div>`;
 };
-function accountCard(kind, body, badge) {
+function accountCard(kind: Kind, body: string, badge: string) {
   const { name, icon: art, color } = PROVIDERS[kind];
   const filter = providers().includes(kind), selected = ui.usage.provider === kind;
   return `<div class="card u-acc${filter ? " u-acc--btn" : ""}${selected ? " active" : ui.usage.provider ? " dim" : ""}" style="--pc:${color}">
     ${filter ? `<button type="button" class="ua-filter" data-act="usageOnly" data-v="${kind}" aria-pressed="${selected}" aria-label="Filter by ${name}"></button>` : ""}
     <div class="ua-top"><span class="sq-icon" style="--c:${color}">${icon(art)}</span><b>${name}</b>${badge}</div>${body}</div>`;
 }
-function account(kind) {
+function account(kind: Kind) {
   const { color } = PROVIDERS[kind],
-    limits = desk.usage?.[kind]?.limits,
-    windows = [limits?.primary, limits?.secondary].filter(Boolean);
+    limits = desk.usage?.[kind as "claude"]?.limits as { primary?: LimitWindow; secondary?: LimitWindow } | undefined,
+    windows = [limits?.primary, limits?.secondary].filter(Boolean) as LimitWindow[];
   const body = windows.length
     ? `<div class="ua-meters">${windows.map((w) => meter(w.window_minutes <= 300 ? "5-hour" : "Weekly", w, color, kind)).join("")}</div>`
     : `<p class="ua-none">Limits show after the first message.</p>`;
@@ -145,12 +166,12 @@ function openrouter() {
       : `<p class="ua-none">Checking…</p>`;
   return accountCard("openrouter", body, s?.source === "credits" ? '<span class="ua-sub-pill">Credit</span>' : "");
 }
-const dayKey = (at) => {
+const dayKey = (at: number) => {
   const d = new Date(at);
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 };
 function team() {
-  const days = new Set(Array.from({ length: RANGES[ui.usage.range][1] }, (_, i) => dayKey(Date.now() - i * DAY_MS)));
+  const days = new Set(Array.from({ length: RANGES[ui.usage.range]![1] }, (_, i) => dayKey(Date.now() - i * DAY_MS)));
   const spent = new Map();
   for (const [day, list] of Object.entries(desk.spend || {}))
     if (days.has(day))
@@ -160,10 +181,10 @@ function team() {
       }
   const rows = agents().map((a) => ({ a, s: spent.get(a.id) || { total: 0, calls: 0, cost: 0 } })).sort((x, y) => y.s.total - x.s.total);
   if (!rows.length) return "";
-  const row = ({ a, s }) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, a.label))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`;
+  const row = ({ a, s }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, a.label))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`;
   return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
 }
-function elsewhere(counted) {
+function elsewhere(counted: number) {
   if (!trend) return "";
   const all = slots(ui.usage.range).bars.reduce((n, b) => n + sumOf(b.values), 0),
     rest = all - counted;
@@ -190,11 +211,11 @@ on("finished", () => ui.page === "usage" && refresh());
 toolbarFor("usage", () => seg("usage", "usageRange", [["today", "Today"], ["week", "Week"], ["month", "Month"]], ui.usage.range, "seg--glass glass", "Period"));
 act({
   usageRange: (t) => {
-    ui.usage.range = t.dataset.v;
+    ui.usage.range = t.dataset.v!;
     draw();
   },
   usageOnly: (t) => {
-    ui.usage.provider = ui.usage.provider === t.dataset.v ? null : t.dataset.v;
+    ui.usage.provider = ui.usage.provider === t.dataset.v ? null : t.dataset.v!;
     draw();
   },
 });

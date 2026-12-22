@@ -57,11 +57,11 @@ async function start() {
   starting = true;
   const before = { text, chips: list, to };
   ui.task = { text: "", chips: [], to };
-  const field = $('textarea[data-input="taskText"]');
+  const field = $<HTMLTextAreaElement>('textarea[data-input="taskText"]');
   if (field) field.value = "";
   draw();
   try {
-    const r = await call("assign", { text: composeText(before).text, to });
+    const r = await call<{ to: string; why?: string }>("assign", { text: composeText(before).text, to });
     const name = agent(r.to)?.name;
     const here = ui.page === "home";
     if (here) go("agent", r.to);
@@ -79,8 +79,8 @@ act({
   startTask: start,
   taskText: (field) => {
     const had = !!ui.task.text.trim();
-    ui.task.text = field.value;
-    if (had !== !!field.value.trim()) draw();
+    ui.task.text = (field as HTMLTextAreaElement).value;
+    if (had !== !!(field as HTMLTextAreaElement).value.trim()) draw();
   },
   attachFiles: () => pickFiles(TASK),
   assignee: (t) =>
@@ -90,7 +90,7 @@ act({
       ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: dots(a.role, a.label), check: ui.task.to === a.id, run: () => choose(a.id) })),
     ]),
 });
-function choose(id) {
+function choose(id: string | null) {
   ui.task.to = id;
   draw(() => $('textarea[data-input="taskText"]')?.focus());
 }

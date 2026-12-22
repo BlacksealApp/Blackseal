@@ -1,3 +1,5 @@
+import type { Point } from "../graph.js";
+import type { Edit } from "../note-save.js";
 import { REVEAL } from "../system.js";
 import { $, $$, element, esc, icon } from "../dom.js";
 import { act, draw, go, page } from "../app.js";
@@ -18,21 +20,27 @@ const SAVE_MS = 700;
 const ROWS = 200;
 const TAGS_SHOWN = 12;
 const HIDDEN = /^(AGENTS|CLAUDE|README|BLACKSEAL)$/;
-const ICONS = { Notes: "notebook", Briefs: "clipboard-list", Roles: "users-round", Projects: "folder", Deliveries: "inbox" };
+const ICONS: Record<string, string> = { Notes: "notebook", Briefs: "clipboard-list", Roles: "users-round", Projects: "folder", Deliveries: "inbox" };
 
-let notes = [],
+interface Note {
+  name: string;
+  text: string;
+  at: number;
+  rev: string;
+}
+let notes: Note[] = [],
   loaded = false;
-const titleOf = (n) => n.name.split("/").pop();
-const folderOf = (n) => (n.name.includes("/") ? n.name.split("/")[0] : "Shared");
-const noteNamed = (name) => notes.find((n) => n.name === name);
+const titleOf = (n: { name: string }) => n.name.split("/").pop()!;
+const folderOf = (n: { name: string }) => (n.name.includes("/") ? n.name.split("/")[0]! : "Shared");
+const noteNamed = (name: string | null | undefined) => notes.find((n) => n.name === name);
 const chosen = () => noteNamed(ui.notes.selected);
 
-function take(list) {
+function take(list: Note[]) {
   notes = list;
   loaded = true;
   draw();
 }
-const refresh = async () => take(await call("notes"));
+const refresh = async () => take(await call<Note[]>("notes"));
 const reload = () => ui.page === "notes" && !editing && refresh().catch(() => {});
 on("finished", reload);
 addEventListener("focus", reload);
@@ -47,7 +55,7 @@ function listed() {
     .filter((n) => !q || n.name.toLowerCase().includes(q) || n.text.toLowerCase().includes(q))
     .sort((a, b) => b.at - a.at);
 }
-function row(n) {
+function row(n: Note) {
   const sel = n.name === ui.notes.selected,
     where = ui.notes.search || ui.notes.tag ? folderOf(n) + " · " : "";
   return swipeRow({
@@ -59,7 +67,7 @@ function row(n) {
     body: `<button type="button" data-own="style" class="note-row${sel ? " sel" : ""}" data-act="openNote" data-name="${esc(n.name)}"${sel ? ' aria-current="true"' : ""}><b>${esc(titleOf(n))}</b><span><time>${ago(n.at)}</time> ${esc(where + (plain(n.text, 110) || "Empty"))}</span></button>`,
   });
 }
-function tagBar(n) {
+function tagBar(n: Note) {
   const { tags } = frontmatter(n.text);
   const chips = tags.map((t) => `<span class="yaml-tag-wrap"><button type="button" class="yaml-chip yaml-chip--tag" data-act="filterTag" data-tag="${esc(t)}" aria-pressed="${ui.notes.tag === t}" title="Show notes tagged ${esc(t)}">#${esc(t)}</button><button type="button" class="yaml-tag-x" data-act="removeTag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${icon("x")}</button></span>`);
   const add = ui.notes.tagging
@@ -67,12 +75,12 @@ function tagBar(n) {
     : `<button type="button" class="yaml-chip yaml-chip--add" data-act="startTag">${icon("plus")}<span>Add Tag</span></button>`;
   return `<div class="note-yaml">${chips.join("")}${add}</div>`;
 }
-function detail(n) {
+function detail(n: Note) {
   const { source } = ui.notes,
     { body } = frontmatter(n.text),
     base = titleOf(n).toLowerCase(),
     back = notes.filter((x) => x !== n && linksOf(x.text).some((l) => l === n.name.toLowerCase() || l.split("/").pop() === base));
-  const text = body.replace(/^\s*#\s+(.+)\n?/, (all, title) => (title.trim().toLowerCase() === base ? "" : all));
+  const text = body.replace(/^\s*#\s+(.+)\n?/, (all, title: string) => (title.trim().toLowerCase() === base ? "" : all));
   return `<header class="note-vault-head"><div class="note-vault-top"><span class="note-vault-meta">${esc(folderOf(n))} · ${editing?.dirty ? "Saving…" : "Updated " + agoPhrase(n.at)}</span>
       <div class="note-vault-acts"><button type="button" class="btn btn--pill note-send-btn" data-act="sendNote" aria-haspopup="menu">${icon("send")}<span>Send to Agent…</span></button>
         <button type="button" class="btn btn--pill note-source-toggle${source ? " on" : ""}" data-act="editNote" aria-pressed="${source}">${icon(source ? "check" : "pencil")}<span>${source ? "Done" : "Edit"}</span></button>
@@ -104,11 +112,11 @@ page("notes", {
     });
   },
   update(host) {
-    const area = $(".note-source-edit", host);
+    const area = $<HTMLTextAreaElement>(".note-source-edit", host);
     if (!area || area.dataset.ready) return;
     area.dataset.ready = "1";
-    const n = chosen();
-    const edit = editing = { name: n.name, rev: n.rev, text: n.text, dirty: false, root: desk.workspace.brain };
+    const n = chosen()!;
+    const edit: EditState = editing = { name: n.name, rev: n.rev, text: n.text, dirty: false, root: desk.workspace.brain };
     area.value = n.text;
     area.addEventListener("input", () => {
       edit.text = area.value;
@@ -126,7 +134,7 @@ page("notes", {
     ui.notes.source = false;
     save.cancel();
     if (!edit?.dirty) return;
-    flush(edit).catch(error => {
+    flush(edit).catch((error: Error) => {
       sheet(`<div class="sheet-body"><h2>Unsaved changes to ${esc(edit.name)}</h2><p>${esc(error.message)}</p>
         <textarea readonly rows="10" aria-label="Unsaved note">${esc(edit.text)}</textarea></div>
         <div class="sheet-foot"><button class="btn" data-close>Close</button><button class="btn btn--primary" data-act="copyUnsaved">Copy edits</button></div>`);
@@ -134,12 +142,13 @@ page("notes", {
   },
 });
 
-let editing = null;
+type EditState = Edit & { root: string };
+let editing: EditState | null = null;
 const save = debounce(() => attempt(flush), SAVE_MS);
 async function flush(edit = editing) {
   if (!edit?.dirty) return;
   await saveEdits(edit, async patch => {
-    const list = await call("saveNote", { ...patch, root: edit.root });
+    const list = await call<Note[]>("saveNote", { ...patch, root: edit.root });
     if (edit.root === desk.workspace.brain) take(list);
     return list.find(n => n.name === edit.name)?.rev;
   });
@@ -152,18 +161,18 @@ async function finishEditing() {
   editing = null;
   ui.notes.source = false;
 }
-async function select(name) {
+async function select(name: string | null | undefined) {
   await finishEditing();
   Object.assign(ui.notes, { selected: name, tagging: false });
   draw(() => $(".split-detail")?.scrollTo(0, 0));
 }
-async function write(n, text) {
-  take(await call("saveNote", { name: n.name, text, rev: n.rev }));
+async function write(n: Note, text: string) {
+  take(await call<Note[]>("saveNote", { name: n.name, text, rev: n.rev }));
 }
-async function changeTags(fn) {
+async function changeTags(fn: (tags: string[]) => string[]) {
   await finishEditing();
   const n = chosen();
-  await write(n, withTags(n.text, fn(frontmatter(n.text).tags)));
+  await write(n!, withTags(n!.text, fn(frontmatter(n!.text).tags)));
 }
 export async function newNote() {
   await finishEditing();
@@ -172,34 +181,34 @@ export async function newNote() {
   if (!loaded) await refresh();
   while (noteNamed("Notes/" + name) || noteNamed(name)) name = "New Note " + ++n;
   const before = new Set(notes.map((x) => x.name));
-  const list = await call("saveNote", { name, text: "" });
+  const list = await call<Note[]>("saveNote", { name, text: "" });
   go("notes");
   take(list);
   await select(list.find((x) => !before.has(x.name))?.name);
-  ui.notes.folder = folderOf(chosen());
-  renameSheet(chosen(), () => {
+  ui.notes.folder = folderOf(chosen()!);
+  renameSheet(chosen()!, () => {
     ui.notes.source = true;
     draw();
   });
 }
-function renameSheet(n, then) {
+function renameSheet(n: Note, then?: () => unknown) {
   const s = sheet(`<form class="sheet-body"><h2>Name This Note</h2><div class="field"><input name="name" maxlength="80" value="${esc(titleOf(n))}" aria-label="Note name" autocomplete="off"></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-save>Save</button></div>`, { onClose: then });
-  const input = $("input", s);
+  const input = $<HTMLInputElement>("input", s)!;
   input.select();
   const go = () =>
     attempt(async () => {
       const to = input.value.trim();
       if (to && to !== titleOf(n)) {
-        const r = await call("renameNote", { name: n.name, to, rev: noteNamed(n.name).rev });
+        const r = await call<{ notes: Note[]; name: string }>("renameNote", { name: n.name, to, rev: noteNamed(n.name)!.rev });
         take(r.notes);
         ui.notes.selected = r.name;
       }
       s.close();
     });
-  $("[data-save]", s).addEventListener("click", go);
-  $("form", s).addEventListener("submit", go);
+  $("[data-save]", s)!.addEventListener("click", go);
+  $("form", s)!.addEventListener("submit", go);
 }
-async function remove(name) {
+async function remove(name: string) {
   if (editing?.name === name) await finishEditing();
   const items = listed(),
     n = items.findIndex((x) => x.name === name),
@@ -207,10 +216,10 @@ async function remove(name) {
   const undo = await call("removeNote", { name, rev: noteNamed(name)?.rev });
   await refresh();
   if (ui.notes.selected === name) await select(next);
-  toast("Deleted " + name.split("/").pop(), { icon: "trash-2", undo: async () => take(await call("restoreNote", undo)) });
+  toast("Deleted " + name.split("/").pop(), { icon: "trash-2", undo: async () => take(await call<Note[]>("restoreNote", undo as object)) });
 }
 onSwipe("note", remove);
-async function openNamed(name) {
+async function openNamed(name: string) {
   const q = name.toLowerCase();
   if (!loaded) await refresh();
   const n = notes.find((x) => x.name.toLowerCase() === q) || notes.find((x) => titleOf(x).toLowerCase() === q.split("/").pop());
@@ -234,9 +243,9 @@ function map() {
   if (!all.length) return toast("No notes to show yet", { icon: "network" });
   const xs = all.map((p) => p.x),
     ys = all.map((p) => p.y);
-  const full = { x: Math.min(...xs) - 100, y: Math.min(...ys) - 50,
-    w: Math.max(...xs) - Math.min(...xs) + 200, h: Math.max(...ys) - Math.min(...ys) + 100 };
-  for (const [axis, size, min] of [["x", "w", 720], ["y", "h", 350]]) {
+  const full = { x: Math.min(...(xs as number[])) - 100, y: Math.min(...(ys as number[])) - 50,
+    w: Math.max(...(xs as number[])) - Math.min(...(xs as number[])) + 200, h: Math.max(...(ys as number[])) - Math.min(...(ys as number[])) + 100 };
+  for (const [axis, size, min] of [["x", "w", 720], ["y", "h", 350]] as ["x" | "y", "w" | "h", number][]) {
     if (full[size] >= min) continue;
     full[axis] -= (min - full[size]) / 2;
     full[size] = min;
@@ -250,44 +259,44 @@ function map() {
       <button class="btn btn--pill" data-fit>Fit View</button></div></div>
       <div class="vg-canvas"><div class="vg-hover-card" aria-hidden="true"></div></div></div></div>
     <div class="sheet-foot"><button class="btn btn--pill btn--primary btn--wide" data-close>Done</button></div>`, { cls: "graph-sheet glass" });
-  const colors = { Notes: "var(--accent)", Briefs: "var(--indigo)", Deliveries: "var(--teal)", Roles: "var(--purple)" };
-  const color = p => colors[folderOf(p)] || "var(--mint)";
-  const edge = ([a, b]) => {
-    const x = (a.x + b.x) / 2 - (b.y - a.y) * 0.14, y = (a.y + b.y) / 2 + (b.x - a.x) * 0.14;
+  const colors: Record<string, string> = { Notes: "var(--accent)", Briefs: "var(--indigo)", Deliveries: "var(--teal)", Roles: "var(--purple)" };
+  const color = (p: Point) => colors[folderOf(p)] || "var(--mint)";
+  const edge = ([a, b]: [Point, Point]) => {
+    const x = (a.x! + b.x!) / 2 - (b.y! - a.y!) * 0.14, y = (a.y! + b.y!) / 2 + (b.x! - a.x!) * 0.14;
     return `<path class="vg-edge" data-a="${esc(a.name)}" data-b="${esc(b.name)}" d="M${a.x},${a.y} Q${x},${y} ${b.x},${b.y}"/>`;
   };
-  const node = p => `<g class="vg-node${ui.notes.selected === p.name ? " active" : ""}" data-name="${esc(p.name)}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button" aria-label="${esc(p.name)}">
+  const node = (p: Point) => `<g class="vg-node${ui.notes.selected === p.name ? " active" : ""}" data-name="${esc(p.name)}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button" aria-label="${esc(p.name)}">
     <rect class="vg-pill" height="30" rx="10" y="-15"/><circle r="4" fill="${color(p)}"/><text class="vg-label" y="4">${esc(titleOf(p))}</text></g>`;
-  const svg = element(`<svg class="vault-map vg-svg" role="group" aria-label="Map of linked notes">${pairs.map(edge).join("")}${all.map(node).join("")}</svg>`);
-  $(".vg-canvas", s).prepend(svg);
+  const svg = element(`<svg class="vault-map vg-svg" role="group" aria-label="Map of linked notes">${pairs.map(edge).join("")}${all.map(node).join("")}</svg>`) as Element as SVGSVGElement;
+  $(".vg-canvas", s)!.prepend(svg);
   for (const g of $$(".vg-node", svg)) {
-    const label = $("text", g), title = Array.from(label.textContent);
+    const label = $<SVGTextElement>("text", g)!, title = Array.from(label.textContent);
     let n = Math.min(title.length, 20);
     do {
       label.textContent = title.slice(0, n).join("") + (n < title.length ? "…" : "");
       n--;
     } while (n > 0 && label.getComputedTextLength() > 126);
     const width = Math.max(88, label.getComputedTextLength() + 34);
-    $("rect", g).setAttribute("width", width);
-    $("rect", g).setAttribute("x", -width / 2);
-    $("circle", g).setAttribute("cx", 12 - width / 2);
-    label.setAttribute("x", 22 - width / 2);
+    $("rect", g)!.setAttribute("width", width as unknown as string);
+    $("rect", g)!.setAttribute("x", (-width / 2) as unknown as string);
+    $("circle", g)!.setAttribute("cx", (12 - width / 2) as unknown as string);
+    label.setAttribute("x", (22 - width / 2) as unknown as string);
   }
   const look = () => {
     svg.setAttribute("viewBox", [view.x, view.y, view.w, view.h].join(" "));
-    $(".vg-zpct", s).textContent = Math.round(full.w / view.w * 100) + "%";
+    $(".vg-zpct", s)!.textContent = Math.round(full.w / view.w * 100) + "%";
   };
-  const zoom = (factor, x = view.x + view.w / 2, y = view.y + view.h / 2) => {
+  const zoom = (factor: number, x = view.x + view.w / 2, y = view.y + view.h / 2) => {
     const w = Math.max(120, Math.min(full.w * 3, view.w * factor)), ratio = w / view.w;
     view = { x: x + (view.x - x) * ratio, y: y + (view.y - y) * ratio, w, h: view.h * ratio };
     look();
   };
   for (const button of $$("[data-zoom]", s)) button.onclick = () => zoom(button.dataset.zoom === "in" ? 0.8 : 1.25);
-  $("[data-fit]", s).onclick = () => { view = { ...full }; look(); };
+  $("[data-fit]", s)!.onclick = () => { view = { ...full }; look(); };
   look();
   svg.addEventListener("wheel", e => {
     e.preventDefault();
-    const matrix = svg.getScreenCTM().inverse();
+    const matrix = svg.getScreenCTM()!.inverse();
     if (e.ctrlKey || e.metaKey) {
       const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix);
       zoom(Math.exp(e.deltaY * 0.01), p.x, p.y);
@@ -297,29 +306,29 @@ function map() {
       look();
     }
   }, { passive: false });
-  const input = $("input", s), card = $(".vg-hover-card", s);
-  function highlight(g) {
+  const input = $<HTMLInputElement>("input", s)!, card = $(".vg-hover-card", s)!;
+  function highlight(g: SVGElement | null | undefined) {
     const name = g?.dataset.name, q = input.value.trim().toLowerCase();
     const matches = name ? new Set(edges.filter(e => e.includes(name)).flat().concat(name))
       : new Set(shown.filter(n => !q || (n.name + " " + n.text).toLowerCase().includes(q)).map(n => n.name));
-    for (const el of $$(".vg-node", svg)) el.classList.toggle("dim", !matches.has(el.dataset.name));
+    for (const el of $$(".vg-node", svg)) el.classList.toggle("dim", !matches.has(el.dataset.name!));
     for (const el of $$(".vg-edge", svg)) {
       const { a, b } = el.dataset;
-      el.classList.toggle("dim", !matches.has(a) || !matches.has(b));
+      el.classList.toggle("dim", !matches.has(a!) || !matches.has(b!));
       el.classList.toggle("hot", name === a || name === b);
     }
     card.classList.toggle("on", !!name);
     if (!name) return;
-    const p = points.get(name), { tags, body } = frontmatter(noteNamed(name)?.text);
+    const p = points.get(name)!, { tags, body } = frontmatter(noteNamed(name)?.text);
     card.innerHTML = `<div class="vg-hc-head"><span class="vg-hc-folder"><i style="background:${color(p)}"></i>${esc(folderOf(p))}</span><span class="vg-hc-links">${count(p.degree, "link")}</span></div>
       <div class="vg-hc-title">${esc(titleOf(p))}</div><p class="vg-hc-excerpt">${esc(plain(body, 130))}</p><div class="vg-hc-tags">${tags.slice(0, 4).map(t => `<span>#${esc(t)}</span>`).join("")}</div>`;
   }
   input.oninput = () => highlight(null);
-  svg.onpointerover = e => { if (e.target.closest("g") !== e.relatedTarget?.closest?.("g")) highlight(e.target.closest("g")); };
+  svg.onpointerover = e => { if ((e.target as Element).closest("g") !== (e.relatedTarget as Element | null)?.closest?.("g")) highlight((e.target as Element).closest<SVGElement>("g")); };
   svg.onpointerleave = () => highlight(null);
-  svg.addEventListener("focusin", e => highlight(e.target.closest("g")));
+  svg.addEventListener("focusin", e => highlight((e.target as Element).closest<SVGElement>("g")));
   svg.addEventListener("focusout", () => highlight(null));
-  let held;
+  let held: { x: number; y: number; view: typeof full; moved: boolean } | undefined;
   svg.onpointerdown = e => { held = { x: e.clientX, y: e.clientY, view, moved: false }; };
   svg.onpointermove = e => {
     if (!held || !e.buttons || Math.hypot(e.clientX - held.x, e.clientY - held.y) < 4 && !held.moved) return;
@@ -329,42 +338,42 @@ function map() {
       held.moved = true;
       highlight(null);
     }
-    const scale = svg.getScreenCTM().inverse().a;
+    const scale = svg.getScreenCTM()!.inverse().a;
     view = { ...held.view, x: held.view.x - (e.clientX - held.x) * scale, y: held.view.y - (e.clientY - held.y) * scale };
     look();
   };
   svg.onlostpointercapture = () => svg.classList.remove("grabbing");
-  const open = g => {
+  const open = (g: SVGElement) => {
     s.close();
-    attempt(() => openNamed(g.dataset.name));
+    attempt(() => openNamed(g.dataset.name!));
   };
-  svg.onclick = e => e.target.closest("g") && !held?.moved && open(e.target.closest("g"));
+  svg.onclick = e => (e.target as Element).closest("g") && !held?.moved && open((e.target as Element).closest<SVGElement>("g")!);
   svg.onkeydown = e => {
-    if (!["Enter", " "].includes(e.key) || !e.target.closest("g")) return;
+    if (!["Enter", " "].includes(e.key) || !(e.target as Element).closest("g")) return;
     e.preventDefault();
     e.stopPropagation();
-    open(e.target.closest("g"));
+    open((e.target as Element).closest<SVGElement>("g")!);
   };
 }
 toolbarFor("notes", () => `<div class="capsule glass"><button class="ib" data-act="noteMap" data-tip="Vault Map" aria-label="Vault Map">${icon("network")}</button><button class="ib" data-act="newNote" data-tip="New Note" aria-label="New Note"${hint("newNote")}>${icon("square-pen")}</button>${chosen() ? `<button class="ib" data-act="shareNote" data-tip="Share" aria-label="Share">${icon("share")}</button>` : ""}</div>`);
-const useFolder = async (folder) => {
+const useFolder = async (folder: string) => {
   Object.assign(ui.notes, { folder, tag: null, search: "" });
   await select(listed()[0]?.name || null);
 };
 act({
-  copyUnsaved: t => copy($("textarea", t.closest(".sheet")).value),
+  copyUnsaved: t => copy($<HTMLTextAreaElement>("textarea", t.closest(".sheet")!)!.value),
   newNote,
   "key:newNote": newNote,
   noteMap: map,
   shareNote: async () => {
     await finishEditing();
     draw();
-    await call("shareNote", { name: chosen().name });
+    await call("shareNote", { name: chosen()!.name });
   },
-  openNote: (t) => openNamed(t.dataset.name),
-  openNoteNamed: (t) => openNamed(t.dataset.name),
+  openNote: (t) => openNamed(t.dataset.name!),
+  openNoteNamed: (t) => openNamed(t.dataset.name!),
   noteSearch: (t) => {
-    ui.notes.search = t.value;
+    ui.notes.search = (t as HTMLInputElement).value;
     draw();
   },
   noteFolders: (t) =>
@@ -382,27 +391,27 @@ act({
     draw();
   },
   filterTag: (t) => {
-    ui.notes.tag = ui.notes.tag === t.dataset.tag ? null : t.dataset.tag;
+    ui.notes.tag = ui.notes.tag === t.dataset.tag ? null : t.dataset.tag!;
     draw();
   },
   startTag: () => {
     ui.notes.tagging = true;
     draw(() => $(".yaml-tag-input")?.focus());
   },
-  addTag: (form) => {
-    const tag = form.elements.tag.value.trim().replace(/^#+/, "").replace(/[\s,[\]]+/g, "-");
+  addTag: (form): Promise<void> | void => {
+    const tag = ((form as HTMLFormElement).elements as unknown as { tag: HTMLInputElement }).tag.value.trim().replace(/^#+/, "").replace(/[\s,[\]]+/g, "-");
     ui.notes.tagging = false;
     draw();
     if (tag) return changeTags((tags) => [...new Set([...tags, tag])].slice(0, TAGS_SHOWN * 2));
   },
   removeTag: (t) => changeTags((tags) => tags.filter((x) => x !== t.dataset.tag)),
   sendNote: (t) =>
-    menu(t, [{ header: "Send to" }, ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, run: () => attach(a.id, [{ kind: "note", name: ui.notes.selected, meta: "Note" }]) }))], "end"),
-  copyNote: () => copy(editing?.text ?? chosen().text),
+    menu(t, [{ header: "Send to" }, ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, run: () => attach(a.id, [{ kind: "note", name: ui.notes.selected!, meta: "Note" }]) }))], "end"),
+  copyNote: () => copy((editing as EditState | null)?.text ?? chosen()!.text),
   noteMore: (t) => {
-    const n = chosen();
+    const n = chosen()!;
     menu(t, [
-      { icon: "pencil", label: "Rename…", run: async () => (await finishEditing(), renameSheet(chosen())) },
+      { icon: "pencil", label: "Rename…", run: async () => (await finishEditing(), renameSheet(chosen()!)) },
       "-",
       { icon: "trash-2", label: "Delete Note", danger: true, run: () => remove(n.name) },
     ], "end");
@@ -410,7 +419,7 @@ act({
 });
 async function changeVault() {
   await finishEditing();
-  const path = await call("chooseFolder", { title: "Choose a notes folder", start: desk.workspace.brain, message: "Any folder of Markdown notes works, such as an Obsidian vault." });
+  const path = await call<string | null>("chooseFolder", { title: "Choose a notes folder", start: desk.workspace.brain, message: "Any folder of Markdown notes works, such as an Obsidian vault." });
   if (!path) return;
   confirm({
     title: "Use this folder for shared notes?",

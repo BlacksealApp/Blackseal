@@ -1,3 +1,4 @@
+import type { Agent } from "../model.js";
 import { DEVICE } from "../system.js";
 import { esc, icon } from "../dom.js";
 import { act, go, region } from "../app.js";
@@ -7,18 +8,18 @@ import { hint } from "../keys.js";
 import { toast } from "../overlay.js";
 import { agents, call, desk, remember, ui, unread } from "../store.js";
 
-function statusLine(a) {
+function statusLine(a: Agent) {
   if (a.status === "working") return `<span class="status working">${esc(a.activity || "Working")}</span>`;
   if (a.status === "needs-you") return `<span class="status needs">Needs you</span>`;
   if (a.status === "stopped") return `<span class="status stopped">Stopped</span>`;
   if (a.folder?.missing) return `<span class="status stopped">Folder missing</span>`;
   return `<span class="status">${a.last?.at ? "Finished " + esc(ago(a.last.at)) : "Ready"}</span>`;
 }
-const row = (a) => {
+const row = (a: Agent) => {
   const chosen = ui.page === "agent" && ui.agent === a.id;
   return `<div class="row row--agent${chosen ? " sel" : ""}" data-key="${a.id}" role="button" tabindex="0" data-agent="${a.id}" data-ctx="agent" aria-label="${esc(a.name)}"${chosen ? ' aria-current="page"' : ""}>${avatar(a, "avatar--md")}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span><button class="ib arc-split" data-act="openBeside" data-id="${a.id}" data-tip="Open in Workspace" aria-label="Open ${esc(a.name)} in Workspace">${icon("columns-2")}</button></div>`;
 };
-export const PLACES = [
+export const PLACES: [string, string, string, string][] = [
   ["home", "house", "Home", "home"],
   ["inbox", "inbox", "Inbox", "mail"],
   ["notes", "notebook", "Notes", "brain"],
@@ -49,7 +50,7 @@ region(".sidebar", () => {
     </div>`;
 });
 export function showSidebar() {
-  document.querySelector(".window").classList.toggle("sidebar-hidden", ui.sidebarHidden);
+  document.querySelector(".window")!.classList.toggle("sidebar-hidden", ui.sidebarHidden);
 }
 function toggleSidebar() {
   ui.sidebarHidden = !ui.sidebarHidden;
@@ -70,7 +71,7 @@ act({
   "key:usage": () => go("usage"),
   "key:grid": () => go("workspace"),
   "key:agentNumber": (_, e) => {
-    const a = agents()[Number(e.code.slice(-1)) - 1];
+    const a = agents()[Number((e as KeyboardEvent).code.slice(-1)) - 1];
     if (a) go("agent", a.id);
   },
 });

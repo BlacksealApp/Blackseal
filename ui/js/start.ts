@@ -22,13 +22,13 @@ import "./views/inspector.js";
 
 createMotion(document);
 
-on("fullscreen", (on) => document.documentElement.classList.toggle("fullscreen", on));
-const banner = $("#connection");
-const retry = $("button", banner);
-function status(message, failed) {
+on("fullscreen", (on: boolean) => document.documentElement.classList.toggle("fullscreen", on));
+const banner = $("#connection")!;
+const retry = $("button", banner)!;
+function status(message: string, failed?: boolean) {
   banner.hidden = !message;
-  $(".window").inert = !desk.connected;
-  $("span", banner).textContent = message || "";
+  $(".window")!.inert = !desk.connected;
+  $("span", banner)!.textContent = message || "";
   retry.hidden = !failed;
 }
 function start() {
@@ -36,7 +36,7 @@ function start() {
   connect().catch((error) => status(error.message, true));
 }
 retry.onclick = start;
-on("change", ({ connection }) => {
+on("change", ({ connection }: { connection?: boolean }) => {
   if (connection) status(desk.connected ? "" : desk.error || "Reconnecting to Blackseal…", !!desk.error);
 });
 on("ready", () => {
@@ -50,6 +50,6 @@ on("ready", () => {
     localStorage.setItem("setupShown", "1");
   }
 });
-$(".side-toggle").innerHTML = icon("panel-left");
+$(".side-toggle")!.innerHTML = icon("panel-left");
 showSidebar();
 start();

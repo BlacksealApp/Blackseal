@@ -1,3 +1,4 @@
+import type { Kind } from "./store.js";
 import type { Transcript } from "./transcript.js";
 
 export type Status = "idle" | "working" | "needs-you" | "stopped";
@@ -17,6 +18,8 @@ export interface Endpoint {
   kind: "openrouter" | "local";
   baseURL?: string;
   url?: string;
+  preset?: string;
+  serve?: string;
 }
 
 export interface AgentView {
@@ -34,7 +37,7 @@ export interface AgentView {
   tierSet: boolean;
   assign: string | null;
   resumes: boolean;
-  enabled: boolean;
+  enabled: string[];
   ownFolder: string | null;
   folder: { path: string; missing: boolean };
   worktree: { path: string; branch: string; base?: string } | null;
@@ -49,7 +52,7 @@ export interface AgentView {
 }
 
 export interface Agent extends AgentView, Presence {
-  kind: string;
+  kind: Kind;
   role: string;
   lastAt: number;
 }
@@ -89,6 +92,8 @@ export interface Mail {
   spent?: { fresh: number; calls: number };
   who?: string;
   state?: string;
+  reassigned?: string | boolean;
+  reason?: string;
 }
 
 export interface Workspace {
@@ -133,6 +138,7 @@ export interface Keybind {
   label: string;
   default: string;
   group?: string;
+  scope: string;
 }
 
 export interface Settings {
@@ -148,7 +154,7 @@ export interface Settings {
   delegateSame: boolean;
   delegateUp: boolean;
   keys: Record<string, true>;
-  openrouterBudget: number | null;
+  openrouterBudget: { amount: number; period: string } | null;
   keybinds: Record<string, string>;
   keybindDefs: Keybind[];
   checks: Record<string, unknown>;
@@ -162,6 +168,7 @@ export interface DocketItem {
   who: string | null;
   at: number;
   doneAt?: number;
+  doneBy?: string | null;
 }
 
 export interface Timer {
@@ -200,6 +207,10 @@ export interface TaskUsage {
   uncached?: number;
   cached?: number;
   output?: number;
+  reason?: string;
+  readFiles?: number;
+  readLines?: number;
+  expandedAt?: number;
 }
 
 export interface Spend {

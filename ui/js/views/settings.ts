@@ -1,3 +1,5 @@
+import type { Keybind, Server, Settings, Tools } from "../model.js";
+import type { Sheet } from "../overlay.js";
 import { DEVICE, WINDOWS } from "../system.js";
 import { $, $$, esc, icon, paint } from "../dom.js";
 import { act, placeThumb, seg } from "../app.js";
@@ -6,11 +8,23 @@ import { applyAccent, openAccentPicker, ownAccent } from "../color.js";
 import { baseName, count, dots } from "../format.js";
 import { comboOf, symbols } from "../keys.js";
 import { attempt, confirm, menu, sheet, toast } from "../overlay.js";
-import { PROVIDERS, agent, agents, call, desk, on } from "../store.js";
+import { PROVIDERS, agent, agents, call, desk, on, type Kind } from "../store.js";
 import { connected, roleName } from "./agents.js";
 import { short } from "./folders.js";
 
-export const SECTIONS = [
+interface Form {
+  find?: string;
+  search?: string;
+  key?: boolean;
+  setup?: string | null;
+  server?: string;
+  recording?: string | null;
+  update?: string;
+  role?: boolean;
+  access?: string | null;
+}
+
+export const SECTIONS = ([
   ["general", "General", "settings", "gray"],
   ["appearance", "Appearance", "sun-moon", "blue"],
   ["accounts", "Connections", "key-round", "indigo"],
@@ -20,29 +34,29 @@ export const SECTIONS = [
   ["keyboard", "Keyboard", "keyboard", "gray"],
   ["dictation", "Dictation", "mic", "red"],
   ["updates", "Software Update", "refresh-cw", "gray"],
-].filter(([id]) => !WINDOWS || !["control", "dictation", "updates"].includes(id));
-const ACCENTS = [["cobalt", "Cobalt", "#007AFF"], ["indigo", "Steel Indigo", "#5856D6"], ["teal", "Glacial Teal", "#00A3A3"], ["sage", "Forest Sage", "#22A858"], ["copper", "Amber Copper", "#E8711A"], ["obsidian", "Obsidian", "#3A4352"]];
+] as [string, string, string, string][]).filter(([id]) => !WINDOWS || !["control", "dictation", "updates"].includes(id));
+const ACCENTS: [string, string, string][] = [["cobalt", "Cobalt", "#007AFF"], ["indigo", "Steel Indigo", "#5856D6"], ["teal", "Glacial Teal", "#00A3A3"], ["sage", "Forest Sage", "#22A858"], ["copper", "Amber Copper", "#E8711A"], ["obsidian", "Obsidian", "#3A4352"]];
 const BUDGETS = [5, 10, 25, 50, 100];
-const PERIODS = { daily: "day", weekly: "week", monthly: "month", total: "total" };
-const KEY_GROUPS = [["app", "Anywhere"], ["chat", "With an Agent Open"], ["pane", "With an Agent Open"], ["composer", "While Writing"]];
+const PERIODS: Record<string, string> = { daily: "day", weekly: "week", monthly: "month", total: "total" };
+const KEY_GROUPS: [string, string][] = [["app", "Anywhere"], ["chat", "With an Agent Open"], ["pane", "With an Agent Open"], ["composer", "While Writing"]];
 const ADDRESS = "Uses its own sign-in. Blackseal never sees the password.";
-const SETUP = {
+const SETUP: Record<string, { install: string; login: string; link: string }> = {
   claude: { install: WINDOWS ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash", login: "claude", link: "https://code.claude.com/docs/en/setup" },
   codex: { install: WINDOWS ? "irm https://chatgpt.com/codex/install.ps1 | iex" : "npm install -g @openai/codex", login: "codex login", link: "https://github.com/openai/codex" },
   gemini: { install: WINDOWS ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash", login: "agy login", link: "https://antigravity.google/docs/cli" },
   node: { install: WINDOWS ? "winget install -e --id OpenJS.NodeJS.LTS" : "brew install node", login: "", link: "https://nodejs.org/en/download" },
 };
-let win = null,
+let win: Sheet | null = null,
   section = "general",
-  form = {};
+  form: Form = {};
 
 const root = document.documentElement;
-const li = (label, right, note = "", cls = "") => `<div class="li${cls}"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${right}</div>`;
-const toggle = (label, on, name, note = "") => li(label, `<button class="switch" role="switch" data-set="${name}" aria-label="${label}" aria-checked="${!!on}"></button>`, note);
-const popup = (text, name, extra = "") => `<button class="popup" data-set="${name}" aria-haspopup="menu" ${extra}><span>${esc(text)}</span>${icon("chevrons-up-down")}</button>`;
-const group = (rows, title = "") => `<div class="group">${title ? `<div class="group-title">${title}</div>` : ""}<div class="list">${rows}</div></div>`;
-const field = (name, value, placeholder, extra = "") => `<div class="field"><input data-field="${name}" value="${esc(value || "")}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" spellcheck="false" autocomplete="off" ${extra}></div>`;
-const square = (kind) => `<span class="sq-icon" style="--c:${PROVIDERS[kind].color}">${icon(PROVIDERS[kind].icon)}</span>`;
+const li = (label: string, right: string, note = "", cls = "") => `<div class="li${cls}"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${right}</div>`;
+const toggle = (label: string, on: unknown, name: string, note = "") => li(label, `<button class="switch" role="switch" data-set="${name}" aria-label="${label}" aria-checked="${!!on}"></button>`, note);
+const popup = (text: string, name: string, extra = "") => `<button class="popup" data-set="${name}" aria-haspopup="menu" ${extra}><span>${esc(text)}</span>${icon("chevrons-up-down")}</button>`;
+const group = (rows: string, title = "") => `<div class="group">${title ? `<div class="group-title">${title}</div>` : ""}<div class="list">${rows}</div></div>`;
+const field = (name: string, value: string | undefined, placeholder: string, extra = "") => `<div class="field"><input data-field="${name}" value="${esc(value || "")}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" spellcheck="false" autocomplete="off" ${extra}></div>`;
+const square = (kind: Kind) => `<span class="sq-icon" style="--c:${PROVIDERS[kind].color}">${icon(PROVIDERS[kind].icon)}</span>`;
 
 const PAGES = {
   general() {
@@ -65,7 +79,7 @@ const PAGES = {
       size = root.dataset.textSize || "default",
       accent = root.dataset.accent || "cobalt",
       own = ownAccent();
-    const look = (id, name) => `<button class="look${theme === id ? " sel" : ""}" data-set="theme" data-v="${id}" aria-pressed="${theme === id}"><span class="look-pic look-${id}"><i></i><i></i><i></i></span><span>${name}</span></button>`;
+    const look = (id: string, name: string) => `<button class="look${theme === id ? " sel" : ""}" data-set="theme" data-v="${id}" aria-pressed="${theme === id}"><span class="look-pic look-${id}"><i></i><i></i><i></i></span><span>${name}</span></button>`;
     const swatches = `<div class="accent-swatches" role="group" aria-label="Accent Color">${ACCENTS.map(([id, name, hex]) => `<button class="swatch" data-set="accent" data-v="${id}" aria-pressed="${accent === id}" aria-label="${name}" title="${name}" style="background:${hex}"></button>`).join("")}<button class="swatch swatch--wheel${own ? " has-own" : ""}"${own ? ` style="--own:${own}"` : ""} data-set="ownAccent" data-accent-pick="custom" aria-pressed="${accent === "custom"}" aria-haspopup="dialog" aria-label="Custom Color" title="Custom Color"></button></div>`;
     return `<div class="group"><div class="list"><div class="li looks">${look("light", "Light")}${look("dark", "Dark")}${look("auto", "Automatic")}</div></div></div>` +
       group(
@@ -76,15 +90,15 @@ const PAGES = {
       );
   },
   accounts() {
-    const { installed = {} } = desk.tools,
+    const { installed = {} as Tools["installed"] } = desk.tools,
       key = !!desk.settings.keys?.openrouter,
       budget = desk.settings.openrouterBudget;
-    const row = (kind) => {
+    const row = (kind: Kind) => {
       const p = PROVIDERS[kind],
-        ready = !!installed[p.install];
+        ready = !!installed[p.install!];
       const used = agents().filter((a) => a.kind === kind).length;
       const state = ready ? `<span class="chip chip--ok">${icon("check")}Installed</span>` : `<button class="btn btn--primary" data-set="setup" data-v="${kind}">Set Up…</button>`;
-      if (WINDOWS && !ready) return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(p.via)}</small></span><button class="btn btn--plain" data-link="${SETUP[kind].link}">Instructions</button></div>${commands(kind, true)}`;
+      if (WINDOWS && !ready) return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(p.via)}</small></span><button class="btn btn--plain" data-link="${SETUP[kind]!.link}">Instructions</button></div>${commands(kind, true)}`;
       return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(dots(p.via, used ? count(used, "agent") : ""))}</small></span>${state}</div>${WINDOWS ? used ? "" : commands(kind, false) : form.setup === kind && !ready ? guide(kind) : ""}`;
     };
     const keyRow = form.key
@@ -92,8 +106,8 @@ const PAGES = {
       : "";
     const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this ${DEVICE}</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
     return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
-      (WINDOWS && ["claude", "codex", "gemini"].some((kind) => !installed[PROVIDERS[kind].install]) ? steps() : "") +
-      group(["claude", "codex", "gemini"].map(row).join("")) +
+      (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
+      group((["claude", "codex", "gemini"] as Kind[]).map(row).join("")) +
       group(
         `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? WINDOWS ? "Key saved and encrypted by Windows" : "Key saved in your Mac’s Keychain" : "Many models with one key, paid as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change…" : "Add Key…"}</button></div>${keyRow}` +
           (key ? li("Spending Limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget"), "Automatic turns pause when it’s reached.") + li("Remove Key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
@@ -104,14 +118,14 @@ const PAGES = {
   team() {
     const s = desk.settings,
       { concurrent, plan } = s.wakeLimits;
-    const number = (name, value, min, max, unit) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
+    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
     return group(
       toggle("Task Modes Pilot", s.usagePilot, "usagePilot", "Choose a read target for the next request in Model and Modes. Switch off to restore the original workflow.") +
       toggle("Claude Coding Tools", s.claudeCodingTools, "claudeCodingTools", "Limit built-in tools in Claude chats to file edits, search, shell and tool discovery. Blackseal delegation and connected tools stay available. Turn off for native subagents and web tools.") +
       toggle("Agents Work on Their Own", s.autoWake, "autoWake", "They start when another agent sends them a task or an answer. Messages you send always go through.") +
         (s.autoWake
           ? li("At the Same Time", number("concurrent", concurrent, 1, 12, "agents"), "How many can run without you.") +
-            li("Keep for You", number("plan", 100 - plan, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.") +
+            li("Keep for You", number("plan", 100 - plan!, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.") +
             li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Currently fixed at ${Math.round(s.handoffTokens / 1000)}K tokens. Change this percentage to switch to model-based limits.` : "Automatic work continues in a new chat at this share of the model’s context. If the size is unknown, we assume 200K tokens.")
           : ""),
     ) +
@@ -119,7 +133,7 @@ const PAGES = {
         agents().filter((a) => a.chatty).map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("")) +
       group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.")) +
       group(
-        desk.roles.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
+        desk.roles!.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
           (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add Role</button></div>`),
         "Roles",
       );
@@ -140,15 +154,15 @@ const PAGES = {
       );
   },
   tools() {
-    const { servers = [], available = [], installed = {} } = desk.tools,
+    const { servers = [], available = [], installed = {} as Tools["installed"] } = desk.tools,
       taken = new Set(servers.map((s) => s.source + ":" + (s.original || s.name))),
       free = available.filter((a) => !taken.has(a.source + ":" + a.name));
     const who = agents().filter((a) => a.chatty);
-    const access = (s) => `<div class="li set-access"><div class="set-grid">${who.map((a) => `<div class="mcp-agent-row">${avatar(a, "avatar--xs", { still: true })}<span>${esc(a.name)}</span><button class="switch" role="switch" data-set="serverFor" data-v="${esc(s.name)}" data-agent-id="${a.id}" aria-label="${esc(s.name)} for ${esc(a.name)}" aria-checked="${a.enabled.includes(s.name)}"></button></div>`).join("")}</div></div>`;
+    const access = (s: Server) => `<div class="li set-access"><div class="set-grid">${who.map((a) => `<div class="mcp-agent-row">${avatar(a, "avatar--xs", { still: true })}<span>${esc(a.name)}</span><button class="switch" role="switch" data-set="serverFor" data-v="${esc(s.name)}" data-agent-id="${a.id}" aria-label="${esc(s.name)} for ${esc(a.name)}" aria-checked="${a.enabled.includes(s.name)}"></button></div>`).join("")}</div></div>`;
     const list = servers.map((s) => {
       const chosen = who.filter((a) => a.enabled.includes(s.name)).map((a) => a.name);
       const users = !chosen.length ? "No agents yet" : chosen.length === who.length ? "All agents" : chosen.slice(0, 3).join(", ") + (chosen.length > 3 ? ` and ${chosen.length - 3} more` : "");
-      return `<div class="li with-icon"><span class="sq-icon" style="--c:var(--cyan)">${icon("plug")}</span><span class="label"><b>${esc(s.name)}${s.source ? `<span class="mcp-prov-badge">${esc(PROVIDERS[s.source]?.via || s.source)}</span>` : ""}</b><small>${esc(dots(s.kind === "HTTP" ? "Web address" : "Runs on this " + DEVICE, users))}</small></span><button class="btn" data-set="serverAccess" data-v="${esc(s.name)}" aria-expanded="${form.access === s.name}">${form.access === s.name ? "Done" : "Agents…"}</button><button class="btn" data-set="removeServer" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}">Remove</button></div>${form.access === s.name ? access(s) : ""}`;
+      return `<div class="li with-icon"><span class="sq-icon" style="--c:var(--cyan)">${icon("plug")}</span><span class="label"><b>${esc(s.name)}${s.source ? `<span class="mcp-prov-badge">${esc(PROVIDERS[s.source as Kind]?.via || s.source)}</span>` : ""}</b><small>${esc(dots(s.kind === "HTTP" ? "Web address" : "Runs on this " + DEVICE, users))}</small></span><button class="btn" data-set="serverAccess" data-v="${esc(s.name)}" aria-expanded="${form.access === s.name}">${form.access === s.name ? "Done" : "Agents…"}</button><button class="btn" data-set="removeServer" data-v="${esc(s.name)}" aria-label="Remove ${esc(s.name)}">Remove</button></div>${form.access === s.name ? access(s) : ""}`;
     }).join("");
     const json = form.server === "json";
     const add = form.server
@@ -166,7 +180,7 @@ const PAGES = {
       q = (form.find || "").toLowerCase(),
       groups = new Map();
     for (const [scope, title] of KEY_GROUPS) groups.set(title, [...(groups.get(title) || []), ...keybindDefs.filter((d) => d.scope === scope)]);
-    const rows = (defs) => defs.filter((d) => (d.label + " " + symbols(keybinds[d.id])).toLowerCase().includes(q)).map((d) => li(esc(d.label), `<button class="kbd-rec${form.recording === d.id ? " rec" : ""}" data-set="record" data-v="${d.id}"${form.recording === d.id ? " data-recording" : ""} aria-label="Shortcut for ${esc(d.label)}">${form.recording === d.id ? "Press keys…" : esc(symbols(keybinds[d.id]) || "Not set")}</button>${keybinds[d.id] ? `<button class="ib" data-set="clearKey" data-v="${d.id}" aria-label="Clear shortcut for ${esc(d.label)}" data-tip="Clear">${icon("x")}</button>` : ""}`, "", " kb-row")).join("");
+    const rows = (defs: Keybind[]) => defs.filter((d) => (d.label + " " + symbols(keybinds[d.id])).toLowerCase().includes(q)).map((d) => li(esc(d.label), `<button class="kbd-rec${form.recording === d.id ? " rec" : ""}" data-set="record" data-v="${d.id}"${form.recording === d.id ? " data-recording" : ""} aria-label="Shortcut for ${esc(d.label)}">${form.recording === d.id ? "Press keys…" : esc(symbols(keybinds[d.id]) || "Not set")}</button>${keybinds[d.id] ? `<button class="ib" data-set="clearKey" data-v="${d.id}" aria-label="Clear shortcut for ${esc(d.label)}" data-tip="Clear">${icon("x")}</button>` : ""}`, "", " kb-row")).join("");
     const shown = [...groups].map(([title, defs]) => [title, rows(defs)]).filter(([, html]) => html);
     return `${group(toggle("Esc Stops Replies", desk.settings.escStops, "escStops", "When off, Esc returns to the workspace and lets the agent keep working."))}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>${symbols("Cmd+1")}</kbd> to <kbd>${symbols("Cmd+9")}</kbd>`) + li("Close panel", `<kbd>${symbols("Cmd+W")}</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
   },
@@ -183,26 +197,26 @@ const steps = () => group(`<div class="li set-guide set-steps"><ol>
   <li><b>Install the ones you use.</b> Copy an Install line below, paste it into PowerShell and press Enter. You don’t need Node.js.</li>
   <li><b>Sign in.</b> Close PowerShell, open it again and run the Sign in line.</li>
   <li><b>Come back here</b> and choose Check Again.</li></ol><button class="btn btn--primary" data-set="recheck">Check Again</button></div>`);
-const commands = (kind, install) => {
-  const line = (name, code) => `<span>${name}</span><code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}" aria-label="Copy ${name} command for ${esc(PROVIDERS[kind].name)}">Copy</button>`;
-  return `<div class="li set-commands">${install ? line("Install", SETUP[kind].install) : ""}${line("Sign in", SETUP[kind].login)}</div>`;
+const commands = (kind: Kind, install: boolean) => {
+  const line = (name: string, code: string) => `<span>${name}</span><code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}" aria-label="Copy ${name} command for ${esc(PROVIDERS[kind].name)}">Copy</button>`;
+  return `<div class="li set-commands">${install ? line("Install", SETUP[kind]!.install) : ""}${line("Sign in", SETUP[kind]!.login)}</div>`;
 };
-const guide = (kind) => {
-  const s = SETUP[kind];
-  const step = (n, text, code) => `<li><span>${text}</span>${code ? `<code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}">Copy</button>` : ""}</li>`;
+const guide = (kind: string) => {
+  const s = SETUP[kind]!;
+  const step = (n: number, text: string, code?: string) => `<li><span>${text}</span>${code ? `<code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}">Copy</button>` : ""}</li>`;
   return `<div class="li set-guide"><ol>${step(1, WINDOWS ? "Open PowerShell from the Start menu and run" : "In Terminal, run", s.install)}${s.login ? step(2, "Open a new window and sign in with", s.login) : ""}${step(s.login ? 3 : 2, "Come back here and choose Check Again.")}</ol><button class="btn btn--primary" data-set="recheck" data-v="${kind}">Check Again</button><button class="btn btn--plain" data-link="${s.link}">Open instructions</button></div>`;
 };
 
 function show() {
   if (!win) return;
   paint($(".sw-nav", win), SECTIONS.filter(matches).map(([id, label, art, color]) => `<button class="row${id === section ? " sel" : ""}" data-set="section" data-v="${id}"${id === section ? ' aria-current="page"' : ""}><span class="sq-icon" style="--c:var(--${color})">${icon(art)}</span><span class="name">${label}</span></button>`).join(""));
-  $(".sw-head h1", win).textContent = SECTIONS.find(([id]) => id === section)[1];
-  paint($(".sw-body", win), `<div data-key="${section}">${PAGES[section]()}</div>`);
+  $(".sw-head h1", win!)!.textContent = SECTIONS.find(([id]) => id === section)![1];
+  paint($(".sw-body", win), `<div data-key="${section}">${PAGES[section as keyof typeof PAGES]()}</div>`);
   $$(".seg", win).forEach(placeThumb);
 }
-const matches = ([id, label]) => {
+const matches = ([id, label]: [string, string, string, string]) => {
   const q = (form.search || "").toLowerCase();
-  return !q || label.toLowerCase().includes(q) || PAGES[id]().replace(/<[^>]+>/g, " ").toLowerCase().includes(q);
+  return !q || label.toLowerCase().includes(q) || PAGES[id as keyof typeof PAGES]().replace(/<[^>]+>/g, " ").toLowerCase().includes(q);
 };
 export function openSettings(to = "general") {
   section = to;
@@ -220,48 +234,48 @@ export function openSettings(to = "general") {
   win.addEventListener("submit", (e) => {
     e.preventDefault();
     e.stopPropagation();
-    attempt(() => SAVE[e.target.dataset.save]?.(e.target));
+    attempt(() => SAVE[(e.target as HTMLFormElement).dataset.save!]?.(e.target as HTMLFormElement));
   });
   checkControl();
 }
 async function checkControl() {
-  desk.allowed = await call("controlReady");
+  desk.allowed = await call<typeof desk.allowed>("controlReady");
   show();
 }
 addEventListener("focus", () => win && attempt(checkControl));
 on("change", () => win && !form.recording && requestAnimationFrame(show));
-on("update", (u) => {
+on("update", (u: { step?: string } | null) => {
   form.update = u?.step || "";
   show();
   if (!win && u?.step) toast(u.step, { icon: "refresh-cw" });
 });
-on("navigate", (to) => to.page === "settings" && openSettings());
+on("navigate", (to: { page?: string }) => to.page === "settings" && openSettings());
 
-function typed(e) {
-  const { field: name } = e.target.dataset;
-  if (!["find", "search"].includes(name)) return;
-  form[name] = e.target.value;
+function typed(e: Event) {
+  const { field: name } = (e.target as HTMLInputElement).dataset;
+  if (!["find", "search"].includes(name!)) return;
+  form[name as "find"] = (e.target as HTMLInputElement).value;
   show();
 }
-function changed(e) {
-  const { limit } = e.target.dataset;
+function changed(e: Event): Promise<unknown> | void {
+  const { limit } = (e.target as HTMLInputElement).dataset;
   if (!limit) return;
-  const value = Number(e.target.value);
+  const value = Number((e.target as HTMLInputElement).value);
   if (limit === "handoff") return attempt(() => call("setting", { handoffPercent: value }));
   attempt(() => call("setting", { wakeLimits: { ...desk.settings.wakeLimits, [limit]: limit === "plan" ? 100 - value : value } }));
 }
-const put = (patch) => {
+const put = (patch: Form) => {
   form = { find: form.find, search: form.search, ...patch };
   show();
-  $(".set-form input, .mcp-add input, .mcp-add textarea", win)?.focus();
+  $(".set-form input, .mcp-add input, .mcp-add textarea", win!)?.focus();
 };
-function attribute(name, value) {
+function attribute(name: string, value: string) {
   if (value) root.dataset[name] = value;
   else delete root.dataset[name];
   localStorage.setItem(name, value || "");
   show();
 }
-export function setTheme(to) {
+export function setTheme(to: string) {
   localStorage.setItem("theme", to);
   call("theme", { mode: to }).catch(() => {});
   applyTheme();
@@ -279,80 +293,80 @@ function applyTheme() {
 }
 dark.addEventListener("change", applyTheme);
 
-const SAVE = {
+const SAVE: Record<string, (f: HTMLFormElement) => Promise<void>> = {
   async key(f) {
-    const key = $("input", f).value.trim();
+    const key = $<HTMLInputElement>("input", f)!.value.trim();
     if (!key) return;
-    const r = await call("saveKey", { key });
+    const r = await call<{ error?: string } | null>("saveKey", { key });
     put({});
     toast(r?.error || "OpenRouter connected", { icon: r?.error ? "triangle-alert" : "circle-check" });
   },
   async role(f) {
-    const name = $("input", f).value.trim().toLowerCase().replace(/\s+/g, "-");
+    const name = $<HTMLInputElement>("input", f)!.value.trim().toLowerCase().replace(/\s+/g, "-");
     if (!name) return;
     await call("createRole", { name });
     put({});
     editRole(name);
   },
   async server(f) {
-    const raw = $("textarea", f)?.value.trim();
-    const found = raw === undefined ? fromFields($$("input", f).map((i) => i.value.trim())) : fromJson(raw);
+    const raw = $<HTMLTextAreaElement>("textarea", f)?.value.trim();
+    const found = raw === undefined ? fromFields($$<HTMLInputElement>("input", f).map((i) => i.value.trim())) : fromJson(raw);
     for (const [name, config] of found) await call("addServer", { name, config });
-    if (found.length) put({ access: found[0][0] });
+    if (found.length) put({ access: found[0]![0] });
   },
 };
-function fromFields([name, where]) {
+function fromFields([name, where]: string[]): [string, unknown][] {
   if (!name || !where) throw Error("Enter a name and a command or address.");
-  const [command, ...args] = where.match(/"[^"]*"|\S+/g).map((x) => x.replace(/^"|"$/g, ""));
+  const [command, ...args] = where.match(/"[^"]*"|\S+/g)!.map((x) => x.replace(/^"|"$/g, ""));
   return [[name, /^https?:/.test(where) ? { url: where } : { command, args }]];
 }
-function fromJson(text) {
+function fromJson(text: string): [string, unknown][] {
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
     throw Error("That isn’t valid JSON. Copy the whole block, including the outer braces.");
   }
-  const found = Object.entries(parsed?.mcpServers || parsed || {}).filter(([, config]) => config?.command || config?.url);
+  const found = Object.entries<Record<string, unknown>>(parsed?.mcpServers || parsed || {}).filter(([, config]) => config?.command || config?.url);
   if (!found.length) throw Error("No server found. Each one needs a name with a command or url.");
   return found.map(([name, { command, args, env, url, headers }]) => [name, JSON.parse(JSON.stringify(url ? { url, headers } : { command, args, env }))]);
 }
-const setting = (name) => call("setting", { [name]: !desk.settings[name] });
-const SET = {
+const setting = (name: keyof Settings) => call("setting", { [name]: !desk.settings[name] });
+const SET: Record<string, (t: HTMLElement) => unknown> = {
   usagePilot: () => setting("usagePilot"),
   claudeCodingTools: () => setting("claudeCodingTools"),
   section: (t) => {
-    section = t.dataset.v;
+    section = t.dataset.v!;
     form = { search: form.search };
     show();
-    $(".sw-body", win).scrollTop = 0;
+    $(".sw-body", win!)!.scrollTop = 0;
   },
   closeForm: () => put({}),
   rustService: async () => {
-    desk.rustService = await call("rustService", { on: !desk.rustService });
+    desk.rustService = await call<boolean>("rustService", { on: !desk.rustService });
     show();
   },
   login: async () => {
-    desk.login = await call("openAtLogin", { on: !desk.login });
+    desk.login = await call<boolean>("openAtLogin", { on: !desk.login });
     show();
   },
-  theme: (t) => setTheme(t.dataset.v),
-  accent: (t) => (applyAccent(t.dataset.v), show()),
+  theme: (t) => setTheme(t.dataset.v!),
+  accent: (t) => (applyAccent(t.dataset.v!), show()),
   ownAccent: (t) => openAccentPicker(t, show),
   transparency: () => attribute("transparency", root.dataset.transparency === "reduce" ? "" : "reduce"),
   motion: () => attribute("motion", root.dataset.motion === "reduce" ? "" : "reduce"),
   recheck: async (t) => {
-    const { installed } = await call("findTools");
+    const { installed } = await call<Tools>("findTools");
     if (!t.dataset.v) {
-      const ready = ["claude", "codex", "gemini"].filter((kind) => installed[PROVIDERS[kind].install]).map((kind) => PROVIDERS[kind].name);
+      const ready = (["claude", "codex", "gemini"] as Kind[]).filter((kind) => installed[PROVIDERS[kind].install!]).map((kind) => PROVIDERS[kind].name);
       return toast(ready.length ? "Found " + ready.join(", ") : "Nothing found yet. Finish an install, then check again.", { icon: ready.length ? "check" : "search" });
     }
     const tool = t.dataset.v === "gemini" ? "antigravity" : t.dataset.v;
-    if (installed[tool]) return toast((PROVIDERS[t.dataset.v]?.name || "Node.js") + " is ready", { icon: "check" });
+    if (installed[tool as keyof Tools["installed"]]) return toast((PROVIDERS[t.dataset.v as Kind]?.name || "Node.js") + " is ready", { icon: "check" });
     toast("Not found yet. Finish the install, then check again.", { icon: "search" });
   },
   setup: (t) => put({ setup: form.setup === t.dataset.v ? null : t.dataset.v }),
-  copyText: (t) => navigator.clipboard.writeText(t.dataset.v).then(() => toast("Copied", { icon: "copy" })),
+  copyText: (t) => navigator.clipboard.writeText(t.dataset.v!).then(() => toast("Copied", { icon: "copy" })),
   openKey: () => put({ key: true }),
   removeKey: () =>
     confirm({
@@ -374,16 +388,16 @@ const SET = {
   escStops: () => setting("escStops"),
   autoWake: () => setting("autoWake"),
   resumeAfterReset: () => setting("resumeAfterReset"),
-  resumeFor: (t) => call("resumeRule", { id: t.dataset.v, on: !agent(t.dataset.v).resumes }),
+  resumeFor: (t) => call("resumeRule", { id: t.dataset.v, on: !agent(t.dataset.v)!.resumes }),
   consults: () => setting("consults"),
   addRole: () => put({ role: true }),
-  editRole: (t) => editRole(t.dataset.v),
+  editRole: (t) => editRole(t.dataset.v!),
   accessibility: () => call("allowControl"),
   addServer: () => put({ server: "form" }),
   importMenu: (t) => {
     const taken = new Set(desk.tools.servers.map((s) => s.source + ":" + (s.original || s.name)));
     const free = desk.tools.available.filter((a) => !taken.has(a.source + ":" + a.name));
-    menu(t, free.map((a) => ({ icon: "plug", label: a.name, sub: PROVIDERS[a.source]?.via || a.source, run: () => call("addServer", { name: a.name, source: a.source }) })));
+    menu(t, free.map((a) => ({ icon: "plug", label: a.name, sub: PROVIDERS[a.source as Kind]?.via || a.source, run: () => call("addServer", { name: a.name, source: a.source }) })));
   },
   serverAccess: (t) => put({ access: form.access === t.dataset.v ? null : t.dataset.v }),
   serverFor: (t) => call("toggleServer", { id: t.dataset.agentId, name: t.dataset.v }),
@@ -401,22 +415,22 @@ const SET = {
   resetKeys: () => call("resetKeybinds", {}),
   update: () => call("checkForUpdates"),
 };
-function clicked(e) {
-  const t = e.target.closest("[data-set]");
+function clicked(e: Event): Promise<unknown> | void {
+  const t = (e.target as Element).closest<HTMLElement>("[data-set]");
   if (!t) return;
   const { set } = t.dataset;
-  if (set.startsWith("pref:")) {
-    const key = set.slice(5),
+  if (set!.startsWith("pref:")) {
+    const key = set!.slice(5),
       now = t.getAttribute("aria-checked") === "true";
     return attempt(() => call("pref", { key, value: !now }));
   }
-  attempt(() => SET[set]?.(t));
+  attempt(() => SET[set!]?.(t));
 }
 act({
   settings: () => openSettings(),
   "key:settings": () => openSettings(),
   serverMode: (t) => put({ server: t.dataset.v }),
-  textSize: (t) => attribute("textSize", t.dataset.v === "default" ? "" : t.dataset.v),
+  textSize: (t) => attribute("textSize", t.dataset.v === "default" ? "" : t.dataset.v!),
 });
 const MODIFIERS = new Set(["Meta", "Control", "Alt", "Shift"]);
 document.addEventListener(
@@ -434,19 +448,19 @@ document.addEventListener(
   true,
 );
 
-async function editRole(name) {
-  const { text } = await call("role", { name });
+async function editRole(name: string) {
+  const { text } = await call<{ text: string }>("role", { name });
   const s = sheet(
     `<div class="sheet-body"><h2>${esc(roleName(name))}</h2><p class="lead">What an agent with this role is told about its job.</p><textarea class="role-text" spellcheck="true" aria-label="Instructions">${esc(text)}</textarea></div><div class="sheet-foot"><button class="btn btn--plain btn--danger" data-remove>Delete Role…</button><span class="flex"></span><button class="btn" data-close>Cancel</button><button class="btn btn--primary" data-save>Save</button></div>`,
     { cls: "role-sheet" },
   );
-  $("[data-save]", s).addEventListener("click", () =>
+  $("[data-save]", s)!.addEventListener("click", () =>
     attempt(async () => {
-      await call("saveRole", { name, text: $("textarea", s).value });
+      await call("saveRole", { name, text: $<HTMLTextAreaElement>("textarea", s)!.value });
       s.close();
     }),
   );
-  $("[data-remove]", s).addEventListener("click", () =>
+  $("[data-remove]", s)!.addEventListener("click", () =>
     confirm({
       title: `Delete ${roleName(name)}?`,
       text: "Agents with this role keep working without it.",

@@ -1,4 +1,9 @@
-function buildLensMap(w, h, r, edge) {
+interface Entry {
+  filter: SVGFilterElement;
+  ready: boolean;
+  timer?: number;
+}
+function buildLensMap(w: number, h: number, r: number, edge: number) {
   const scale = w * h > 220000 ? 0.5 : 1;
   const cw = Math.max(16, Math.round(w * scale));
   const ch = Math.max(16, Math.round(h * scale));
@@ -7,7 +12,7 @@ function buildLensMap(w, h, r, edge) {
   const c = document.createElement("canvas");
   c.width = cw;
   c.height = ch;
-  const g = c.getContext("2d");
+  const g = c.getContext("2d")!;
   const img = g.createImageData(cw, ch);
   const d = img.data;
   const flat = new Uint32Array(d.buffer);
@@ -43,8 +48,8 @@ function buildLensMap(w, h, r, edge) {
   return c.toDataURL();
 }
 
-let reduced, defs, resize, serial = 0;
-const filters = new Map(), maps = new Map();
+let reduced: MediaQueryList, defs: SVGSVGElement, resize: ResizeObserver, serial = 0;
+const filters = new Map<HTMLElement, Entry>(), maps = new Map<string, string>();
 function initialize() {
   reduced = matchMedia("(prefers-reduced-transparency: reduce)");
   defs = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -56,7 +61,7 @@ function initialize() {
   reduced.addEventListener("change", lenses);
 }
 
-function render(el, entry) {
+function render(el: HTMLElement, entry: Entry) {
   const w = el.offsetWidth, h = el.offsetHeight;
   if (w < 24 || h < 20) return;
   const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 16;
@@ -65,22 +70,22 @@ function render(el, entry) {
   const map = maps.get(key) || buildLensMap(w, h, Math.min(radius, h / 2), bevel);
   maps.delete(key);
   maps.set(key, map);
-  if (maps.size > 24) maps.delete(maps.keys().next().value);
+  if (maps.size > 24) maps.delete(maps.keys().next().value!);
   entry.filter.innerHTML = `<feImage href="${map}" width="100%" height="100%" preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="${Math.round(bevel * 3.4)}" xChannelSelector="R" yChannelSelector="G"/>`;
   entry.ready = true;
   apply(el, entry);
 }
-function apply(el, entry) {
+function apply(el: HTMLElement, entry: Entry) {
   el.classList.toggle("lens-ready", entry.ready);
   if (entry.ready) el.style.setProperty("--lens", "url(#" + entry.filter.id + ")");
 }
-function resized(entries) {
+function resized(entries: ResizeObserverEntry[]) {
   for (const { target: el } of entries) {
-    const entry = filters.get(el);
+    const entry = filters.get(el as HTMLElement);
     if (!entry) continue;
     clearTimeout(entry.timer);
-    if (entry.ready) entry.timer = setTimeout(() => render(el, entry), 120);
-    else render(el, entry);
+    if (entry.ready) entry.timer = setTimeout(() => render(el as HTMLElement, entry), 120);
+    else render(el as HTMLElement, entry);
   }
 }
 export function lenses() {
@@ -96,12 +101,12 @@ export function lenses() {
     filters.delete(el);
   }
   if (off) return;
-  for (const el of document.querySelectorAll(".glass--lens, .composer, .capsule.glass, .spotlight.glass")) {
-    if (filters.has(el)) { apply(el, filters.get(el)); continue; }
-    const filter = document.createElementNS(defs.namespaceURI, "filter");
+  for (const el of document.querySelectorAll<HTMLElement>(".glass--lens, .composer, .capsule.glass, .spotlight.glass")) {
+    if (filters.has(el)) { apply(el, filters.get(el)!); continue; }
+    const filter = document.createElementNS(defs.namespaceURI, "filter") as SVGFilterElement;
     filter.id = "bs-lens-" + serial++;
     filter.setAttribute("color-interpolation-filters", "sRGB");
-    for (const [key, value] of Object.entries({ x: 0, y: 0, width: "100%", height: "100%" })) filter.setAttribute(key, value);
+    for (const [key, value] of Object.entries({ x: 0, y: 0, width: "100%", height: "100%" })) filter.setAttribute(key, value as string);
     defs.append(filter);
     filters.set(el, { filter, ready: false });
     resize.observe(el);

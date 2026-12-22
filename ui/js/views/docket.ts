@@ -1,3 +1,4 @@
+import type { DocketItem } from "../model.js";
 import { taskUsage } from "../task-usage.js";
 import { $, esc, icon } from "../dom.js";
 import { act, draw } from "../app.js";
@@ -9,13 +10,13 @@ import { agent, call, desk, remember, ui } from "../store.js";
 const MAX_TEXT = 300;
 let draft = "";
 
-const find = (id) => desk.docket.find((d) => d.id === Number(id));
-function detail(d) {
-  if (d.state === "done") return `Done by ${d.doneBy ? agent(d.doneBy)?.name || "a deleted agent" : "you"} · ${ago(d.doneAt)}`;
-  if (d.state === "doing") return agent(d.who) ? agent(d.who).name + " is on this" : "In progress";
+const find = (id?: string) => desk.docket.find((d) => d.id === Number(id));
+function detail(d: DocketItem) {
+  if (d.state === "done") return `Done by ${d.doneBy ? agent(d.doneBy)?.name || "a deleted agent" : "you"} · ${ago(d.doneAt!)}`;
+  if (d.state === "doing") return agent(d.who) ? agent(d.who)!.name + " is on this" : "In progress";
   return "";
 }
-function row(d) {
+function row(d: DocketItem) {
   const note = detail(d),
     who = d.state === "doing" && agent(d.who);
   return `<li class="dk-item dk-item--${d.state}" data-key="docket-${d.id}">
@@ -25,15 +26,15 @@ function row(d) {
     <button type="button" class="ib" data-act="docketMenu" data-id="${d.id}" aria-haspopup="menu" aria-label="More for ${esc(d.text)}">${icon("ellipsis")}</button>
   </li>`;
 }
-const list = (items) => `<ul class="dk-list">${items.map(row).join("")}</ul>`;
+const list = (items: DocketItem[]) => `<ul class="dk-list">${items.map(row).join("")}</ul>`;
 
 export const docketButton = () =>
   `<button class="ib${ui.docket ? " on" : ""}" data-act="docketToggle" data-tip="Docket" aria-label="Docket" aria-pressed="${ui.docket}">${icon("list-checks")}</button>`;
 export function docketPanel() {
   if (!ui.docket) return "";
-  const of = (state) => desk.docket.filter((d) => d.state === state),
+  const of = (state: DocketItem["state"]) => desk.docket.filter((d) => d.state === state),
     left = [...of("doing"), ...of("open")],
-    done = of("done").sort((a, b) => b.doneAt - a.doneAt);
+    done = of("done").sort((a, b) => b.doneAt! - a.doneAt!);
   return `<aside class="dk card" data-key="docket" aria-label="Docket">
     <div class="dk-head"><b>Docket</b><span>${left.length ? left.length + " left" : ""}</span><button type="button" class="ib" data-act="docketToggle" aria-label="Close Docket" data-tip="Close">${icon("x")}</button></div>
     <form class="field dk-add" data-form="docketAdd">${icon("plus")}<input data-input="docketDraft" value="${esc(draft)}" placeholder="Add an item" aria-label="Add an item" maxlength="${MAX_TEXT}" autocomplete="off"></form>
@@ -44,12 +45,12 @@ export function docketPanel() {
   </aside>`;
 }
 
-function edit(anchor, d) {
+function edit(anchor: Element, d: DocketItem) {
   const p = popover(anchor, `<form class="field dk-edit" data-form="docketEdit" data-id="${d.id}"><input value="${esc(d.text)}" maxlength="${MAX_TEXT}" aria-label="Docket item" autocomplete="off"></form>`, "end", "pop-name");
   if (!p) return;
-  const input = $("input", p);
-  input.focus({ preventScroll: true });
-  input.select();
+  const input = $<HTMLInputElement>("input", p);
+  input!.focus({ preventScroll: true });
+  input!.select();
 }
 act({
   docketToggle: () => {
@@ -58,23 +59,23 @@ act({
     draw(() => draw());
   },
   docketDraft: (t) => {
-    draft = t.value;
+    draft = (t as HTMLInputElement).value;
   },
   docketAdd: async (t) => {
     const text = draft.trim();
     if (!text) return;
     await call("docketAdd", { text });
     draft = "";
-    $("input", t).value = "";
+    $<HTMLInputElement>("input", t)!.value = "";
   },
   docketEdit: async (t) => {
-    const text = $("input", t).value.trim();
+    const text = $<HTMLInputElement>("input", t)!.value.trim();
     if (text) await call("docketEdit", { id: t.dataset.id, text });
     closeLayers();
   },
-  docketCheck: (t) => call("docketMark", { id: t.dataset.id, to: find(t.dataset.id).state === "done" ? "open" : "done" }),
+  docketCheck: (t) => call("docketMark", { id: t.dataset.id, to: find(t.dataset.id)!.state === "done" ? "open" : "done" }),
   docketMenu: (t) => {
-    const d = find(t.dataset.id);
+    const d = find(t.dataset.id)!;
     menu(t, [
       d.state !== "done" && { icon: "clock", label: d.state === "doing" ? "Mark Not Started" : "Mark In Progress", run: () => call("docketMark", { id: d.id, to: d.state === "doing" ? "open" : "doing" }) },
       { icon: "pencil", label: "Edit…", run: () => edit(t, d) },

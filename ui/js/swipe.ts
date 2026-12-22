@@ -1,20 +1,30 @@
+interface Drag {
+  wrap: HTMLElement;
+  x: number;
+  y: number;
+  from: number;
+  at: number;
+  last: number;
+  speed: number;
+  on: boolean;
+}
 const LATCH = -92;
 const SNAP_AT = -38;
 const COMMIT = -155;
 const LEAVE_MS = 210;
 const WHEEL_REST_MS = 160;
-const handlers = {};
-export const onSwipe = (kind, fn) => (handlers[kind] = fn);
-const places = new WeakMap();
-const xOf = (wrap) => places.get(wrap) || 0;
-let open = null,
-  drag = null,
-  wheel = null,
+const handlers: Record<string, (id: string) => unknown> = {};
+export const onSwipe = (kind: string, fn: (id: string) => unknown) => (handlers[kind] = fn);
+const places = new WeakMap<Element, number>();
+const xOf = (wrap: Element) => places.get(wrap) || 0;
+let open: HTMLElement | null = null,
+  drag: Drag | null = null,
+  wheel: { wrap: HTMLElement; from: number; timer?: number } | null = null,
   quietUntil = 0;
 
-function move(wrap, x, settle = false) {
-  const row = wrap.querySelector(".inb-row, .note-row"),
-    back = wrap.querySelector(".inb-swipe-bg");
+function move(wrap: HTMLElement, x: number, settle = false) {
+  const row = wrap.querySelector<HTMLElement>(".inb-row, .note-row")!,
+    back = wrap.querySelector<HTMLElement>(".inb-swipe-bg")!;
   places.set(wrap, x);
   wrap.classList.toggle("is-settling", settle);
   wrap.classList.toggle("is-swiping", x < -1);
@@ -31,14 +41,14 @@ function move(wrap, x, settle = false) {
     if (!xOf(wrap)) Object.assign(back.style, { visibility: "hidden", opacity: "0" });
   }, 280);
 }
-function closeOpen(except) {
+function closeOpen(except?: HTMLElement | null) {
   if (!open || open === except) return;
   if (open.isConnected) move(open, 0, true);
   open = null;
 }
-function commit(wrap) {
+function commit(wrap: HTMLElement) {
   const { swipe: kind, id } = wrap.dataset,
-    row = wrap.querySelector(".inb-row, .note-row");
+    row = wrap.querySelector<HTMLElement>(".inb-row, .note-row")!;
   if (open === wrap) open = null;
   wrap.style.height = wrap.offsetHeight + "px";
   wrap.classList.add("is-committing");
@@ -53,10 +63,10 @@ function commit(wrap) {
     wrap.removeAttribute("style");
     row.removeAttribute("style");
     places.delete(wrap);
-    handlers[kind]?.(id);
+    handlers[kind!]?.(id!);
   }, LEAVE_MS);
 }
-function release(wrap, from, x, fast) {
+function release(wrap: HTMLElement, from: number, x: number, fast: boolean) {
   const opening = !(from <= SNAP_AT && x > from + 24);
   if (x <= COMMIT || fast) return commit(wrap);
   if (opening && x <= SNAP_AT) {
@@ -67,12 +77,12 @@ function release(wrap, from, x, fast) {
   move(wrap, 0, true);
 }
 document.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || e.target.closest("[data-swipe-do]")) return;
-  const wrap = e.target.closest(".inb-swipe-wrap");
+  if (e.button !== 0 || (e.target as Element).closest("[data-swipe-do]")) return;
+  const wrap = (e.target as Element).closest<HTMLElement>(".inb-swipe-wrap");
   closeOpen(wrap);
   if (wrap) drag = { wrap, x: e.clientX, y: e.clientY, from: xOf(wrap), at: e.timeStamp, last: e.clientX, speed: 0, on: false };
 });
-document.addEventListener("pointermove", (e) => {
+document.addEventListener("pointermove", (e): null | void => {
   if (!drag) return;
   const dx = e.clientX - drag.x,
     dy = e.clientY - drag.y;
@@ -87,7 +97,7 @@ document.addEventListener("pointermove", (e) => {
   const x = drag.from + dx;
   move(drag.wrap, x > 0 ? x * 0.18 : Math.max(x, -drag.wrap.offsetWidth));
 });
-function drop(e) {
+function drop(e: PointerEvent) {
   if (!drag) return;
   const { wrap, from, on, speed, at } = drag;
   drag = null;
@@ -101,7 +111,7 @@ document.addEventListener("pointercancel", drop);
 document.addEventListener(
   "wheel",
   (e) => {
-    const wrap = e.target.closest?.(".inb-swipe-wrap");
+    const wrap = (e.target as Element).closest?.<HTMLElement>(".inb-swipe-wrap");
     if (!wrap || wrap.classList.contains("is-committing")) return;
     if (wheel?.wrap !== wrap) {
       if (Math.abs(e.deltaX) < Math.abs(e.deltaY) || Math.abs(e.deltaX) < 1) return;
@@ -122,12 +132,12 @@ document.addEventListener(
 document.addEventListener(
   "click",
   (e) => {
-    const button = e.target.closest?.("[data-swipe-do]");
+    const button = (e.target as Element).closest?.("[data-swipe-do]");
     if (button) {
       e.stopPropagation();
-      return commit(button.closest(".inb-swipe-wrap"));
+      return commit(button.closest<HTMLElement>(".inb-swipe-wrap")!);
     }
-    const wrap = e.target.closest?.(".inb-swipe-wrap");
+    const wrap = (e.target as Element).closest?.(".inb-swipe-wrap");
     if (wrap && (performance.now() < quietUntil || xOf(wrap))) {
       e.preventDefault();
       e.stopPropagation();
@@ -136,5 +146,5 @@ document.addEventListener(
   },
   true,
 );
-export const swipeRow = ({ kind, id, icon, label, danger, body }) =>
+export const swipeRow = ({ kind, id, icon, label, danger, body }: { kind: string; id: string; icon: string; label: string; danger?: boolean; body: string }) =>
   `<div class="inb-swipe-wrap${danger ? " is-arch-row" : ""}" data-own="style class" data-key="${kind}-${id}" data-swipe="${kind}" data-id="${id}"><div class="inb-swipe-bg" data-own="style"><button type="button" class="inb-swipe-act${danger ? " is-danger" : ""}" data-swipe-do tabindex="-1" aria-label="${label}">${icon}<span>${label}</span></button></div>${body}</div>`;

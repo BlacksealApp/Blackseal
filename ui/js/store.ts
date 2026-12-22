@@ -2,6 +2,15 @@ import { DEVICE } from "./system.js";
 import { capital, readable } from "./format.js";
 import type { Agent, AgentView, Desk, Hello, Mail, Models, Presence, Snapshot, Tools, Usage, Views, Workspace, Settings } from "./model.js";
 
+export type Kind = "claude" | "codex" | "gemini" | "openrouter" | "local" | "command" | "shell";
+export interface Provider {
+  name: string;
+  via: string;
+  icon: string;
+  install?: keyof Tools["installed"];
+  color: string;
+}
+
 export interface Chip {
   kind: string;
   name?: string;
@@ -27,7 +36,7 @@ interface Ui {
   task: Draft & { to: string | null };
   mail: { selected: string | null; filter: string; search: string };
   activity: { search: string; open: string | null };
-  notes: { folder: string; selected: string | null; search: string; tag: string | null; source: boolean };
+  notes: { folder: string; selected: string | null; search: string; tag: string | null; source: boolean; tagging?: boolean };
   usage: { range: string; provider: string | null };
   replying: Record<string, boolean>;
   dictating: { id: string; key: string; text: string; state: string } | null;
@@ -38,7 +47,7 @@ interface Ui {
 type Heard = (value: unknown) => void;
 
 const api = window.desk;
-export const PROVIDERS = {
+export const PROVIDERS: Record<Kind, Provider> = {
   claude: { name: "Claude", via: "Claude Code", icon: "sparkle", install: "claude", color: "var(--prov-claude)" },
   codex: { name: "Codex", via: "Codex CLI", icon: "braces", install: "codex", color: "var(--prov-codex)" },
   gemini: { name: "Gemini", via: "Antigravity", icon: "diamond", install: "antigravity", color: "var(--prov-gemini)" },
@@ -47,7 +56,7 @@ export const PROVIDERS = {
   command: { name: "Command", via: "Any command line tool", icon: "square-terminal", color: "var(--prov-shell)" },
   shell: { name: "Shell", via: "Terminal", icon: "terminal", color: "var(--prov-shell)" },
 };
-export const ENGINE = { gemini: "antigravity" };
+export const ENGINE: Partial<Record<string, string>> = { gemini: "antigravity" };
 
 export const desk: Desk = { connected: false, mail: [], agents: [], live: {}, settings: {} as Settings, prefs: {}, workspace: {} as Workspace, tools: {} as Tools, models: {} as Models, docket: [] };
 const load = <T>(key: string, fallback: T): T => {
@@ -104,7 +113,7 @@ export const write = api.write;
 export const resize = api.resize;
 export const pathFor = api.pathFor;
 
-export const providerOf = (a: Pick<AgentView, "endpoint" | "provider"> | null | undefined) => a?.endpoint?.kind || (a?.provider === "antigravity" ? "gemini" : a?.provider) || "shell";
+export const providerOf = (a: Pick<AgentView, "endpoint" | "provider"> | null | undefined) => (a?.endpoint?.kind || (a?.provider === "antigravity" ? "gemini" : a?.provider) || "shell") as Kind;
 const IDLE: Presence = { status: "idle", activity: "", since: null };
 function withView(a: AgentView): Agent {
   return {
