@@ -1,5 +1,4 @@
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::mpsc,
     time::Duration,
@@ -18,7 +17,6 @@ use crate::{
 
 const CODEX_DAYS: i64 = 14;
 const DAY: i64 = 86_400_000;
-const LARGEST: u64 = 200 << 20;
 const SESSIONS_KEPT: usize = 600;
 const TERMS: usize = 16;
 const NEIGHBORS: Duration = Duration::from_millis(2_500);
@@ -63,60 +61,6 @@ pub(super) fn is_session(id: &str) -> bool {
         && id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-}
-
-fn newest_first(dir: &Path) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|entry| entry.path())
-        .collect();
-    dirs.sort_by(|one, other| other.cmp(one));
-    dirs
-}
-
-fn rollout(id: &str, codex: &Path) -> Option<PathBuf> {
-    let end = format!("-{id}.jsonl");
-    newest_first(&codex.join("sessions"))
-        .iter()
-        .flat_map(|year| newest_first(year))
-        .flat_map(|month| newest_first(&month))
-        .find_map(|day| {
-            fs::read_dir(day)
-                .ok()?
-                .flatten()
-                .find(|entry| entry.file_name().to_string_lossy().ends_with(&end))
-                .map(|entry| entry.path())
-        })
-}
-
-impl Transcripts {
-    pub(super) fn locate(
-        &self,
-        provider: &str,
-        session: &str,
-        cwd: &str,
-    ) -> Option<(PathBuf, f64)> {
-        if !is_session(session) {
-            return None;
-        }
-        let name = format!("{session}.jsonl");
-        let file = match provider {
-            "claude" => self.claude.join("projects").join(slug(cwd)).join(name),
-            "antigravity" => self.antigravity.join(name),
-            _ => rollout(session, &self.codex)?,
-        };
-        let info = fs::metadata(&file).ok()?;
-        if info.len() > LARGEST {
-            return None;
-        }
-        let changed = Timestamp::try_from(info.modified().ok()?).ok()?;
-        let at = changed.as_nanosecond() / 1_000;
-        let at = i64::try_from(at).ok()?;
-        Some((file, crate::limits::float(at) / 1_000.0))
-    }
 }
 
 fn terms(query: &str) -> Vec<String> {

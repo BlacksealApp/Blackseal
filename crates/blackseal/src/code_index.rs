@@ -56,6 +56,12 @@ pub struct Turn {
     scope: HashMap<String, (HashSet<String>, usize)>,
 }
 
+impl Turn {
+    pub fn forget(&mut self) {
+        self.excerpts.clear();
+    }
+}
+
 #[derive(Clone)]
 struct Symbol {
     name: String,

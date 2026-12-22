@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use antigravity::Antigravity;
 use claude::Claude;
 use codex::Codex;
-pub use rows::{Diff, Place, diff_from_edit, test_summary, tool_name};
+pub use rows::{Diff, Place, diff_from_edit, test_report, test_summary, tool_name};
 
 const CLOSING: Duration = Duration::from_secs(3);
 const IMAGE_BYTES: u64 = 5_000_000;
@@ -23,6 +23,27 @@ pub enum Provider {
     Claude,
     Codex,
     Antigravity,
+}
+
+impl Provider {
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "antigravity" => Some(Self::Antigravity),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

@@ -82,6 +82,12 @@ pub(super) fn codex_overrides(args: &[String]) -> (Map<String, Value>, Option<St
     (config, model)
 }
 
+impl Pipe {
+    pub(super) fn life(&self) -> Life {
+        self.life.clone()
+    }
+}
+
 impl Desk {
     pub(super) fn open_pipe(&mut self, opening: Opening<'_>) -> Outcome<(u64, Life)> {
         let serial = self.next();

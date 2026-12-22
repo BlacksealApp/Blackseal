@@ -148,13 +148,15 @@ impl Desk {
         Some(match op {
             "openChat" => self.open_chat(id, chat),
             "newChat" => self.new_chat(id, array(args, "drafts")),
-            "renameChat" => self.rename_chat(id, chat, text(args, "title")).map(done),
+            "renameChat" => self.rename_chat(id, chat, text(args, "title")),
             "removeChat" => self.remove_chat(id, chat),
             "permit" => {
-                self.permit(id, text(args, "ask"), yes(args, "allow"));
+                if let Some(ask) = args.get("ask") {
+                    self.permit(id, ask, yes(args, "allow"));
+                }
                 Ok(Value::Null)
             }
-            "plan" => self.set_plan(id, yes(args, "on")).map(done),
+            "plan" => self.set_plan(id, yes(args, "on")),
             "stop" => {
                 self.stop_agent(id);
                 Ok(Value::Null)
@@ -297,7 +299,7 @@ impl Desk {
     fn stop_agent(&mut self, id: &str) {
         self.stop_advisors_of(id);
         match self.job(id).map(|job| (&job.kind, job.life.clone())) {
-            Some((Kind::Chat { .. }, _)) => self.stop_chat(id),
+            Some((Kind::Chat { .. } | Kind::Follow, _)) => self.stop_chat(id),
             Some((Kind::Terminal, life)) => {
                 let _ = life.hang_up();
             }

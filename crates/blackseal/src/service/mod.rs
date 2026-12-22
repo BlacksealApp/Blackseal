@@ -4,14 +4,15 @@ mod chats;
 mod consult;
 mod control;
 pub mod daemon;
+mod follows;
 mod hub;
 mod notes;
 mod ops;
 mod pipes;
 mod previews;
 mod recall;
+mod records;
 mod runs;
-mod stubs;
 mod team;
 mod terminals;
 mod tools;
@@ -22,7 +23,7 @@ mod wakes;
 use std::{
     borrow::Cow,
     collections::BTreeMap,
-    env, fmt, fs, io,
+    fmt, fs, io,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -46,7 +47,7 @@ use crate::{
     openrouter,
     process::{Env, Environment, Life},
     secrets::Secrets,
-    store::{Store, create_dir, random, read_json, truthy},
+    store::{Store, create_dir, random, read_json},
     task_usage::Row,
     workspace,
 };

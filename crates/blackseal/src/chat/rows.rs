@@ -1,8 +1,8 @@
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 use regex::Regex;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{store::truthy, text, transcript::string};
 
@@ -291,4 +291,46 @@ pub fn test_summary(output: &str, exit: Option<i64>, failed: bool) -> Option<Str
         };
     }
     Some(summary)
+}
+
+#[must_use]
+pub fn test_report(items: &[Map<String, Value>]) -> Option<String> {
+    let of = |item: &Map<String, Value>, name: &str| {
+        let value = item.get(name).and_then(Value::as_str);
+        value.unwrap_or_default().to_owned()
+    };
+    let recent = items.iter().rev();
+    let tool = recent
+        .take_while(|item| of(item, "kind") != "user")
+        .find(|item| of(item, "kind") == "tool")?;
+    let summary = of(tool, "testSummary");
+    if of(tool, "status") != "done" || summary.is_empty() {
+        return None;
+    }
+    let mut fields = BTreeMap::new();
+    for part in summary.split(" · ") {
+        let (name, count) = part.split_once(' ')?;
+        let valid = match name {
+            "tests" | "pass" | "fail" | "skipped" | "cancelled" => {
+                (1..=9).contains(&count.len()) && count.bytes().all(|byte| byte.is_ascii_digit())
+            }
+            "exit" => matches!(count, "0" | "unknown"),
+            _ => false,
+        };
+        if !valid || fields.insert(name, count).is_some() {
+            return None;
+        }
+    }
+    let number = |name| fields.get(name).and_then(|count| count.parse::<u32>().ok());
+    let (tests, pass, exit) = (
+        fields.get("tests")?,
+        fields.get("pass")?,
+        fields.get("exit")?,
+    );
+    let passed = number("tests")? > 0
+        && fields.get("fail") == Some(&"0")
+        && pass == tests
+        && number("cancelled").unwrap_or_default() == 0
+        && number("skipped").unwrap_or_default() == 0;
+    passed.then(|| format!("Last tool reported {pass}/{tests} tests passed (exit {exit})."))
 }

@@ -675,15 +675,7 @@ impl Dirs {
     }
 }
 
-fn name_of(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Claude => "claude",
-        Provider::Codex => "codex",
-        Provider::Antigravity => "antigravity",
-    }
-}
-
-fn slug(cwd: &str) -> String {
+pub(crate) fn slug(cwd: &str) -> String {
     cwd.chars()
         .flat_map(|c| {
             let kept = c.is_ascii_alphanumeric();
@@ -929,7 +921,7 @@ fn shared(state: &Map<String, Value>, jobs: &[Job], want: Want) -> bool {
     let panes = state.get("panes").and_then(Value::as_array);
     panes.into_iter().flatten().any(|pane| {
         let id = text(pane, "id");
-        if id == want.agent || text(pane, "provider") != name_of(want.provider) {
+        if id == want.agent || text(pane, "provider") != want.provider.name() {
             return false;
         }
         let working = jobs
@@ -969,7 +961,7 @@ pub fn find(
     let resumed = state
         .get("lastSessionById")
         .and_then(|all| all.get(want.agent))
-        .filter(|last| text(last, "provider") == name_of(want.provider))
+        .filter(|last| text(last, "provider") == want.provider.name())
         .map(|last| text(last, "id"));
     let shared = shared(state, jobs, want);
     let mut out: Vec<Candidate> = Vec::new();

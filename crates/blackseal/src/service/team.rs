@@ -3,7 +3,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use serde_json::{Map, Value, json};
 
-use super::{Desk, Fault, Kind, Outcome, fail, text, uuid};
+use super::{Desk, Fault, Outcome, fail, text, uuid};
 use crate::{
     agents,
     limits::{coerced, rounded},

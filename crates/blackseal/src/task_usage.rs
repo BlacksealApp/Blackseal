@@ -143,6 +143,10 @@ impl Session {
         };
     }
 
+    pub fn change(&mut self, task: Task) {
+        self.turn.task = Some(task);
+    }
+
     pub fn usage(&mut self, rows: &mut [Row], request: &Value) {
         let Some(current) = self.turn.task.clone() else {
             return;
