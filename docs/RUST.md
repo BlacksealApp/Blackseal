@@ -161,7 +161,8 @@ Check: contract suite, round trip on a copy of real data, crash tests for I7.
 - [x] Docket, wake text, routing, recovery, limits, transcript, ledger, trends, OpenRouter, models, names and task usage. Not called until the service exists.
 - [x] Provider launch and instructions, private MCP servers, search allowance.
 - [x] Chats, replay, handoff, team, wakes, usage, then operations and the service itself. One thread owns all state and takes events from a channel; other threads only move bytes.
-- [ ] Lean models for I1, I2, I5, I6. Verus for I3, I4, I9, I11.
+- [x] Lean models for I1, I2, I5, I6, in `proofs/`. Check one with `~/.elan/bin/lean proofs/Letters.lean`; no output means it holds.
+- [ ] Verus for I3, I4, I9, I11.
 
 Check: contract suite green on the Rust service; recorded provider streams give identical results from both.
 

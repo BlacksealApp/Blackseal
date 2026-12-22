@@ -30,9 +30,12 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S25 | A shortcut names only listed keys and actions. Any other word is refused, including names every JavaScript object has. | Tested on both: `test/keybinds.test.cjs`, `crates/blackseal/src/keybinds.rs` |
 | S26 | A damaged MCP config, or a damaged server in one, costs only that server. The rest are still offered. | Tested on both: `test/providers.test.cjs`, `crates/blackseal/src/providers.rs` |
 | S27 | Starting an agent takes time. If it was deleted, given other work or lost its conversation meanwhile, the start fails and leaves no process. | Tested on both: `test/contract.test.cjs` |
-| I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
-| I2 | A message sent to a chat is either given to its agent once or returned to the user, never both. | Property tested for Codex against a random fake server: `test/chat.test.cjs`. Claude and Antigravity by example. The Lean model is phase 4 |
+| I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. Proved model: `proofs/Sends.lean`, which also shows that resending would repeat |
+| I2 | A message sent to a chat is either given to its agent once or returned to the user, never both. | Property tested for Codex against a random fake server: `test/chat.test.cjs`. Claude and Antigravity by example. |
+| I2 | An automatic message is marked on disk before it is sent, so it reaches its agent at most once, plus once for each time the user releases it. After a crash during delivery it is held, not sent again. | Proved model: `proofs/Letters.lean`. Crash tested on both: `test/service-chats.test.cjs`. Assumed: a provider that ended without echoing a message did not act on it |
 | I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
+| I5 | Automatic turns never exceed the concurrency limit, delegation nests at most 2 deep, and nothing runs without a letter someone or some rule created: at most 8 turns per letter, counting 3 retries and the returned result. | Proved model: `proofs/Wakes.lean`. An agent that keeps creating reminders, delegations or handoffs counts as new work and is not bounded. Turns the user starts are not counted, and the limit is assumed not to be lowered midway |
+| I6 | Handed off work belongs to the old conversation, the handoff message or the new conversation, never two, and one handoff opens at most one conversation. | Proved model: `proofs/Handoff.lean`. By example on both: `test/service-chats.test.cjs`. Assumed: the user does not keep working in the old conversation meanwhile |
 | I7 | A change is saved before the service answers it, so an answered change survives the service being killed. If it cannot be saved, the answer is an error. | Property tested for process death: `test/contract.test.cjs`. Power loss is Assumed |
 | S13 | Each chat numbers its events from 1 with no gap or repeat. A window that sees a gap opens the chat again. | Property tested: `test/contract.test.cjs` |
 
@@ -102,6 +105,7 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | S17 | A worktree on another branch had that branch checked and its own branch merged. A commit made during the check was merged unchecked, or lost if the check failed. A deleted folder could not be created again | 2026-12-21 |
 | S18 | With 600 or more notes, `zeta` was saved as `Notes/zeta.md` although `zeta.md` existed | 2026-12-21 |
 | S19 | Names such as `admin.js` counted as minified and were never searched | 2026-12-21 |
+| I2 | A service killed within 150 ms of delivering a teammate message or task delivered it again on restart | 2026-12-21 |
 | I2 | A message waiting when a Codex turn ended or failed was returned as a draft and also run in the next turn | 2026-12-21 |
 | S20 | Long labels, output and errors were cut inside an emoji | 2026-12-21 |
 | S21 | A role named `constructor` stopped every pick with an error | 2026-12-21 |
