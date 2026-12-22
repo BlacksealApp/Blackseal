@@ -145,6 +145,18 @@ for (const kind of Object.keys(SERVICES)) {
     assert.doesNotMatch(log, /TypeError|ReferenceError/);
   });
 
+  test(kind + ": services started together over a dead socket leave exactly one", async (t) => {
+    const s = service(t, kind);
+    for (let round = 0; round < 6; round++) {
+      await s.connect();
+      await s.kill();
+      const pids = await s.race(6);
+      await s.connect();
+      await until(() => pids.filter(s.alive).length <= 1, 15000);
+      assert.deepEqual(pids.filter(s.alive), [s.pid()]);
+    }
+  });
+
   test(kind + ": a window that follows a chat by its events matches a fresh open, and a dropped connection never repeats a send", async (t) => {
     const s = service(t, kind),
       watcher = await s.connect(),

@@ -1,17 +1,7 @@
-use std::io;
-
 use serde_json::{Value, json};
 
 use super::{Answer, Desk, Outcome, fail, ops::Sending, tools::Caller};
-use crate::{
-    chat::Event,
-    openrouter::{Call, Reply},
-    transcript::Transcript,
-};
-
-pub(super) fn https(_: Call) -> io::Result<Reply> {
-    Err(io::Error::other("Not connected yet."))
-}
+use crate::{chat::Event, transcript::Transcript};
 
 impl Desk {
     pub(super) fn transcript_of(&self, _: &str) -> Option<&Transcript> {
@@ -41,12 +31,6 @@ impl Desk {
     pub(super) fn for_reset(&self, _: &Value) -> bool {
         false
     }
-
-    pub(super) fn ask(&mut self, _: &str, _: &Value, answer: Answer) {
-        answer(self, fail("Open Blackseal on this computer first."));
-    }
-
-    pub(super) fn emit(&mut self, _: &str, _: &Value) {}
 
     pub(super) fn chat_of(&self, _: &str) -> Option<String> {
         None
@@ -165,7 +149,19 @@ impl Desk {
 
     pub(super) fn set_automatic(&mut self, _: bool) {}
 
-    pub(super) fn source_folder(&self) -> Option<String> {
-        None
+    pub(super) fn waiting_wakes(&self) -> usize {
+        0
     }
+
+    pub(super) fn stop_wakes(&mut self) {}
+
+    pub(super) fn resume_waiting(&mut self) {}
+
+    pub(super) fn migrate_chats(&mut self) {}
+
+    pub(super) fn close_chats(&mut self) {}
+
+    pub(super) fn write_terminal(&mut self, _: &str, _: &str) {}
+
+    pub(super) fn resize_terminal(&mut self, _: &str, _: (Option<&Value>, Option<&Value>)) {}
 }

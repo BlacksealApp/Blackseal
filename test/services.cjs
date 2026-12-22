@@ -6,6 +6,13 @@ const { launch } = require("../core/client.cjs"),
   { socketAddress } = require("../core/platform.cjs"),
   { fakeHome, fakeClaude, until } = require("./fakes.cjs");
 
+const alive = (pid) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
 const token = "c".repeat(64);
 const SERVICES = { javascript: { exe: process.execPath, script: path.join(__dirname, "../core/daemon.cjs") } };
 const rust = path.join(__dirname, "../build/blackseal");
@@ -42,6 +49,14 @@ function service(t, kind) {
     home,
     data,
     raw: dial,
+    pid: () => pid,
+    alive,
+    race: async (count) => {
+      const pids = Array.from({ length: count }, () => launch({ data, token, ...SERVICES[kind] }));
+      t.after(() => pids.filter(alive).forEach((one) => process.kill(one, "SIGKILL")));
+      await until(async () => (await dial())?.destroy() || true);
+      return pids;
+    },
     async connect() {
       let socket = await dial();
       if (!socket) {

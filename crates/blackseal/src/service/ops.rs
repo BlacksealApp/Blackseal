@@ -128,7 +128,11 @@ impl Desk {
                     |file| json!({ "path": file, "opens": files::opens_directly(&file) }),
                 ))
             }
-            "updateFolder" => Ok(self.source_folder().into()),
+            "updateFolder" => Ok(self
+                .launcher
+                .source_folder(&self.store.state)
+                .map(|folder| folder.to_string_lossy().into_owned())
+                .into()),
             "preview" => {
                 let on = crate::store::truthy(args.get("on"));
                 self.preview(args, on)

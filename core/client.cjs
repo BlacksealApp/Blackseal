@@ -35,6 +35,7 @@ function launch({ data, token, exe = process.helperExecPath || process.execPath,
   child.stdin.end(token);
   child.unref();
   fs.closeSync(log);
+  return child.pid;
 }
 
 function dial(file) {

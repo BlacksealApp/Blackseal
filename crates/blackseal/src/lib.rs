@@ -30,8 +30,6 @@ pub mod recover;
 #[cfg(unix)]
 pub mod replay;
 pub mod scope;
-#[cfg(unix)]
-pub mod replay;
 pub mod search_budget;
 pub mod search_index;
 pub mod secrets;

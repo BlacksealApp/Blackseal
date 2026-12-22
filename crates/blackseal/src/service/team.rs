@@ -9,23 +9,15 @@ use crate::{
     limits::{coerced, rounded},
     pick::tier,
     store::truthy,
+    team::{check_delegation, level, may_delegate},
     text::{cut, trim, units},
     workspace::folder,
 };
 
-const DEEPEST: i64 = 2;
 const REMINDERS: usize = 5;
 const SHOWN: usize = 30;
 const OPTIONS: usize = 6;
 const GONE: &str = "This agent was deleted.";
-
-fn level(tier: u8) -> &'static str {
-    match tier {
-        3 => "top",
-        2 => "mid",
-        _ => "bottom",
-    }
-}
 
 fn put(map: &mut Value, name: &str, value: impl Into<Value>) {
     if let Some(map) = map.as_object_mut() {
@@ -68,45 +60,12 @@ fn shown(letter: &Value) -> Value {
 }
 
 impl Desk {
-    fn may_delegate(&self, from: &Value, to: &Value) -> bool {
-        let assign = text(from, "assign");
-        let (giver, taker) = (tier(from), tier(to));
-        if assign == "solo" {
-            false
-        } else if taker < giver {
-            true
-        } else if taker == giver {
-            if assign.is_empty() {
-                self.on("delegateSame")
-            } else {
-                assign != "below"
-            }
-        } else if assign.is_empty() {
-            self.on("delegateUp")
-        } else {
-            assign == "any"
-        }
-    }
-
     pub(super) fn check_delegation(&self, sender: &str, to: &str, depth: i64) -> Outcome<()> {
-        let (me, target) = (self.agent(sender)?, self.agent(to)?);
-        if text(me, "assign") == "solo" {
-            return fail(
-                "You work solo: the user set you not to assign tasks. Do this yourself or ask the user.",
-            );
-        }
-        if !self.may_delegate(me, target) {
-            return fail(format!(
-                "{} is {} level and you are {}. Delegating to the same level or above needs permission in the agent’s settings. Send a message instead, or ask the user.",
-                text(target, "name"),
-                level(tier(target)),
-                level(tier(me))
-            ));
-        }
-        if depth > DEEPEST {
-            return fail("Delegation goes two levels deep at most. Do this yourself.");
-        }
-        Ok(())
+        self.agent(sender)?;
+        self.agent(to)?;
+        let depth = u32::try_from(depth).unwrap_or(u32::MAX);
+        check_delegation(&self.store.state, sender, to, depth)
+            .map_err(|refusal| refusal.to_string().into())
     }
 
     fn waking(&self, agent: &str) -> Option<i64> {
@@ -168,7 +127,11 @@ impl Desk {
             );
             put(&mut row, "level", level(tier(pane)));
             if text(pane, "id") != id {
-                put(&mut row, "delegate", self.may_delegate(me, pane));
+                put(
+                    &mut row,
+                    "delegate",
+                    may_delegate(&self.store.state, text(me, "id"), text(pane, "id")),
+                );
             }
             put(&mut row, "project", project);
             if let Some(branch) = pane.pointer("/worktree/branch") {

@@ -17,7 +17,8 @@ pub enum Refusal {
     Depth,
 }
 
-fn level(tier: u8) -> &'static str {
+#[must_use]
+pub fn level(tier: u8) -> &'static str {
     match tier {
         3 => "top",
         2 => "mid",

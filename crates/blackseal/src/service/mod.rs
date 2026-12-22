@@ -2,6 +2,8 @@ mod assign;
 mod changes;
 mod consult;
 mod control;
+pub mod daemon;
+mod hub;
 mod notes;
 mod ops;
 mod pipes;
@@ -37,6 +39,7 @@ use crate::{
     clock::{Timer, Timers},
     code_index::CodeIndex,
     files::Previews,
+    launch::{Launcher, Paths},
     openrouter,
     process::{Env, Environment, Life},
     secrets::Secrets,
@@ -46,6 +49,7 @@ use crate::{
 };
 
 const PROJECTS_KEPT: usize = 24;
+const TOOLS: &str = "desk.sock";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Fault(pub Cow<'static, str>);
@@ -162,6 +166,8 @@ pub(crate) struct Desk {
     views: views::Sent,
     usage: usage::Usage,
     control: control::Control,
+    launcher: Launcher,
+    hub: hub::Hub,
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> &'a str {
@@ -211,6 +217,8 @@ pub(crate) struct Start<'a> {
     pub base: &'a Path,
     pub home: &'a Path,
     pub env: Env,
+    pub program: PathBuf,
+    pub hub: hub::Hub,
     pub inbox: Sender<Step>,
 }
 
@@ -226,13 +234,29 @@ impl Desk {
             .ok()
             .flatten()
             .map_or_default(|package| text(&package, "version").to_owned());
+        let env = Arc::new(Environment::new(&data, start.home, start.env));
+        let stamp = stamp(start.base);
+        let launcher = Launcher::new(
+            Paths {
+                data: data.clone(),
+                temp: start.temp.to_owned(),
+                base: start.base.to_owned(),
+                build: stamp.as_ref().map(|stamp| text(stamp, "source").into()),
+                socket: start.temp.join(TOOLS),
+                limits: data.join("claude-limits.json"),
+                program: start.program,
+            },
+            Arc::clone(&env),
+        )?;
         let mut desk = Self {
-            env: Arc::new(Environment::new(&data, start.home, start.env)),
+            env,
+            launcher,
+            hub: start.hub,
             temp: start.temp.to_owned(),
             base: start.base.to_owned(),
             advisor_folder,
             version,
-            stamp: stamp(start.base),
+            stamp,
             store,
             zone: TimeZone::system(),
             now: now(),
@@ -255,7 +279,34 @@ impl Desk {
             data,
         };
         desk.prepare(&organization)?;
+        desk.migrate_chats();
         Ok(desk)
+    }
+
+    fn begin(&mut self) {
+        self.prime();
+        self.begin_usage();
+        self.resume_waiting();
+        self.watch_idle();
+    }
+
+    fn close(&mut self) {
+        if self.over {
+            return;
+        }
+        self.over = true;
+        self.let_sleep();
+        self.stop_wakes();
+        self.close_previews();
+        self.revoke();
+        self.close_chats();
+        for job in &self.jobs {
+            let _ = job.life.hang_up();
+        }
+        self.launcher.stop();
+        if let Err(error) = self.store.flush() {
+            eprintln!("Could not close cleanly: {error}");
+        }
     }
 
     fn prepare(&mut self, organization: &Path) -> Outcome<()> {

@@ -48,6 +48,7 @@ Both services must keep this until phase 7, so either can open the same data and
 | P5 | The service asks with `{ask, kind, ...}`. The window answers `{answer, value}`. No answer in 5 minutes, or the window closing, counts as an error. | Answers tested by example through a desk: `test/chats.test.cjs`, `test/mac-control.test.cjs`. The timeout and closing are Assumed |
 | P6 | A window from a different build asks the service to `retire` with the same `protocol`, or to `shutdown` with a different one. A retiring service closes once no agent is working, and the window starts the new one. | Tested by example: "an idle background service is replaced when the app's code changes" in `test/daemon.test.cjs` |
 | P7 | The tool socket takes one call per connection, at most 2 MB, and answers with one MCP result: text content, `isError` on failure. | Tested on both bridges: `test/bridge.test.cjs` |
+| P8 | One service owns a data folder. It holds an exclusive lock on `daemon.lock` from before it touches the socket until its files are gone. A second service waits up to 10 seconds for the lock and leaves as soon as the owner answers. | Property tested on both services: `test/contract.test.cjs`. Windows relies on named pipes being exclusive and is Assumed |
 
 Operations live in `core/ops.cjs` in three groups. Reads change nothing and save nothing. Live operations act on running processes and terminals. Changes are saved before the answer (I7) and then sent to every window as events (I3). `test/contract.test.cjs` lists the changes it drives; any new operation joins that list.
 
@@ -59,7 +60,7 @@ The data folder is `~/Library/Application Support/Blackseal`. Formats do not cha
 |---|---|---|
 | `workspace.json` | Agents (`panes`), settings, prefs, docket, roles, servers, chat records | Written whole to a temporary file, then renamed. Copied to `.backup` at each start. A damaged file is kept as `workspace.damaged-<time>.json` and the backup is used |
 | `mail.json`, `mail.json.backup` | The newest 300 letters | Same writes. Damaged rows are kept in `mail.damaged-<id>.json`; good rows from both are merged. Recovered wakes are held, not sent |
-| `daemon.json`, `daemon.key`, `daemon.sock`, `daemon.log` | Running service, window token, socket, log | Token and saved files are mode 600 |
+| `daemon.json`, `daemon.key`, `daemon.sock`, `daemon.log`, `daemon.lock` | Running service, window token, socket, log, owner's lock | Token and saved files are mode 600 |
 | `chats/antigravity/<session>.jsonl` | Antigravity transcripts | Appended |
 | `claude-limits.json`, `gemini-limits.json`, `gemini-usage.jsonl`, `limit-history.json`, `openrouter-budget.json`, `usage-cache` | Usage and limits | `usage-cache` may be lost or damaged at any time (S11) |
 | `search-index/history` | History index: offsets and metadata, never message text | May be lost or damaged at any time (H1) |
@@ -121,3 +122,4 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | H1, H3 | Titles and snippets were cut between the two halves of a surrogate pair | 2026-12-20 |
 | H1 | Semantic results with equal scores came back in a different order | 2026-12-20 |
 | H2 | Final sigma (ς) lowered differently from σ, so the word filter skipped a chat that matched | 2026-12-20 |
+| P8 | Two services started together after a crash could each remove the other's socket and both run on the same data | 2026-12-21 |

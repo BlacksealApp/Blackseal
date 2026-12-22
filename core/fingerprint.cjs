@@ -4,14 +4,14 @@ const fs = require("node:fs"),
 
 const PROTOCOL = 1;
 
-function fingerprint(base) {
-  const hash = crypto.createHash("sha1");
+function fingerprint(base, program) {
+  const hash = crypto.createHash("sha256");
   const files = fs
     .readdirSync(path.join(base, "core"))
     .filter((n) => /\.(cjs|json)$/.test(n))
     .sort()
     .map((n) => path.join(base, "core", n));
-  for (const f of [...files, path.join(base, "ui/js/transcript.js")]) hash.update(fs.readFileSync(f));
+  for (const f of [...files, path.join(base, "ui/js/transcript.js"), ...(program ? [program] : [])]) hash.update(fs.readFileSync(f));
   return hash.digest("hex").slice(0, 16);
 }
 

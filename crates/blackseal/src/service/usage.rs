@@ -356,7 +356,7 @@ impl Desk {
             return;
         }
         self.work(
-            move || openrouter::fetch_status(&key, now, super::stubs::https),
+            move || openrouter::fetch_status(&key, now, |call| openrouter::get(&call)),
             |desk, fetched| {
                 let done: Outcome<()> = fetched.map_err(Into::into).map(|status| {
                     if let Ok(saved) = serde_json::to_string(&status) {
