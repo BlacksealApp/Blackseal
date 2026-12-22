@@ -26,10 +26,12 @@ Measured on the M1 Max on 2026-12-20, version 0.4.0, with agents working:
 | Installed app | 379 MB | 12 MB, measured on the packaged preview | 31x |
 | Service cold start to first answer | 165 ms | 14 ms, measured; 19 ms on Dash's data against 173 ms | 11x |
 | Send to a running provider | under 1 ms | under 1 ms | |
-| Send that starts the provider, not counting the provider's own start | about 30 ms | 5 ms | 6x |
+| Send that starts the provider, not counting the provider's own start | about 10 ms | 8 ms, measured | 1.2x |
 | Chat switch, service side | 0.4 ms | 0.4 ms | |
 | Service idle CPU, no agents | under 0.2% | under 0.2% | |
 | Production lines: core, ui, native, scripts | 27,197 | 13,600 | half |
+
+With three made-up agents streaming 138 updates a second in total, the service used 1.5% of a core in Rust and 1.6% in JavaScript. The time goes to waking threads for each update, not to work Rust makes faster. The first version of this table said 30 ms for a send that starts the provider. That was mostly Node starting the fake provider; with a small compiled one it is about 10 ms in JavaScript and 8 ms in Rust.
 
 Service timings come from `node test/timings.cjs`, which drives a separate copy with a fake provider. The fake provider is a Node script that takes about 112 ms to start on this machine, so the send that starts it measured 142 ms in total. Sending and chat switching are already fast in JavaScript; the gains are start time, CPU and memory.
 
@@ -186,7 +188,8 @@ Lives in `crates/app` on the `tauri` branch, which is rebased on `rust`. Dash mo
 - Component inspection is not ported. It only runs from a source checkout with `BLACKSEAL_COMPONENT_INSPECTION=1`, never in an installed app, and the Rust service refuses it. It goes when Electron does, unless Dash wants it kept.
 - [x] Interface to strict TypeScript. `transcript.js` stays JavaScript while the JavaScript service loads it. `component-inspection.js` goes with Electron.
 - [x] Check the interface types against the services. The plan was to generate them from Rust types, but every saved record in the service is loose JSON so that unknown fields survive, and a second set of Rust types would drift as easily as `ui/js/model.d.ts`. Instead `test/shapes.test.cjs` starts each service, takes what it really sends and has the strict TypeScript compiler check it. Missing, unknown and null fields all fail. The same check on a private copy of Dash's data found 13 kinds of mismatch, now corrected; none changed what the interface does.
-- [ ] Cut down the `!` assertions. Merge duplicate styles and views.
+- [x] Merge duplicates. 114 declarations that a later rule for the same selector always replaced are gone, with every winning value compared before and after. The setting row was drawn by three copies of one function; no other view code is repeated. The 515 `!` assertions stay: most are array and match lookups that a type cannot prove, and rewriting them would only add branches.
+- [ ] With the screen unlocked: CPU of the window while agents stream. Drawing one update of a streaming reply takes 0.1 to 0.5 ms in Apple's engine, with up to 400 items in the chat or 20,000 characters in the reply. Painting and the message passing between service and window are not in that.
 - [x] Compare the screens with Electron on the same made-up data: Home, chat, Workspace, Inbox, Notes, Activity, Usage and Settings in dark, chat and Settings in light. They match. The terminal, other sheets and live streaming are not compared.
 
 Check: screen comparison, window CPU and memory targets.
