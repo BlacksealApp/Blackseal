@@ -173,6 +173,12 @@ impl Life {
     }
 
     #[must_use]
+    pub fn pid(&self) -> Option<u32> {
+        let pid = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        pid.and_then(|pid| u32::try_from(pid.as_raw_nonzero().get()).ok())
+    }
+
+    #[must_use]
     pub fn running(&self) -> bool {
         self.0
             .lock()

@@ -29,6 +29,7 @@ Each invariant has an id, a statement and one evidence label: Proved (Verus), Pr
 | S24 | A count or amount that has the wrong type is not guessed at: a token count is 0, a budget is refused. | Tested on both: `test/trends.test.cjs`, `test/openrouter.test.cjs`, `crates/blackseal/tests/usage_group.rs` |
 | S25 | A shortcut names only listed keys and actions. Any other word is refused, including names every JavaScript object has. | Tested on both: `test/keybinds.test.cjs`, `crates/blackseal/src/keybinds.rs` |
 | S26 | A damaged MCP config, or a damaged server in one, costs only that server. The rest are still offered. | Tested on both: `test/providers.test.cjs`, `crates/blackseal/src/providers.rs` |
+| S27 | Starting an agent takes time. If it was deleted, given other work or lost its conversation meanwhile, the start fails and leaves no process. | Tested on both: `test/contract.test.cjs` |
 | I1 | Reconnecting never repeats an accepted send. The window never sends a call again by itself; a send whose connection closes after the service read it reaches the provider once. | Property tested: `test/contract.test.cjs`. The Lean model is phase 4 |
 | I2 | A message sent to a chat is either given to its agent once or returned to the user, never both. | Property tested for Codex against a random fake server: `test/chat.test.cjs`. Claude and Antigravity by example. The Lean model is phase 4 |
 | I3 | A window that applies every state, live and mail event holds the same state as a fresh snapshot. A window that applies a chat's events above the `seq` it opened at holds the same transcript as a fresh `openChat`. | Property tested: `test/contract.test.cjs` |
@@ -123,3 +124,4 @@ Deliberate differences from JavaScript: Rust has no 200 MB limit per log and no 
 | H1 | Semantic results with equal scores came back in a different order | 2026-12-20 |
 | H2 | Final sigma (ς) lowered differently from σ, so the word filter skipped a chat that matched | 2026-12-20 |
 | P8 | Two services started together after a crash could each remove the other's socket and both run on the same data | 2026-12-21 |
+| S27 | Deleting an agent while its terminal or chat was starting left its process running, and a chat could start beside a terminal | 2026-12-21 |

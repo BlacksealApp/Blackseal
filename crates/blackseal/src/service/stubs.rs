@@ -12,10 +12,6 @@ impl Desk {
         false
     }
 
-    pub(super) fn terminal_asking(&self, _: &str) -> bool {
-        false
-    }
-
     pub(super) fn resumes(&self, _: Option<&Value>) -> bool {
         false
     }
@@ -124,21 +120,6 @@ impl Desk {
 
     pub(super) fn stop_follow(&mut self, _: &str) {}
 
-    pub(super) fn attach_terminal(&mut self, _: &str) -> Outcome {
-        fail("Not ported yet.")
-    }
-
-    pub(super) fn start_terminal(
-        &mut self,
-        _: &str,
-        _: (Option<&Value>, Option<&Value>),
-        answer: Answer,
-    ) {
-        answer(self, fail("Not ported yet."));
-    }
-
-    pub(super) fn forget_terminal(&mut self, _: &str) {}
-
     pub(super) fn release_message(&mut self, _: &str) -> Outcome {
         fail("Not ported yet.")
     }
@@ -161,7 +142,5 @@ impl Desk {
 
     pub(super) fn close_chats(&mut self) {}
 
-    pub(super) fn write_terminal(&mut self, _: &str, _: &str) {}
-
-    pub(super) fn resize_terminal(&mut self, _: &str, _: (Option<&Value>, Option<&Value>)) {}
+    pub(super) fn own_session(&mut self, _: &str, _: &str, _: &str) {}
 }

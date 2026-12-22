@@ -295,6 +295,12 @@ impl Desk {
         names::defaults(&self.codex_home(), &self.claude_home())
     }
 
+    pub(super) fn antigravity_models(&mut self) -> Vec<String> {
+        let (codex, claude) = (self.codex_home(), self.claude_home());
+        let listed = self.views.models.list(&codex, &claude).antigravity;
+        listed.into_iter().map(|model| model.id).collect()
+    }
+
     fn refresh_models(&mut self) {
         if self
             .views

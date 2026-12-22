@@ -89,12 +89,10 @@ module.exports = function terminals(desk) {
     const cwd = workspace.workingDirectory(state, p);
     await desk.launch.ensureModelServer(p);
     const run = await desk.launch.prepare(p, cwd, { terminal: true, title: desk.launch.title(p) });
-    if (jobs.has(id)) {
-      run.cleanup();
-      throw Error(p.name + " is already running.");
-    }
     let term;
     try {
+      desk.agent(id);
+      if (jobs.has(id)) throw Error(p.name + " is already running.");
       const { exe, args } = terminalTarget(run);
       term = pty.spawn(exe, args, {
         name: "xterm-256color",

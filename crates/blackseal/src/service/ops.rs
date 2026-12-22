@@ -118,7 +118,7 @@ impl Desk {
                 let except = Some(id).filter(|id| !id.is_empty());
                 Ok(agents::suggest(&self.store.state, except).into())
             }
-            "terminal" => self.attach_terminal(id),
+            "terminal" => Ok(self.attach_terminal(id)),
             "role" => self.role(text(args, "name")),
             "mailFile" => Ok(self.mail_file(id, args.get("n"))),
             "previewFile" => {

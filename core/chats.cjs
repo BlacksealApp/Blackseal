@@ -509,6 +509,11 @@ module.exports = function chats(desk) {
     const c = { run, record, launchKey: launchKey(p, fast), key: run.key, cwd: record.cwd, env: run.env, sent: [] };
     const log = p.provider === "antigravity" ? recorder(record) : null;
     try {
+      desk.agent(p.id);
+      if (!recordOf(p.id, record.id)) throw Error("That conversation is gone. Start a new one.");
+      const job = jobs.get(p.id);
+      if (job?.advisor) throw Error(p.name + " is giving a second opinion. Try again in a moment.");
+      if (job) throw Error("End " + p.name + "'s terminal session to chat.");
       c.session = chat.open({
         provider: p.provider,
         exe: run.exe,

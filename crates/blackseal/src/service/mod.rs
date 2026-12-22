@@ -9,8 +9,10 @@ mod ops;
 mod pipes;
 mod previews;
 mod recall;
+mod runs;
 mod stubs;
 mod team;
+mod terminals;
 mod tools;
 mod usage;
 mod views;
@@ -156,6 +158,7 @@ pub(crate) struct Desk {
     over: bool,
     jobs: Vec<Job>,
     pipes: BTreeMap<u64, pipes::Pipe>,
+    screens: BTreeMap<String, terminals::Shown>,
     rows: Vec<Row>,
     secrets: Secrets,
     brain: Brain,
@@ -266,6 +269,7 @@ impl Desk {
             over: false,
             jobs: Vec::new(),
             pipes: BTreeMap::new(),
+            screens: BTreeMap::new(),
             rows: Vec::new(),
             secrets: Secrets::new(),
             brain: Brain::default(),
