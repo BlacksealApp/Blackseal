@@ -161,8 +161,22 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
   justify-content: flex-start;
   gap: 12px;
   padding: 10px 5px 14px 44px;
+}
+.tile-body[data-kind="terminal"] {
   -webkit-mask: linear-gradient(transparent, #000 12px);
   mask: linear-gradient(transparent, #000 12px);
+}
+.tile-head { position: relative; }
+.tile-head:has(+ .tile-body:not([data-kind="terminal"]))::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 12px;
+  background: linear-gradient(var(--bg), transparent);
+  pointer-events: none;
 }
 .tile-body > * { flex: none; }
 .tile-body[data-kind="terminal"] { padding: 0; overflow: hidden; }

@@ -370,8 +370,16 @@ body.is-dragging-tile * {
 }
 .convo-wrap .unit-strip + .convo {
   padding-top: 22px !important;
-  -webkit-mask-image: linear-gradient(transparent 0px, #000 24px);
-  mask-image: linear-gradient(transparent 0px, #000 24px);
+}
+.unit-strip::after {
+  content: "";
+  position: absolute;
+  top: calc(100% + 4px);
+  left: -18px;
+  right: -18px;
+  height: 24px;
+  background: linear-gradient(var(--bg), transparent);
+  pointer-events: none;
 }
 
 .act-row .avatar-stack {

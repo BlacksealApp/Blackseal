@@ -23,8 +23,8 @@
     listen: (fn) => {
       heard.add(fn);
       if (!channel) {
-        channel = new window.__TAURI__.core.Channel(([kind, value]) => {
-          for (const each of heard) each(kind, value);
+        channel = new window.__TAURI__.core.Channel((batch) => {
+          for (const [kind, value] of batch) for (const each of heard) each(kind, value);
         });
         invoke("listen", { channel });
       }

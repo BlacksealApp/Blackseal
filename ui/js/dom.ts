@@ -15,6 +15,8 @@ export const spinner = (label = "Working") =>
 export const settingRow = (label: string, control: string, note = "", cls = "") =>
   `<div class="li${cls}"><span class="label"><b>${label}</b>${note ? `<small>${note}</small>` : ""}</span>${control}</div>`;
 
+export const shimmer = (text: string) => `<span class="shimmer">${esc(text)}<i aria-hidden="true"><b>${esc(text)}</b></i></span>`;
+
 export function parse(html: string) {
   const holder = document.createElement("template");
   holder.innerHTML = html;
@@ -61,13 +63,13 @@ function patch(from: Element, to: Element) {
   }
   patchChildren(from, to);
 }
-export function patchChildren(parent: Node, next: Node) {
+export function patchChildren(parent: Node, next: Node, from: ChildNode | null = parent.firstChild) {
   const keyed = new Map<string, ChildNode>();
   for (const child of parent.childNodes) {
     const key = keyOf(child);
     if (key) keyed.set(key, child);
   }
-  let current = parent.firstChild;
+  let current = from;
   for (const wanted of [...next.childNodes]) {
     const key = keyOf(wanted);
     const reuse = key ? keyed.get(key) : current && !keyOf(current) && matches(current, wanted) ? current : null;

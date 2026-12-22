@@ -101,8 +101,9 @@ function list(lines: string[], from: number, options: Options) {
   const tag = ordered ? "ol" : "ul";
   return { next: n, html: `<${tag}${start}>${items.map(item).join("")}</${tag}>` };
 }
-function blocks(lines: string[], options: Options): string {
-  const out: string[] = [];
+function parts(lines: string[], options: Options) {
+  const out: string[] = [],
+    starts: number[] = [];
   let n = 0;
   while (n < lines.length) {
     const line = lines[n]!;
@@ -110,6 +111,7 @@ function blocks(lines: string[], options: Options): string {
       n++;
       continue;
     }
+    starts.push(n);
     if (/^\s*(`{3,}|~{3,})/.test(line)) {
       const r = fence(lines, n);
       out.push(r.html);
@@ -150,7 +152,17 @@ function blocks(lines: string[], options: Options): string {
     while (++n < lines.length && lines[n]!.trim() && !BLOCK_START.test(lines[n]!)) text.push(lines[n]!);
     out.push(`<p>${inline(text.join("\n"), options.wiki).replace(/\n/g, "<br>")}</p>`);
   }
-  return out.join("");
+  return { out, starts };
+}
+const blocks = (lines: string[], options: Options): string => parts(lines, options).out.join("");
+export function growing(source: string, from: number) {
+  const lines = source.slice(from).split("\n"),
+    whole = source.includes("\r"),
+    { out, starts } = parts(whole ? source.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n") : lines.map((l) => l.replace(/\t/g, "    ")), {});
+  let settled = whole ? 0 : Math.max(0, starts.length - 1);
+  while (settled && starts[settled]! >= lines.length - 1) settled--;
+  const next = lines.slice(0, settled ? starts[settled] : 0).reduce((sum, line) => sum + line.length + 1, from);
+  return { settled: out.slice(0, settled).join(""), rest: out.slice(settled).join(""), next };
 }
 export const markdown = (source: unknown, options: Options = {}) =>
   blocks(String(source || "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n"), options);

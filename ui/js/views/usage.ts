@@ -1,7 +1,7 @@
 import type { ResetWindow } from "../format.js";
 import { taskUsage } from "../task-usage.js";
 import { DEVICE } from "../system.js";
-import { esc, icon } from "../dom.js";
+import { esc, icon, shimmer } from "../dom.js";
 import { act, draw, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { compact, count, dots, money, resetLabel } from "../format.js";
@@ -203,7 +203,7 @@ function background() {
   return `<details class="card u-bg-details"><summary><span>Background Work This Week</span><span class="u-bg-sum">${count(week.length, "turn")} · ${compact(week.reduce((n, w) => n + w.fresh, 0))} tokens</span></summary><table class="u-bg-table"><thead><tr><th>Started by</th><th>Turns</th><th>Average</th><th>Largest</th></tr></thead><tbody>${rows.join("")}</tbody></table></details>`;
 }
 page("usage", {
-  html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading"><span class="shimmer">Reading usage on this ${DEVICE}…</span></div>`}
+  html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading">${shimmer(`Reading usage on this ${DEVICE}…`)}</div>`}
     <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${team()}${taskUsage()}${background()}</div>`,
   enter: () => refresh(true),
 });

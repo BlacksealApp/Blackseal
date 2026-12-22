@@ -114,6 +114,7 @@
 }
 
 .convo { overflow-x: hidden; padding-bottom: calc(var(--composer-h, 64px) + 48px); }
+.convo.still, .tile-body.still { overflow-y: hidden; }
 .convo-inner { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .m-slot { min-width: 0; }
 .m-work b, .dir-head > *, .convo-inner .btn { overflow-wrap: break-word; }

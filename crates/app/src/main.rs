@@ -3,6 +3,7 @@ mod desk;
 mod mac;
 mod media;
 mod menu;
+mod relay;
 mod update;
 mod vault;
 mod voice;

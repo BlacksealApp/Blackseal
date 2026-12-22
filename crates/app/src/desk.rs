@@ -33,6 +33,7 @@ use crate::{
     client::{Answer, Client, Hooks, Setup, lock, quoted},
     mac::Mac,
     media::Media,
+    relay::{PACE, Relay},
     update::{self, Said},
     vault::Vault,
     voice::Voice,
@@ -58,7 +59,8 @@ pub struct Desk {
     app: AppHandle,
     data: PathBuf,
     client: OnceLock<Arc<Client>>,
-    page: Mutex<Option<Channel<InvokeResponseBody>>>,
+    page: Arc<Mutex<Option<Channel<InvokeResponseBody>>>>,
+    relay: Relay,
     glass: AtomicBool,
     quiet: AtomicBool,
     sounds: AtomicBool,
@@ -173,6 +175,13 @@ impl Desk {
         let voice = Voice::new(tools.join("dictation"), move |said| {
             page.state::<Arc<Self>>().emit("voice", &said.to_string());
         });
+        let page = Arc::new(Mutex::new(None::<Channel<InvokeResponseBody>>));
+        let shown = Arc::clone(&page);
+        let relay = Relay::start(PACE, move |batch| {
+            if let Some(page) = lock(&shown).as_ref() {
+                page.send(InvokeResponseBody::Json(batch.to_owned())).ok();
+            }
+        });
         Self {
             media: Media::new(tools.join("desk")),
             mac: Mac::new(tools.join("control")),
@@ -186,7 +195,8 @@ impl Desk {
             app,
             data,
             client: OnceLock::new(),
-            page: Mutex::new(None),
+            page,
+            relay,
             glass: AtomicBool::new(false),
             quiet: AtomicBool::new(false),
             sounds: AtomicBool::new(true),
@@ -261,10 +271,7 @@ impl Desk {
     }
 
     pub fn emit(&self, kind: &str, value: &str) {
-        if let Some(page) = lock(&self.page).as_ref() {
-            let body = format!("[{},{value}]", quoted(kind));
-            page.send(InvokeResponseBody::Json(body)).ok();
-        }
+        self.relay.say(kind, value);
     }
 
     pub fn sync_fullscreen(&self) {

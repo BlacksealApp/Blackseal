@@ -85,9 +85,26 @@ code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 
 .event { display: flex; align-items: center; gap: 8px; text-align: left; transition: background var(--spring-quick-ms) var(--spring-quick); }
 .event b { color: var(--label); }
 .m-live { display: flex; align-items: center; gap: 9px; font: var(--t-body); color: var(--label-2); }
-.shimmer { background: linear-gradient(90deg, var(--label-2) 0%, var(--label-2) 40%, var(--label) 50%, var(--label-2) 60%, var(--label-2) 100%); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.8s linear infinite paused; }
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .shimmer { animation: none; color: var(--label-2); } }
+.shimmer { position: relative; display: inline-block; color: var(--label-2); }
+.shimmer i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -80%;
+  width: 60%;
+  overflow: hidden;
+  color: var(--label);
+  font-style: normal;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(90deg, transparent, #000, transparent);
+  mask: linear-gradient(90deg, transparent, #000, transparent);
+  animation: sweep 2.8s linear infinite;
+}
+.shimmer b { position: absolute; top: 0; left: 133.3333%; width: 166.6667%; font-weight: inherit; animation: hold 2.8s linear infinite; }
+@keyframes sweep { to { transform: translateX(333.3333%); } }
+@keyframes hold { to { transform: translateX(-200%); } }
+@media (prefers-reduced-motion: reduce) { .shimmer i { display: none; } }
+:root[data-motion="reduce"] .shimmer i { display: none; }
 
 .composer {
   position: absolute;

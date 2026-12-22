@@ -94,7 +94,7 @@
 }
 .dict-dot {
   width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex-shrink: 0;
-  animation: dict-pulse 1.2s ease-in-out infinite paused;
+  animation: dict-pulse 1.2s ease-in-out infinite;
 }
 @keyframes dict-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dict-dot { animation: none; } }

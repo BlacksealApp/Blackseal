@@ -7,7 +7,7 @@ export interface ConvoOptions {
   compact?: boolean;
 }
 export type ConvoHost = HTMLElement & { convo?: Convo };
-type Slot = HTMLDivElement & { live?: boolean | undefined; ms?: number | null | undefined };
+type Slot = HTMLDivElement & { live?: boolean | undefined; ms?: number | null | undefined; flow?: { settled: string; kept: number } | undefined };
 interface Block {
   type: string;
   key: string;
@@ -17,10 +17,10 @@ interface Block {
   ms?: number | null;
 }
 import "./transcript.js";
-import { element, esc, icon, parse, patchChildren, spinner } from "./dom.js";
+import { element, esc, icon, parse, patchChildren, shimmer, spinner } from "./dom.js";
 import { avatar } from "./avatar.js";
 import { baseName, clock, duration } from "./format.js";
-import { markdown } from "./markdown.js";
+import { growing, markdown } from "./markdown.js";
 import { agent } from "./store.js";
 
 const { Transcript } = window;
@@ -29,6 +29,7 @@ const MORE = 120;
 const PINNED_PX = 48;
 const WORK = new Set(["think", "tool"]);
 const OUTPUT_SHOWN = 4000;
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
 
 const TOOL_WORDS: Record<string, string> = {
   Bash: "Run",
@@ -158,7 +159,17 @@ export class Convo {
     this.resized.observe(host);
     this.pinned = true;
     host.addEventListener("scroll", () => this.scrolled(), { passive: true });
+    host.addEventListener("pointerenter", this.wake);
+    host.addEventListener("wheel", this.wake, { passive: true });
+    host.addEventListener("pointerleave", this.rest);
+    document.addEventListener("keydown", this.keyed, true);
+    this.rest();
   }
+  wake = () => this.host.classList.remove("still");
+  keyed = (e: KeyboardEvent) => {
+    if (SCROLL_KEYS.has(e.key) && !(e.target as Element).closest("input, textarea, .xterm")) this.wake();
+  };
+  rest = () => void this.host.classList.toggle("still", this.pinned && !this.host.matches(":hover"));
   scrolled() {
     const left = this.host.scrollHeight - this.host.scrollTop - this.host.clientHeight;
     this.pinned = left < PINNED_PX;
@@ -167,6 +178,7 @@ export class Convo {
   toEnd(smooth = false) {
     this.pinned = true;
     const calm = !smooth || document.documentElement.dataset.motion === "reduce";
+    this.rest();
     this.host.scrollTo({ top: this.host.scrollHeight, behavior: calm ? "auto" : "smooth" });
   }
   show(transcript: Transcript) {
@@ -180,6 +192,7 @@ export class Convo {
     this.pinned = true;
     this.opened = false;
     this.draw();
+    this.toEnd();
     this.opened = true;
   }
   changed(items: Item[] | null | undefined) {
@@ -215,15 +228,17 @@ export class Convo {
     this.tail(before);
     this.all = false;
     this.dirty.clear();
-    if (this.pinned) this.toEnd();
   }
   block(b: Block, fresh: boolean): Slot {
     const known = this.nodes.get(b.key);
     const stale = !known || this.all || b.live || known.live || b.items.some((it) => this.dirty.has(it.key)) || known.ms !== b.ms;
     if (!stale) return known;
-    const html = blockHtml(b);
     const node = known || document.createElement("div") as Slot;
-    if (this.html.get(b.key) !== html) {
+    const streaming = b.type === "text" && b.items[0]!.streaming;
+    if (streaming) this.grow(node, b.items[0]!);
+    else node.flow = undefined;
+    const html = streaming ? "" : blockHtml(b);
+    if (!streaming && this.html.get(b.key) !== html) {
       patchChildren(node, parse(html));
       this.html.set(b.key, html);
     }
@@ -235,6 +250,21 @@ export class Convo {
     node.live = b.live;
     node.ms = b.ms;
     return node;
+  }
+  grow(node: Slot, it: Item) {
+    const text = it.text || "";
+    if (!node.flow || !text.startsWith(node.flow.settled) || (node.flow.kept && text.includes("\r"))) {
+      patchChildren(node, parse(replyHtml({ ...it, text: "" })));
+      this.html.delete(it.key);
+      node.flow = { settled: "", kept: 0 };
+    }
+    const { flow } = node,
+      host = node.querySelector(".md")!,
+      { settled, rest, next } = growing(text, flow.settled.length);
+    patchChildren(host, parse(settled + rest), host.childNodes[flow.kept] ?? null);
+    if (!settled) return;
+    flow.kept += parse(settled).childNodes.length;
+    flow.settled = text.slice(0, next);
   }
   edge(hidden: number) {
     this.more ??= element('<button type="button" class="btn btn--pill convo-more" data-act="showEarlier">Show Earlier Messages</button>');
@@ -259,7 +289,7 @@ export class Convo {
     const html =
       (!t.items.length && !t.busy ? this.empty!() : "") +
       t.asks.map((a) => askHtml(agentId, a)).join("") +
-      (quiet ? `<div class="m m-live">${spinner()}<span class="shimmer">${esc(t.status || "Thinking")}</span></div>` : "");
+      (quiet ? `<div class="m m-live">${spinner()}${shimmer(t.status || "Thinking")}</div>` : "");
     this.foot ??= element('<div class="convo-foot"></div>');
     if (this.foot.was !== html) {
       patchChildren(this.foot, parse(html));
@@ -272,6 +302,11 @@ export class Convo {
     return this.t!.items.find((it) => it.key === key)?.text || "";
   }
   close() {
+    this.host.removeEventListener("pointerenter", this.wake);
+    this.host.removeEventListener("wheel", this.wake);
+    this.host.removeEventListener("pointerleave", this.rest);
+    document.removeEventListener("keydown", this.keyed, true);
+    this.host.classList.remove("still");
     cancelAnimationFrame(this.frame!);
     this.resized.disconnect();
     this.host.replaceChildren();
