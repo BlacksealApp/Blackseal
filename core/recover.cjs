@@ -8,7 +8,7 @@ const RECOVER = {
 
 const QUOTA =
   /quota|\bresets?\s+(in|at|\d)|rate.?limit|\b429\b|resource.?exhausted|usage limit|limit reached|hit your\b.{0,40}\blimit/i;
-const FATAL = /not (logged|signed) in(to)?\b|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|unknown model|model \S+ (is )?not (found|available)|install \S+ first|requires experimentalapi capability/i;
+const FATAL = /not (logged|signed) in(to)?\b|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|unknown model|model \S+ (is )?not (found|available)|install \S+ first|requires [a-z0-9_]+ capability|\binvalid params\b|\bunknown field\b/i;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const HALF_YEAR = 182 * 24 * 3600e3;
 const RESET_AT = new RegExp(

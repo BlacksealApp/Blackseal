@@ -34,7 +34,7 @@ static QUOTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static FATAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
-        r"not (logged|signed) in(to)?\b|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|unknown model|model \S+ (is )?not (found|available)|install \S+ first|requires experimentalapi capability",
+        r"not (logged|signed) in(to)?\b|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|unknown model|model \S+ (is )?not (found|available)|install \S+ first|requires [a-z0-9_]+ capability|\binvalid params\b|\bunknown field\b",
     )
 });
 static RELATIVE: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"resets? in\s+"));
@@ -272,6 +272,9 @@ mod tests {
             "Invalid API key",
             "model gemini-9 not found",
             "turn/start.collaborationMode requires experimentalApi capability",
+            "method requires streaming capability",
+            "Invalid params: missing field",
+            "unknown field `foo`",
         ] {
             assert_eq!(classify(error, 0.0, &zone), Class::Fatal, "{error}");
         }

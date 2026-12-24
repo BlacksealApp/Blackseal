@@ -420,20 +420,40 @@ impl Desk {
     }
 
     pub(super) fn plan_used(&self, pane: &Value) -> f64 {
-        self.limits_of(pane)
-            .and_then(|limits| coerced(limits.pointer("/primary/used_percent")))
+        let Some(limits) = self.limits_of(pane) else {
+            return 0.0;
+        };
+        ["/primary/used_percent", "/secondary/used_percent"]
+            .into_iter()
+            .filter_map(|ptr| coerced(limits.pointer(ptr)))
             .filter(|used| used.is_finite())
-            .unwrap_or(0.0)
+            .fold(0.0_f64, f64::max)
     }
 
     pub(super) fn plan_resets(&self, pane: &Value) -> f64 {
-        self.limits_of(pane)
-            .and_then(|limits| coerced(limits.pointer("/primary/resets_at")))
-            .filter(|reset| reset.is_finite() && *reset != 0.0)
-            .map_or_else(
-                || float(self.now + 15 * 60_000),
-                |reset| reset * 1000.0 + 60_000.0,
-            )
+        let fallback = float(self.now + 15 * 60_000);
+        let Some(limits) = self.limits_of(pane) else {
+            return fallback;
+        };
+        let window = |ptr: &str| {
+            let used = coerced(limits.pointer(&format!("{ptr}/used_percent")))
+                .filter(|u| u.is_finite())
+                .unwrap_or(0.0);
+            let reset = coerced(limits.pointer(&format!("{ptr}/resets_at")))
+                .filter(|r| r.is_finite() && *r > 0.0);
+            (used, reset)
+        };
+        let (p_used, p_reset) = window("/primary");
+        let (s_used, s_reset) = window("/secondary");
+        let chosen = match (p_reset, s_reset) {
+            (Some(p), Some(s)) if s_used >= 100.0 && p_used >= 100.0 => Some(p.max(s)),
+            (Some(_), Some(s)) if s_used > p_used && s_used >= 100.0 => Some(s),
+            (Some(p), Some(s)) if s_used > p_used => Some(s.max(p)),
+            (Some(p), _) => Some(p),
+            (None, Some(s)) => Some(s),
+            (None, None) => None,
+        };
+        chosen.map_or(fallback, |reset| reset * 1000.0 + 60_000.0)
     }
 
     pub(super) fn claude_full(&self) -> bool {

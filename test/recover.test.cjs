@@ -105,6 +105,9 @@ test("signed out or a bad model is left for the user", () => {
     "Invalid API key",
     "model gemini-9 not found",
     "turn/start.collaborationMode requires experimentalApi capability",
+    "method requires streaming capability",
+    "Invalid params: missing field",
+    "unknown field `foo`",
   ]) {
     const p = plan({ error: e });
     assert.equal(p.action, "note", e);

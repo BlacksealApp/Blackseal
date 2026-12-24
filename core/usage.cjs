@@ -196,9 +196,23 @@ module.exports = function usage(desk) {
     if (p.provider === "antigravity") return readGemini();
     return p.provider === "codex" ? stats?.codex?.limits : null;
   };
-  const planUsed = (p) => Number(limitsOf(p)?.primary?.used_percent) || 0;
+  function planUsed(p) {
+    const l = limitsOf(p);
+    return Math.max(Number(l?.primary?.used_percent) || 0, Number(l?.secondary?.used_percent) || 0);
+  }
   function planResets(p) {
-    const reset = Number(limitsOf(p)?.primary?.resets_at);
+    const l = limitsOf(p);
+    const pUsed = Number(l?.primary?.used_percent) || 0,
+      sUsed = Number(l?.secondary?.used_percent) || 0;
+    const pReset = Number(l?.primary?.resets_at) || 0,
+      sReset = Number(l?.secondary?.resets_at) || 0;
+    let reset = 0;
+    if (pReset > 0 && sReset > 0) {
+      if (pUsed >= 100 && sUsed >= 100) reset = Math.max(pReset, sReset);
+      else if (sUsed > pUsed && sUsed >= 100) reset = sReset;
+      else if (sUsed > pUsed) reset = Math.max(pReset, sReset);
+      else reset = pReset;
+    } else reset = pReset || sReset;
     return reset ? reset * 1000 + 60000 : Date.now() + 15 * 60000;
   }
   function overBudget(p) {
