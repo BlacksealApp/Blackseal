@@ -427,3 +427,31 @@ body.is-dragging-tile * {
 }
 .na-refresh svg { width: 14px; height: 14px; }
 .na-refresh:hover { filter: brightness(1.12); }
+
+.sheet--na .li.na-glyph-picker {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding-block: 12px;
+}
+.na-glyph-head, .na-glyph-groups { display: flex; align-items: center; }
+.na-glyph-head { justify-content: space-between; }
+.na-glyph-groups { padding: 2px; border-radius: 9px; background: var(--fill-4); }
+.na-glyph-groups button {
+  padding: 5px 9px;
+  font-size: 12px;
+  color: var(--label-2);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.na-glyph-groups button[aria-pressed="true"] { color: var(--label); background: var(--fill-2); }
+.na-glyph-picker .na-icon-grid {
+  position: relative;
+  grid-template-columns: repeat(auto-fill, minmax(32px, 1fr));
+  max-height: 150px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.na-glyph-picker .na-icon-btn { width: 100%; height: 32px; }
+.na-glyph-picker .na-icon-btn svg { width: 20px; height: 20px; }

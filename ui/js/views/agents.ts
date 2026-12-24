@@ -2,7 +2,7 @@ import type { Agent, Look, Models, Tools } from "../model.js";
 import type { Align, MenuEntry } from "../overlay.js";
 import type { Kind } from "../store.js";
 
-import { GLYPHS, randomGlyph } from "../glyphs.js";
+import { glyphGroups, randomGlyph } from "../glyphs.js";
 
 interface Form {
   id?: string;
@@ -23,6 +23,7 @@ interface Form {
   assign: string | null;
   look: Look | null;
   copy?: boolean;
+  glyphGroup?: number;
 }
 import { WINDOWS, primary } from "../system.js";
 import { $, esc, icon, paint, settingRow as li } from "../dom.js";
@@ -80,14 +81,28 @@ function badgeRows(draft: Form) {
     own = isHex(color);
   return `<div class="li na-color-li"><span class="label"><b>Color</b><small>${esc(own ? "Custom" : SWATCHES.find(([id]) => id === color)?.[1] || "")}</small></span>
       <div class="na-swatches" role="radiogroup" aria-label="Color">${SWATCHES.map(([id, name, hex]) => `<button type="button" role="radio" class="na-swatch" data-color="${id}" style="background:${hex};--swatch-c:${hex}" aria-checked="${id === color}" aria-pressed="${id === color}" aria-label="${name}" title="${name}"></button>`).join("")}<button type="button" class="na-swatch swatch--wheel${own ? " has-own" : ""}" data-field="ownColor"${own ? ` style="--own:${color};--swatch-c:${color}"` : ""} aria-pressed="${own}" aria-haspopup="dialog" aria-label="Custom Color" title="Custom Color"></button></div></div>
-    ${iconRow("Glyphs", GLYPHS, sigil)}
+    ${glyphPicker(sigil, draft.glyphGroup)}
     ${iconRow("Classic icons", SIGILS, sigil)}`;
 }
 
+function iconButton(key: string, label: string, art: string, sigil: string) {
+  return `<button type="button" class="na-icon-btn" data-icon="${key}" aria-pressed="${key === sigil}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${art}</svg></button>`;
+}
+
+function glyphPicker(sigil: string, selected?: number) {
+  const index = selected ?? Math.max(0, glyphGroups.findIndex(group => group.items.some(g => g.key === sigil)));
+  const group = glyphGroups[index]!;
+  return `<div class="li na-glyph-picker">
+    <div class="na-glyph-head"><span class="label"><b>Glyphs</b></span>
+      <div class="na-glyph-groups" role="group" aria-label="Glyph layers">${glyphGroups.map(({ title }, i) => `<button type="button" data-group="${i}" aria-pressed="${i === index}">${title}</button>`).join("")}</div>
+    </div>
+    <div class="na-icon-grid" role="group" aria-label="${group.title}">${group.items.map(g => iconButton(g.key, g.title, g.art, sigil)).join("")}</div>
+  </div>`;
+}
+
 function iconRow(title: string, choices: Record<string, string>, sigil: string) {
-  const label = (i: number, name: string) => choices === GLYPHS ? "Glyph " + (i + 1) : name;
   return `<div class="li na-color-li"><span class="label"><b>${title}</b></span>
-      <div class="na-icon-grid" role="group" aria-label="${title}">${Object.entries(choices).map(([name, art], i) => `<button type="button" class="na-icon-btn" data-icon="${name}" aria-pressed="${name === sigil}" aria-label="${label(i, name)}" title="${label(i, name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${art}</svg></button>`).join("")}</div></div>`;
+      <div class="na-icon-grid" role="group" aria-label="${title}">${Object.entries(choices).map(([name, art]) => iconButton(name, name, art, sigil)).join("")}</div></div>`;
 }
 const modelList = (d: { kind: string }) => desk.models[(ENGINE[d.kind] || d.kind) as keyof Models] || [];
 const modelLabel = (d: Form) => (d.custom ? "Custom" : modelList(d).find((m) => m.id === d.model)?.label || (d.model ? d.model : "Default"));
@@ -123,7 +138,16 @@ const form = (d: Form, fresh: boolean | undefined) => `<div class="na-top"><div 
 function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (form: Form) => Promise<unknown>; label: string }) {
   const s = sheet(`<div class="sheet-body na"></div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--wide" data-close>Cancel</button><button type="button" class="btn btn--pill btn--primary btn--wide" data-save>${label}</button></div>`, { cls: "sheet--na glass", label: fresh ? "New Agent" : "Edit Agent" });
   const body = $(".sheet-body", s);
-  const draw = () => paint(body, form(d, fresh));
+  const draw = () => {
+    paint(body, form(d, fresh));
+    const grid = $(".na-glyph-picker .na-icon-grid", s);
+    const picked = grid?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (grid && picked) {
+      if (picked.offsetTop < grid.scrollTop) grid.scrollTop = picked.offsetTop;
+      if (picked.offsetTop + picked.offsetHeight > grid.scrollTop + grid.clientHeight)
+        grid.scrollTop = picked.offsetTop + picked.offsetHeight - grid.clientHeight;
+    }
+  };
   const set = (patch: Partial<Form>) => (Object.assign(d, patch), draw());
   const choose = {
     kind: (t: HTMLElement) => menu(t, ORDER.map((k) => ({ icon: PROVIDERS[k].icon, label: PROVIDERS[k].name, sub: connected(k) ? PROVIDERS[k].via : "Not connected", check: d.kind === k, run: () => set({ kind: k, provider: ENGINE[k] || k, model: "", custom: false, effort: "", preset: d.preset || "ollama", url: d.url || PRESETS[0]![2], harness: desk.tools.installed.claude ? "claude" : "codex" }) })), "end"),
@@ -136,15 +160,20 @@ function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (for
     tier: (t: HTMLElement) => menu(t, [{ label: "From the Model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
     assign: (t: HTMLElement) => menu(t, [{ label: "Team Setting", check: !d.assign, run: () => set({ assign: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: d.assign === id, run: () => set({ assign: id }) }))], "end"),
     copy: () => set({ copy: !d.copy }),
-    refreshGlyph: () => set({ look: { ...d.look, icon: randomGlyph(sigilOf(d)) } }),
+    refreshGlyph: () => set({ glyphGroup: undefined, look: { ...d.look, icon: randomGlyph(sigilOf(d)) } }),
     shuffle: async () => set({ name: await call("suggestName", {}) }),
     ownColor: (t: HTMLElement) => openColorPicker(t, { hex: isHex(d.look?.color) ? d.look!.color : SWATCHES.find(([id]) => id === colorOf(d))?.[2], onInput: (hex) => set({ look: { ...d.look, color: hex } }) }),
   };
   draw();
   body!.addEventListener("input", (e) => (e.target as HTMLInputElement).dataset.text && ((d as unknown as Record<string, string>)[(e.target as HTMLInputElement).dataset.text!] = (e.target as HTMLInputElement).value));
   body!.addEventListener("click", (e): boolean | void => {
-    const t = (e.target as Element).closest<HTMLElement>("[data-field], [data-color], [data-icon]");
+    const t = (e.target as Element).closest<HTMLElement>("[data-field], [data-color], [data-icon], [data-group]");
     if (!t) return;
+    if (t.dataset.group !== undefined) {
+      set({ glyphGroup: Number(t.dataset.group) });
+      $(".na-glyph-picker .na-icon-grid", s)?.scrollTo(0, 0);
+      return;
+    }
     if (t.dataset.color) return set({ look: { ...d.look, color: t.dataset.color } });
     if (t.dataset.icon) return set({ look: { ...d.look, icon: t.dataset.icon.toLowerCase() } });
     attempt(() => choose[t.dataset.field as keyof typeof choose](t));

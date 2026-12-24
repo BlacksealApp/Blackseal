@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { marks, isAllowedGlyph } from "../ui/js/glyphs.ts";
+import { marks, isAllowedGlyph } from "./glass-marks.ts";
 
 const options = [
   ["01", "Silver seal", [6, 8], "#e5e5e5", "#bcbcbc", "#171717", "#d8d8d8", "Pure grayscale · Plus + ring"],

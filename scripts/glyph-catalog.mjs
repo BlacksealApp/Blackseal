@@ -1,19 +1,12 @@
 import fs from "node:fs";
-import { glyph, marks, stacks, isAllowedGlyph } from "../ui/js/glyphs.ts";
+import { glyphGroups } from "../ui/js/glyphs.ts";
 
 const icon = fs.readFileSync("ui/assets/icon.svg", "utf8");
-const cells = [];
-function collect(ids, start) {
-  if (isAllowedGlyph(ids)) cells.push(ids);
-  if (ids.length < 3) for (const i of Object.keys(marks).map(Number).filter(i => i >= start)) collect([...ids, i], i + 1);
-}
-collect([], 0);
-function card(ids, label) {
-  const name = ids.map(i => marks[i][0]).join(" + ");
-  return `<figure title="${name}"><svg aria-label="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${glyph(ids)}</svg><figcaption>${label}</figcaption></figure>`;
-}
-function section(title, group, label) {
-  return `<h2>${title} <small>${group.length}</small></h2><section>${group.map((ids, i) => card(ids, label(ids, i))).join("\n")}</section>`;
+function section({ title, items }) {
+  const cards = items.map(({ key, title: name, art, ids }) =>
+    `<figure id="${key}" title="${name}"><svg aria-label="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${art}</svg><figcaption>${ids.join(" + ")}${ids.length === 1 ? " " + name : ""}</figcaption></figure>`
+  );
+  return `<h2>${title} <small>${cards.length}</small></h2><section>${cards.join("\n")}</section>`;
 }
 const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -29,11 +22,8 @@ figure:hover{color:#151515;background:#e5e5e5}figure svg{width:50px}figcaption{f
 @media(max-width:560px){header{display:block}}@media print{h2{break-after:avoid}figure svg{width:34px}}
 </style>
 <header>${icon}<div><b>BLACKSEAL / 01</b><h1>Glyph library</h1>
-<p>Each glyph stacks up to three marks on a 3 × 3 grid. Asterisk has been retired. Thin curved remnants are automatically excluded. <a href="logo-options.html">Compare six new glass logo options →</a></p></div></header>
-${section("Agent picker", stacks, (_, i) => "Glyph " + (i + 1))}
-<h2>Construction</h2><p>On a 100-unit square, the grid lines sit at 15, 50 and 85. Strokes are 15 units wide with round ends. Read the numbers below each stack as mark IDs. Hover for the names.</p>
-${section("Base marks", cells.filter(a => a.length === 1), ([i]) => i + " " + marks[i][0])}
-<p>These ${cells.length} approved recipes pass the curve-clearance check. Each exposed curve must extend at least 5 construction units beyond an overlapping mark. IDs stay stable; 10 is retired.</p>
-${[2,3].map(n => section(n === 2 ? "Pairs" : "Triples", cells.filter(a => a.length === n), ids => ids.join(" + "))).join("")}
+<p>Choose an agent mark from the rounded 3 × 3 set. Numbers identify the layers in drawing order. Hover over a stack to see its names.</p></div></header>
+<p>The 108-unit square has anchors at 18, 54 and 90. Rounded strokes measure 10 units and all solid dots share a 15-unit diameter.</p>
+${glyphGroups.map(section).join("\n")}
 </html>\n`;
 fs.writeFileSync("design/glyph-library.html", html);

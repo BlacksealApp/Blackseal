@@ -1,13 +1,22 @@
+const { isAllowedGlyph, glyph } = require("../scripts/glass-marks.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { GLYPHS, randomGlyph, stacks, marks, isAllowedGlyph, glyph } = require("../ui/js/glyphs.ts");
+const { GLYPHS, randomGlyph, glyphGroups, glyphs, savedGlyph } = require("../ui/js/glyphs.ts");
 
 test("all picker glyphs can be saved and refreshed without a repeat", () => {
-  assert.equal(Object.keys(marks).length, 11);
-  assert.equal(marks[10], undefined);
-  assert.ok(stacks.every(isAllowedGlyph));
-  assert.equal(Object.keys(GLYPHS).length, stacks.length);
+  assert.deepEqual(glyphGroups.map(g => g.items.length), [24, 62, 24]);
+  assert.equal(new Set(glyphs.map(g => g.art)).size, 110);
+  assert.equal(Object.keys(GLYPHS).length, glyphs.length);
+  for (const { key, ids, art } of glyphs) {
+    assert.equal(key, "glyph-grid-" + ids.join("-"));
+    assert.equal(savedGlyph(key), key);
+    assert.doesNotMatch(art, /<rect|#[a-f0-9]{6}/i);
+    for (const [, w] of art.matchAll(/stroke-width="([^"]+)"/g)) assert.equal(w, "10");
+    for (const [el, r] of art.matchAll(/<circle [^>]* r="([^"]+)"[^>]*>/g)) {
+      if (!el.includes("stroke-width")) assert.equal(r, "7.5");
+    }
+  }
   for (const key of Object.keys(GLYPHS)) {
     assert.match(key, /^[a-z0-9-]{1,40}$/);
     const next = randomGlyph(key);
@@ -18,16 +27,25 @@ test("all picker glyphs can be saved and refreshed without a repeat", () => {
 
 test("the catalog includes each recipe and the agent selection", () => {
   const html = fs.readFileSync(require.resolve("../design/glyph-library.html"), "utf8");
-  const recipes = [];
-  function collect(ids, start) {
-    if (isAllowedGlyph(ids)) recipes.push(ids);
-    if (ids.length < 3) for (const id of Object.keys(marks).map(Number).filter(id => id >= start)) collect([...ids, id], id + 1);
+  assert.equal(html.match(/<figure /g).length, glyphs.length);
+  for (const { key, art } of glyphs) {
+    assert.ok(html.includes(art));
+    assert.ok(html.includes('id="' + key + '"'));
   }
-  collect([], 0);
-  assert.equal(html.match(/<figure /g).length, recipes.length + stacks.length);
-  assert.ok(!html.includes('title="Asterisk'));
-  assert.ok(!html.includes('>0 + 2 + 9<'));
-  for (const art of Object.values(GLYPHS)) assert.ok(html.includes(art));
+});
+
+test("saved production glyphs resolve to approved designs without changing the look", async () => {
+  global.window = global.document = { addEventListener() {}, documentElement: {} };
+  const { avatar, sigilOf } = await import("../ui/js/avatar.js");
+  for (const suffix of ["1-6", "8-9", "0", "5", "1-8", "4", "7-9", "1-11", "3-5", "5-8", "1-9", "2-3", "6-8", "4-7", "7-8", "5-7-9", "2-3-11", "4-7-11", "1-4"]) {
+    const look = Object.freeze({ icon: "glyph-" + suffix, color: "#1d4359" });
+    const key = savedGlyph(look.icon);
+    assert.ok(GLYPHS[key], suffix);
+    assert.equal(sigilOf({ look }), key);
+    assert.ok(avatar({ look }).includes(GLYPHS[key]));
+  }
+  assert.equal(savedGlyph("glyph-0"), "glyph-grid-11");
+  assert.equal(savedGlyph("glyph-grid-999"), undefined);
 });
 
 test("legacy defaults follow agent identity and explicit icons take priority", async () => {

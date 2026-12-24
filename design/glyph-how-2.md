@@ -1,4 +1,5 @@
-> Current agent glyph rules (December 2026): mark 10 (asterisk) is retired. IDs 0–9 and 11 remain stable. `ui/js/glyphs.ts` checks every exposed circular boundary at one-degree intervals against the other shapes; each visible arc must reach at least 5 construction units of clearance. This removes shallow bumps such as 0 + 2 + 9. The check is a sampled geometry heuristic, not a guarantee of aesthetic quality. The current approved recipes are in [glyph-library.html](glyph-library.html); the rest of this document describes the earlier animated glyph system.
+> Blackseal now uses the rounded Murmur Grid set in [the agent picker](glyph-library.html). The 24 bases, 62 doubles and 24 triples in `ui/js/glyphs.ts` contain the pieces that survived the 8-unit clearance check. Keys use the prefix `glyph-grid-` followed by one-based layer numbers in drawing order. Run `node scripts/glyph-catalog.mjs` to refresh the sheet. The remaining notes describe earlier experiments.
+
 
 # glyph-how-2: the circuit glyph system
 

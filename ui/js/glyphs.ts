@@ -1,96 +1,216 @@
-const dots = (axis: number[], radius: number) =>
-  axis.flatMap(x => axis.map(y => `<circle cx="${x}" cy="${y}" r="${radius}"/>`)).join("");
-const fill = (art: string) => `<g fill="currentColor" stroke="none">${art}</g>`;
+const names = ["Petal", "Lens", "Trellis", "Pane", "Reed", "Solar", "Loom", "Cross", "Clover", "Orbit", "Mesh", "Horizon", "Flint", "Spandrel", "Facet", "Beacon", "Prism", "Hatch", "Axle", "Relay", "Seed", "Weave", "Spark", "Rotor"];
+const pieces = [
+  '<path d="M18 18L37.8 37.8" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M18 90L37.8 70.2" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M90 18L70.2 37.8" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M90 90L70.2 70.2" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<circle cx="54" cy="54" r="46" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M18 10L18 98" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M90 10L90 98" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M10 18L98 18" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M10 90L98 90" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<circle cx="31" cy="31" r="15" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<circle cx="31" cy="77" r="15" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<circle cx="77" cy="31" r="15" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<circle cx="77" cy="77" r="15" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M18 9L18 99" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 9L54 99" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M90 9L90 99" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M72 54L100 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M67 67L87 87" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 72L54 100" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M41 67L21 87" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M36 54L8 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M41 41L21 21" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 36L54 8" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M67 41L87 21" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M-21 -36H21a15 15 0 0 1 15 15V21a15 15 0 0 1 -15 15H-21a15 15 0 0 1 -15 -15V-21a15 15 0 0 1 15 -15Z" transform="translate(54 54) rotate(45)" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M9 54L99 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<circle cx="18" cy="18" r="7.5"/>',
+  '<circle cx="18" cy="90" r="7.5"/>',
+  '<circle cx="90" cy="18" r="7.5"/>',
+  '<circle cx="90" cy="90" r="7.5"/>',
+  '<circle cx="54" cy="54" r="24" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<circle cx="18" cy="54" r="7.5"/>',
+  '<circle cx="54" cy="18" r="7.5"/>',
+  '<circle cx="54" cy="54" r="7.5"/>',
+  '<circle cx="54" cy="90" r="7.5"/>',
+  '<circle cx="90" cy="54" r="7.5"/>',
+  '<path d="M9 18L99 18" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M9 90L99 90" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M13 13L95 95" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M13 95L95 13" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M9 33L33 9" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M9 75L33 99" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M99 33L75 9" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M99 75L75 99" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M-8 -15H8a7 7 0 0 1 7 7V8a7 7 0 0 1 -7 7H-8a7 7 0 0 1 -7 -7V-8a7 7 0 0 1 7 -7Z" transform="translate(54 54) rotate(45)" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M-21 -45H21a24 24 0 0 1 24 24V21a24 24 0 0 1 -24 24H-21a24 24 0 0 1 -24 -24V-21a24 24 0 0 1 24 -24Z" transform="translate(54 54) rotate(0)" fill="none" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M9 60L60 9" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M48 99L99 48" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M9 11L9 97" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M99 11L99 97" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 31L54 77" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M11 9L97 9" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M11 99L97 99" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M31 54L77 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M24 24L84 84" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M24 84L84 24" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L77 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L70 70" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L54 77" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L38 70" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L31 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L38 38" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L54 31" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M54 54L70 38" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M30 48L44 34" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M48 78L34 64" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M78 60L64 74" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  '<path d="M60 30L74 44" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+];
 
-export const marks: Record<number, readonly [string, string]> = {
-  0: ["Dots", fill(dots([15, 50, 85], 10))],
-  1: ["Corners", fill(dots([15, 85], 11))],
-  2: ["Rows", '<path d="M15 15H85M15 50H85M15 85H85"/>'],
-  3: ["Columns", '<path d="M15 15V85M50 15V85M85 15V85"/>'],
-  4: ["Hatch", '<path d="M15 85L85 15M15 50L50 15M50 85L85 50"/>'],
-  5: ["Cross", '<path d="M15 15L85 85M15 85L85 15"/>'],
-  6: ["Plus", '<path d="M15 50H85M50 15V85"/>'],
-  7: ["Frame", '<rect x="15" y="15" width="70" height="70"/>'],
-  8: ["Ring", '<circle cx="50" cy="50" r="35"/>'],
-  9: ["Disc", fill('<circle cx="50" cy="50" r="20"/>')],
-  11: ["Block", fill('<rect x="32.5" y="32.5" width="35" height="35"/>')],
-};
+const recipes: [string, number[]][] = [
+  ["1", [0, 1, 2, 3]],
+  ["2", [4]],
+  ["3", [5, 6, 7, 8]],
+  ["4", [9, 10, 11, 12]],
+  ["5", [13, 14, 15]],
+  ["6", [16, 17, 18, 19, 20, 21, 22, 23]],
+  ["7", [24]],
+  ["8", [25, 14]],
+  ["9", [26, 27, 28, 29]],
+  ["10", [30]],
+  ["11", [26, 31, 27, 32, 33, 34, 28, 35, 29]],
+  ["12", [36, 25, 37]],
+  ["13", [38, 39]],
+  ["14", [40, 41, 42, 43]],
+  ["15", [44]],
+  ["16", [16, 18, 20, 22]],
+  ["17", [45]],
+  ["18", [46, 39, 47]],
+  ["19", [48, 49, 50]],
+  ["20", [51, 52, 53]],
+  ["21", [33]],
+  ["22", [24, 54, 55]],
+  ["23", [56, 57, 58, 59, 60, 61, 62, 63]],
+  ["24", [64, 65, 66, 67]],
+  ["1-21", [0, 1, 2, 3, 33]],
+  ["2-10", [4, 30]],
+  ["2-15", [4, 44]],
+  ["2-21", [4, 33]],
+  ["2-23", [4, 56, 57, 58, 59, 60, 61, 62, 63]],
+  ["2-24", [4, 64, 65, 66, 67]],
+  ["3-21", [5, 6, 7, 8, 33]],
+  ["5-9", [14, 26, 27, 28, 29]],
+  ["5-14", [14, 40, 41, 42, 43]],
+  ["5-21", [13, 15, 33]],
+  ["6-9", [16, 18, 20, 22, 26, 27, 28, 29]],
+  ["6-14", [16, 18, 20, 22, 40, 41, 42, 43]],
+  ["7-15", [24, 44]],
+  ["7-21", [24, 33]],
+  ["8-9", [25, 14, 26, 27, 28, 29]],
+  ["8-14", [25, 14, 40, 41, 42, 43]],
+  ["9-10", [26, 27, 28, 29, 30]],
+  ["9-15", [26, 27, 28, 29, 44]],
+  ["9-18", [26, 29, 46, 39, 47]],
+  ["9-21", [26, 27, 28, 29, 33]],
+  ["9-23", [26, 27, 28, 29, 56, 57, 58, 59, 60, 61, 62, 63]],
+  ["9-24", [26, 27, 28, 29, 64, 65, 66, 67]],
+  ["10-14", [30, 40, 41, 42, 43]],
+  ["10-17", [30, 45]],
+  ["10-21", [30, 33]],
+  ["12-9", [25, 26, 27, 28, 29]],
+  ["12-14", [25, 40, 41, 42, 43]],
+  ["12-21", [36, 37, 33]],
+  ["14-15", [40, 41, 42, 43, 44]],
+  ["14-18", [40, 43, 46, 39, 47]],
+  ["14-21", [40, 41, 42, 43, 33]],
+  ["14-23", [40, 41, 42, 43, 56, 57, 58, 59, 60, 61, 62, 63]],
+  ["14-24", [40, 41, 42, 43, 64, 65, 66, 67]],
+  ["15-17", [44, 45]],
+  ["17-21", [45, 33]],
+  ["17-23", [45, 56, 57, 58, 59, 60, 61, 62, 63]],
+  ["17-24", [45, 64, 65, 66, 67]],
+  ["18-9", [46, 47, 26, 27, 28, 29]],
+  ["18-21", [46, 47, 33]],
+  ["19-2", [50, 4]],
+  ["19-7", [50, 24]],
+  ["19-9", [50, 26, 27, 28, 29]],
+  ["19-10", [48, 49, 30]],
+  ["19-14", [50, 40, 41, 42, 43]],
+  ["19-15", [48, 49, 44]],
+  ["19-17", [50, 45]],
+  ["19-21", [48, 49, 33]],
+  ["19-23", [48, 49, 56, 57, 58, 59, 60, 61, 62, 63]],
+  ["19-24", [48, 49, 64, 65, 66, 67]],
+  ["20-2", [53, 4]],
+  ["20-7", [53, 24]],
+  ["20-9", [53, 26, 27, 28, 29]],
+  ["20-10", [51, 52, 30]],
+  ["20-14", [53, 40, 41, 42, 43]],
+  ["20-15", [51, 52, 44]],
+  ["20-17", [53, 45]],
+  ["20-21", [51, 52, 33]],
+  ["20-23", [51, 52, 56, 57, 58, 59, 60, 61, 62, 63]],
+  ["20-24", [51, 52, 64, 65, 66, 67]],
+  ["21-24", [33, 64, 65, 66, 67]],
+  ["23-3", [57, 59, 61, 63, 5, 6, 7, 8]],
+  ["23-7", [56, 58, 60, 62, 24]],
+  ["1-18-21", [1, 2, 46, 47, 33]],
+  ["2-10-21", [4, 30, 33]],
+  ["2-21-24", [4, 33, 64, 65, 66, 67]],
+  ["6-5-9", [16, 20, 14, 26, 27, 28, 29]],
+  ["6-5-14", [16, 20, 14, 40, 41, 42, 43]],
+  ["6-12-9", [18, 22, 25, 26, 27, 28, 29]],
+  ["6-12-14", [18, 22, 25, 40, 41, 42, 43]],
+  ["6-19-9", [16, 20, 50, 26, 27, 28, 29]],
+  ["6-19-14", [16, 20, 50, 40, 41, 42, 43]],
+  ["6-20-9", [18, 22, 53, 26, 27, 28, 29]],
+  ["6-20-14", [18, 22, 53, 40, 41, 42, 43]],
+  ["9-10-21", [26, 27, 28, 29, 30, 33]],
+  ["9-18-21", [26, 27, 28, 29, 46, 47, 33]],
+  ["9-21-24", [26, 27, 28, 29, 33, 64, 65, 66, 67]],
+  ["10-14-21", [30, 40, 41, 42, 43, 33]],
+  ["10-17-21", [30, 45, 33]],
+  ["10-19-21", [30, 48, 49, 33]],
+  ["10-20-21", [30, 51, 52, 33]],
+  ["14-18-21", [40, 43, 46, 47, 33]],
+  ["14-21-24", [40, 41, 42, 43, 33, 64, 65, 66, 67]],
+  ["17-21-24", [45, 33, 64, 65, 66, 67]],
+  ["19-21-24", [48, 49, 33, 64, 65, 66, 67]],
+  ["20-21-24", [51, 52, 33, 64, 65, 66, 67]],
+  ["23-18-9", [59, 63, 46, 47, 26, 27, 28, 29]],
+];
 
-type Shape = { distance: (x: number, y: number) => number; edges?: [number, number, number][] };
-const circle = (x: number, y: number, r: number, ring = false): Shape => ({
-  distance: (px, py) => ring ? Math.abs(Math.hypot(px - x, py - y) - r) - 7.5 : Math.hypot(px - x, py - y) - r,
-  edges: ring ? [[x, y, r - 7.5], [x, y, r + 7.5]] : [[x, y, r]],
+export const glyphs = recipes.map(([recipe, indices]) => {
+  const ids = recipe.split("-").map(Number);
+  const title = ids.map(id => names[id - 1]!).join(" + ");
+  const art = `<g transform="scale(${24 / 108})" stroke="none" fill="currentColor">${indices.map(i => pieces[i]).join("")}</g>`;
+  return { key: "glyph-grid-" + recipe, ids, title, art };
 });
-const line = (ax: number, ay: number, bx: number, by: number): Shape => ({
-  distance: (x, y) => {
-    const dx = bx - ax, dy = by - ay;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-    return Math.hypot(x - ax - t * dx, y - ay - t * dy) - 7.5;
-  },
-});
-const grid = (axis: number[], r: number) => axis.flatMap(x => axis.map(y => circle(x, y, r)));
-const shapes: Record<number, Shape[]> = {
-  0: grid([15, 50, 85], 10),
-  1: grid([15, 85], 11),
-  2: [15, 50, 85].map(y => line(15, y, 85, y)),
-  3: [15, 50, 85].map(x => line(x, 15, x, 85)),
-  4: [line(15, 85, 85, 15), line(15, 50, 50, 15), line(50, 85, 85, 50)],
-  5: [line(15, 15, 85, 85), line(15, 85, 85, 15)],
-  6: [line(15, 50, 85, 50), line(50, 15, 50, 85)],
-  7: [line(15, 15, 85, 15), line(85, 15, 85, 85), line(85, 85, 15, 85), line(15, 85, 15, 15)],
-  8: [circle(50, 50, 35, true)],
-  9: [circle(50, 50, 20)],
-  11: [{ distance: (x, y) => {
-    const dx = Math.abs(x - 50) - 17.5, dy = Math.abs(y - 50) - 17.5;
-    return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0);
-  } }],
+export const GLYPHS: Record<string, string> = Object.fromEntries(glyphs.map(({ key, art }) => [key, art]));
+export const glyphGroups = ["Bases", "Doubles", "Triples"].map((title, i) => ({
+  title, items: glyphs.filter(g => g.ids.length === i + 1),
+}));
+
+const previous: Record<string, string> = {
+  "1-6": "8-9", "8-9": "2-21", "0": "11", "5": "13",
+  "1-8": "9-10", "4": "18", "7-9": "17-21", "1-11": "9-15",
+  "3-5": "6-5-14", "5-8": "22", "1-9": "9-21", "2-3": "3",
+  "6-8": "2-23", "4-7": "14-18", "7-8": "10-17", "5-7-9": "17-21-24",
+  "2-3-11": "3-21", "4-7-11": "14-18-21", "1-4": "9-18",
 };
-export const MIN_CURVE_CLEARANCE = 5;
-export function isAllowedGlyph(ids: number[]) {
-  if (!ids.length || ids.length > 3 || new Set(ids).size !== ids.length || ids.some(id => !marks[id])) return false;
-  for (const id of ids) {
-    const others = ids.filter(other => other !== id).flatMap(other => shapes[other]!);
-    if (!others.length) continue;
-    for (const shape of shapes[id]!) for (const [x, y, r] of shape.edges ?? []) {
-      const samples = Array.from({ length: 360 }, (_, i) => {
-        const angle = i * Math.PI / 180;
-        return Math.min(...others.map(other => other.distance(x + Math.cos(angle) * r, y + Math.sin(angle) * r)));
-      });
-      const covered = samples.findIndex(d => d <= 0.05);
-      if (covered < 0) {
-        if (Math.max(...samples) < MIN_CURVE_CLEARANCE) return false;
-        continue;
-      }
-      let peak = 0;
-      for (let step = 1; step <= samples.length; step++) {
-        const d = samples[(covered + step) % samples.length]!;
-        if (d > 0.05) peak = Math.max(peak, d);
-        else {
-          if (peak > 0 && peak < MIN_CURVE_CLEARANCE) return false;
-          peak = 0;
-        }
-      }
-    }
-  }
-  return true;
+export function savedGlyph(key: string) {
+  if (Object.hasOwn(GLYPHS, key)) return key;
+  if (!/^glyph-\d+(?:-\d+){0,2}$/.test(key)) return undefined;
+  const match = "glyph-grid-" + previous[key.slice(6)];
+  return Object.hasOwn(GLYPHS, match) ? match : undefined;
 }
 
-export function glyph(ids: number[]) {
-  if (!isAllowedGlyph(ids)) throw new RangeError("Glyph has unsupported marks or thin curved remnants");
-  return `<g transform="translate(2 2) scale(.2)" stroke-width="15">${ids.map(i => marks[i]![1]).join("")}</g>`;
-}
-
-export const stacks = [
-  [4, 8], [1, 6], [8, 9], [0], [5],
-  [1, 8], [4], [7, 9], [1, 11], [3, 5],
-  [5, 8], [1, 9], [2, 3], [6, 8], [4, 7],
-  [7, 8], [5, 7, 9], [2, 3, 11], [4, 7, 11], [1, 4],
-].filter(isAllowedGlyph);
-
-export const GLYPHS = Object.fromEntries(stacks.map(ids => ["glyph-" + ids.join("-"), glyph(ids)]));
-const keys = Object.keys(GLYPHS);
-export function randomGlyph(previous?: string) {
-  const choices = keys.filter(key => key !== previous);
+const keys = glyphs.map(g => g.key).filter(key => key !== "glyph-grid-21");
+export function randomGlyph(current?: string) {
+  const choices = keys.filter(key => key !== current);
   return choices[Math.floor(Math.random() * choices.length)]!;
 }
 

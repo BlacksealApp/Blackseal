@@ -1,5 +1,5 @@
 import type { Look, Status } from "./model.js";
-import { GLYPHS, defaultGlyph } from "./glyphs.js";
+import { GLYPHS, defaultGlyph, savedGlyph } from "./glyphs.js";
 export interface Face {
   id?: string;
   look?: Look | null;
@@ -35,9 +35,11 @@ export const SWATCHES: [id: string, name: string, hex: string][] = [
 ];
 const COLORS = new Set([...SWATCHES.map(([id]) => id), "sky", "shell"]);
 const artwork: Record<string, string> = { ...GLYPHS, ...SIGILS };
-const names = new Map(Object.keys(artwork).map(key => [key.toLowerCase(), key]));
-export const sigilOf = (a: Face) =>
-  names.get(a.look?.icon?.toLowerCase?.() ?? "") ?? defaultGlyph(a.id ?? "");
+const names = new Map(Object.keys(SIGILS).map(key => [key.toLowerCase(), key]));
+export const sigilOf = (a: Face) => {
+  const key = a.look?.icon?.toLowerCase?.() ?? "";
+  return names.get(key) ?? savedGlyph(key) ?? defaultGlyph(a.id ?? "");
+};
 export const colorOf = (a: Face) => {
   const own = a.look?.color;
   if (isHex(own) || COLORS.has(own!)) return own!;
