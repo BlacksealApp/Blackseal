@@ -409,3 +409,21 @@ body.is-dragging-tile * {
 .term-wrap {
   padding-top: calc(var(--toolbar-h) + 8px);
 }
+
+.na-avatar { position: relative; }
+.na-refresh {
+  position: absolute;
+  right: -9px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--lift-2);
+  cursor: pointer;
+}
+.na-refresh svg { width: 14px; height: 14px; }
+.na-refresh:hover { filter: brightness(1.12); }

@@ -234,8 +234,7 @@
 }
 :root[data-motion="reduce"] { --spring-quick-ms: 1ms; --spring-smooth-ms: 160ms; --spring-snappy-ms: 160ms; --spring-smooth: linear; --spring-snappy: linear; }
 
-:root { --app-icon: url(../assets/icon-light.svg); }
-:root[data-theme="dark"] { --app-icon: url(../assets/icon.svg); }
+:root { --app-icon: url(../assets/icon.svg); }
 
 :root[data-accent="indigo"] { --accent: #5856d6; --accent-hover: #4745c2; --accent-ink: #ffffff; --accent-text: #4a48c4; --accent-soft: color-mix(in srgb, #5856d6 12%, transparent); --accent-border: color-mix(in srgb, #5856d6 34%, transparent); }
 :root[data-theme="dark"][data-accent="indigo"] { --accent: #7a78ff; --accent-hover: #8f8dff; --accent-ink: #ffffff; --accent-text: #a5a3ff; --accent-soft: color-mix(in srgb, #7a78ff 20%, transparent); --accent-border: color-mix(in srgb, #8f8dff 42%, transparent); }

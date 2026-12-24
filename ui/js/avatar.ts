@@ -1,5 +1,7 @@
 import type { Look, Status } from "./model.js";
+import { GLYPHS, defaultGlyph } from "./glyphs.js";
 export interface Face {
+  id?: string;
   look?: Look | null;
   roles?: string[];
   kind?: string;
@@ -20,17 +22,6 @@ export const SIGILS = {
   Chip: `<rect width="14" height="14" x="5" y="5" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v3M15 19v3M2 15h3M2 9h3M19 15h3M19 9h3M9 2v3M9 19v3"/>`,
   Layers: `<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>`,
 };
-const ROLE_SIGILS: Record<string, string> = {
-  lead: "Compass",
-  planner: "Compass",
-  engineer: "Code",
-  frontend: "Layers",
-  backend: "Chip",
-  reviewer: "Shield",
-  tester: "Flask",
-  writer: "Lines",
-  researcher: "Globe",
-};
 export const SWATCHES: [id: string, name: string, hex: string][] = [
   ["gemini", "Cobalt", "#2575fc"],
   ["claude", "Terracotta", "#dc643b"],
@@ -43,12 +34,10 @@ export const SWATCHES: [id: string, name: string, hex: string][] = [
   ["local", "Graphite", "#526074"],
 ];
 const COLORS = new Set([...SWATCHES.map(([id]) => id), "sky", "shell"]);
-const asSigil = (name: unknown) => Object.keys(SIGILS).find((k) => k.toLowerCase() === String(name || "").toLowerCase());
-
+const artwork: Record<string, string> = { ...GLYPHS, ...SIGILS };
+const names = new Map(Object.keys(artwork).map(key => [key.toLowerCase(), key]));
 export const sigilOf = (a: Face) =>
-  asSigil(a.look?.icon) ||
-  a.roles?.map((r) => ROLE_SIGILS[r]).find(Boolean) ||
-  (["shell", "command"].includes(a.kind!) ? "Terminal" : "Sparkles");
+  names.get(a.look?.icon?.toLowerCase?.() ?? "") ?? defaultGlyph(a.id ?? "");
 export const colorOf = (a: Face) => {
   const own = a.look?.color;
   if (isHex(own) || COLORS.has(own!)) return own!;
@@ -63,7 +52,7 @@ export function avatar(a: Face | null | undefined, size = "", { still = false } 
     own = isHex(color),
     status = still ? "idle" : a.status;
   const orbit = status === "working" && size !== "avatar--xs" ? ORBIT : "";
-  return `<span class="avatar unit-badge prov--${own ? "own" : esc(color)} ${size}${STATUS_CLASS[status!] || ""}"${own ? ` style="${badgeVars(color)}"` : ""} aria-hidden="true">${orbit}<svg class="unit-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${(SIGILS as Record<string, string>)[sigilOf(a)!]}</svg></span>`;
+  return `<span class="avatar unit-badge prov--${own ? "own" : esc(color)} ${size}${STATUS_CLASS[status!] || ""}"${own ? ` style="${badgeVars(color)}"` : ""} aria-hidden="true">${orbit}<svg class="unit-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${artwork[sigilOf(a)]}</svg></span>`;
 }
 export const STATE_WORDS: Record<Status, string> = { working: "Working", "needs-you": "Needs you", stopped: "Stopped", idle: "Idle" };
 export const stateWord = (a: Face) => STATE_WORDS[a.status!] || "Idle";

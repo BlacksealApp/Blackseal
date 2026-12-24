@@ -2,7 +2,10 @@ import type { Agent, Look, Models, Tools } from "../model.js";
 import type { Align, MenuEntry } from "../overlay.js";
 import type { Kind } from "../store.js";
 
+import { GLYPHS, randomGlyph } from "../glyphs.js";
+
 interface Form {
+  id?: string;
   name: string;
   kind: Kind;
   provider: string;
@@ -77,8 +80,14 @@ function badgeRows(draft: Form) {
     own = isHex(color);
   return `<div class="li na-color-li"><span class="label"><b>Color</b><small>${esc(own ? "Custom" : SWATCHES.find(([id]) => id === color)?.[1] || "")}</small></span>
       <div class="na-swatches" role="radiogroup" aria-label="Color">${SWATCHES.map(([id, name, hex]) => `<button type="button" role="radio" class="na-swatch" data-color="${id}" style="background:${hex};--swatch-c:${hex}" aria-checked="${id === color}" aria-pressed="${id === color}" aria-label="${name}" title="${name}"></button>`).join("")}<button type="button" class="na-swatch swatch--wheel${own ? " has-own" : ""}" data-field="ownColor"${own ? ` style="--own:${color};--swatch-c:${color}"` : ""} aria-pressed="${own}" aria-haspopup="dialog" aria-label="Custom Color" title="Custom Color"></button></div></div>
-    <div class="li na-color-li"><span class="label"><b>Icon</b><small>${sigil}</small></span>
-      <div class="na-icon-grid" role="radiogroup" aria-label="Icon">${Object.entries(SIGILS).map(([name, art]) => `<button type="button" role="radio" class="na-icon-btn" data-icon="${name}" aria-checked="${name === sigil}" aria-pressed="${name === sigil}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${art}</svg></button>`).join("")}</div></div>`;
+    ${iconRow("Glyphs", GLYPHS, sigil)}
+    ${iconRow("Classic icons", SIGILS, sigil)}`;
+}
+
+function iconRow(title: string, choices: Record<string, string>, sigil: string) {
+  const label = (i: number, name: string) => choices === GLYPHS ? "Glyph " + (i + 1) : name;
+  return `<div class="li na-color-li"><span class="label"><b>${title}</b></span>
+      <div class="na-icon-grid" role="group" aria-label="${title}">${Object.entries(choices).map(([name, art], i) => `<button type="button" class="na-icon-btn" data-icon="${name}" aria-pressed="${name === sigil}" aria-label="${label(i, name)}" title="${label(i, name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${art}</svg></button>`).join("")}</div></div>`;
 }
 const modelList = (d: { kind: string }) => desk.models[(ENGINE[d.kind] || d.kind) as keyof Models] || [];
 const modelLabel = (d: Form) => (d.custom ? "Custom" : modelList(d).find((m) => m.id === d.model)?.label || (d.model ? d.model : "Default"));
@@ -100,7 +109,7 @@ function providerRows(d: Form) {
   if (d.kind === "command") rows.push(textRow("Command", "command", d.command, "aider --model sonnet", "Runs in the agent’s terminal"));
   return rows.join("");
 }
-const form = (d: Form, fresh: boolean | undefined) => `<div class="na-top"><div class="na-avatar">${avatar(d, "avatar--xxl", { still: true })}</div>
+const form = (d: Form, fresh: boolean | undefined) => `<div class="na-top"><div class="na-avatar">${avatar(d, "avatar--xxl", { still: true })}<button type="button" class="na-refresh" data-field="refreshGlyph" title="Random glyph" aria-label="Random glyph">${icon("refresh-cw")}</button></div>
     <div class="field field--lg na-name"><input data-text="name" value="${esc(d.name)}" aria-label="Agent name" maxlength="40" spellcheck="false">${fresh ? `<button type="button" class="ib" data-field="shuffle" data-tip="Suggest a Name" aria-label="Suggest a Name">${icon("dices")}</button>` : ""}</div></div>
   <div class="list">${providerRows(d)}</div>
   <div class="list">${li("Role", popup("role", d.roles.map(roleName).join(", ") || "None"), "Optional")}${fresh ? li("Folder", popup("folder", folderName(d.folder), icon("folder"))) : ""}</div>
@@ -127,6 +136,7 @@ function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (for
     tier: (t: HTMLElement) => menu(t, [{ label: "From the Model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
     assign: (t: HTMLElement) => menu(t, [{ label: "Team Setting", check: !d.assign, run: () => set({ assign: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: d.assign === id, run: () => set({ assign: id }) }))], "end"),
     copy: () => set({ copy: !d.copy }),
+    refreshGlyph: () => set({ look: { ...d.look, icon: randomGlyph(sigilOf(d)) } }),
     shuffle: async () => set({ name: await call("suggestName", {}) }),
     ownColor: (t: HTMLElement) => openColorPicker(t, { hex: isHex(d.look?.color) ? d.look!.color : SWATCHES.find(([id]) => id === colorOf(d))?.[2], onInput: (hex) => set({ look: { ...d.look, color: hex } }) }),
   };
@@ -159,7 +169,7 @@ const settingsOf = (d: Form) => ({ provider: ENGINE[d.kind] || d.kind, harness: 
 
 export async function newAgent({ kind }: { kind?: Kind } = {}) {
   const first = kind || ORDER.find(connected) || "claude";
-  const d: Form = { name: await call<string>("suggestName", {}), kind: first, provider: ENGINE[first] || first, harness: "claude", model: "", effort: "", preset: "ollama", url: PRESETS[0]![2], serve: "", command: "", roles: [], folder: null, tier: null, assign: null, look: null, copy: false };
+  const d: Form = { name: await call<string>("suggestName", {}), kind: first, provider: ENGINE[first] || first, harness: "claude", model: "", effort: "", preset: "ollama", url: PRESETS[0]![2], serve: "", command: "", roles: [], folder: null, tier: null, assign: null, look: { icon: randomGlyph() }, copy: false };
   return openForm(d, {
     fresh: true,
     label: "Create Agent",
@@ -175,7 +185,7 @@ export async function newAgent({ kind }: { kind?: Kind } = {}) {
 }
 function editAgent(a: Agent) {
   const known = modelList(a).some((m) => m.id === a.model);
-  const d: Form = { name: a.name, kind: a.kind, provider: a.provider, harness: a.provider === "codex" ? "codex" : "claude", model: a.model || "", custom: !!a.model && !known, effort: a.effort || "", preset: a.endpoint?.preset || "other", url: a.endpoint?.url || PRESETS[1]![2], serve: a.endpoint?.serve || "", command: a.command || "", roles: a.roles, tier: a.tierSet ? a.tier : null, assign: a.assign, look: a.look };
+  const d: Form = { id: a.id, name: a.name, kind: a.kind, provider: a.provider, harness: a.provider === "codex" ? "codex" : "claude", model: a.model || "", custom: !!a.model && !known, effort: a.effort || "", preset: a.endpoint?.preset || "other", url: a.endpoint?.url || PRESETS[1]![2], serve: a.endpoint?.serve || "", command: a.command || "", roles: a.roles, tier: a.tierSet ? a.tier : null, assign: a.assign, look: a.look };
   const before = settingsOf(d);
   return openForm(d, {
     label: "Save",
