@@ -357,6 +357,15 @@ module.exports = function wakes(desk) {
       desk.chats.note(p.id, "Usage limit reached. Continuing after a reset is off for " + p.name + ". Reply here to continue.");
       return;
     }
+    if (next.kind === "quota") {
+      const limits = desk.usage.limitsOf?.(p);
+      const weekly = /\b(weekly|7-day|seven day)\b/i.test(turn.error || "");
+      const reset = Number(limits?.[weekly ? "secondary" : "primary"]?.resets_at);
+      if (Number.isFinite(reset) && reset > 0) {
+        const wait = reset * 1000 + RECOVER.quotaSlack - Date.now();
+        if (wait > 0) next.wait = wait;
+      }
+    }
     const work = m?.work || (turn.text || "").slice(0, 4000);
     schedule({
       kind: "continue",

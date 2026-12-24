@@ -261,7 +261,10 @@ fn launches_like_the_javascript() -> Outcome {
     assert_eq!(fs::read_dir(&short.0)?.count(), 0);
 
     fs::remove_dir_all(folder.file("data"))?;
-    fs::remove_file(folder.file(".gemini/config/mcp_config.json"))?;
+    let shared = folder.file(".gemini/config/mcp_config.json");
+    if shared.exists() {
+        fs::remove_file(&shared)?;
+    }
     let env: Map<String, Value> = environment_base(&folder);
     let theirs = recorded(
         "launches_like_the_javascript",
@@ -291,6 +294,25 @@ fn launches_like_the_javascript() -> Outcome {
 
     let pane = json!({"id":"a","name":"Ada","provider":"antigravity","enabled":["Private"]});
     removes_private_servers(launcher.prepare(&request(&pane, false))?, &short.0)?;
+    put(
+        &shared,
+        &json!({
+            "mcpServers": {
+                "blackseal": { "command": program, "args": ["bridge"], "env": {} },
+                "other": { "command": "demo", "args": [] }
+            }
+        })
+        .to_string(),
+        0o600,
+    )?;
+    let run = launcher.prepare(&request(&pane, false))?;
+    let agent_text = fs::read_to_string(run.agent_file().ok_or("agent")?)?;
+    assert!(agent_text.contains(r#""name":"blackseal""#), "{agent_text}");
+    assert!(agent_text.contains(r#""args":["bridge","#), "{agent_text}");
+    let cleaned: Value = serde_json::from_str(&fs::read_to_string(&shared)?)?;
+    assert!(cleaned.pointer("/mcpServers/blackseal").is_none(), "{cleaned}");
+    assert!(cleaned.pointer("/mcpServers/other").is_some(), "{cleaned}");
+    drop(run);
     launcher.stop();
     Ok(())
 }

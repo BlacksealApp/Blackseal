@@ -407,7 +407,7 @@ impl Desk {
         self.save();
     }
 
-    fn limits_of(&self, pane: &Value) -> Option<Value> {
+    pub(super) fn limits_of(&self, pane: &Value) -> Option<Value> {
         if truthy(pane.get("endpoint")) {
             return None;
         }

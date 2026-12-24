@@ -896,7 +896,7 @@ impl Desk {
         let letter = turn.wake.as_deref().and_then(|id| self.letter(id)).cloned();
         let rooted = letter.as_ref().filter(|letter| marked(letter, "root"));
         let attempt = rooted.map_or(0, |letter| whole(letter, "attempt"));
-        let next = plan(
+        let mut next = plan(
             recover::Turn {
                 error,
                 stopped: ended.stopped,
@@ -926,7 +926,24 @@ impl Desk {
             let name = text(&pane, "name");
             return self.note_chat(agent, &format!("Usage limit reached. Continuing after a reset is off for {name}. Reply here to continue."));
         }
+        if quota && let Some(wait) = self.known_quota_wait(&pane, error.unwrap_or_default()) {
+            next["wait"] = json_number(wait);
+        }
         self.retry_later(agent, ended, letter.as_ref(), &next);
+    }
+
+    fn known_quota_wait(&self, pane: &Value, error: &str) -> Option<f64> {
+        let limits = self.limits_of(pane)?;
+        let low = error.to_ascii_lowercase();
+        let weekly = low.contains("weekly") || low.contains("7-day") || low.contains("seven day");
+        let slot = if weekly { "/secondary/resets_at" } else { "/primary/resets_at" };
+        let reset = limits.pointer(slot).and_then(Value::as_f64)?;
+        if !reset.is_finite() || reset <= 0.0 {
+            return None;
+        }
+        let target = reset * 1000.0 + recover::QUOTA_SLACK;
+        let wait = target - float(self.now);
+        (wait > 0.0).then_some(wait)
     }
 
     fn retry_later(&mut self, agent: &str, ended: &Ended, letter: Option<&Value>, next: &Value) {

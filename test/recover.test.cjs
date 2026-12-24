@@ -99,7 +99,13 @@ test("a weekly limit waits for the date it names", () => {
 });
 
 test("signed out or a bad model is left for the user", () => {
-  for (const e of ["You are not logged into Antigravity.", "401 Unauthorized", "Invalid API key", "model gemini-9 not found"]) {
+  for (const e of [
+    "You are not logged into Antigravity.",
+    "401 Unauthorized",
+    "Invalid API key",
+    "model gemini-9 not found",
+    "turn/start.collaborationMode requires experimentalApi capability",
+  ]) {
     const p = plan({ error: e });
     assert.equal(p.action, "note", e);
     assert.match(p.text, /Not resumed/);

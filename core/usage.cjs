@@ -264,6 +264,7 @@ module.exports = function usage(desk) {
     spend,
     tasks: require("./task-usage.cjs"),
     planUsed,
+    limitsOf,
     claudeFull: () => readClaude()?.primary?.used_percent >= 100,
     planResets,
     overBudget,

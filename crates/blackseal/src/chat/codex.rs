@@ -101,7 +101,10 @@ impl Codex {
             model,
         };
         let info = json!({ "name": "blackseal", "title": "Blackseal", "version": "0.4.0" });
-        let params = json!({ "clientInfo": info });
+        let params = json!({
+            "clientInfo": info,
+            "capabilities": { "experimentalApi": true },
+        });
         codex.call(base, Call::Initialize, "initialize", &params);
         codex
     }

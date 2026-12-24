@@ -770,12 +770,8 @@ impl Launcher {
                 .collect();
             lines.push(format!("tools: {}", json!(kept)));
         }
-        let others: Vec<&Value> = servers
-            .iter()
-            .filter(|server| field(server, "name") != "blackseal")
-            .collect();
         lines.extend([
-            format!("mcpServers: {}", json!(others)),
+            format!("mcpServers: {}", json!(servers)),
             "---".to_owned(),
             agents::instructions(request.state, request.pane, None),
             String::new(),
@@ -786,27 +782,30 @@ impl Launcher {
         Ok(name)
     }
 
-    fn share_bridge(&self, bridge: &Value) -> io::Result<()> {
+    fn unshare_bridge(&self, bridge: &Value) -> io::Result<()> {
         let file = self.gemini().join("mcp_config.json");
-        let mut config = match read(&file) {
-            Value::Object(config) => config,
-            _ => Map::new(),
+        let Value::Object(mut config) = read(&file) else {
+            return Ok(());
         };
         let mut shared = bridge.clone();
         if let Some(args) = shared.get_mut("args").and_then(Value::as_array_mut) {
             args.truncate(1);
         }
-        let mut servers = config
-            .get("mcpServers")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        let current = servers.get("blackseal").map(Value::to_string);
-        if current == Some(shared.to_string()) {
+        let Some(servers) = config.get_mut("mcpServers").and_then(Value::as_object_mut) else {
+            return Ok(());
+        };
+        let stale = servers.get("blackseal").is_some_and(|entry| {
+            entry == &shared
+                || (entry.get("command") == shared.get("command")
+                    && entry
+                        .get("args")
+                        .and_then(Value::as_array)
+                        .is_some_and(|args| args.len() == 1 && args[0] == "bridge"))
+        });
+        if !stale {
             return Ok(());
         }
-        servers.insert("blackseal".into(), shared);
-        config.insert("mcpServers".into(), servers.into());
+        servers.remove("blackseal");
         let text = serde_json::to_string_pretty(&config)?;
         store::write_atomic(&file, &format!("{text}\n"))
     }
@@ -891,7 +890,7 @@ impl Launcher {
             Kind::Antigravity => {
                 let name =
                     self.write_agent_file(request, &started.mcp.unwrap_or_default(), &mut run)?;
-                self.share_bridge(&bridge)?;
+                self.unshare_bridge(&bridge)?;
                 extra.push((
                     "BLACKSEAL_TICKET",
                     run.ticket.to_string_lossy().into_owned(),

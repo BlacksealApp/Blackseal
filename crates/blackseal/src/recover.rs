@@ -34,7 +34,7 @@ static QUOTA: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static FATAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     pattern(
-        r"not (logged|signed) in(to)?\b|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|unknown model|model \S+ (is )?not (found|available)|install \S+ first",
+        r"not (logged|signed) in(to)?\b|unauthori[sz]ed|\b401\b|\b403\b|invalid (api )?key|unknown model|model \S+ (is )?not (found|available)|install \S+ first|requires experimentalapi capability",
     )
 });
 static RELATIVE: LazyLock<Option<Regex>> = LazyLock::new(|| pattern(r"resets? in\s+"));
@@ -43,7 +43,7 @@ static UNIT: LazyLock<Option<Regex>> =
 static RESET_AT: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let months = MONTHS.join("|");
     pattern(&format!(
-        r"(?:resets?|try again)(?: (?:at|on))?\s+(?:({months})[a-z]*\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?,?(?:\s+at)?\s+)?(\d{{1,2}})(?::(\d{{2}}))?\s*(am|pm)\b"
+        r"(?:resets?|try again)(?: (?:at|on))?\s+(?:({months})[a-z]*\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(\d{{4}}))?,?(?:\s+at)?\s+)?(\d{{1,2}})(?::(\d{{2}}))?\s*(am|pm)\b(?:\s*\(([a-z0-9_./+\-]+)\))?"
     ))
 });
 
@@ -89,8 +89,19 @@ fn millis(at: Timestamp) -> Option<f64> {
     at.as_millisecond().to_string().parse().ok()
 }
 
-fn until(text: &str, now: f64, zone: &TimeZone) -> Option<f64> {
+static NAMED_ZONE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?:[AaPp][Mm])(?-u:\b)[ \t]*\(([A-Za-z0-9_./+-]+)\)").ok()
+});
+
+fn named_zone(text: &str) -> Option<TimeZone> {
+    let raw = NAMED_ZONE.as_ref()?.captures(text)?.get(1)?.as_str();
+    TimeZone::get(raw).ok()
+}
+
+fn until(raw_text: &str, text: &str, now: f64, zone: &TimeZone) -> Option<f64> {
     let at = RESET_AT.as_ref()?.captures(text)?;
+    let named = named_zone(raw_text);
+    let zone = named.as_ref().unwrap_or(zone);
     let number = |index| {
         at.get(index)
             .map_or("0", |part| part.as_str())
@@ -129,15 +140,15 @@ fn until(text: &str, now: f64, zone: &TimeZone) -> Option<f64> {
 
 #[must_use]
 pub fn reset_wait(text: &str, now: f64, zone: &TimeZone) -> f64 {
-    let text = narrow(text);
+    let narrowed = narrow(text);
     let relative = RELATIVE
         .as_ref()
         .into_iter()
-        .flat_map(|p| p.find_iter(&text))
-        .find_map(|start| duration(text.get(start.end()..)?));
+        .flat_map(|p| p.find_iter(&narrowed))
+        .find_map(|start| duration(narrowed.get(start.end()..)?));
     match relative {
         Some(seconds) => seconds * 1000.0,
-        None => until(&text, now, zone).unwrap_or(0.0),
+        None => until(text, &narrowed, now, zone).unwrap_or(0.0),
     }
 }
 
@@ -260,6 +271,7 @@ mod tests {
             "401 Unauthorized",
             "Invalid API key",
             "model gemini-9 not found",
+            "turn/start.collaborationMode requires experimentalApi capability",
         ] {
             assert_eq!(classify(error, 0.0, &zone), Class::Fatal, "{error}");
         }
@@ -327,6 +339,35 @@ mod tests {
         let eastern = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0")?;
         let spring = at(2027, 3, 14, 5, 0)?;
         same(reset_wait("resets 2:30am", spring, &eastern), 2.5 * 3600e3);
+        let chicago_now = at(2026, 12, 24, 10, 9)?;
+        let planned = plan(
+            Turn {
+                error: Some("You've hit your 5-hour limit · resets 6:40am (America/Chicago)"),
+                ..Turn::default()
+            },
+            0,
+            chicago_now,
+            &TimeZone::UTC,
+        );
+        let wake = chicago_now + planned["wait"].as_f64().unwrap_or_default();
+        same(wake, at(2026, 12, 24, 12, 41)?);
+        let upper = plan(
+            Turn {
+                error: Some("Usage limit reached · resets 6:40AM (America/Chicago)"),
+                ..Turn::default()
+            },
+            0,
+            chicago_now,
+            &TimeZone::UTC,
+        );
+        same(
+            chicago_now + upper["wait"].as_f64().unwrap_or_default(),
+            at(2026, 12, 24, 12, 41)?,
+        );
+        assert!(
+            TimeZone::system().iana_name().is_some(),
+            "jiff must enable tz-system/tzdb so TimeZone::system() reads the OS timezone"
+        );
         Ok(())
     }
 }

@@ -303,7 +303,7 @@ module.exports = function launcher(desk) {
         "description: " + JSON.stringify(p.name + ", a Blackseal agent"),
         "subagent: false",
         ...(tools ? ["tools: " + JSON.stringify(tools.filter((t) => !TIMER_TOOLS.includes(t)))] : []),
-        "mcpServers: " + JSON.stringify(mcp.filter((m) => m.name !== "blackseal")),
+        "mcpServers: " + JSON.stringify(mcp),
         "---",
         agents.instructions(state, p),
         "",
@@ -313,12 +313,17 @@ module.exports = function launcher(desk) {
     agentFiles.set(file, owner);
     return { name, file };
   }
-  function shareBridge(bridge) {
+  function unshareBridge(bridge) {
     const file = path.join(geminiConfig, "mcp_config.json"),
-      conf = readJson(file) || {};
+      conf = readJson(file);
+    const entry = conf?.mcpServers?.blackseal;
+    if (!entry) return;
     const shared = { ...bridge, args: [bridge.args[0]] };
-    if (JSON.stringify(conf.mcpServers?.blackseal) === JSON.stringify(shared)) return;
-    conf.mcpServers = { ...conf.mcpServers, blackseal: shared };
+    const stale =
+      JSON.stringify(entry) === JSON.stringify(shared) ||
+      (entry.command === shared.command && Array.isArray(entry.args) && entry.args.length === 1 && entry.args[0] === "bridge");
+    if (!stale) return;
+    delete conf.mcpServers.blackseal;
     writeAtomic(file, JSON.stringify(conf, null, 2) + "\n");
   }
 
@@ -411,7 +416,7 @@ module.exports = function launcher(desk) {
       if (p.provider === "antigravity") {
         const file = writeAgentFile(p, tools, started.mcp || [], run);
         run.agentFile = file.file;
-        shareBridge(bridge);
+        unshareBridge(bridge);
         extra.BLACKSEAL_TICKET = ticket;
         args.push(
           "--agent",

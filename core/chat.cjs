@@ -976,6 +976,7 @@ function openCodex(o, launch) {
   const ready = (async () => {
     await call("initialize", {
       clientInfo: { name: "blackseal", title: "Blackseal", version: "0.4.0" },
+      capabilities: { experimentalApi: true },
     });
     write({ method: "initialized", params: {} });
     const params = {
