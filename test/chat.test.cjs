@@ -1093,3 +1093,26 @@ test("Claude uses the active model's reported window without counting usage twic
   parse({ type: "result", modelUsage: { [model]: { contextWindow: -1 } } });
   assert.equal(events.length, 3);
 });
+
+test("antigravity chat skips interactive permission prompts without duplicating the flag", () => {
+  const seen = [];
+  const capture = (exe, args) => {
+    seen.push(args);
+    return fakeChild();
+  };
+  chat.open({ provider: "antigravity", exe: "agy", args: ["--model", "m"], cwd: "/repo", notify() {} }, capture);
+  chat.open(
+    {
+      provider: "antigravity",
+      exe: "agy",
+      args: ["--dangerously-skip-permissions", "--model", "m"],
+      cwd: "/repo",
+      notify() {},
+    },
+    capture,
+  );
+  assert.deepEqual(
+    seen.map((a) => a.filter((x) => x === "--dangerously-skip-permissions").length),
+    [1, 1],
+  );
+});

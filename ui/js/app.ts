@@ -41,6 +41,10 @@ export function placeThumb(seg: Element) {
 export const seg = (name: string, act: string, options: [value: unknown, text: string, extra?: string][], chosen: unknown, cls = "", label = "") =>
   `<div class="seg ${cls}" data-seg="${name}" role="tablist"${label ? ` aria-label="${label}"` : ""}><span class="thumb" data-own="style"></span>${options.map(([value, text, extra = ""]) => `<button type="button" role="tab" data-act="${act}" data-v="${value}" aria-selected="${chosen === value}" ${extra}>${text}</button>`).join("")}</div>`;
 export function grow(area: HTMLTextAreaElement) {
+  if (!area.value) {
+    area.style.height = "";
+    return;
+  }
   const limit = Number(area.dataset.grow) || 180;
   area.style.height = "auto";
   area.style.height = Math.min(area.scrollHeight, limit) + "px";

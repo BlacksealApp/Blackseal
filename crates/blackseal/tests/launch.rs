@@ -363,3 +363,82 @@ fn delegation_rules_match_the_javascript() -> Outcome {
     }
     Ok(())
 }
+
+#[test]
+fn projects_folder_is_shared_and_trusted_for_subproject_cwd() -> Outcome {
+    let folder = Folder::new()?;
+    home(&folder)?;
+    let projects = folder.file("Projects");
+    let game = projects.join("Game");
+    let source = projects.join("Blackseal");
+    fs::create_dir_all(&game)?;
+    fs::create_dir_all(source.join(".git"))?;
+    put(&source.join("package.json"), r#"{"name":"blackseal"}"#, 0o600)?;
+    let short = Folder::known(PathBuf::from(format!(
+        "/tmp/bsh-launch-projects-{}",
+        std::process::id()
+    )));
+    fs::create_dir_all(&short.0)?;
+    let base = Env::from(
+        [
+            ("HOME", folder.0.as_os_str().to_owned()),
+            ("PATH", "/usr/bin:/bin".into()),
+            ("SHELL", "/bin/zsh".into()),
+        ]
+        .map(|(k, v)| (OsString::from(k), v)),
+    );
+    let paths = Paths {
+        data: folder.file("data"),
+        temp: short.0.clone(),
+        base: PathBuf::from(folder.text("nowhere")),
+        build: None,
+        socket: folder.file("sock"),
+        limits: folder.file("limits.json"),
+        program: folder.file("app/blackseal"),
+    };
+    let environment = Arc::new(Environment::new(&paths.data, &folder.0, base));
+    let mut launcher = Launcher::new(paths, Arc::clone(&environment))?;
+    let raw_state = json!({
+        "panes": [{"id": "a", "provider": "antigravity"}],
+        "servers": [],
+        "brainRoot": folder.text("brain"),
+        "updateSource": source.to_string_lossy(),
+    });
+    let state = raw_state.as_object().ok_or("state")?;
+    let secrets = Secrets::new();
+    let models = ["m-high".to_owned()];
+    let pane = json!({"id": "a", "name": "Halley", "provider": "antigravity", "model": "m", "enabled": []});
+    let run = launcher.prepare(&Request {
+        state,
+        pane: &pane,
+        cwd: &game,
+        terminal: false,
+        title: "",
+        tools: None,
+        models: &models,
+        secrets: &secrets,
+    })?;
+    let projects_text = projects.to_string_lossy().into_owned();
+    let brain_text = folder.text("brain");
+    let source_text = source.to_string_lossy().into_owned();
+    let game_text = game.to_string_lossy().into_owned();
+    let added: Vec<&str> = run
+        .args
+        .windows(2)
+        .filter(|pair| pair[0] == "--add-dir")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert_eq!(added, vec![brain_text.as_str(), projects_text.as_str()]);
+    assert!(!added.contains(&source_text.as_str()));
+    let settings_index = run
+        .args
+        .iter()
+        .position(|arg| arg == "--settings")
+        .ok_or("settings")?;
+    let settings: Value = serde_json::from_str(&run.args[settings_index + 1])?;
+    assert_eq!(
+        settings.get("trustedWorkspaces"),
+        Some(&json!([game_text, brain_text, projects_text]))
+    );
+    Ok(())
+}

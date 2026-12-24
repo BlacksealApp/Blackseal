@@ -172,10 +172,28 @@ module.exports = function launcher(desk) {
     return [desk.build?.source, state.updateSource, base].find((d) => d && updater.isSource(d));
   }
   function sharedFolders(cwd, terminal) {
-    const inside = (d) => cwd === d || cwd.startsWith(d + path.sep);
+    const within = (child, parent) =>
+      child === parent || child.startsWith(parent.replace(/[\\/]$/, "") + path.sep);
+    const isDir = (d) => {
+      try {
+        return !!d && fs.statSync(d).isDirectory();
+      } catch {
+        return false;
+      }
+    };
+    const projects = path.join(home, "Projects");
     const source = sourceFolder();
-    const offered = [fs.existsSync(state.brainRoot) && state.brainRoot, terminal && source && !claudeTrusts(source) ? null : source];
-    return [...new Set(offered)].filter((d) => d && !inside(d));
+    const offered = [
+      isDir(state.brainRoot) ? state.brainRoot : null,
+      isDir(projects) && (!terminal || claudeTrusts(projects)) ? projects : null,
+      source && (!terminal || claudeTrusts(source)) ? source : null,
+    ];
+    const kept = [];
+    for (const d of offered) {
+      if (!d || within(d, cwd) || kept.some((k) => within(d, k))) continue;
+      kept.push(d);
+    }
+    return kept;
   }
 
   function probe(exe, dir, extra, input) {
@@ -401,7 +419,7 @@ module.exports = function launcher(desk) {
           "--settings",
           JSON.stringify({
             permissions: { allow: ["mcp(blackseal/*)"] },
-            trustedWorkspaces: [cwd],
+            trustedWorkspaces: [cwd, ...folders],
           }),
           ...folders.flatMap((d) => ["--add-dir", d]),
         );

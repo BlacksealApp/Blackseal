@@ -23,24 +23,33 @@ function row(d: DocketItem) {
     <button type="button" class="dk-check" role="checkbox" data-act="docketCheck" data-id="${d.id}" aria-checked="${d.state === "done"}" aria-label="${esc(d.text)}">${d.state === "done" ? icon("check") : ""}</button>
     <div class="dk-body"><span class="dk-text">${esc(d.text)}</span>${note ? `<small>${esc(note)}</small>` : ""}${taskUsage(d.id)}</div>
     ${who ? avatar(who, "avatar--xs", { still: true }) : ""}
-    <button type="button" class="ib" data-act="docketMenu" data-id="${d.id}" aria-haspopup="menu" aria-label="More for ${esc(d.text)}">${icon("ellipsis")}</button>
+    <div class="dk-acts">
+      <button type="button" class="ib" data-act="docketMenu" data-id="${d.id}" aria-haspopup="menu" aria-label="More for ${esc(d.text)}">${icon("ellipsis")}</button>
+      <button type="button" class="ib dk-del" data-act="docketRemove" data-id="${d.id}" data-tip="Remove" aria-label="Remove ${esc(d.text)}">${icon("x")}</button>
+    </div>
   </li>`;
 }
 const list = (items: DocketItem[]) => `<ul class="dk-list">${items.map(row).join("")}</ul>`;
+function section(title: string, items: DocketItem[], extra = "") {
+  if (!items.length) return "";
+  return `<section class="dk-sec"><div class="dk-sec-head"><span>${title}</span>${extra || `<em>${items.length}</em>`}</div>${list(items)}</section>`;
+}
 
 export const docketButton = () =>
   `<button class="ib${ui.docket ? " on" : ""}" data-act="docketToggle" data-tip="Docket" aria-label="Docket" aria-pressed="${ui.docket}">${icon("list-checks")}</button>`;
 export function docketPanel() {
   if (!ui.docket) return "";
   const of = (state: DocketItem["state"]) => desk.docket.filter((d) => d.state === state),
-    left = [...of("doing"), ...of("open")],
+    doing = of("doing"),
+    open = of("open"),
+    left = doing.length + open.length,
     done = of("done").sort((a, b) => b.doneAt! - a.doneAt!);
   return `<aside class="dk card" data-key="docket" aria-label="Docket">
-    <div class="dk-head"><b>Docket</b><span>${left.length ? left.length + " left" : ""}</span><button type="button" class="ib" data-act="docketToggle" aria-label="Close Docket" data-tip="Close">${icon("x")}</button></div>
+    <div class="dk-head"><b>Docket</b><span>${left ? left + " left" : ""}</span><button type="button" class="ib" data-act="docketToggle" aria-label="Close Docket" data-tip="Close">${icon("x")}</button></div>
     <form class="field dk-add" data-form="docketAdd">${icon("plus")}<input data-input="docketDraft" value="${esc(draft)}" placeholder="Add an item" aria-label="Add an item" maxlength="${MAX_TEXT}" autocomplete="off"></form>
     <div class="dk-scroll scroll">
-      ${left.length ? list(left) : `<p class="dk-empty">${done.length ? "Everything is done." : "Add what needs doing. Agents add their work here and check it off too."}</p>`}
-      ${done.length ? `<div class="dk-done"><span>Done</span><button type="button" class="btn btn--plain" data-act="docketClear">Clear</button></div>${list(done)}` : ""}
+      ${left ? section("In Progress", doing) + section("Up Next", open) : `<p class="dk-empty">${done.length ? "Everything is done." : "Add what needs doing. Agents add their work here and check it off too."}</p>`}
+      ${section("Done", done, `<button type="button" class="btn btn--plain" data-act="docketClear">Clear</button>`)}
     </div>
   </aside>`;
 }
@@ -74,6 +83,7 @@ act({
     closeLayers();
   },
   docketCheck: (t) => call("docketMark", { id: t.dataset.id, to: find(t.dataset.id)!.state === "done" ? "open" : "done" }),
+  docketRemove: (t) => call("docketRemove", { id: t.dataset.id }),
   docketMenu: (t) => {
     const d = find(t.dataset.id)!;
     menu(t, [

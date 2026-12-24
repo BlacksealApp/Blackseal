@@ -11,6 +11,7 @@ global.window = {
   } },
 };
 global.document = { addEventListener() {} };
+global.addEventListener = () => {};
 Object.defineProperty(global, "localStorage", { value: { getItem() {}, setItem() {} } });
 const id = "agent";
 const snapshot = chat => ({ agent: id, chat: { id: chat }, transcript: {}, seq: 0 });
@@ -91,4 +92,36 @@ test("note autosave and navigation share a writer and always use the last confir
     assert.equal(edit.dirty, true);
     assert.equal(edit.rev, current);
   }
+});
+
+test("docket renders In Progress, Up Next and Done sections with quick-remove buttons under the menu", async () => {
+  const { desk, ui } = await import("../ui/js/store.js");
+  const { docketPanel } = await import("../ui/js/views/docket.js");
+  ui.docket = true;
+  desk.docket = [
+    { id: 1, text: "Build API", state: "doing", who: null },
+    { id: 2, text: "Write docs", state: "open" },
+    { id: 3, text: "Ship release", state: "done", doneBy: null, doneAt: Date.now() },
+  ];
+  const html = docketPanel();
+  assert.ok(html.includes("<span>In Progress</span>"));
+  assert.ok(html.includes("<span>Up Next</span>"));
+  assert.ok(html.includes("<span>Done</span>"));
+  assert.match(html, /class="dk-acts"[\s\S]*data-act="docketMenu" data-id="1"[\s\S]*data-act="docketRemove" data-id="1"/);
+  assert.equal((html.match(/data-act="docketRemove"/g) || []).length, 3);
+  ui.docket = false;
+  desk.docket = [];
+});
+
+test("grow keeps an empty textarea at single-line height even when placeholder wraps", async () => {
+  const { grow } = await import("../ui/js/app.js");
+  const area = { value: "", dataset: { grow: "220" }, scrollHeight: 92, style: { height: "92px" } };
+  grow(area);
+  assert.equal(area.style.height, "");
+  area.value = "hello\nworld";
+  grow(area);
+  assert.equal(area.style.height, "92px");
+  area.value = "";
+  grow(area);
+  assert.equal(area.style.height, "");
 });

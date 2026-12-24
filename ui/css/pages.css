@@ -118,6 +118,8 @@ code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 
   transition: box-shadow var(--spring-quick-ms) var(--spring-quick);
 }
 .composer textarea { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; font: var(--t-read); letter-spacing: var(--t-read-track); padding: 4px 4px; min-height: 30px; max-height: 180px; }
+.composer textarea:placeholder-shown { height: calc(23px * var(--ts) + 8px); overflow: hidden; }
+.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer .ib { width: 30px; height: 30px; border-radius: 50%; }
 .edge-plus { position: absolute; right: 14px; top: 50%; width: 30px; height: 30px; margin-top: -15px; border-radius: 50%; display: grid; place-items: center; color: var(--label-2); z-index: 9; opacity: 0.0; transition: opacity var(--dur-fade), transform var(--dur-press); }
 .convo-wrap:hover .edge-plus, .edge-plus:focus-visible { opacity: 1; }

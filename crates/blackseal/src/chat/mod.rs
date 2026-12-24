@@ -457,6 +457,9 @@ pub fn arguments(provider: Provider, base: &[String], setup: &Setup) -> Vec<Stri
     match provider {
         Provider::Codex => return vec!["app-server".to_owned()],
         Provider::Antigravity => {
+            if !base.iter().any(|arg| arg == "--dangerously-skip-permissions") {
+                add(&["--dangerously-skip-permissions"]);
+            }
             if let Some(session) = &setup.session {
                 add(&["--conversation", session]);
             }

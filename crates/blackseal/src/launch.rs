@@ -657,21 +657,29 @@ impl Launcher {
     }
 
     fn shared_folders(&self, request: &Request<'_>) -> Vec<String> {
+        let within = |child: &str, parent: &str| {
+            let base = parent.trim_end_matches('/');
+            child == parent || child.starts_with(&format!("{base}/"))
+        };
         let brain = request
             .state
             .get("brainRoot")
             .and_then(Value::as_str)
-            .filter(|brain| !brain.is_empty() && Path::new(brain).exists())
+            .filter(|brain| !brain.is_empty() && Path::new(brain).is_dir())
             .map(str::to_owned);
+        let projects_path = self.env.home.join("Projects");
+        let projects = projects_path
+            .is_dir()
+            .then(|| projects_path.to_string_lossy().into_owned())
+            .filter(|dir| !request.terminal || self.claude_trusts(dir));
         let source = self
             .source_folder(request.state)
             .map(|source| source.to_string_lossy().into_owned())
             .filter(|source| !request.terminal || self.claude_trusts(source));
         let cwd = request.cwd.to_string_lossy();
         let mut folders: Vec<String> = Vec::new();
-        for folder in [brain, source].into_iter().flatten() {
-            let inside = *cwd == folder || cwd.starts_with(&format!("{folder}/"));
-            if !inside && !folders.contains(&folder) {
+        for folder in [brain, projects, source].into_iter().flatten() {
+            if !within(&folder, &cwd) && !folders.iter().any(|kept| within(&folder, kept)) {
                 folders.push(folder);
             }
         }
@@ -888,9 +896,11 @@ impl Launcher {
                     "BLACKSEAL_TICKET",
                     run.ticket.to_string_lossy().into_owned(),
                 ));
+                let mut trusted = vec![run.cwd.to_string_lossy().into_owned()];
+                trusted.extend(folders.iter().cloned());
                 let settings = json!({
                     "permissions": {"allow": ["mcp(blackseal/*)"]},
-                    "trustedWorkspaces": [run.cwd.to_string_lossy()],
+                    "trustedWorkspaces": trusted,
                 });
                 args.extend(["--agent".to_owned(), name]);
                 args.extend(["--settings".to_owned(), settings.to_string()]);

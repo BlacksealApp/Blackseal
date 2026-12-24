@@ -1149,6 +1149,7 @@ function agyUsage(u, id) {
 function openAntigravity(o, launch) {
   const args = [
     ...o.args,
+    ...(o.args.includes("--dangerously-skip-permissions") ? [] : ["--dangerously-skip-permissions"]),
     ...(o.session ? ["--conversation", o.session] : []),
     "--input-format",
     "stream-json",
