@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Blackseal Warm refraction">
+<defs>
+<linearGradient id="tile" x2=".8" y2="1"><stop stop-color="#dddcd9"/><stop offset="1" stop-color="#b7b5b1"/></linearGradient>
+<linearGradient id="glass" x1=".15" y1="0" x2=".8" y2="1"><stop stop-color="#ffffff"/><stop offset=".12" stop-color="#b7b7b7"/><stop offset=".29" stop-color="#262626"/><stop offset=".5" stop-color="#717171"/><stop offset=".68" stop-color="#262626"/><stop offset=".91" stop-color="#cbbba4"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+<linearGradient id="edge" x2=".2" y2="1"><stop stop-color="white"/><stop offset=".4" stop-color="#ffffff22"/><stop offset=".65" stop-color="#00000099"/><stop offset="1" stop-color="#cbbba4"/></linearGradient>
+<filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="18" stdDeviation="15" flood-opacity=".38"/></filter>
+<filter id="rim"><feMorphology in="SourceGraphic" operator="erode" radius="4" result="inner"/><feComposite in="SourceGraphic" in2="inner" operator="out"/></filter>
+<mask id="shape"><g transform="translate(172 172) scale(6.8)" color="white" fill="none" stroke="white" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><rect x="15" y="15" width="70" height="70"/><circle cx="50" cy="50" r="35"/></g></mask><mask id="rimMask"><g filter="url(#rim)"><g transform="translate(172 172) scale(6.8)" color="white" fill="none" stroke="white" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"><rect x="15" y="15" width="70" height="70"/><circle cx="50" cy="50" r="35"/></g></g></mask>
+</defs>
+<rect x="15" y="15" width="994" height="994" rx="218" fill="url(#tile)" stroke="#88888855" stroke-width="3"/>
+<path d="M240 30H784Q994 30 994 240" fill="none" stroke="#ffffff77" stroke-width="3"/>
+<g filter="url(#shadow)"><rect width="1024" height="1024" fill="url(#glass)" mask="url(#shape)"/></g>
+<rect width="1024" height="1024" fill="url(#edge)" mask="url(#rimMask)"/>
+</svg>

@@ -1,3 +1,5 @@
+> Current agent glyph rules (December 2026): mark 10 (asterisk) is retired. IDs 0–9 and 11 remain stable. `ui/js/glyphs.ts` checks every exposed circular boundary at one-degree intervals against the other shapes; each visible arc must reach at least 5 construction units of clearance. This removes shallow bumps such as 0 + 2 + 9. The check is a sampled geometry heuristic, not a guarantee of aesthetic quality. The current approved recipes are in [glyph-library.html](glyph-library.html); the rest of this document describes the earlier animated glyph system.
+
 # glyph-how-2: the circuit glyph system
 
 This file explains how to build Blackseal's glyph system in any project. The reference implementation is `ui/glyph.js` in the Blackseal repo (about 500 lines, no dependencies). This document is the spec. Where it and the code disagree, the code wins.
