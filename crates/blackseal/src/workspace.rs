@@ -191,7 +191,7 @@ pub fn permits(access: Option<&Value>, agent: &str, now: f64) -> bool {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use serde_json::json;
 

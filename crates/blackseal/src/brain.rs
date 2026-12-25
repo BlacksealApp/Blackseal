@@ -314,7 +314,7 @@ fn save(root: &str, notes: &[Note], args: &Value) -> io::Result<Value> {
     Ok(json!({ "name": name, "rev": digest(content.as_bytes()), "saved": true }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::symlink;
 
