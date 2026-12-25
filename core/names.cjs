@@ -123,7 +123,11 @@ function names(panes, fallback = defaults()) {
 function label(p, run) {
   if (p.endpoint && run.model) return run.model.split("/").pop().slice(0, 28);
   if (p.provider === "antigravity" && !/^claude-/.test(p.model || "")) {
-    const m = /gemini-\d+(?:\.\d+)?-([a-z]+)(?:-([a-z]+))?/.exec(p.model || "gemini-4-neon-high");
+    const id = p.model || "gemini-4-neon-high";
+    if (id === "gemini-pro-orchestrator") return "Orchestrator";
+    const orch = /^gemini-pro-orchestrator-([a-z]+)$/.exec(id);
+    if (orch) return "Orchestrator " + cap(orch[1]);
+    const m = /^gemini-(?:\d+(?:\.\d+)?-)?([a-z]+)(?:-([a-z]+))?/.exec(id);
     if (!m) return "Gemini";
     const lvl = { low: "L", medium: "M", high: "H", xhigh: "XH", max: "Max" }[m[2]];
     return cap(m[1]) + (lvl ? " " + lvl : "");

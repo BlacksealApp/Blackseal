@@ -8,7 +8,7 @@ import { compact, dots } from "../format.js";
 import { confirm, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, ui } from "../store.js";
 import { LEVELS, ruleName } from "./agents.js";
-import { effortName } from "./compose.js";
+import { effortName, effortOf, levelsOf } from "./compose.js";
 import { folderName, short } from "./folders.js";
 import { openNote } from "./notes.js";
 
@@ -19,7 +19,7 @@ const link = (art: string, label: string, action: string, id: string) => `<butto
 function facts(a: Agent, id: string) {
   const copy = a.worktree;
   const model = a.chatty ? li("Model", popup(a.label, "modelMenu", id)) : "";
-  const effort = a.chatty && a.kind !== "gemini" ? li("Effort", popup(effortName(a.effort), "effortMenu", id)) : "";
+  const effort = a.chatty && levelsOf(a).length ? li("Effort", popup(effortName(effortOf(a)), "effortMenu", id)) : "";
   return `<div class="list">${model}${effort}
       ${li(a.roles.length > 1 ? "Roles" : "Role", popup(a.role || "None", "roleMenu", id))}
       <div class="li"><span class="label"><b>Folder</b></span><button class="popup popup--plain" data-act="agentFolder" data-id="${id}" title="${esc(short(a.folder.path))}" aria-haspopup="menu">${icon("folder")}<span>${esc(folderName(a.ownFolder))}</span></button></div></div>

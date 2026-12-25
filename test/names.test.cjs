@@ -47,9 +47,13 @@ test("labels use resolved settings without leaking harness defaults into endpoin
     { provider: "claude", endpoint: { kind: "local" } },
     { provider: "codex", endpoint: { kind: "openrouter" }, model: "maker/tiny" },
     { provider: "antigravity", model: "gemini-4-neon-high" },
+    { provider: "antigravity", model: "gemini-helium-high" },
+    { provider: "antigravity", model: "gemini-helium-xhigh" },
+    { provider: "antigravity", model: "gemini-helium-low" },
+    { provider: "antigravity", model: "gemini-pro-orchestrator-neon" },
     { provider: "command", command: "/bin/example -q" },
     { provider: "shell" },
   ];
   const runs = names.effective(panes, { claude: { model: "claude-opus", effort: "high" } });
-  assert.deepEqual(panes.map((p, i) => names.label(p, runs[i])), ["Opus H", "Local", "tiny", "Neon H", "Example", "Shell"]);
+  assert.deepEqual(panes.map((p, i) => names.label(p, runs[i])), ["Opus H", "Local", "tiny", "Neon H", "Helium H", "Helium XH", "Helium L", "Orchestrator Neon", "Example", "Shell"]);
 });

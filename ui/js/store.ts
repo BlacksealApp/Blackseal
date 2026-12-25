@@ -32,6 +32,8 @@ interface Ui {
   view: Record<string, string>;
   sidebarHidden: boolean;
   docket: boolean;
+  agentOrder: string[];
+  closedOpen: boolean;
   drafts: Record<string, Draft>;
   task: Draft & { to: string | null };
   mail: { selected: string | null; filter: string; search: string };
@@ -67,6 +69,7 @@ const load = <T>(key: string, fallback: T): T => {
   }
 };
 const view = load<Partial<Ui>>("view", {});
+const hadLocalPanels = Array.isArray(view.panels);
 export const ui: Ui = {
   page: "home",
   agent: view.agent || null,
@@ -76,6 +79,8 @@ export const ui: Ui = {
   view: view.view || {},
   sidebarHidden: !!view.sidebarHidden,
   docket: view.docket !== false,
+  agentOrder: Array.isArray(view.agentOrder) ? view.agentOrder : [],
+  closedOpen: !!view.closedOpen,
   drafts: load("drafts", {}),
   task: { text: "", chips: [], to: null },
   mail: { selected: null, filter: "all", search: "" },
@@ -88,9 +93,74 @@ export const ui: Ui = {
   fast: {},
   taskModes: {},
 };
+let hydrated = false,
+  syncedPanels = "",
+  syncedOrder = "";
+function rememberLocal() {
+  const { agent, panels, used, view: views, sidebarHidden, docket, agentOrder, closedOpen } = ui;
+  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden, docket, agentOrder, closedOpen }));
+}
+function pushLayout() {
+  if (!desk.connected || !hydrated) return;
+  const panelsJson = JSON.stringify(ui.panels);
+  if (panelsJson !== syncedPanels) {
+    syncedPanels = panelsJson;
+    if (desk.prefs.panelsSaved !== true) call("pref", { key: "panelsSaved", value: true }).catch(() => {});
+    call("pref", { key: "panels", value: [...ui.panels] }).catch(() => {});
+  }
+  const orderJson = JSON.stringify(ui.agentOrder);
+  if (orderJson !== syncedOrder) {
+    syncedOrder = orderJson;
+    call("pref", { key: "agentOrder", value: [...ui.agentOrder] }).catch(() => {});
+  }
+}
+function hydrateLayout(initial = false) {
+  const known = new Set(desk.agents.map((a) => a.id));
+  if (!known.size && !desk.prefs.panelsSaved) return;
+  const prefOrder = Array.isArray(desk.prefs.agentOrder) ? (desk.prefs.agentOrder as string[]).filter((id) => typeof id === "string" && known.has(id)) : null;
+  if (prefOrder) {
+    const json = JSON.stringify(prefOrder);
+    if (initial || json !== syncedOrder) {
+      ui.agentOrder = prefOrder;
+      syncedOrder = json;
+      views = null;
+    }
+  } else if (initial) {
+    ui.agentOrder = ui.agentOrder.filter((id) => known.has(id));
+    syncedOrder = JSON.stringify(ui.agentOrder);
+    if (ui.agentOrder.length) call("pref", { key: "agentOrder", value: [...ui.agentOrder] }).catch(() => {});
+  }
+  const prefPanels = desk.prefs.panelsSaved === true && Array.isArray(desk.prefs.panels) ? (desk.prefs.panels as string[]).filter((id) => typeof id === "string" && known.has(id)) : null;
+  if (prefPanels) {
+    const json = JSON.stringify(prefPanels);
+    if (initial || json !== syncedPanels) {
+      ui.panels = prefPanels;
+      syncedPanels = json;
+    }
+  } else if (initial) {
+    ui.panels = hadLocalPanels ? ui.panels.filter((id) => known.has(id)) : desk.agents.map((a) => a.id);
+    syncedPanels = JSON.stringify(ui.panels);
+    call("pref", { key: "panelsSaved", value: true }).catch(() => {});
+    call("pref", { key: "panels", value: [...ui.panels] }).catch(() => {});
+  }
+  hydrated = true;
+  rememberLocal();
+}
 export function remember() {
-  const { agent, panels, used, view: views, sidebarHidden, docket } = ui;
-  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden, docket }));
+  rememberLocal();
+  pushLayout();
+}
+export function reorderAgent(fromId: string, toId: string, after: boolean) {
+  if (fromId === toId) return;
+  const list = agents().map((a) => a.id);
+  const from = list.indexOf(fromId);
+  if (from < 0 || !list.includes(toId)) return;
+  list.splice(from, 1);
+  const to = list.indexOf(toId);
+  list.splice(after ? to + 1 : to, 0, fromId);
+  ui.agentOrder = list;
+  views = null;
+  remember();
 }
 export const rememberDrafts = () => localStorage.setItem("drafts", JSON.stringify(ui.drafts));
 
@@ -125,7 +195,16 @@ function withView(a: AgentView): Agent {
   };
 }
 let views: Agent[] | null = null;
-export const agents = () => (views ??= desk.agents.map(withView));
+export const agents = () => {
+  if (views) return views;
+  const list = desk.agents.map(withView);
+  if (!ui.agentOrder.length) return (views = list);
+  const rank = new Map(ui.agentOrder.map((id, i) => [id, i]));
+  const sorted = list.map((a, i) => ({ a, r: rank.get(a.id) ?? ui.agentOrder.length + i }));
+  sorted.sort((x, y) => x.r - y.r);
+  return (views = sorted.map((x) => x.a));
+};
+export const openAgents = () => agents().filter((a) => ui.panels.includes(a.id));
 export const agent = (id: string | null | undefined) => agents().find((a) => a.id === id) || null;
 export const current = () => (ui.page === "agent" ? agent(ui.agent) : null);
 
@@ -151,6 +230,7 @@ function keepValidPlaces() {
   const known = new Set(desk.agents.map((a) => a.id));
   ui.panels = ui.panels.filter((id) => known.has(id));
   ui.used = ui.used.filter((id) => known.has(id));
+  ui.agentOrder = ui.agentOrder.filter((id) => known.has(id));
   if (!known.has(ui.agent!)) ui.agent = null;
   if (ui.page === "agent" && !ui.agent) ui.page = "home";
   if (!known.has(ui.task.to!)) ui.task.to = null;
@@ -159,6 +239,7 @@ const RECEIVE = {
   state(patch: Partial<Views>) {
     takeState(patch);
     if (patch.agents) keepValidPlaces();
+    if (patch.prefs && hydrated) hydrateLayout(false);
     emit("change", patch);
   },
   mail(change: { set: Mail[]; drop: string[] }) {
@@ -181,6 +262,7 @@ const RECEIVE = {
       takeState(state);
       keepValidPlaces();
     }
+    if (connected) hydrateLayout(true);
     emit("change", { connection: true });
     if (connected) emit("ready");
   },

@@ -262,7 +262,16 @@ pub fn names(panes: &[Value], fallback: &Defaults) -> Vec<String> {
 }
 
 fn gemini(model: &str) -> Option<String> {
-    let pattern = Regex::new(r"gemini-[0-9]+(?:\.[0-9]+)?-([a-z]+)(?:-([a-z]+))?").ok()?;
+    if model == "gemini-pro-orchestrator" {
+        return Some("Orchestrator".into());
+    }
+    if let Some(name) = model.strip_prefix("gemini-pro-orchestrator-")
+        && !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_lowercase())
+    {
+        return Some(format!("Orchestrator {}", capital(name)));
+    }
+    let pattern = Regex::new(r"^gemini-(?:[0-9]+(?:\.[0-9]+)?-)?([a-z]+)(?:-([a-z]+))?").ok()?;
     let found = pattern.captures(model)?;
     let level = match found.get(2).map(|level| level.as_str()) {
         Some("low") => " L",

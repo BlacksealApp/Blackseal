@@ -158,19 +158,34 @@ async function noteMenu(t: HTMLElement, id: string) {
   menu(t, [{ header: "Notes" }, ...recent.map((n) => ({ icon: "file-text", label: n.name.split("/").pop(), sub: n.name.includes("/") ? n.name.split("/").slice(0, -1).join("/") : "", run: () => attach(id, [{ kind: "note", name: n.name, meta: "Note" }]) }))]);
 }
 
+const LEVEL_SUFFIX = /-(low|medium|high|xhigh|max)$/;
+export const modelLevel = (model?: string | null) => model?.match(LEVEL_SUFFIX)?.[1] || "";
 export const modelsFor = (a: Agent) => a.endpoint ? [] : desk.models[a.provider as keyof Models] || [];
 export const modelOf = (a: Agent) => modelsFor(a).find((m) => m.id === a.model);
+export const effortOf = (a: Agent) => a.effort || (a.kind === "gemini" ? modelLevel(a.model || "gemini-4-neon-high") : "") || a.runs?.effort || "";
 export const levelsOf = (a: Agent) => {
-  const found = modelOf(a) || modelsFor(a).find((m) => m.id === a.runs?.model);
+  const found = modelOf(a) || modelsFor(a).find((m) => m.id === (a.runs?.model || (a.kind === "gemini" && !a.model ? "gemini-4-neon-high" : "")));
+  if (found && !found.levels.length) return [];
   return (found?.levels || ["low", "medium", "high"]).filter((l) => l in EFFORTS && l !== "ultra" && l !== "persistent");
 };
+export function setEffort(a: Agent, level: string) {
+  if (a.kind === "gemini" && level) {
+    const id = a.model || "gemini-4-neon-high";
+    const base = id.replace(LEVEL_SUFFIX, "");
+    const next = base + "-" + level;
+    if (LEVEL_SUFFIX.test(id) && modelsFor(a).some((m) => m.id === next))
+      return call("model", { id: a.id, model: next, effort: level });
+  }
+  return call("model", { id: a.id, effort: level });
+}
 export function modelMenu(t: HTMLElement, a: Agent, align: Align = "end") {
   const list = modelsFor(a);
   if (!list.length) return run("editAgent", t);
+  const pick = (model: string) => a.kind === "gemini" ? call("model", { id: a.id, model, effort: modelLevel(model) }) : call("model", { id: a.id, model });
   menu(t, [
     { header: "Model" },
-    { label: "Default", sub: "Whatever " + (a.kind === "gemini" ? "Antigravity" : "the provider") + " uses", check: !a.model, run: () => call("model", { id: a.id, model: "" }) },
-    ...list.map((m) => ({ label: m.label, check: a.model === m.id, run: () => call("model", { id: a.id, model: m.id }) })),
+    { label: "Default", sub: "Whatever " + (a.kind === "gemini" ? "Antigravity" : "the provider") + " uses", check: !a.model, run: () => pick("") },
+    ...list.map((m) => ({ label: m.label, check: a.model === m.id, run: () => pick(m.id) })),
   ], align);
 }
 const taskModes: Record<string, string> = { quick: "Quick Fix", standard: "Standard", deep: "Deep Work" };
@@ -179,15 +194,16 @@ function modesHtml(a: Agent) {
     use = (chat?.t.usage || a.context) as Transcript["usage"],
     share = contextShare(a),
     levels = levelsOf(a),
-    effort = a.effort || a.runs?.effort;
+    effort = effortOf(a);
   const gemini = a.kind === "gemini";
+  const effortRow = levels.length ? `<div class="li li--col"><span class="label"><b>Effort</b><small>More effort thinks longer and uses more of your limit.</small></span>
+      <div class="seg" role="tablist" aria-label="Effort"><span ${levels.includes(effort) ? "" : "hidden"} class="thumb" data-own="style"></span>${levels.map((l) => `<button role="tab" data-act="effort" data-id="${a.id}" data-v="${l}" aria-selected="${effort === l}">${effortName(l)}</button>`).join("")}</div></div>` : "";
   return `<div class="modes">
     ${desk.settings.usagePilot ? `<div class="li li--col"><span class="label"><b>Next request</b><small>Quick Fix aims for 3 files or 150 lines. Standard aims for 8 or 500. Deep Work has no target. Native reads are unmeasured. Effort stays unchanged.</small></span>
       <div class="seg" role="tablist" aria-label="Task mode"><span ${ui.taskModes[a.id] ? "" : "hidden"} class="thumb" data-own="style"></span>${Object.entries(taskModes).map(([key, label]) => `<button role="tab" data-act="taskMode" data-id="${a.id}" data-v="${key}" aria-selected="${ui.taskModes[a.id] === key}">${label}</button>`).join("")}</div></div>` : ""}
     <div class="li"><span class="label"><b>Model</b></span><button class="popup" data-act="modelMenu" data-id="${a.id}"><span>${esc(a.label)}</span>${icon("chevrons-up-down")}</button></div>
-    ${gemini ? "" : `<div class="li li--col"><span class="label"><b>Effort</b><small>More effort thinks longer and uses more of your limit.</small></span>
-      <div class="seg" role="tablist" aria-label="Effort"><span class="thumb" data-own="style"></span>${levels.map((l) => `<button role="tab" data-act="effort" data-id="${a.id}" data-v="${l}" aria-selected="${effort === l}">${effortName(l)}</button>`).join("")}</div></div>
-    <div class="li"><span class="label"><b>Plan First</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan First" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
+    ${effortRow}
+    ${gemini ? "" : `<div class="li"><span class="label"><b>Plan First</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan First" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
     <div class="li"><span class="label"><b>Fast</b><small>Quicker replies that use your limit faster.</small></span>${kbd("fastMode") ? `<kbd>${kbd("fastMode")}</kbd>` : ""}<button class="switch" role="switch" data-act="fast" data-id="${a.id}" aria-label="Fast" aria-checked="${!!ui.fast[a.id]}"></button></div>`}
     ${canContinue(a) ? `<button class="btn btn--plain" data-act="focusedHandoff" data-id="${a.id}">Continue with a handoff in a fresh chat</button>` : ""}
     <div class="ctx"><div class="ctx-head"><b>Context</b><span>${share === null ? "Not measured yet" : share + "% full"}</span></div>
@@ -266,7 +282,7 @@ act({
     placeThumb(t.parentElement!);
     draw();
   },
-  effort: (t) => call("model", { id: t.dataset.id, effort: t.dataset.v }),
+  effort: (t) => setEffort(agent(t.dataset.id)!, t.dataset.v!),
   planFirst: (t) => togglePlan(agent(t.dataset.id)!),
   fast: (t) => toggleFast(agent(t.dataset.id)!),
   todos: () => {

@@ -27,14 +27,14 @@ interface Form {
 }
 import { WINDOWS, primary } from "../system.js";
 import { $, esc, icon, paint, settingRow as li } from "../dom.js";
-import { act, go } from "../app.js";
+import { act, draw, go } from "../app.js";
 import { SIGILS, SWATCHES, avatar, colorOf, sigilOf } from "../avatar.js";
 import { isHex, openColorPicker } from "../color.js";
 import { capital } from "../format.js";
 import { kbd } from "../keys.js";
 import { at, attempt, complain, confirm, menu, sheet, toast } from "../overlay.js";
 import { ENGINE, PROVIDERS, agent, agents, call, desk, questions, remember, ui } from "../store.js";
-import { effortName, levelsOf } from "./compose.js";
+import { effortName, effortOf, levelsOf, modelLevel, setEffort } from "./compose.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
 
 export const RULES: [id: string, name: string, about: string][] = [
@@ -130,7 +130,7 @@ const form = (d: Form, fresh: boolean | undefined) => `<div class="na-top"><div 
   <div class="list">${li("Role", popup("role", d.roles.map(roleName).join(", ") || "None"), "Optional")}${fresh ? li("Folder", popup("folder", folderName(d.folder), icon("folder"))) : ""}</div>
   <details class="li-more"${fresh ? "" : " open"}><summary class="li link"><span class="label"><b>More Options</b></span>${icon("chevron-right", "chev")}</summary><div class="li-more-body">
     ${badgeRows(d)}
-    ${isChat(d.kind) && d.kind !== "gemini" ? li("Effort", popup("effort", effortName(d.effort))) : ""}
+    ${isChat(d.kind) && formLevels(d).length ? li("Effort", popup("effort", effortName(formEffort(d)))) : ""}
     ${isChat(d.kind) ? li("Team level", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the Model"), "Affects which tasks this agent can give and receive") + li("Can assign to", popup("assign", ruleName(d.assign)), "Choose which teammates can receive tasks from this agent") : ""}
     ${fresh && isChat(d.kind) ? li("Work on a separate copy", `<button type="button" class="switch" role="switch" data-field="copy" aria-checked="${!!d.copy}" aria-label="Work on a separate copy"></button>`, "Needs a Git project. You review and merge the changes.") : ""}
   </div></details>`;
@@ -151,12 +151,19 @@ function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (for
   const set = (patch: Partial<Form>) => (Object.assign(d, patch), draw());
   const choose = {
     kind: (t: HTMLElement) => menu(t, ORDER.map((k) => ({ icon: PROVIDERS[k].icon, label: PROVIDERS[k].name, sub: connected(k) ? PROVIDERS[k].via : "Not connected", check: d.kind === k, run: () => set({ kind: k, provider: ENGINE[k] || k, model: "", custom: false, effort: "", preset: d.preset || "ollama", url: d.url || PRESETS[0]![2], harness: desk.tools.installed.claude ? "claude" : "codex" }) })), "end"),
-    model: (t: HTMLElement) => menu(t, [{ label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false }) }, ...modelList(d).map((m) => ({ label: m.label, check: !d.custom && d.model === m.id, run: () => set({ model: m.id, custom: false }) })), "-", { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s)!.focus()) }], "end"),
+    model: (t: HTMLElement) => menu(t, [{ label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false, ...(d.kind === "gemini" ? { effort: "" } : {}) }) }, ...modelList(d).map((m) => ({ label: m.label, check: !d.custom && d.model === m.id, run: () => set({ model: m.id, custom: false, ...(d.kind === "gemini" ? { effort: modelLevel(m.id) } : {}) }) })), "-", { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s)!.focus()) }], "end"),
     preset: (t: HTMLElement) => menu(t, PRESETS.map(([id, name, url]) => ({ label: name, sub: url, check: d.preset === id, run: () => set({ preset: id, url }) })), "end"),
     harness: (t: HTMLElement) => menu(t, [["claude", "Claude Code"], ["codex", "Codex"]].map(([id, name]) => ({ label: name, check: d.harness === id, disabled: !desk.tools.installed[id as "claude" | "codex"], run: () => set({ harness: id }) })), "end"),
     role: (t: HTMLElement) => rolesMenu(t, () => d.roles, (roles) => set({ roles })),
     folder: (t: HTMLElement) => chooseFolderMenu(t, d.folder, (folder: string | null) => set({ folder }), "end"),
-    effort: (t: HTMLElement) => menu(t, ["", ...(modelList(d).find((m) => m.id === d.model)?.levels || ["low", "medium", "high", "xhigh", "max"]).filter((l) => effortName(l) !== "Default" && !["ultra", "persistent"].includes(l))].map((l) => ({ label: effortName(l), check: d.effort === l, run: () => set({ effort: l }) })), "end"),
+    effort: (t: HTMLElement) => menu(t, ["", ...formLevels(d)].map((l) => ({ label: effortName(l), check: formEffort(d) === l, run: () => {
+      if (d.kind === "gemini" && l) {
+        const cur = d.model || "gemini-4-neon-high";
+        const next = cur.replace(/-(low|medium|high|xhigh|max)$/, "") + "-" + l;
+        if (modelList(d).some((m) => m.id === next)) return set({ model: next, effort: l });
+      }
+      set({ effort: l });
+    } })), "end"),
     tier: (t: HTMLElement) => menu(t, [{ label: "From the Model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
     assign: (t: HTMLElement) => menu(t, [{ label: "Team Setting", check: !d.assign, run: () => set({ assign: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: d.assign === id, run: () => set({ assign: id }) }))], "end"),
     copy: () => set({ copy: !d.copy }),
@@ -194,6 +201,13 @@ function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (for
   body!.addEventListener("keydown", (e) => e.key === "Enter" && (e.target as Element).matches("input") && submit());
   $<HTMLInputElement>(".na-name input", s)!.select();
 }
+const formLevels = (d: Form) => {
+  const target = d.model || (d.kind === "gemini" ? "gemini-4-neon-high" : "");
+  const found = modelList(d).find((m) => m.id === target);
+  if (found && !found.levels.length) return [];
+  return (found?.levels || ["low", "medium", "high", "xhigh", "max"]).filter((l) => effortName(l) !== "Default" && !["ultra", "persistent"].includes(l));
+};
+const formEffort = (d: Form) => d.effort || (d.kind === "gemini" ? modelLevel(d.model || "gemini-4-neon-high") : "");
 const settingsOf = (d: Form) => ({ provider: ENGINE[d.kind] || d.kind, harness: d.harness, model: d.model, effort: d.effort, url: d.url, preset: d.preset, serve: d.serve, command: d.command });
 
 export async function newAgent({ kind }: { kind?: Kind } = {}) {
@@ -279,6 +293,11 @@ export function assignTask(to?: { id?: string } | null) {
   $("textarea", s)!.addEventListener("keydown", (e) => e.key === "Enter" && primary(e) && attempt(send));
 }
 
+export function reopenAgent(id: string) {
+  if (!ui.panels.includes(id)) ui.panels = [...ui.panels, id];
+  remember();
+  draw();
+}
 export function openBeside(id: string) {
   if (!ui.panels.includes(id)) ui.panels = [...ui.panels, id];
   remember();
@@ -287,14 +306,17 @@ export function openBeside(id: string) {
 export function closePanel(id: string) {
   ui.panels = ui.panels.filter((x) => x !== id);
   remember();
-  go(ui.panels.length ? "workspace" : "home");
-  if (agent(id)?.status === "working") toast(agent(id)!.name + " keeps working", { icon: "moon", undo: () => openBeside(id) });
+  if (ui.page === "workspace" || (ui.page === "agent" && ui.agent === id)) go(ui.panels.length ? "workspace" : "home");
+  else draw();
+  const a = agent(id);
+  if (a) toast(a.status === "working" ? a.name + " keeps working" : a.name + " closed", { icon: a.status === "working" ? "moon" : "x", undo: () => reopenAgent(id) });
 }
 const contextMenu = (a: Agent): MenuEntry[] => {
   const open = ui.panels.includes(a.id);
   return [
     { icon: "maximize-2", label: "Open", run: () => go("agent", a.id) },
-    { icon: "layout-grid", label: open ? "Close in Workspace" : "Open in Workspace", run: () => (open ? closePanel(a.id) : openBeside(a.id)) },
+    { icon: open ? "x" : "plus", label: open ? "Close" : "Reopen in Sidebar", run: () => (open ? closePanel(a.id) : reopenAgent(a.id)) },
+    { icon: "layout-grid", label: open ? "Show in Workspace" : "Open in Workspace", run: () => openBeside(a.id) },
     "-",
     a.chatty && { icon: "arrow-up-right", label: "Assign a Task…", run: () => assignTask(a) },
     !WINDOWS && a.chatty && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => allowControl(a.id) },
@@ -328,8 +350,8 @@ act({
     });
   },
   effortMenu: (t) => {
-    const a = agent(t.dataset.id);
-    menu(t, ["", ...levelsOf(a!)].map((l) => ({ label: effortName(l), check: (a!.effort || "") === l, run: () => call("model", { id: a!.id, effort: l }) })), "end");
+    const a = agent(t.dataset.id)!;
+    menu(t, ["", ...levelsOf(a)].map((l) => ({ label: effortName(l), check: effortOf(a) === l, run: () => setEffort(a, l) })), "end");
   },
   assignMenu: (t) => {
     const a = agent(t.dataset.id);
@@ -343,6 +365,7 @@ act({
   agentMore: (t) => moreMenu(t, "end"),
   allowControlFor: (t) => allowControl(t.dataset.id!),
   openBeside: (t) => openBeside(t.dataset.id!),
+  reopenAgent: (t) => reopenAgent(t.dataset.id!),
   closePanel: (t) => closePanel(t.dataset.id!),
   addPanel: (t) => {
     const others = agents().filter((a) => !ui.panels.includes(a.id));
