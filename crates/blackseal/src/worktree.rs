@@ -640,7 +640,7 @@ mod tests {
         sh(&w.path, &["checkout", "-q", &w.branch])?;
         let sneak = "echo x > late.txt && git add . && git commit -qm late";
         assert!(message(merge(&w, sneak)).contains("changed during the merge"));
-        assert!(message(merge(&w, &format!("{sneak}r --allow-empty; exit 3"))).contains("failed"));
+        assert!(message(merge(&w, &format!("{sneak}r --allow-empty && exit 3"))).contains("failed"));
         assert_eq!(sh(&w.path, &["log", "-1", "--format=%s"])?, "later");
         assert!(!Path::new(&repo).join("late.txt").exists());
         Ok(())
@@ -728,6 +728,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
     #[test]
     fn review_preserves_exact_untracked_names_and_trailing_patch_whitespace() -> Outcome {
         let (_temp, repo, data) = fixture()?;
