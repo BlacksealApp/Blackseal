@@ -3,11 +3,6 @@ use std::{
     fs::{self, OpenOptions},
     io::{self, Read, Write},
     net::Shutdown,
-    os::unix::{
-        fs::{DirBuilderExt, OpenOptionsExt},
-        net::UnixStream,
-        process::CommandExt,
-    },
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
@@ -20,7 +15,8 @@ use std::{
 };
 
 use blackseal::{
-    service::daemon::fingerprint,
+    ipc::LocalStream,
+    store::fingerprint,
     wire::{Frames, MAX_FRAME},
 };
 use serde::Deserialize;
@@ -106,7 +102,7 @@ impl Failure {
 
 struct Link {
     lines: Sender<String>,
-    stream: UnixStream,
+    stream: LocalStream,
 }
 
 pub struct Client {
@@ -133,28 +129,33 @@ pub fn quoted(text: &str) -> String {
 }
 
 fn launch(setup: &Setup) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&setup.data)?;
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&setup.data)?;
     let file = setup.data.join("daemon.log");
     if fs::metadata(&file).is_ok_and(|log| log.len() > LOG_BYTES) {
         fs::rename(&file, setup.data.join("daemon.log.old"))?;
     }
-    let log = OpenOptions::new()
-        .append(true)
-        .create(true)
-        .mode(0o600)
-        .open(file)?;
-    let mut child = Command::new(&setup.program)
+    let mut options = OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let log = options.open(file)?;
+    let mut command = Command::new(&setup.program);
+    command
         .arg("daemon")
         .arg(&setup.data)
-        .current_dir("/")
         .stdin(Stdio::piped())
         .stdout(log.try_clone()?)
-        .stderr(log)
-        .process_group(0)
-        .spawn()?;
+        .stderr(log);
+    #[cfg(unix)]
+    {
+        command.current_dir("/");
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    }
+    let mut child = command.spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(setup.token.as_bytes())?;
     }
@@ -163,7 +164,7 @@ fn launch(setup: &Setup) -> io::Result<()> {
 }
 
 struct Reader {
-    stream: UnixStream,
+    stream: LocalStream,
     frames: Frames,
     ready: std::collections::VecDeque<String>,
     chunk: Vec<u8>,
@@ -171,7 +172,7 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(stream: UnixStream) -> Self {
+    fn new(stream: LocalStream) -> Self {
         Self {
             stream,
             frames: Frames::new(MAX_FRAME),
@@ -325,12 +326,12 @@ impl Client {
         }
     }
 
-    fn reach(&self) -> Result<UnixStream, Failure> {
+    fn reach(&self) -> Result<LocalStream, Failure> {
         let file = self.setup.data.join("daemon.sock");
         let until = Instant::now() + START;
         let mut started = false;
         loop {
-            if let Ok(stream) = UnixStream::connect(&file) {
+            if let Ok(stream) = LocalStream::connect(&file) {
                 return Ok(stream);
             }
             if !started {

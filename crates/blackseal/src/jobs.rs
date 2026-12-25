@@ -2,7 +2,6 @@ use std::{
     collections::BTreeSet,
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Command,
     time::Duration,
@@ -12,6 +11,7 @@ use serde_json::Value;
 
 use crate::{
     process::Env,
+    store,
     workspace::{display, normalize},
     worktree::capture,
 };
@@ -142,16 +142,9 @@ fn bring_back(path: &Path, target: &Path) -> bool {
     } else {
         br#"{"mcpServers":{}}"#
     };
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent)
+    store::create_dir(parent)
         .and_then(|()| {
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(target)
+            store::private(OpenOptions::new().write(true).create_new(true)).open(target)
         })
         .and_then(|mut file| file.write_all(empty))
         .is_ok()

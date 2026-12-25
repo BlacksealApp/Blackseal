@@ -27,7 +27,7 @@ run(
   ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol", "--target-dir", "target"],
   {
     PATH: path.join(os.homedir(), ".cargo/bin") + ":" + process.env.PATH,
-    TAURI_CONFIG: JSON.stringify({ identifier }),
+    TAURI_CONFIG: JSON.stringify({ identifier, app: { macOSPrivateApi: true } }),
   },
 );
 run("swift", ["native/Icon.swift"]);

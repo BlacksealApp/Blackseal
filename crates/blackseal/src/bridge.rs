@@ -6,12 +6,13 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, BufRead, Read, Write},
-    os::unix::net::UnixStream,
     path::Path,
     process::ExitCode,
     thread,
     time::Duration,
 };
+
+use blackseal::ipc::LocalStream;
 
 const TOOLS: &str = include_str!("bridge-tools.json");
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -68,7 +69,7 @@ impl Ticket {
     }
 
     fn call(&self, socket: &str, name: &str, args: &RawValue) -> io::Result<Box<RawValue>> {
-        let mut stream = UnixStream::connect(socket)?;
+        let mut stream = LocalStream::connect(Path::new(socket))?;
         stream.set_read_timeout(Some(PATIENCE))?;
         stream.set_write_timeout(Some(PATIENCE))?;
         let request = match &self.key {

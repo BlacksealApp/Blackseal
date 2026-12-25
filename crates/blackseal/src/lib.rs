@@ -5,8 +5,8 @@ pub mod clock;
 pub mod code_index;
 pub mod docket;
 pub mod files;
-#[cfg(unix)]
 pub mod history;
+pub mod ipc;
 #[cfg(unix)]
 pub mod jobs;
 pub mod keybinds;

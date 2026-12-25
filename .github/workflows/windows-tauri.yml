@@ -1,0 +1,61 @@
+name: Windows Tauri
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "ui/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "package.json"
+      - ".github/workflows/windows-tauri.yml"
+  workflow_dispatch:
+
+jobs:
+  check-and-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+
+      - name: Install JS dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run JS and type checks
+        run: node --test test/types.test.cjs test/styles.test.cjs test/no-comments.test.cjs test/renderer.test.cjs test/startup.test.cjs
+
+      - name: Build Blackseal service (Windows)
+        run: cargo build --release --locked -p blackseal --target-dir target
+
+      - name: Stage Windows sidecar binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          Copy-Item target/release/blackseal.exe build/blackseal-x86_64-pc-windows-msvc.exe -Force
+          Copy-Item target/release/blackseal.exe build/blackseal.exe -Force
+
+      - name: Run Rust unit tests
+        run: cargo test --locked -p blackseal --lib
+
+      - name: Build Blackseal Tauri app (Windows)
+        run: cargo build --release --locked -p blackseal-app --features tauri/custom-protocol --target-dir target
+        env:
+          TAURI_CONFIG: '{"identifier":"dev.blackseal.workspace"}'
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Blackseal-windows-x64
+          path: |
+            target/release/blackseal-app.exe
+            build/blackseal.exe

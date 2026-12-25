@@ -47,6 +47,59 @@ pub(crate) fn restrict(file: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+pub(crate) fn read_at(file: &fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buf, offset)
+}
+
+#[cfg(windows)]
+pub(crate) fn read_at(file: &fs::File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buf, offset)
+}
+
+pub(crate) fn read_exact_at(file: &fs::File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+    while !buf.is_empty() {
+        let got = read_at(file, buf, offset)?;
+        if got == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "unexpected end of file",
+            ));
+        }
+        buf = buf.split_at_mut_checked(got).map_or(&mut [], |(_, rest)| rest);
+        offset = offset.saturating_add(u64::try_from(got).unwrap_or(0));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(crate) fn file_id(meta: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::ino(meta)
+}
+
+#[cfg(windows)]
+pub(crate) fn file_id(meta: &fs::Metadata) -> u64 {
+    meta.len()
+}
+
+pub fn fingerprint(program: &Path) -> io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let found = fs::metadata(program)?;
+    let changed = found
+        .modified()
+        .ok()
+        .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let mut hash = Sha256::new();
+    hash.update(format!("{}:{changed}", found.len()));
+    let start = hash
+        .finalize()
+        .iter()
+        .take(8)
+        .fold(0, |whole: u64, byte| whole << 8 | u64::from(*byte));
+    Ok(format!("{start:016x}"))
+}
+
 pub fn write_atomic(file: &Path, text: &str) -> io::Result<()> {
     let tag = random() & 0xffff_ffff;
     let temporary = suffixed(file, &format!(".{}.{tag:08x}.tmp", process::id()));

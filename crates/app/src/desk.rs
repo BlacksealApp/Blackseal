@@ -3,7 +3,6 @@ use std::{
     fmt::Write,
     fs,
     io::Read,
-    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -16,6 +15,7 @@ use std::{
 
 use blackseal::{providers::valid, store::write_atomic};
 use serde_json::{Map, Value, json};
+#[cfg(target_os = "macos")]
 use smappservice_rs::{AppService, ServiceStatus, ServiceType};
 use tauri::{
     AppHandle, LogicalPosition, Manager, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow,
@@ -27,7 +27,10 @@ use tauri::{
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
+#[cfg(target_os = "macos")]
 use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass, clear_liquid_glass};
+#[cfg(target_os = "windows")]
+use window_vibrancy::{apply_mica, clear_mica};
 
 use crate::{
     client::{Answer, Client, Hooks, Setup, lock, quoted},
@@ -139,11 +142,11 @@ fn token(data: &Path, vault: Option<&Vault>) -> Result<String, String> {
         Some(vault) => vault.seal(&token)?,
         None => token.clone(),
     };
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(data)
-        .map_err(text)?;
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(data).map_err(text)?;
     write_atomic(&file, &kept).map_err(text)?;
     Ok(token)
 }
@@ -381,8 +384,14 @@ impl Desk {
             .and_then(|daemon| daemon.get("pid").and_then(Value::as_u64))
             .filter(|pid| *pid > 1);
         if let Some(pid) = pid {
+            #[cfg(unix)]
             Command::new("/bin/kill")
                 .args(["-TERM", &pid.to_string()])
+                .status()
+                .ok();
+            #[cfg(windows)]
+            Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/F"])
                 .status()
                 .ok();
         }
@@ -610,19 +619,34 @@ impl Desk {
     }
 
     fn login(&self) -> bool {
-        self.installed().is_ok()
-            && AppService::new(ServiceType::MainApp).status() == ServiceStatus::Enabled
+        #[cfg(target_os = "macos")]
+        {
+            self.installed().is_ok()
+                && AppService::new(ServiceType::MainApp).status() == ServiceStatus::Enabled
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
     }
 
     fn open_at_login(&self, on: bool) -> Result<bool, String> {
-        self.installed()?;
-        let service = AppService::new(ServiceType::MainApp);
-        if on {
-            service.register().ok();
-        } else {
-            service.unregister().ok();
+        #[cfg(target_os = "macos")]
+        {
+            self.installed()?;
+            let service = AppService::new(ServiceType::MainApp);
+            if on {
+                service.register().ok();
+            } else {
+                service.unregister().ok();
+            }
+            Ok(self.login())
         }
-        Ok(self.login())
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = on;
+            Ok(false)
+        }
     }
 
     fn answer(&self, kind: &str, details: &str) -> Answer {
@@ -719,8 +743,18 @@ impl Desk {
         let view = window.clone();
         window
             .run_on_main_thread(move || {
-                clear_liquid_glass(&view).ok();
-                let shown = on && apply_liquid_glass(&view, LiquidGlassOptions::default()).is_ok();
+                #[cfg(target_os = "macos")]
+                let shown = {
+                    clear_liquid_glass(&view).ok();
+                    on && apply_liquid_glass(&view, LiquidGlassOptions::default()).is_ok()
+                };
+                #[cfg(target_os = "windows")]
+                let shown = {
+                    clear_mica(&view).ok();
+                    on && apply_mica(&view, None).is_ok()
+                };
+                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                let shown = false;
                 send.send(shown).ok();
             })
             .map_err(text)?;

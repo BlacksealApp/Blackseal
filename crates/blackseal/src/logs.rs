@@ -1,12 +1,7 @@
 use std::{
     collections::HashMap,
-    ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{FileExt, MetadataExt, OpenOptionsExt},
-    },
     path::{Path, PathBuf},
     sync::{
         Mutex, PoisonError,
@@ -14,8 +9,12 @@ use std::{
     },
     thread,
 };
+#[cfg(not(unix))]
+use std::time::UNIX_EPOCH;
 
 use memchr::memrchr;
+
+use crate::store;
 
 const CHUNK: u64 = 1 << 20;
 const MARK: u64 = 64;
@@ -43,27 +42,73 @@ pub struct Found<K> {
 impl<K> Found<K> {
     pub fn at(kind: K, path: PathBuf) -> Option<Self> {
         let meta = fs::symlink_metadata(&path).ok()?;
-        (meta.is_file() && path.as_os_str().as_bytes().ends_with(b".jsonl")).then_some(Self {
-            kind,
-            path,
-            meta,
-        })
+        let is_jsonl = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"));
+        (meta.is_file() && is_jsonl).then_some(Self { kind, path, meta })
     }
 
     pub fn modified(&self) -> u64 {
-        nanos(self.meta.mtime(), self.meta.mtime_nsec())
+        #[cfg(unix)]
+        {
+            nanos(
+                std::os::unix::fs::MetadataExt::mtime(&self.meta),
+                std::os::unix::fs::MetadataExt::mtime_nsec(&self.meta),
+            )
+        }
+        #[cfg(not(unix))]
+        {
+            self.meta
+                .modified()
+                .ok()
+                .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+        }
     }
 
     fn changed(&self) -> u64 {
-        nanos(self.meta.ctime(), self.meta.ctime_nsec())
+        #[cfg(unix)]
+        {
+            nanos(
+                std::os::unix::fs::MetadataExt::ctime(&self.meta),
+                std::os::unix::fs::MetadataExt::ctime_nsec(&self.meta),
+            )
+        }
+        #[cfg(not(unix))]
+        {
+            self.modified()
+        }
     }
 }
 
+#[cfg(unix)]
 fn nanos(seconds: i64, nanos: i64) -> u64 {
     u64::try_from(seconds)
         .unwrap_or(0)
         .saturating_mul(1_000_000_000)
         .saturating_add(u64::try_from(nanos).unwrap_or(0))
+}
+
+#[cfg(unix)]
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    PathBuf::from(OsStr::from_bytes(bytes))
+}
+
+#[cfg(not(unix))]
+fn path_from_bytes(bytes: &[u8]) -> Option<PathBuf> {
+    std::str::from_utf8(bytes).ok().map(PathBuf::from)
+}
+
+#[cfg(unix)]
+fn path_to_bytes(path: &Path) -> &[u8] {
+    use std::os::unix::ffi::OsStrExt;
+    path.as_os_str().as_bytes()
+}
+
+#[cfg(not(unix))]
+fn path_to_bytes(path: &Path) -> &[u8] {
+    path.to_str().map_or(&[], str::as_bytes)
 }
 
 struct Log<D> {
@@ -159,7 +204,10 @@ fn load<K: Kind>(file: &Path) -> Option<Cache<K::Digest>> {
     let mut saved = Saved(bytes.strip_prefix(K::MAGIC)?);
     let mut cache = Cache::new();
     while !saved.0.is_empty() {
-        let path = PathBuf::from(OsStr::from_bytes(saved.bytes()?));
+        #[cfg(unix)]
+        let path = path_from_bytes(saved.bytes()?);
+        #[cfg(not(unix))]
+        let path = path_from_bytes(saved.bytes()?)?;
         let log = Log {
             inode: saved.word()?,
             modified: saved.word()?,
@@ -177,7 +225,7 @@ fn load<K: Kind>(file: &Path) -> Option<Cache<K::Digest>> {
 fn save<K: Kind>(file: &Path, logs: &[(Found<K>, Reading<K::Digest>)]) -> io::Result<()> {
     let mut draft = Draft(K::MAGIC.to_vec());
     for (found, Reading { log, .. }) in logs {
-        draft.bytes(found.path.as_os_str().as_bytes());
+        draft.bytes(path_to_bytes(&found.path));
         draft.word(log.inode);
         draft.word(log.modified);
         draft.word(log.changed);
@@ -190,10 +238,7 @@ fn save<K: Kind>(file: &Path, logs: &[(Found<K>, Reading<K::Digest>)]) -> io::Re
         fs::create_dir_all(folder)?;
     }
     let temporary = file.with_extension(format!("{}.tmp", std::process::id()));
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
+    let written = store::private(OpenOptions::new().write(true).create_new(true))
         .open(&temporary)
         .and_then(|mut open| open.write_all(&draft.0))
         .and_then(|()| fs::rename(&temporary, file));
@@ -205,7 +250,7 @@ fn save<K: Kind>(file: &Path, logs: &[(Found<K>, Reading<K::Digest>)]) -> io::Re
 
 fn mark(file: &File, offset: u64) -> io::Result<u64> {
     let mut before = vec![0; usize::try_from(offset.min(MARK)).unwrap_or(0)];
-    file.read_exact_at(&mut before, offset.saturating_sub(MARK))?;
+    store::read_exact_at(file, &mut before, offset.saturating_sub(MARK))?;
     Ok(hash(&before))
 }
 
@@ -214,13 +259,14 @@ fn read<K: Kind>(
     known: Option<Log<K::Digest>>,
 ) -> io::Result<Reading<K::Digest>> {
     let mut file = File::open(&found.path)?;
-    let end = found.meta.size();
+    let end = found.meta.len();
+    let inode = store::file_id(&found.meta);
     let mut log = known
-        .filter(|log| log.inode == found.meta.ino() && log.offset < end)
+        .filter(|log| log.inode == inode && log.offset < end)
         .filter(|log| log.size < end || log.is_of(found))
         .filter(|log| mark(&file, log.offset).is_ok_and(|mark| mark == log.mark))
         .unwrap_or(Log {
-            inode: found.meta.ino(),
+            inode,
             modified: 0,
             changed: 0,
             size: 0,
@@ -299,8 +345,8 @@ pub fn refresh<K: Kind>(
     for (order, found) in found.into_iter().enumerate() {
         match cache.remove(&found.path) {
             Some(log)
-                if log.inode == found.meta.ino()
-                    && log.offset == found.meta.size()
+                if log.inode == store::file_id(&found.meta)
+                    && log.offset == found.meta.len()
                     && log.is_of(&found) =>
             {
                 let reading = Reading {
@@ -315,7 +361,7 @@ pub fn refresh<K: Kind>(
     }
     changed.sort_by_key(|(_, found, known)| {
         let offset = known.as_ref().map_or(0, |log| log.offset);
-        std::cmp::Reverse(found.meta.size().saturating_sub(offset))
+        std::cmp::Reverse(found.meta.len().saturating_sub(offset))
     });
     let read = parallel(changed, |(order, found, known)| {
         let reading = read(&found, known).ok()?;

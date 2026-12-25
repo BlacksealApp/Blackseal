@@ -1,0 +1,10 @@
+{
+  "productName": "Blackseal",
+  "identifier": "dev.blackseal.workspace",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "externalBin": ["../../build/blackseal"]
+  }
+}

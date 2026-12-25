@@ -1,4 +1,6 @@
-use std::{fs::File, io::Read, sync::Mutex};
+use std::sync::Mutex;
+#[cfg(target_os = "macos")]
+use std::{fs::File, io::Read};
 
 use aes::Aes128;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -7,6 +9,7 @@ use cbc::{
     cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::Pkcs7},
 };
 use pbkdf2::pbkdf2_hmac_array;
+#[cfg(target_os = "macos")]
 use security_framework::passwords::{get_generic_password, set_generic_password};
 use serde_json::{Map, Value};
 use sha1::Sha1;
@@ -15,7 +18,9 @@ use crate::client::lock;
 
 type Key = [u8; 16];
 
+#[cfg(target_os = "macos")]
 const LOCKED: &str = "Unlock your Mac Keychain first.";
+#[cfg(target_os = "macos")]
 const MISSING: i32 = -25300;
 const VERSION: &[u8] = b"v10";
 const SALT: &[u8] = b"saltysalt";
@@ -59,6 +64,7 @@ impl Vault {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn key(&self, create: bool) -> Result<Key, String> {
         let mut kept = lock(&self.key);
         if let Some(key) = *kept {
@@ -82,6 +88,11 @@ impl Vault {
         Ok(*kept.insert(stretch(&password)))
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn key(&self, _create: bool) -> Result<Key, String> {
+        Err("System credential vault is not wired on this platform yet.".into())
+    }
+
     pub fn seal(&self, text: &str) -> Result<String, String> {
         Ok(seal(&self.key(true)?, text))
     }
@@ -100,6 +111,7 @@ impl Vault {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
     use security_framework::passwords::delete_generic_password;
     use serde_json::json;
 
@@ -142,6 +154,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "writes a test item to the login Keychain"]
     fn a_key_made_once_is_found_again() -> Result<(), String> {

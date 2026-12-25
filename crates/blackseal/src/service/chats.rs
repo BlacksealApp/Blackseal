@@ -1,8 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    fs::{DirBuilder, OpenOptions},
+    fs::OpenOptions,
     io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::Path,
     sync::PoisonError,
     time::Duration,
@@ -170,15 +169,9 @@ impl Log {
         }
         let lines: Vec<String> = self.lines.iter().map(Value::to_string).collect();
         let lines = lines.join("\n") + "\n";
-        let written = DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(folder)
+        let written = crate::store::create_dir(folder)
             .and_then(|()| {
-                OpenOptions::new()
-                    .append(true)
-                    .create(true)
-                    .mode(0o600)
+                crate::store::private(OpenOptions::new().append(true).create(true))
                     .open(folder.join(format!("{session}.jsonl")))
             })
             .and_then(|mut file| file.write_all(lines.as_bytes()));

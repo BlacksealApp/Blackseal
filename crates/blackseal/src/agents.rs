@@ -399,6 +399,7 @@ pub fn folders_of(state: &Map<String, Value>, id: &str) -> Vec<String> {
         .collect()
 }
 
+#[must_use]
 pub fn folder_matches(folder: &str, wanted: &str) -> bool {
     let f = key(folder);
     let w = key(wanted);

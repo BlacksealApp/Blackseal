@@ -5,7 +5,6 @@ use std::{
     fs::{self, File},
     hash::{BuildHasherDefault, Hasher},
     io::{self, Read as _},
-    os::unix::fs::FileExt,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -15,6 +14,7 @@ use serde::{Deserialize, Deserializer as _, Serialize, de::Visitor};
 use serde_json::{Value, value::RawValue};
 
 use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, parallel, refresh, size};
+use crate::store;
 use crate::text::{Ruler, collapse, cut, mend, slice, trim, units};
 
 const LIST_LIMIT: usize = 20;
@@ -599,7 +599,7 @@ impl Window<'_> {
                 .get_mut(self.filled..length)
                 .filter(|rest| !rest.is_empty())
             {
-                match self.file.read_at(rest, at + size(self.filled)) {
+                match store::read_at(self.file, rest, at + size(self.filled)) {
                     Ok(0) | Err(_) => break,
                     Ok(read) => self.filled += read,
                 }
@@ -719,7 +719,7 @@ impl Chat {
 
     fn entry(&self, file: &File, (at, size): Span) -> Option<Entry> {
         let mut line = vec![0; usize::try_from(size).ok()?];
-        file.read_exact_at(&mut line, at).ok()?;
+        store::read_exact_at(file, &mut line, at).ok()?;
         self.provider.entry(&line)
     }
 
