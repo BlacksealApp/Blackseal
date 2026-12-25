@@ -98,6 +98,93 @@ pub(crate) fn clean_path(path: PathBuf) -> PathBuf {
     path
 }
 
+fn refuse_server(message: &str) -> io::Result<()> {
+    Err(io::Error::other(message))
+}
+
+fn valid_address(value: &str) -> io::Result<()> {
+    let Some((scheme, rest)) = value.split_once(':').filter(|(scheme, _)| {
+        scheme.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+            && scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
+    }) else {
+        return refuse_server("Invalid URL");
+    };
+    let secure = scheme.eq_ignore_ascii_case("https");
+    if !secure && !scheme.eq_ignore_ascii_case("http") {
+        return refuse_server("Use HTTPS or a local server.");
+    }
+    let authority = rest
+        .trim_start_matches(['/', '\\'])
+        .split(['/', '\\', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let (user, host) = authority.rsplit_once('@').unwrap_or(("", authority));
+    let (name, port) = match host.find(']') {
+        Some(end) if host.starts_with('[') => host.split_at_checked(end + 1).unwrap_or((host, "")),
+        _ => host
+            .find(':')
+            .and_then(|at| host.split_at_checked(at))
+            .unwrap_or((host, "")),
+    };
+    let port = port.strip_prefix(':').unwrap_or(port);
+    if name.is_empty()
+        || name.contains([' ', '<', '>', '^', '|'])
+        || !(port.is_empty() || port.parse::<u16>().is_ok() && !port.starts_with('+'))
+    {
+        return refuse_server("Invalid URL");
+    }
+    if !secure
+        && !["localhost", "127.0.0.1", "[::1]"]
+            .iter()
+            .any(|local| name.eq_ignore_ascii_case(local))
+    {
+        return refuse_server("Use HTTPS or a local server.");
+    }
+    if !user.is_empty() && user != ":" {
+        return refuse_server("Remove credentials from the address.");
+    }
+    Ok(())
+}
+
+pub fn valid_server(server: &Value) -> io::Result<&Value> {
+    if !server.is_object() {
+        return Err(io::Error::other("Enter one MCP server."));
+    }
+    if let Some(url) = server.get("url").filter(|url| truthy(Some(url))) {
+        valid_address(url.as_str().unwrap_or_default())?;
+    } else if server
+        .get("command")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+        || server
+            .get("args")
+            .filter(|args| truthy(Some(args)))
+            .is_some_and(|args| {
+                args.as_array()
+                    .is_none_or(|args| !args.iter().all(Value::is_string))
+            })
+    {
+        return Err(io::Error::other("Set an executable and a list of arguments."));
+    }
+    for field in ["env", "headers", "http_headers"] {
+        if server
+            .get(field)
+            .filter(|v| truthy(Some(v)))
+            .is_some_and(|v| {
+                v.as_object()
+                    .is_none_or(|v| !v.values().all(Value::is_string))
+            })
+        {
+            return Err(io::Error::other(
+                "Use string values for headers and environment variables.",
+            ));
+        }
+    }
+    Ok(server)
+}
+
 pub fn fingerprint(program: &Path) -> io::Result<String> {
     use sha2::{Digest, Sha256};
     let found = fs::metadata(program)?;

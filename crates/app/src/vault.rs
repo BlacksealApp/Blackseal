@@ -14,6 +14,7 @@ use security_framework::passwords::{get_generic_password, set_generic_password};
 use serde_json::{Map, Value};
 use sha1::Sha1;
 
+#[cfg(target_os = "macos")]
 use crate::client::lock;
 
 type Key = [u8; 16];

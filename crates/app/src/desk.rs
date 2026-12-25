@@ -3,7 +3,7 @@ use std::{
     fmt::Write,
     fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -12,17 +12,18 @@ use std::{
     thread,
 };
 
-use blackseal::{providers::valid, store::write_atomic};
+use blackseal::store::{valid_server as valid, write_atomic};
 use serde_json::{Map, Value, json};
 #[cfg(target_os = "macos")]
 use smappservice_rs::{AppService, ServiceStatus, ServiceType};
 use tauri::{
-    AppHandle, LogicalPosition, Manager, Theme, TitleBarStyle, Url, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     ipc::{Channel, InvokeResponseBody},
     webview::NewWindowResponse,
     window::Color,
 };
+#[cfg(target_os = "macos")]
+use tauri::{LogicalPosition, TitleBarStyle};
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
@@ -222,14 +223,20 @@ impl Desk {
 
     pub fn create(&self) -> tauri::Result<()> {
         let app = self.app.clone();
-        WebviewWindowBuilder::new(&self.app, "main", WebviewUrl::App("ui/index.html".into()))
-            .title("Blackseal")
-            .inner_size(1440.0, 920.0)
-            .min_inner_size(860.0, 580.0)
-            .title_bar_style(TitleBarStyle::Overlay)
-            .hidden_title(true)
-            .traffic_light_position(LogicalPosition::new(18.0, 36.0))
-            .transparent(true)
+        let mut builder =
+            WebviewWindowBuilder::new(&self.app, "main", WebviewUrl::App("ui/index.html".into()))
+                .title("Blackseal")
+                .inner_size(1440.0, 920.0)
+                .min_inner_size(860.0, 580.0);
+        #[cfg(target_os = "macos")]
+        {
+            builder = builder
+                .title_bar_style(TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(LogicalPosition::new(18.0, 36.0))
+                .transparent(true);
+        }
+        builder
             .disable_drag_drop_handler()
             .initialization_script(include_str!("desk.js"))
             .initialization_script(carried(&self.data))
@@ -938,8 +945,8 @@ fn preview(path: &str) -> Result<(), String> {
     {
         Command::new("/usr/bin/qlmanage")
             .args(["-p", path])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .map(drop)
             .map_err(text)
