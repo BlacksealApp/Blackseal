@@ -175,6 +175,13 @@ fn answer(ticket: &Ticket, line: &str) -> Option<String> {
         }
         ("tools/list", _) => json!({ "tools": tools() }).to_string(),
         ("ping", _) => "{}".into(),
+        ("tools/call", None) => {
+            json!({
+                "isError": true,
+                "content": [{ "type": "text", "text": "Blackseal session ticket is missing or expired. Retry this turn to reconnect." }],
+            })
+            .to_string()
+        }
         ("tools/call", Some(socket)) if tools().iter().any(|tool| tool["name"] == name) => {
             call(ticket, socket, &name, params.get("arguments"))
         }
@@ -220,5 +227,19 @@ pub fn run(file: Option<&Path>) -> ExitCode {
     match serve(&Ticket::load(file)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Ticket, answer};
+
+    #[test]
+    fn missing_ticket_explains_itself_instead_of_method_not_found() {
+        let request = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"team","arguments":{"action":"list"}}}"#;
+        let reply = answer(&Ticket::default(), request).unwrap_or_default();
+        assert!(reply.contains(r#""isError":true"#), "{reply}");
+        assert!(reply.contains("session ticket is missing"), "{reply}");
+        assert!(!reply.contains("-32601"), "{reply}");
     }
 }

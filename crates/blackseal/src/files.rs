@@ -162,9 +162,12 @@ fn safe_name(name: &str) -> String {
 
 fn uploads(cwd: &Path) -> io::Result<PathBuf> {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    #[cfg(unix)]
     let mut builder = DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    #[cfg(not(unix))]
+    let builder = DirBuilder::new();
     loop {
         let tag: String = random()
             .to_le_bytes()

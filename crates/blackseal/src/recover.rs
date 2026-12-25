@@ -352,7 +352,7 @@ mod tests {
             chicago_now,
             &TimeZone::UTC,
         );
-        let wake = chicago_now + planned["wait"].as_f64().unwrap_or_default();
+        let wake = chicago_now + planned.get("wait").and_then(Value::as_f64).unwrap_or_default();
         same(wake, at(2026, 12, 24, 12, 41)?);
         let upper = plan(
             Turn {
@@ -364,7 +364,7 @@ mod tests {
             &TimeZone::UTC,
         );
         same(
-            chicago_now + upper["wait"].as_f64().unwrap_or_default(),
+            chicago_now + upper.get("wait").and_then(Value::as_f64).unwrap_or_default(),
             at(2026, 12, 24, 12, 41)?,
         );
         assert!(

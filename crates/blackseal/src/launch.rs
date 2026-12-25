@@ -800,7 +800,7 @@ impl Launcher {
                     && entry
                         .get("args")
                         .and_then(Value::as_array)
-                        .is_some_and(|args| args.len() == 1 && args[0] == "bridge"))
+                        .is_some_and(|args| args.len() == 1 && args.first() == Some(&json!("bridge"))))
         });
         if !stale {
             return Ok(());

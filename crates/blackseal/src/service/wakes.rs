@@ -926,8 +926,11 @@ impl Desk {
             let name = text(&pane, "name");
             return self.note_chat(agent, &format!("Usage limit reached. Continuing after a reset is off for {name}. Reply here to continue."));
         }
-        if quota && let Some(wait) = self.known_quota_wait(&pane, error.unwrap_or_default()) {
-            next["wait"] = json_number(wait);
+        if quota
+            && let Some(wait) = self.known_quota_wait(&pane, error.unwrap_or_default())
+            && let Some(map) = next.as_object_mut()
+        {
+            map.insert("wait".into(), json_number(wait));
         }
         self.retry_later(agent, ended, letter.as_ref(), &next);
     }

@@ -8,8 +8,15 @@ fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     match args.next().as_deref().and_then(|command| command.to_str()) {
         Some("bridge") => {
-            let ticket = args.next().or_else(|| env::var_os("BLACKSEAL_TICKET"));
-            bridge::run(ticket.map(PathBuf::from).as_deref())
+            let arg = args.next().map(PathBuf::from);
+            let live = env::var_os("BLACKSEAL_TICKET").map(PathBuf::from);
+            let ticket = match (arg, live) {
+                (_, Some(env_path)) if env_path.exists() => Some(env_path),
+                (Some(path), _) => Some(path),
+                (None, Some(env_path)) => Some(env_path),
+                (None, None) => None,
+            };
+            bridge::run(ticket.as_deref())
         }
         Some("history") => blackseal::history::run(),
         Some("usage") => usage::run(),
