@@ -24,10 +24,10 @@ const HELPERS = ["blackseal", "desk", "control", "dictation", "search"];
 run(process.execPath, ["scripts/prepare.cjs"]);
 run(
   "cargo",
-  ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol", "--target-dir", "target"],
+  ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol,tauri/macos-private-api", "--target-dir", "target"],
   {
     PATH: path.join(os.homedir(), ".cargo/bin") + ":" + process.env.PATH,
-    TAURI_CONFIG: JSON.stringify({ identifier, app: { macOSPrivateApi: true } }),
+    TAURI_CONFIG: JSON.stringify({ identifier }),
   },
 );
 run("swift", ["native/Icon.swift"]);
