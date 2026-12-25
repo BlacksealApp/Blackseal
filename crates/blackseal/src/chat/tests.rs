@@ -1,10 +1,13 @@
+#[cfg(unix)]
 use std::fs;
 
 use serde_json::{Map, Value, json};
 
 use super::{Act, Chat, Event, Force, Image, Message, Place, Provider, Setup, arguments};
+#[cfg(unix)]
+use crate::testing::Folder;
 use crate::{
-    testing::{Folder, Outcome, Random, recorded},
+    testing::{Outcome, Random, recorded},
     text::tail,
 };
 

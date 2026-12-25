@@ -289,7 +289,7 @@ pub fn reset(overrides: Option<&Value>, id: Option<&str>) -> io::Result<Map<Stri
     set(overrides, id, Some(&this.default.into()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use serde_json::json;
 
@@ -341,7 +341,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn shortcuts_match_the_recording() -> Outcome {
         let mut random = Random(41);
