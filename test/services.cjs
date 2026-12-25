@@ -1,10 +1,23 @@
 const fs = require("node:fs"),
   net = require("node:net"),
-  path = require("node:path");
-const { launch } = require("../core/client.cjs"),
-  { frames, send } = require("../core/wire.cjs"),
-  { socketAddress } = require("../core/platform.cjs"),
-  { fakeHome, fakeClaude, until } = require("./fakes.cjs");
+  path = require("node:path"),
+  { spawn } = require("node:child_process");
+const { fakeHome, fakeClaude, until } = require("./fakes.cjs"),
+  { frames, send } = require("./wire.cjs");
+
+const PROGRAM = path.join(__dirname, "../build/blackseal");
+if (!fs.existsSync(PROGRAM)) throw Error("Build the service first: node scripts/prepare.cjs");
+
+function launch(data, token) {
+  fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+  const log = fs.openSync(path.join(data, "daemon.log"), "a", 0o600);
+  const child = spawn(PROGRAM, ["daemon", data], { cwd: "/", detached: true, stdio: ["pipe", log, log] });
+  child.stdin.on("error", () => {});
+  child.stdin.end(token);
+  child.unref();
+  fs.closeSync(log);
+  return child.pid;
+}
 
 const alive = (pid) => {
   try {
@@ -14,9 +27,6 @@ const alive = (pid) => {
   }
 };
 const token = "c".repeat(64);
-const SERVICES = { javascript: { exe: process.execPath, script: path.join(__dirname, "../core/daemon.cjs") } };
-const rust = path.join(__dirname, "../build/blackseal");
-if (process.env.BLACKSEAL_RUST_SERVICE === "1") SERVICES.rust = { exe: rust, script: "daemon" };
 
 function apply(model, event, value) {
   if (event === "state") Object.assign(model, value);
@@ -30,7 +40,7 @@ function apply(model, event, value) {
   }
 }
 
-function service(t, kind, { prepare = fakeClaude, state } = {}) {
+function service(t, { prepare = fakeClaude, state } = {}) {
   const open = new Set();
   let pid = null;
   const home = fakeHome(t, async () => {
@@ -39,7 +49,7 @@ function service(t, kind, { prepare = fakeClaude, state } = {}) {
   });
   prepare(home);
   const data = path.join(home, "data"),
-    address = socketAddress(path.join(data, "daemon.sock"));
+    address = path.join(data, "daemon.sock");
   if (state) {
     fs.mkdirSync(data, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(data, "workspace.json"), JSON.stringify({ cwd: "", panes: [], servers: [], ...state }), { mode: 0o600 });
@@ -56,7 +66,7 @@ function service(t, kind, { prepare = fakeClaude, state } = {}) {
     pid: () => pid,
     alive,
     race: async (count) => {
-      const pids = Array.from({ length: count }, () => launch({ data, token, ...SERVICES[kind] }));
+      const pids = Array.from({ length: count }, () => launch(data, token));
       t.after(() => pids.filter(alive).forEach((one) => process.kill(one, "SIGKILL")));
       const socket = await until(dial);
       socket.destroy();
@@ -65,7 +75,7 @@ function service(t, kind, { prepare = fakeClaude, state } = {}) {
     async connect() {
       let socket = await dial();
       if (!socket) {
-        launch({ data, token, ...SERVICES[kind] });
+        launch(data, token);
         socket = await until(dial);
       }
       open.add(socket);
@@ -126,4 +136,4 @@ function service(t, kind, { prepare = fakeClaude, state } = {}) {
   return api;
 }
 
-module.exports = { SERVICES, service };
+module.exports = { PROGRAM, service };

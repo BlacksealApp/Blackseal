@@ -4,7 +4,7 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path"),
   cp = require("node:child_process");
-const updater = require("../core/updater.cjs");
+const updater = require("../scripts/updater.cjs");
 
 const made = [];
 const tmp = () => {

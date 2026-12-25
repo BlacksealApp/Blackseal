@@ -13,13 +13,4 @@ These images show the current frontend with fictional Observatory project data. 
 
 ## Regenerate
 
-On macOS, install dependencies with `npm ci`, then run from the repository root:
-
-```sh
-node scripts/icons.mjs
-node_modules/.bin/electron scripts/screenshots.cjs
-```
-
-The capture script loads the real `ui/index.html` in an isolated Electron window, supplies a read-only demo bridge and writes PNGs here. It creates and removes a temporary profile. It does not launch the Blackseal daemon, start providers or run the smoke tests. Captures use a 1440 × 960 window; pixel dimensions depend on display scale. Native window chrome and native glass are not included.
-
-Review each image after regenerating, check that text fits and that the current navigation is visible, and update the captions in the README and guide when needed. Edit the fictional fixture in `scripts/screenshots.cjs` to change the example story.
+Build the preview as described in the [guide](../GUIDE.md), fill its data folder with fictional agents and take each picture by hand. The script that drew these pictures needed Electron and was removed with it.

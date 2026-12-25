@@ -7,7 +7,7 @@ const test = require("node:test"),
   readline = require("node:readline");
 
 const ROOT = path.join(__dirname, "..");
-const PARTS = ["core/updater.cjs", "core/update-window.cjs", "scripts/update-app.cjs"];
+const PARTS = ["scripts/updater.cjs", "scripts/update-window.cjs", "scripts/update-app.cjs"];
 
 test("the Tauri app's update runs from the checkout, asks through the app and changes nothing when cancelled", async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bs-update-app-")));

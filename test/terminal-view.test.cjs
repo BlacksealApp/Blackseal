@@ -5,7 +5,7 @@ const test = require("node:test"),
   http = require("node:http"),
   path = require("node:path"),
   { stripTypeScriptTypes } = require("node:module");
-const { SERVICES, service } = require("./services.cjs"),
+const { service } = require("./services.cjs"),
   { install } = require("./fakes.cjs");
 
 const ROOT = path.join(__dirname, "..");
@@ -57,7 +57,7 @@ function inPage() {
       if (["glass", "theme", "wallpaper"].includes(op)) return null;
       if (op !== "hello") return post(op, args);
       const state = await post("snapshot", {});
-      return { state: { ...state, workspace: { ...state.workspace, fresh: false } }, version: "1", packaged: true, control: { trusted: false, shortcut: false }, login: false, rustService: true };
+      return { state: { ...state, workspace: { ...state.workspace, fresh: false } }, version: "1", packaged: true, control: { trusted: false, shortcut: false }, login: false };
     },
   };
   const terminals = [];
@@ -188,8 +188,8 @@ function serve(client) {
   });
 }
 
-test("a full-screen program is drawn correctly after leaving its terminal and coming back", { timeout: 90000, skip: process.platform !== "darwin" || !SERVICES.rust }, async (t) => {
-  const s = service(t, "rust", { prepare: (home) => install(home, "claude", FULL_SCREEN) }),
+test("a full-screen program is drawn correctly after leaving its terminal and coming back", { timeout: 90000, skip: process.platform !== "darwin" }, async (t) => {
+  const s = service(t, { prepare: (home) => install(home, "claude", FULL_SCREEN) }),
     client = await s.connect();
   await client.must("addAgent", { name: "Vega", provider: "claude" });
   const viewer = path.join(s.home, "page");

@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-const TOOLS: &str = include_str!("../../../core/bridge-tools.json");
+const TOOLS: &str = include_str!("bridge-tools.json");
 const PATIENCE: Duration = Duration::from_secs(90);
 const CALL_STACK: usize = 256 * 1024;
 

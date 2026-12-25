@@ -287,7 +287,7 @@ test("the scanner still sees a comment that follows code or a string", () => {
 
 test("the source list covers the code and skips vendored and built files", () => {
   const files = sourceFiles();
-  assert.ok(files.includes("core/daemon.cjs"));
+  assert.ok(files.includes("scripts/updater.cjs"));
   assert.ok(files.includes("test/no-comments.test.cjs"));
   assert.ok(files.every((f) => !f.startsWith("node_modules/") && !f.startsWith("build/") && !f.endsWith(".min.js")));
 });
@@ -295,11 +295,11 @@ test("the source list covers the code and skips vendored and built files", () =>
 test("the source list scans update archives without Git metadata", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bs-source-list-"));
   try {
-    for (const file of ["core/main.cjs", "ui/app.js", "node_modules/vendor.js", "build/app.js", "ui/vendor.min.js", "README.md"]) {
+    for (const file of ["scripts/main.cjs", "ui/app.js", "node_modules/vendor.js", "build/app.js", "ui/vendor.min.js", "README.md"]) {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), "");
     }
-    assert.deepEqual(sourceFiles(root), ["core/main.cjs", "ui/app.js"]);
+    assert.deepEqual(sourceFiles(root), ["scripts/main.cjs", "ui/app.js"]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

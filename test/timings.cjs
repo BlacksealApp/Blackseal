@@ -1,30 +1,27 @@
-const cp = require("node:child_process"),
-  os = require("node:os");
-const { SERVICES, service } = require("./services.cjs"),
-  { fakeLog, until } = require("./fakes.cjs"),
-  { meter } = require("../core/ledger.cjs");
+const cp = require("node:child_process");
+const { service } = require("./services.cjs"),
+  { fakeLog, until } = require("./fakes.cjs");
 
 const runs = Number(process.argv[2]) || 7;
 const median = (list) => Math.round(list.toSorted((a, b) => a - b)[list.length >> 1] * 10) / 10;
-const home = os.homedir();
 
-async function withService(kind, body) {
+async function withService(body) {
   const cleanup = [];
   try {
-    return await body(service({ after: (f) => cleanup.push(f) }, kind));
+    return await body(service({ after: (f) => cleanup.push(f) }));
   } finally {
     for (const f of cleanup) await f();
   }
 }
 
-async function measure(kind) {
+async function measure() {
   const cold = [],
     first = [],
     warm = [],
     open = [],
     idle = [];
   for (let n = 0; n < runs; n++)
-    await withService(kind, async (s) => {
+    await withService(async (s) => {
       let from = performance.now();
       const c = await s.connect();
       cold.push(performance.now() - from);
@@ -60,22 +57,7 @@ async function measure(kind) {
   };
 }
 
-function ledgerTick() {
-  const m = meter(() => {}, () => {}, { home });
-  m.tick();
-  const times = [];
-  for (let n = 0; n < runs; n++) {
-    const from = performance.now();
-    m.tick();
-    times.push(performance.now() - from);
-  }
-  return { "ledger tick on this Mac's logs, ms": median(times) };
-}
-
 (async () => {
-  const table = {};
-  for (const kind of Object.keys(SERVICES)) table[kind] = await measure(kind);
-  console.table(table);
-  console.table(ledgerTick());
+  console.table(await measure());
   process.exit(0);
 })();

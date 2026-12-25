@@ -5,7 +5,6 @@ export interface DeskApi {
   resize(id: string, cols: number, rows: number): void;
   pathFor(file: File): string;
   listen(heard: (event: string, value: unknown) => void): () => void;
-  inspectComponent(action: string, value?: unknown): Promise<unknown>;
 }
 
 declare global {

@@ -113,7 +113,6 @@ impl Desk {
             "notes" => Ok(self.notes()),
             "noteFile" => self.note_file(text(args, "name")),
             "chats" => self.chats(id),
-            "inspectComponent" => fail("Component inspection is disabled."),
             "suggestName" => {
                 let except = Some(id).filter(|id| !id.is_empty());
                 Ok(agents::suggest(&self.store.state, except).into())

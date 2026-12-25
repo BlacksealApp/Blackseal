@@ -1,7 +1,7 @@
 const readline = require("node:readline"),
   path = require("node:path"),
-  updater = require("../core/updater.cjs"),
-  updates = require("../core/update-window.cjs");
+  updater = require("./updater.cjs"),
+  updates = require("./update-window.cjs");
 
 const [target, pid] = process.argv.slice(2);
 const say = (message) => process.stdout.write(JSON.stringify(message) + "\n");

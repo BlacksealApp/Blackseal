@@ -5,7 +5,6 @@ import "./glass.js";
 import "./backdrop.js";
 import "./caption.js";
 import "./keys.js";
-import "./component-inspection.js";
 import "./views/activity.js";
 import "./views/agent.js";
 import "./views/home.js";

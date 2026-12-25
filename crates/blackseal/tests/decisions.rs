@@ -49,7 +49,7 @@ fn rounded(value: &mut Value) {
 }
 
 #[test]
-fn failed_turns_are_resumed_like_the_javascript() -> Outcome {
+fn failed_turns_are_resumed_like_the_recording() -> Outcome {
     let zones = ["UTC", "America/Chicago", "Asia/Kolkata", "Australia/Sydney"];
     let days = [
         "2026-12-17T13:00:00Z",
@@ -74,12 +74,7 @@ fn failed_turns_are_resumed_like_the_javascript() -> Outcome {
             }
         }
     }
-    let expected = recorded(
-        "failed_turns",
-        "recover.cjs",
-        "return input.map(c => { process.env.TZ = c.zone; return [lib.plan(c, c.attempt, c.now), lib.plan(c, 0, c.now), lib.classify(c.error, c.now)]; });",
-        &json!(cases),
-    )?;
+    let expected = recorded("failed_turns", &json!(cases))?;
     let expected = expected.as_array().ok_or("expected")?;
     assert_eq!(expected.len(), cases.len());
     for (case, expected) in cases.iter().zip(expected) {
@@ -195,7 +190,7 @@ fn teams() -> Vec<Value> {
 }
 
 #[test]
-fn agents_are_picked_like_the_javascript() -> Outcome {
+fn agents_are_picked_like_the_recording() -> Outcome {
     let cases = teams();
     let replies = [
         "2",
@@ -214,12 +209,7 @@ fn agents_are_picked_like_the_javascript() -> Outcome {
         "1-",
         "2 -- twice",
     ];
-    let expected = recorded(
-        "picks",
-        "pick.cjs",
-        "return { picks: input.cases.map(c => lib.choose(c)), replies: input.replies.map(r => lib.parseReply(r, 7)) };",
-        &json!({ "cases": cases, "replies": replies }),
-    )?;
+    let expected = recorded("picks", &json!({ "cases": cases, "replies": replies }))?;
     let part = |name: &str| expected.get(name).and_then(Value::as_array).cloned();
     let picks = part("picks").ok_or("picks")?;
     assert_eq!(picks.len(), cases.len());

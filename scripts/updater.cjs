@@ -286,10 +286,7 @@ function checkSignature(next, current) {
 async function verify(app, commit, { log, installed } = {}) {
   const exe = path.join(app, "Contents/MacOS/Blackseal"),
     res = resourcesOf(app),
-    electron = path.basename(res) === "app";
-  const parts = electron
-    ? ["core/main.cjs", "ui/index.html", "build/control", "build/dictation", "build/glass.node"]
-    : ["build/blackseal", "build/control", "build/dictation", "build/desk", "build/search"];
+    parts = ["build/blackseal", "build/control", "build/dictation", "build/desk", "build/search"];
   for (const f of [exe, ...parts.map((part) => path.join(res, part))])
     if (!fs.existsSync(f))
       throw Error("Build is missing " + path.relative(app, f) + ".");
@@ -301,25 +298,9 @@ async function verify(app, commit, { log, installed } = {}) {
     ? await run("codesign", ["-dv", "--verbose=2", installed], { log }).catch(() => null)
     : null;
   checkSignature(next, current);
-  if (!electron) {
-    const id = await run("plutil", ["-extract", "CFBundleIdentifier", "raw", path.join(app, "Contents/Info.plist")], { log });
-    if (id !== BUNDLE_ID) throw Error("Build is " + id + ", not the Blackseal app.");
-    return void (await run(path.join(res, "build/blackseal"), ["statusline"], { log, timeout: 60000 }));
-  }
-  const probe = [
-    "core/providers.cjs",
-    "core/workspace.cjs",
-    "core/brain.cjs",
-    "core/updater.cjs",
-    "node_modules/node-pty",
-  ]
-    .map((m) => "require(" + JSON.stringify(path.join(res, m)) + ");")
-    .join("");
-  await run(exe, ["-e", probe], {
-    log,
-    timeout: 60000,
-    env: { ELECTRON_RUN_AS_NODE: "1" },
-  });
+  const id = await run("plutil", ["-extract", "CFBundleIdentifier", "raw", path.join(app, "Contents/Info.plist")], { log });
+  if (id !== BUNDLE_ID) throw Error("Build is " + id + ", not the Blackseal app.");
+  await run(path.join(res, "build/blackseal"), ["statusline"], { log, timeout: 60000 });
 }
 
 const SWAP = `

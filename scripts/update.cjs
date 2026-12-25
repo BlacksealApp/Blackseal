@@ -2,7 +2,7 @@ const fs = require("node:fs"),
   os = require("node:os"),
   path = require("node:path"),
   cp = require("node:child_process"),
-  updater = require("../core/updater.cjs");
+  updater = require("./updater.cjs");
 
 const flags = new Set(process.argv.slice(2));
 const target = "/Applications/Blackseal.app",
