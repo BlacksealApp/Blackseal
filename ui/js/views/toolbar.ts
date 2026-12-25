@@ -29,7 +29,7 @@ setInterval(() => {
 function agentTitle(a: Agent) {
   const title = chatOf(a.id)?.chat.title || "New conversation";
   const sub = ["needs-you", "stopped"].includes(a.status) ? dots(a.role, stateWord(a)) : a.role || a.label;
-  return `<button class="title-btn" data-act="agentMenu" data-id="${a.id}" aria-haspopup="menu">${avatar(a, "avatar--sm")}<span class="stack"><h1>${esc(a.name)}</h1><span class="sub">${esc(sub)}</span></span></button>
+  return `<button class="title-btn" data-key="title-${esc(a.id)}" data-act="agentMenu" data-id="${a.id}" aria-haspopup="menu">${avatar(a, "avatar--sm")}<span class="stack"><h1>${esc(a.name)}</h1><span class="sub">${esc(sub)}</span></span></button>
     ${a.chatty ? `<button class="popup popup--plain conv-title" data-act="history" data-tip="Conversations" aria-haspopup="menu"${hint("chats")}><span>${esc(title)}</span>${icon("chevron-down")}</button>` : ""}`;
 }
 function agentTools(a: Agent) {
