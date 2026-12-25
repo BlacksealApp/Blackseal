@@ -26,8 +26,9 @@ test("without a launch ticket tools/call is refused cleanly", async () => {
   const [reply] = await ask([
     { id: 1, method: "tools/call", params: { name: "team", arguments: { action: "list" } } },
   ]);
-  assert.equal(reply.error.code, -32601);
-  assert.equal(reply.result, undefined);
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.result.isError, true);
+  assert.match(reply.result.content[0].text, /session ticket is missing/i);
 });
 
 test("multi-byte text split across socket chunks arrives intact", async (t) => {

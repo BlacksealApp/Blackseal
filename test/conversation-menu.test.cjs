@@ -8,7 +8,8 @@ function fixture(file) {
   const state = { chat: chats[1] };
   const context = {
     WINDOWS: false, document: { addEventListener() {} }, PROVIDERS: { codex: { via: "Codex" } },
-    ui: { panels: [] }, page() {}, act: handlers => Object.assign(actions, handlers),
+    ui: { panels: [], agentFolders: [] }, page() {}, act: handlers => Object.assign(actions, handlers),
+    folderOfAgent: () => null, moveAgentToFolder() {}, createAgentFolder() {}, promptFolder() {},
     $: () => null, current: () => a, agent: () => a, chatOf: () => ({ chat: state.chat }),
     ago: () => "just now", kbd: () => "", canContinue: () => false, questions: () => [],
     menu: (anchor, items) => menus.push(items.filter(Boolean)),
