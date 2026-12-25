@@ -423,11 +423,13 @@ impl Desk {
         let Some(limits) = self.limits_of(pane) else {
             return 0.0;
         };
-        ["/primary/used_percent", "/secondary/used_percent"]
-            .into_iter()
-            .filter_map(|ptr| coerced(limits.pointer(ptr)))
+        let p = coerced(limits.pointer("/primary/used_percent"))
             .filter(|used| used.is_finite())
-            .fold(0.0_f64, f64::max)
+            .unwrap_or(0.0);
+        let s = coerced(limits.pointer("/secondary/used_percent"))
+            .filter(|used| used.is_finite())
+            .unwrap_or(0.0);
+        if s >= 100.0 { p.max(s) } else { p }
     }
 
     pub(super) fn plan_resets(&self, pane: &Value) -> f64 {
@@ -445,13 +447,15 @@ impl Desk {
         };
         let (p_used, p_reset) = window("/primary");
         let (s_used, s_reset) = window("/secondary");
-        let chosen = match (p_reset, s_reset) {
-            (Some(p), Some(s)) if s_used >= 100.0 && p_used >= 100.0 => Some(p.max(s)),
-            (Some(_), Some(s)) if s_used > p_used && s_used >= 100.0 => Some(s),
-            (Some(p), Some(s)) if s_used > p_used => Some(s.max(p)),
-            (Some(p), _) => Some(p),
-            (None, Some(s)) => Some(s),
-            (None, None) => None,
+        let chosen = if s_used >= 100.0
+            && let Some(s) = s_reset
+        {
+            Some(match p_reset {
+                Some(p) if p_used >= 100.0 => p.max(s),
+                _ => s,
+            })
+        } else {
+            p_reset.or(s_reset)
         };
         chosen.map_or(fallback, |reset| reset * 1000.0 + 60_000.0)
     }

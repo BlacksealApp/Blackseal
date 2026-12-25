@@ -198,7 +198,9 @@ module.exports = function usage(desk) {
   };
   function planUsed(p) {
     const l = limitsOf(p);
-    return Math.max(Number(l?.primary?.used_percent) || 0, Number(l?.secondary?.used_percent) || 0);
+    const pUsed = Number(l?.primary?.used_percent) || 0,
+      sUsed = Number(l?.secondary?.used_percent) || 0;
+    return sUsed >= 100 ? Math.max(pUsed, sUsed) : pUsed;
   }
   function planResets(p) {
     const l = limitsOf(p);
@@ -207,12 +209,9 @@ module.exports = function usage(desk) {
     const pReset = Number(l?.primary?.resets_at) || 0,
       sReset = Number(l?.secondary?.resets_at) || 0;
     let reset = 0;
-    if (pReset > 0 && sReset > 0) {
-      if (pUsed >= 100 && sUsed >= 100) reset = Math.max(pReset, sReset);
-      else if (sUsed > pUsed && sUsed >= 100) reset = sReset;
-      else if (sUsed > pUsed) reset = Math.max(pReset, sReset);
-      else reset = pReset;
-    } else reset = pReset || sReset;
+    if (sUsed >= 100 && sReset > 0)
+      reset = pUsed >= 100 && pReset > 0 ? Math.max(pReset, sReset) : sReset;
+    else reset = pReset || sReset;
     return reset ? reset * 1000 + 60000 : Date.now() + 15 * 60000;
   }
   function overBudget(p) {
