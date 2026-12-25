@@ -2,7 +2,6 @@ use std::{
     collections::BTreeMap,
     fmt::Write,
     fs,
-    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -130,10 +129,24 @@ fn token(data: &Path, vault: Option<&Vault>) -> Result<String, String> {
     if let Some(saved) = saved {
         return Ok(saved);
     }
-    let mut bytes = [0; 32];
-    fs::File::open("/dev/urandom")
-        .and_then(|mut random| random.read_exact(&mut bytes))
-        .map_err(text)?;
+    let mut bytes = [0u8; 32];
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        fs::File::open("/dev/urandom")
+            .and_then(|mut random| random.read_exact(&mut bytes))
+            .map_err(text)?;
+    }
+    #[cfg(not(unix))]
+    {
+        use std::hash::{BuildHasher, RandomState};
+        for chunk in bytes.chunks_mut(8) {
+            let value = RandomState::new().hash_one(std::process::id()).to_le_bytes();
+            for (slot, byte) in chunk.iter_mut().zip(value) {
+                *slot = byte;
+            }
+        }
+    }
     let token = bytes.iter().fold(String::new(), |mut token, byte| {
         write!(token, "{byte:02x}").ok();
         token
@@ -921,13 +934,21 @@ impl Desk {
 }
 
 fn preview(path: &str) -> Result<(), String> {
-    Command::new("/usr/bin/qlmanage")
-        .args(["-p", path])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(drop)
-        .map_err(text)
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("/usr/bin/qlmanage")
+            .args(["-p", path])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(drop)
+            .map_err(text)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Err("Quick Look is only available on macOS.".into())
+    }
 }
 
 fn open_link(url: &str) -> Result<(), String> {
