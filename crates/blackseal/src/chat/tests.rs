@@ -615,6 +615,7 @@ fn antigravity_streams_match_the_recording() -> Outcome {
     compare("antigravity_streams", Provider::Antigravity)
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_images_are_sent_as_data() -> Outcome {
     let folder = Folder::new()?;

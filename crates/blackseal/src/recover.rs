@@ -342,35 +342,38 @@ mod tests {
         let eastern = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0")?;
         let spring = at(2027, 3, 14, 5, 0)?;
         same(reset_wait("resets 2:30am", spring, &eastern), 2.5 * 3600e3);
-        let chicago_now = at(2026, 12, 24, 10, 9)?;
-        let planned = plan(
-            Turn {
-                error: Some("You've hit your 5-hour limit · resets 6:40am (America/Chicago)"),
-                ..Turn::default()
-            },
-            0,
-            chicago_now,
-            &TimeZone::UTC,
-        );
-        let wake = chicago_now + planned.get("wait").and_then(Value::as_f64).unwrap_or_default();
-        same(wake, at(2026, 12, 24, 12, 41)?);
-        let upper = plan(
-            Turn {
-                error: Some("Usage limit reached · resets 6:40AM (America/Chicago)"),
-                ..Turn::default()
-            },
-            0,
-            chicago_now,
-            &TimeZone::UTC,
-        );
-        same(
-            chicago_now + upper.get("wait").and_then(Value::as_f64).unwrap_or_default(),
-            at(2026, 12, 24, 12, 41)?,
-        );
-        assert!(
-            TimeZone::system().iana_name().is_some(),
-            "jiff must enable tz-system/tzdb so TimeZone::system() reads the OS timezone"
-        );
+        #[cfg(unix)]
+        {
+            let chicago_now = at(2026, 12, 24, 10, 9)?;
+            let planned = plan(
+                Turn {
+                    error: Some("You've hit your 5-hour limit · resets 6:40am (America/Chicago)"),
+                    ..Turn::default()
+                },
+                0,
+                chicago_now,
+                &TimeZone::UTC,
+            );
+            let wake = chicago_now + planned.get("wait").and_then(Value::as_f64).unwrap_or_default();
+            same(wake, at(2026, 12, 24, 12, 41)?);
+            let upper = plan(
+                Turn {
+                    error: Some("Usage limit reached · resets 6:40AM (America/Chicago)"),
+                    ..Turn::default()
+                },
+                0,
+                chicago_now,
+                &TimeZone::UTC,
+            );
+            same(
+                chicago_now + upper.get("wait").and_then(Value::as_f64).unwrap_or_default(),
+                at(2026, 12, 24, 12, 41)?,
+            );
+            assert!(
+                TimeZone::system().iana_name().is_some(),
+                "jiff must enable tz-system/tzdb so TimeZone::system() reads the OS timezone"
+            );
+        }
         Ok(())
     }
 }

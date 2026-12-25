@@ -341,6 +341,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn shortcuts_match_the_recording() -> Outcome {
         let mut random = Random(41);

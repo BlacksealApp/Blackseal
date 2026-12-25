@@ -29,7 +29,7 @@ impl Folder {
     pub fn new() -> io::Result<Self> {
         let path = env::temp_dir().join(format!("bsh-rust-{:016x}", random()));
         create_dir(&path)?;
-        Ok(Self::known(fs::canonicalize(path)?))
+        Ok(Self::known(crate::store::clean_path(fs::canonicalize(path)?)))
     }
 
     #[must_use]

@@ -90,7 +90,7 @@ impl Place {
     pub(super) fn rel(&self, path: &str) -> String {
         let inside = path
             .strip_prefix(&self.cwd)
-            .and_then(|rest| rest.strip_prefix(std::path::MAIN_SEPARATOR))
+            .and_then(|rest| rest.strip_prefix(['/', std::path::MAIN_SEPARATOR]))
             .filter(|_| !self.cwd.is_empty());
         match inside {
             Some(inside) => inside.to_owned(),

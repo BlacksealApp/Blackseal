@@ -59,7 +59,7 @@ fn joined(base: &str, name: &str) -> String {
 }
 
 fn real(path: &str) -> io::Result<String> {
-    fs::canonicalize(path).map(|path| display(&path))
+    fs::canonicalize(path).map(|path| display(&crate::store::clean_path(path)))
 }
 
 fn field<'a>(value: &'a Map<String, Value>, name: &str) -> Option<&'a str> {

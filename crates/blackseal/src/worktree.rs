@@ -287,7 +287,7 @@ pub fn create(data: &str, dir: &str, name: &str, id: &str) -> io::Result<Worktre
     let tag = format!("{}-{}", slug(name), safe_id(id)?);
     let branch = format!("blackseal/{tag}");
     let hash: String = sha1(repo.as_bytes()).chars().take(10).collect();
-    let folder = normalize(&Path::new(data).join("worktrees").join(hash).join(tag));
+    let folder = crate::store::clean_path(normalize(&Path::new(data).join("worktrees").join(hash).join(tag)));
     let place = display(&folder);
     if folder.exists() {
         if !is_worktree(&place, &repo, &branch) {

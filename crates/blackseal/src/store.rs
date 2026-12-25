@@ -84,6 +84,20 @@ pub(crate) fn file_id(meta: &fs::Metadata) -> u64 {
     meta.len()
 }
 
+pub(crate) fn clean_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let raw = path.to_string_lossy();
+        if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = raw.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
 pub fn fingerprint(program: &Path) -> io::Result<String> {
     use sha2::{Digest, Sha256};
     let found = fs::metadata(program)?;
