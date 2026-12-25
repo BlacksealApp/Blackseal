@@ -59,7 +59,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Some(home.join("Library/Application Support/Blackseal"))
         })
         .ok_or("Set BLACKSEAL_DATA to a test folder. This preview never opens live data.")?;
-    let mut builder = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             app.state::<Arc<Desk>>().show();
         }))
@@ -93,13 +93,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         });
     #[cfg(target_os = "macos")]
-    {
-        builder = builder.on_web_content_process_terminate(|page| {
-            let desk = Arc::clone(&page.state::<Arc<Desk>>());
-            std::thread::spawn(move || desk.crashed());
-            page.reload().ok();
-        });
-    }
+    let builder = builder.on_web_content_process_terminate(|page| {
+        let desk = Arc::clone(&page.state::<Arc<Desk>>());
+        std::thread::spawn(move || desk.crashed());
+        page.reload().ok();
+    });
     let app = builder.build(context)?;
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]

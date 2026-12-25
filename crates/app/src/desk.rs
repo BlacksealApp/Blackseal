@@ -223,19 +223,28 @@ impl Desk {
 
     pub fn create(&self) -> tauri::Result<()> {
         let app = self.app.clone();
-        let mut builder =
-            WebviewWindowBuilder::new(&self.app, "main", WebviewUrl::App("ui/index.html".into()))
-                .title("Blackseal")
-                .inner_size(1440.0, 920.0)
-                .min_inner_size(860.0, 580.0);
         #[cfg(target_os = "macos")]
-        {
-            builder = builder
-                .title_bar_style(TitleBarStyle::Overlay)
-                .hidden_title(true)
-                .traffic_light_position(LogicalPosition::new(18.0, 36.0))
-                .transparent(true);
-        }
+        let builder = WebviewWindowBuilder::new(
+            &self.app,
+            "main",
+            WebviewUrl::App("ui/index.html".into()),
+        )
+        .title("Blackseal")
+        .inner_size(1440.0, 920.0)
+        .min_inner_size(860.0, 580.0)
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(LogicalPosition::new(18.0, 36.0))
+        .transparent(true);
+        #[cfg(not(target_os = "macos"))]
+        let builder = WebviewWindowBuilder::new(
+            &self.app,
+            "main",
+            WebviewUrl::App("ui/index.html".into()),
+        )
+        .title("Blackseal")
+        .inner_size(1440.0, 920.0)
+        .min_inner_size(860.0, 580.0);
         builder
             .disable_drag_drop_handler()
             .initialization_script(include_str!("desk.js"))
@@ -289,6 +298,7 @@ impl Desk {
         }
     }
 
+    #[cfg(target_os = "macos")]
     pub fn crashed(&self) {
         self.hush();
         if self

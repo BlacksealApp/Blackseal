@@ -1,6 +1,5 @@
-use std::sync::Mutex;
 #[cfg(target_os = "macos")]
-use std::{fs::File, io::Read};
+use std::{fs::File, io::Read, sync::Mutex};
 
 use aes::Aes128;
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -8,10 +7,12 @@ use cbc::{
     Decryptor, Encryptor,
     cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::Pkcs7},
 };
+#[cfg(target_os = "macos")]
 use pbkdf2::pbkdf2_hmac_array;
 #[cfg(target_os = "macos")]
 use security_framework::passwords::{get_generic_password, set_generic_password};
 use serde_json::{Map, Value};
+#[cfg(target_os = "macos")]
 use sha1::Sha1;
 
 #[cfg(target_os = "macos")]
@@ -24,15 +25,22 @@ const LOCKED: &str = "Unlock your Mac Keychain first.";
 #[cfg(target_os = "macos")]
 const MISSING: i32 = -25300;
 const VERSION: &[u8] = b"v10";
+#[cfg(target_os = "macos")]
 const SALT: &[u8] = b"saltysalt";
+#[cfg(target_os = "macos")]
 const ROUNDS: u32 = 1003;
 const START: Key = [b' '; 16];
 
+#[cfg(target_os = "macos")]
 pub struct Vault {
     name: String,
     key: Mutex<Option<Key>>,
 }
 
+#[cfg(not(target_os = "macos"))]
+pub struct Vault;
+
+#[cfg(target_os = "macos")]
 fn stretch(password: &[u8]) -> Key {
     pbkdf2_hmac_array::<Sha1, 16>(password, SALT, ROUNDS)
 }
@@ -58,11 +66,17 @@ fn open(key: &Key, sealed: &str) -> Option<String> {
 }
 
 impl Vault {
+    #[cfg(target_os = "macos")]
     pub fn new(name: &str) -> Self {
         Self {
             name: name.into(),
             key: Mutex::new(None),
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn new(_name: &str) -> Self {
+        Self
     }
 
     #[cfg(target_os = "macos")]
