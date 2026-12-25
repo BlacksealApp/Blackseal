@@ -380,6 +380,41 @@ fn roles_of(pane: &Value) -> Vec<&str> {
         .map_or_default(|roles| roles.iter().filter_map(Value::as_str).collect())
 }
 
+pub fn folders_of(state: &Map<String, Value>, id: &str) -> Vec<String> {
+    state
+        .get("prefs")
+        .and_then(|prefs| prefs.get("agentFolders"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|folder| {
+            folder
+                .get("agents")
+                .and_then(Value::as_array)
+                .is_some_and(|agents| agents.iter().any(|entry| entry.as_str() == Some(id)))
+        })
+        .filter_map(|folder| folder.get("name").and_then(Value::as_str))
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn folder_matches(folder: &str, wanted: &str) -> bool {
+    let f = key(folder);
+    let w = key(wanted);
+    if w.is_empty() {
+        return false;
+    }
+    if f == w {
+        return true;
+    }
+    if ["agent", "agents", "team", "group", "folder"].contains(&w.as_str()) {
+        return false;
+    }
+    f.split(|c: char| !c.is_alphanumeric())
+        .any(|word| !word.is_empty() && word == w)
+}
+
 pub fn resolve(
     state: &Map<String, Value>,
     busy: impl Fn(&str) -> bool,
@@ -403,6 +438,21 @@ pub fn resolve(
         .iter()
         .find(|pane| !busy(field(pane, "id")))
         .or_else(|| tagged.first())
+    {
+        return Ok(field(pane, "id").to_owned());
+    }
+    let grouped: Vec<&&Value> = others
+        .iter()
+        .filter(|pane| {
+            folders_of(state, field(pane, "id"))
+                .iter()
+                .any(|name| folder_matches(name, &wanted))
+        })
+        .collect();
+    if let Some(pane) = grouped
+        .iter()
+        .find(|pane| !busy(field(pane, "id")))
+        .or_else(|| grouped.first())
     {
         return Ok(field(pane, "id").to_owned());
     }

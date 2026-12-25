@@ -33,9 +33,10 @@ import { isHex, openColorPicker } from "../color.js";
 import { capital } from "../format.js";
 import { kbd } from "../keys.js";
 import { at, attempt, complain, confirm, menu, sheet, toast } from "../overlay.js";
-import { ENGINE, PROVIDERS, agent, agents, call, desk, questions, remember, ui } from "../store.js";
+import { ENGINE, PROVIDERS, agent, agents, call, createAgentFolder, desk, folderOfAgent, moveAgentToFolder, questions, remember, ui } from "../store.js";
 import { effortName, effortOf, levelsOf, modelLevel, setEffort } from "./compose.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
+import { promptFolder } from "./sidebar.js";
 
 export const RULES: [id: string, name: string, about: string][] = [
   ["any", "Any Agent", "All levels, including higher ones"],
@@ -313,10 +314,21 @@ export function closePanel(id: string) {
 }
 const contextMenu = (a: Agent): MenuEntry[] => {
   const open = ui.panels.includes(a.id);
+  const inFolder = folderOfAgent(a.id);
+  const folderItems: MenuEntry[] = [
+    { label: "None", check: !inFolder, run: () => (moveAgentToFolder(a.id, null), draw()) },
+    ...ui.agentFolders.map((f) => ({ label: f.name, check: inFolder?.id === f.id, run: () => (moveAgentToFolder(a.id, f.id), draw()) })),
+    "-",
+    { icon: "folder-plus", label: "New Folder…", run: () => promptFolder("New Folder", "", (name) => {
+      const made = createAgentFolder(name);
+      if (made) moveAgentToFolder(a.id, made.id);
+    }) },
+  ];
   return [
     { icon: "maximize-2", label: "Open", run: () => go("agent", a.id) },
     { icon: open ? "x" : "plus", label: open ? "Close" : "Reopen in Sidebar", run: () => (open ? closePanel(a.id) : reopenAgent(a.id)) },
     { icon: "layout-grid", label: open ? "Show in Workspace" : "Open in Workspace", run: () => openBeside(a.id) },
+    { icon: "folder", label: "Move to Folder", sub: inFolder?.name || "", run: () => menu(at(lastCtxX, lastCtxY), folderItems) },
     "-",
     a.chatty && { icon: "arrow-up-right", label: "Assign a Task…", run: () => assignTask(a) },
     !WINDOWS && a.chatty && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => allowControl(a.id) },
@@ -326,11 +338,14 @@ const contextMenu = (a: Agent): MenuEntry[] => {
     { icon: "trash-2", label: "Delete Agent…", danger: true, run: () => deleteAgent(a) },
   ];
 };
+let lastCtxX = 0, lastCtxY = 0;
 document.addEventListener("contextmenu", (e) => {
   const a = agent((e.target as Element).closest<HTMLElement>('[data-ctx="agent"]')?.dataset.agent);
   if (!a) return;
   e.preventDefault();
-  menu(at((e as MouseEvent).clientX, (e as MouseEvent).clientY), contextMenu(a));
+  lastCtxX = (e as MouseEvent).clientX;
+  lastCtxY = (e as MouseEvent).clientY;
+  menu(at(lastCtxX, lastCtxY), contextMenu(a));
 });
 function moreMenu(t: HTMLElement, align: Align) {
   const a = agent(t.dataset.id),

@@ -251,6 +251,112 @@
   flex-direction: column;
 }
 
+.side-folder {
+  margin-bottom: 2px;
+}
+
+.side-folder-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--label-2);
+  font: var(--t-sub);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--spring-quick-ms) var(--spring-quick), color var(--spring-quick-ms) var(--spring-quick);
+}
+
+.side-folder-head:hover {
+  background: var(--fill-3);
+  color: var(--label);
+}
+
+.side-folder-head.is-dragging {
+  opacity: 0.45;
+}
+
+.side-folder-head.drop-into,
+.side-section.drop-into {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-radius: var(--r-control);
+}
+
+.side-folder-head.drop-before::before,
+.side-folder-head.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.side-folder-head.drop-before::before { top: -1px; }
+.side-folder-head.drop-after::after { bottom: -1px; }
+
+.sf-chev {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--label-3);
+}
+
+.sf-ic {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--label-3);
+}
+
+.sf-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-folder-count {
+  font: var(--t-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--label-3);
+}
+
+.side-folder-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.side-folder-dot.needs {
+  background: var(--accent);
+}
+
+.side-folder-dot.live {
+  background: var(--label-2);
+}
+
+.side-folder-body {
+  padding-left: 10px;
+}
+
+.side-folder-empty {
+  padding: 5px 8px;
+  font: var(--t-caption);
+  color: var(--label-3);
+}
+
 .arc-foot {
   display: flex;
   align-items: center;
@@ -314,6 +420,7 @@
 .arc-close,
 .arc-reopen,
 .side-closed-toggle,
+.side-folder-head,
 .arc-space-label,
 .row--agent {
     transition: none;

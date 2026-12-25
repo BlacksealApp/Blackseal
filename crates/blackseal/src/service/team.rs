@@ -108,6 +108,10 @@ impl Desk {
             {
                 put(&mut row, "roles", roles.clone());
             }
+            let folders = agents::folders_of(&self.store.state, text(pane, "id"));
+            if !folders.is_empty() {
+                put(&mut row, "folders", folders);
+            }
             put(
                 &mut row,
                 "provider",

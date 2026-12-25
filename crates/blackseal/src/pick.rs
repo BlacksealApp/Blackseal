@@ -4,7 +4,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::{store::truthy, text, workspace::folder};
+use crate::{agents::folders_of, store::truthy, text, workspace::folder};
 
 pub const ROUTER_TIMEOUT_MS: u64 = 20_000;
 
@@ -55,6 +55,7 @@ pub struct Candidate {
     pub id: String,
     pub name: String,
     pub roles: Vec<String>,
+    pub groups: Vec<String>,
     pub provider: String,
     pub model: Option<String>,
     pub tier: u8,
@@ -158,6 +159,20 @@ fn rank<'a>(request: &str, candidates: &'a [Candidate]) -> Vec<Ranked<'a>> {
                 .iter()
                 .map(String::as_str)
                 .find(|role| fits(role))
+                .or_else(|| {
+                    agent.groups.iter().map(String::as_str).find(|group| {
+                        let clean = canonical(group);
+                        mentions(&folded, &clean)
+                            || group
+                                .split(|c: char| !c.is_alphanumeric())
+                                .filter(|word| {
+                                    word.len() >= 3
+                                        && !["agent", "agents", "team", "group", "folder"]
+                                            .contains(&word.to_ascii_lowercase().as_str())
+                                })
+                                .any(|word| mentions(&folded, &canonical(word)))
+                    })
+                })
                 .filter(|role| !role.is_empty()),
             lead: agent
                 .roles
@@ -347,6 +362,7 @@ pub fn candidates(
                     .flatten()
                     .filter_map(|role| role.as_str().map(str::to_owned))
                     .collect(),
+                groups: folders_of(state, id),
                 provider: field("provider").unwrap_or_default().to_owned(),
                 model: field("model").map(str::to_owned),
                 tier: tier(pane),
@@ -456,6 +472,13 @@ mod tests {
             got.map(|choice| choice.why).as_deref(),
             Some("Strongest available · free now")
         );
+        let mut busy_rev = agent("BusyRev", &[], 0);
+        busy_rev.groups = vec!["Review Agents".to_owned()];
+        busy_rev.busy = true;
+        let mut idle_rev = agent("IdleRev", &[], 1);
+        idle_rev.groups = vec!["Review Agents".to_owned()];
+        let got = choose("pick a not in use review agent", &[busy_rev, idle_rev]);
+        assert_eq!(got.map(|choice| choice.id).as_deref(), Some("idlerev"));
     }
 
     #[test]

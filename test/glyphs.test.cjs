@@ -67,15 +67,15 @@ test("legacy defaults follow agent identity and explicit icons take priority", a
 });
 
 test("agent creation and edits retain the chosen glyph and color", async t => {
-  const { fakeClaude, makeDesk } = require("./fakes.cjs");
-  const { desk } = makeDesk(t, fakeClaude);
-  desk.begin();
+  const { service } = require("./services.cjs");
+  const c = await service(t).connect();
   const look = { icon: randomGlyph(), color: "#1d4359" };
-  const { id } = await desk.ops.run("addAgent", { name: "Vega", provider: "claude", model: "opus", look });
-  assert.deepEqual(desk.agent(id).look, look);
+  const { id } = await c.must("addAgent", { name: "Vega", provider: "claude", model: "opus", look });
+  const get = async () => (await c.must("snapshot")).agents.find(a => a.id === id);
+  assert.deepEqual((await get()).look, look);
   const changed = { ...look, icon: randomGlyph(look.icon) };
-  await desk.ops.run("look", { id, look: changed });
-  assert.deepEqual(desk.agent(id).look, changed);
+  await c.must("look", { id, look: changed });
+  assert.deepEqual((await get()).look, changed);
 });
 
 test("curve clearance excludes slivers in both orientations and triples", () => {

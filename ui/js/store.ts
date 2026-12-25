@@ -19,6 +19,12 @@ export interface Chip {
   path?: string;
   url?: string;
 }
+export interface AgentFolder {
+  id: string;
+  name: string;
+  agents: string[];
+  open?: boolean;
+}
 export interface Draft {
   text: string;
   chips: Chip[];
@@ -33,6 +39,7 @@ interface Ui {
   sidebarHidden: boolean;
   docket: boolean;
   agentOrder: string[];
+  agentFolders: AgentFolder[];
   closedOpen: boolean;
   drafts: Record<string, Draft>;
   task: Draft & { to: string | null };
@@ -80,6 +87,7 @@ export const ui: Ui = {
   sidebarHidden: !!view.sidebarHidden,
   docket: view.docket !== false,
   agentOrder: Array.isArray(view.agentOrder) ? view.agentOrder : [],
+  agentFolders: Array.isArray(view.agentFolders) ? view.agentFolders : [],
   closedOpen: !!view.closedOpen,
   drafts: load("drafts", {}),
   task: { text: "", chips: [], to: null },
@@ -95,23 +103,53 @@ export const ui: Ui = {
 };
 let hydrated = false,
   syncedPanels = "",
-  syncedOrder = "";
+  syncedOrder = "",
+  syncedFolders = "";
+function cleanFolders(raw: unknown, known: Set<string>): AgentFolder[] {
+  if (!Array.isArray(raw)) return [];
+  const used = new Set<string>();
+  const out: AgentFolder[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const f = item as Partial<AgentFolder>;
+    if (typeof f.id !== "string" || !f.id || typeof f.name !== "string" || !f.name.trim()) continue;
+    const ids: string[] = [];
+    for (const aid of Array.isArray(f.agents) ? f.agents : []) {
+      if (typeof aid === "string" && known.has(aid) && !used.has(aid)) {
+        used.add(aid);
+        ids.push(aid);
+      }
+    }
+    out.push({ id: f.id, name: f.name.trim(), agents: ids, open: f.open !== false });
+  }
+  return out;
+}
 function rememberLocal() {
-  const { agent, panels, used, view: views, sidebarHidden, docket, agentOrder, closedOpen } = ui;
-  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden, docket, agentOrder, closedOpen }));
+  if (typeof localStorage === "undefined") return;
+  const { agent, panels, used, view: views, sidebarHidden, docket, agentOrder, agentFolders, closedOpen } = ui;
+  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden, docket, agentOrder, agentFolders, closedOpen }));
+}
+function savePref(key: string, value: unknown) {
+  if (!desk.connected) return;
+  Promise.resolve(call("pref", { key, value })).catch(() => {});
 }
 function pushLayout() {
   if (!desk.connected || !hydrated) return;
   const panelsJson = JSON.stringify(ui.panels);
   if (panelsJson !== syncedPanels) {
     syncedPanels = panelsJson;
-    if (desk.prefs.panelsSaved !== true) call("pref", { key: "panelsSaved", value: true }).catch(() => {});
-    call("pref", { key: "panels", value: [...ui.panels] }).catch(() => {});
+    if (desk.prefs.panelsSaved !== true) savePref("panelsSaved", true);
+    savePref("panels", [...ui.panels]);
   }
   const orderJson = JSON.stringify(ui.agentOrder);
   if (orderJson !== syncedOrder) {
     syncedOrder = orderJson;
-    call("pref", { key: "agentOrder", value: [...ui.agentOrder] }).catch(() => {});
+    savePref("agentOrder", [...ui.agentOrder]);
+  }
+  const foldersJson = JSON.stringify(ui.agentFolders);
+  if (foldersJson !== syncedFolders) {
+    syncedFolders = foldersJson;
+    savePref("agentFolders", ui.agentFolders.map((f) => ({ ...f, agents: [...f.agents] })));
   }
 }
 function hydrateLayout(initial = false) {
@@ -128,7 +166,19 @@ function hydrateLayout(initial = false) {
   } else if (initial) {
     ui.agentOrder = ui.agentOrder.filter((id) => known.has(id));
     syncedOrder = JSON.stringify(ui.agentOrder);
-    if (ui.agentOrder.length) call("pref", { key: "agentOrder", value: [...ui.agentOrder] }).catch(() => {});
+    if (ui.agentOrder.length) savePref("agentOrder", [...ui.agentOrder]);
+  }
+  const prefFolders = Array.isArray(desk.prefs.agentFolders) ? cleanFolders(desk.prefs.agentFolders, known) : null;
+  if (prefFolders) {
+    const json = JSON.stringify(prefFolders);
+    if (initial || json !== syncedFolders) {
+      ui.agentFolders = prefFolders;
+      syncedFolders = json;
+    }
+  } else if (initial) {
+    ui.agentFolders = cleanFolders(ui.agentFolders, known);
+    syncedFolders = JSON.stringify(ui.agentFolders);
+    if (ui.agentFolders.length) savePref("agentFolders", ui.agentFolders.map((f) => ({ ...f, agents: [...f.agents] })));
   }
   const prefPanels = desk.prefs.panelsSaved === true && Array.isArray(desk.prefs.panels) ? (desk.prefs.panels as string[]).filter((id) => typeof id === "string" && known.has(id)) : null;
   if (prefPanels) {
@@ -140,8 +190,8 @@ function hydrateLayout(initial = false) {
   } else if (initial) {
     ui.panels = hadLocalPanels ? ui.panels.filter((id) => known.has(id)) : desk.agents.map((a) => a.id);
     syncedPanels = JSON.stringify(ui.panels);
-    call("pref", { key: "panelsSaved", value: true }).catch(() => {});
-    call("pref", { key: "panels", value: [...ui.panels] }).catch(() => {});
+    savePref("panelsSaved", true);
+    savePref("panels", [...ui.panels]);
   }
   hydrated = true;
   rememberLocal();
@@ -150,8 +200,62 @@ export function remember() {
   rememberLocal();
   pushLayout();
 }
+export function folderOfAgent(id: string) {
+  return ui.agentFolders.find((f) => f.agents.includes(id)) || null;
+}
+export function createAgentFolder(name: string) {
+  const clean = name.trim();
+  if (!clean) return null;
+  const folder: AgentFolder = { id: "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: clean.slice(0, 40), agents: [], open: true };
+  ui.agentFolders = [...ui.agentFolders, folder];
+  remember();
+  return folder;
+}
+export function renameAgentFolder(id: string, name: string) {
+  const clean = name.trim();
+  if (!clean) return;
+  ui.agentFolders = ui.agentFolders.map((f) => (f.id === id ? { ...f, name: clean.slice(0, 40) } : f));
+  remember();
+}
+export function deleteAgentFolder(id: string) {
+  ui.agentFolders = ui.agentFolders.filter((f) => f.id !== id);
+  remember();
+}
+export function toggleAgentFolder(id: string) {
+  ui.agentFolders = ui.agentFolders.map((f) => (f.id === id ? { ...f, open: f.open === false } : f));
+  remember();
+}
+export function moveAgentToFolder(agentId: string, folderId: string | null) {
+  ui.agentFolders = ui.agentFolders.map((f) => {
+    const kept = f.agents.filter((id) => id !== agentId);
+    if (f.id === folderId) return { ...f, agents: [...kept, agentId], open: true };
+    return { ...f, agents: kept };
+  });
+  remember();
+}
+export function reorderFolder(fromId: string, toId: string, after: boolean) {
+  if (fromId === toId) return;
+  const list = [...ui.agentFolders];
+  const from = list.findIndex((f) => f.id === fromId);
+  if (from < 0) return;
+  const [moved] = list.splice(from, 1);
+  const to = list.findIndex((f) => f.id === toId);
+  if (to < 0) return;
+  list.splice(after ? to + 1 : to, 0, moved!);
+  ui.agentFolders = list;
+  remember();
+}
 export function reorderAgent(fromId: string, toId: string, after: boolean) {
   if (fromId === toId) return;
+  const targetFolder = folderOfAgent(toId);
+  const fromFolder = folderOfAgent(fromId);
+  if ((fromFolder?.id || null) !== (targetFolder?.id || null)) {
+    ui.agentFolders = ui.agentFolders.map((f) => {
+      const kept = f.agents.filter((id) => id !== fromId);
+      if (f.id === targetFolder?.id) return { ...f, agents: [...kept, fromId], open: true };
+      return { ...f, agents: kept };
+    });
+  }
   const list = agents().map((a) => a.id);
   const from = list.indexOf(fromId);
   if (from < 0 || !list.includes(toId)) return;
@@ -231,6 +335,7 @@ function keepValidPlaces() {
   ui.panels = ui.panels.filter((id) => known.has(id));
   ui.used = ui.used.filter((id) => known.has(id));
   ui.agentOrder = ui.agentOrder.filter((id) => known.has(id));
+  ui.agentFolders = cleanFolders(ui.agentFolders, known);
   if (!known.has(ui.agent!)) ui.agent = null;
   if (ui.page === "agent" && !ui.agent) ui.page = "home";
   if (!known.has(ui.task.to!)) ui.task.to = null;
