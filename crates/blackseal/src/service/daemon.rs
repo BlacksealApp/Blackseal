@@ -402,7 +402,8 @@ fn serve(data: &Path) -> Outcome<()> {
     #[cfg(windows)]
     ctrlc::set_handler(move || {
         stopping.send(Box::new(Desk::close)).ok();
-    })?;
+    })
+    .map_err(|error| io::Error::other(error.to_string()))?;
     thread::spawn(sweep);
     desk.begin();
     let (writing, written) = mpsc::channel();

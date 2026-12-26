@@ -23,7 +23,6 @@ const GAP: u64 = 16 << 10;
 const DEFAULT_COUNT: usize = 40;
 const MAX_COUNT: usize = 200;
 const TITLE: usize = 80;
-#[cfg(unix)]
 const HEAD: u64 = 512 << 10;
 const MATCHES: usize = 10;
 const MATCHES_PER_CHAT: usize = 3;
@@ -740,7 +739,6 @@ impl Chat {
     }
 }
 
-#[cfg(unix)]
 pub(crate) fn heading(
     provider: crate::chat::Provider,
     file: &Path,
@@ -1346,14 +1344,12 @@ fn read(request: &Request, ask: &Read) -> Option<Excerpt> {
     })
 }
 
-#[cfg(unix)]
 pub(crate) struct Spoken {
     pub user: bool,
     pub at: Option<String>,
     pub text: String,
 }
 
-#[cfg(unix)]
 pub(crate) fn codex_message(line: &[u8]) -> Option<Spoken> {
     match Provider::Codex.entry(line)? {
         Entry::Message(message) if !message.text.is_empty() => Some(Spoken {

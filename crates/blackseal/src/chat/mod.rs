@@ -11,7 +11,6 @@ use serde_json::{Map, Value, json};
 
 use antigravity::Antigravity;
 use claude::Claude;
-#[cfg(unix)]
 pub(crate) use claude::window as claude_window;
 use codex::Codex;
 pub use rows::{Diff, Place, diff_from_edit, test_report, test_summary, tool_name};
@@ -356,7 +355,6 @@ impl Chat {
         }
     }
 
-    #[cfg(unix)]
     pub(crate) fn item(&mut self, item: &Value, now: i64) {
         if let Stream::Codex(codex) = &mut self.stream {
             codex.item(&mut self.base, item, true, now);
