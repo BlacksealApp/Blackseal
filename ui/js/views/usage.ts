@@ -6,6 +6,7 @@ import { act, draw, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { compact, count, dots, money, resetLabel } from "../format.js";
 import { PROVIDERS, agents, call, desk, on, ui, type Kind } from "../store.js";
+import { modelSummary } from "../models.js";
 import { toolbarFor } from "./toolbar.js";
 
 interface Trend {
@@ -181,7 +182,7 @@ function team() {
       }
   const rows = agents().map((a) => ({ a, s: spent.get(a.id) || { total: 0, calls: 0, cost: 0 } })).sort((x, y) => y.s.total - x.s.total);
   if (!rows.length) return "";
-  const row = ({ a, s }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, a.label))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`;
+  const row = ({ a, s }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, modelSummary(a)))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`;
   return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
 }
 function elsewhere(counted: number) {

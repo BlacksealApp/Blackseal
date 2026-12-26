@@ -9,7 +9,8 @@ import { ago, baseName } from "../format.js";
 import { hint, kbd } from "../keys.js";
 import { confirm, menu, sheet, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, desk, ui } from "../store.js";
-import { canContinue, composer, continueItem, effortName, showDraft } from "./compose.js";
+import { canContinue, composer, continueItem, showDraft } from "./compose.js";
+import { modelSummary } from "../models.js";
 import { mountTerminal } from "./terminal.js";
 import { viewOf } from "./toolbar.js";
 
@@ -26,14 +27,13 @@ const starters = (a: Agent) =>
 
 function strip(a: Agent) {
   const use = chatOf(a.id)?.t.usage || a.context,
-    share = use?.used && use?.window ? Math.min(100, Math.round((use.used / use.window) * 100)) : null,
-    effort = a.effort || a.runs?.effort;
+    share = use?.used && use?.window ? Math.min(100, Math.round((use.used / use.window) * 100)) : null;
   const place = a.worktree
     ? `<button class="us-btn us-branch" data-act="changes" data-id="${a.id}" title="Review this agent’s separate copy">${icon("git-branch")}<span>${esc(a.worktree.branch || "Separate copy")}</span></button>`
     : `<button class="us-btn" data-act="agentFolder" data-id="${a.id}" title="${esc(a.folder.path)}">${icon("folder")}<span>${esc(a.folder.missing ? "Folder missing" : baseName(a.folder.path))}</span></button>`;
   return `<div class="unit-strip">
     ${a.role ? `<span class="us-item us-role">${esc(a.role)}</span><span class="us-sep" aria-hidden="true"></span>` : ""}
-    <button class="us-btn" data-act="modes" data-id="${a.id}">${esc(a.label)}${effort && a.kind !== "gemini" ? " · " + effortName(effort) : ""}</button>
+    <button class="us-btn" data-act="modes" data-id="${a.id}">${esc(modelSummary(a))}</button>
     <span class="us-sep" aria-hidden="true"></span>${place}<span class="us-spacer"></span>
     ${share === null ? "" : `<button class="us-ctx" data-act="modes" data-id="${a.id}" aria-label="Context ${share}% full"><span>Context</span><span class="us-bar"><i style="width:${share}%"></i></span><b>${share}%</b></button>`}
   </div>`;

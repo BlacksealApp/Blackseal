@@ -8,7 +8,7 @@ import { compact, dots } from "../format.js";
 import { closeLayers, confirm, menu, popover, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, ui } from "../store.js";
 import { LEVELS, ruleName } from "./agents.js";
-import { effortName, effortOf, levelsOf } from "./compose.js";
+import { effortName, effortOf, levelsOf, modelDisplayName, modelSummary } from "../models.js";
 import { folderName, short } from "./folders.js";
 import { openNote } from "./notes.js";
 
@@ -18,7 +18,7 @@ const link = (art: string, label: string, action: string, id: string) => `<butto
 
 function facts(a: Agent, id: string) {
   const copy = a.worktree;
-  const model = a.chatty ? li("Model", popup(a.label, "modelMenu", id)) : "";
+  const model = a.chatty ? li("Model", popup(modelDisplayName(a), "modelMenu", id)) : "";
   const effort = a.chatty && levelsOf(a).length ? li("Effort", popup(effortName(effortOf(a)), "effortMenu", id)) : "";
   return `<div class="list">${model}${effort}
       ${li(a.roles.length > 1 ? "Roles" : "Role", popup(a.role || "None", "roleMenu", id))}
@@ -83,7 +83,7 @@ region(".inspector", () => {
     use = chatOf(a.id)?.t.usage || a.context,
     share = use?.used && use?.window ? Math.min(100, Math.round((use.used / use.window) * 100)) : 0;
   const provider = PROVIDERS[a.kind]?.name || a.kind;
-  return `<div class="insp-head unit-head"><div class="uh-top">${avatar(a, "avatar--lg")}<div class="uh-meta"><div class="uh-title"><h2>${esc(a.name)}</h2><button class="ib" data-act="editAgent" data-id="${id}" data-tip="Edit Agent" aria-label="Edit Agent">${icon("pencil")}</button></div><p class="uh-sub">${esc(dots(a.role, provider, a.label === provider ? "" : a.label))}</p></div><button class="ib" data-act="inspector" data-tip="Close" aria-label="Close Agent Info">${icon("x")}</button></div>
+  return `<div class="insp-head unit-head"><div class="uh-top">${avatar(a, "avatar--lg")}<div class="uh-meta"><div class="uh-title"><h2>${esc(a.name)}</h2><button class="ib" data-act="editAgent" data-id="${id}" data-tip="Edit Agent" aria-label="Edit Agent">${icon("pencil")}</button></div><p class="uh-sub">${esc(dots(a.role, provider, a.chatty ? modelSummary(a) : ""))}</p></div><button class="ib" data-act="inspector" data-tip="Close" aria-label="Close Agent Info">${icon("x")}</button></div>
     ${a.chatty ? `<button class="uh-ctx" type="button" data-go="usage" aria-label="Context window. Open Usage"><span class="uh-ctx-row"><span>Context Window</span><b>${share ? share + "% · " + compact(use!.used!) : "Not used yet"}</b></span><span class="uh-ctx-bar"><i style="width:${share}%"></i></span></button>` : ""}
     ${seg("insp-tab", "inspTab", [["info", "Agent"], ["files", "Setup"]], tab, "insp-seg", "Agent Info")}</div>
     <div class="insp-body scroll"><div class="insp-tab-body" data-key="${id}-${tab}">${tab === "info" ? facts(a, id) : setup(a, id)}</div></div>`;

@@ -138,6 +138,28 @@ test("docket groups foldered items, shows empty folders, and tags done items", a
   desk.docketFolders = [];
 });
 
+test("modelDisplayName and modelSummary show full model names and effort levels", async () => {
+  const { desk } = await import("../ui/js/store.js");
+  const { modelDisplayName, modelSummary, formatModelId } = await import("../ui/js/models.js");
+  desk.models = {
+    claude: [{ id: "claude-opus-5-6", label: "Opus 5.6", levels: ["low", "medium", "high", "xhigh", "max"] }],
+    codex: [{ id: "gpt-6.3-astra", label: "GPT-6.3 Astra", levels: ["low", "medium", "high"] }],
+    antigravity: [{ id: "gemini-helium-high", label: "Gemini Helium (High)", levels: ["low", "medium", "high"] }],
+    shell: [],
+  };
+  const claude = { id: "c", chatty: true, kind: "claude", provider: "claude", model: "claude-opus-5-6", effort: "high", label: "Opus H", runs: { model: "claude-opus-5-6", effort: "high" } };
+  const codex = { id: "x", chatty: true, kind: "codex", provider: "codex", model: "", effort: "medium", label: "Astra M", runs: { model: "gpt-6.3-astra", effort: "medium" } };
+  const gemini = { id: "g", chatty: true, kind: "gemini", provider: "antigravity", model: "gemini-helium-high", effort: "high", label: "Helium H", runs: { model: "gemini-helium-high", effort: "high" } };
+  assert.equal(modelDisplayName(claude), "Opus 5.6");
+  assert.equal(modelSummary(claude), "Opus 5.6 · High");
+  assert.equal(modelDisplayName(codex), "GPT-6.3 Astra");
+  assert.equal(modelSummary(codex), "GPT-6.3 Astra · Medium");
+  assert.equal(modelDisplayName(gemini), "Gemini Helium");
+  assert.equal(modelSummary(gemini), "Gemini Helium · High");
+  assert.equal(formatModelId("claude-opus-5-6[1m]", "claude"), "Opus 5.6 · 1M context");
+  assert.equal(formatModelId("gemini-pro-orchestrator-neon", "gemini"), "Orchestrator Neon");
+});
+
 test("grow keeps an empty textarea at single-line height even when placeholder wraps", async () => {
   const { grow } = await import("../ui/js/app.js");
   const area = { value: "", dataset: { grow: "220" }, scrollHeight: 92, style: { height: "92px" } };

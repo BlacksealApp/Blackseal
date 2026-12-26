@@ -11,6 +11,7 @@ import { hint } from "../keys.js";
 import { frontmatter, markdown, plain, withTags } from "../markdown.js";
 import { attempt, confirm, copy, menu, sheet, toast } from "../overlay.js";
 import { agents, call, desk, on, ui } from "../store.js";
+import { modelSummary } from "../models.js";
 import { onSwipe, swipeRow } from "../swipe.js";
 import { attach } from "./compose.js";
 import { short } from "./folders.js";
@@ -406,7 +407,7 @@ act({
   },
   removeTag: (t) => changeTags((tags) => tags.filter((x) => x !== t.dataset.tag)),
   sendNote: (t) =>
-    menu(t, [{ header: "Send to" }, ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, run: () => attach(a.id, [{ kind: "note", name: ui.notes.selected!, meta: "Note" }]) }))], "end"),
+    menu(t, [{ header: "Send to" }, ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || modelSummary(a), run: () => attach(a.id, [{ kind: "note", name: ui.notes.selected!, meta: "Note" }]) }))], "end"),
   copyNote: () => copy((editing as EditState | null)?.text ?? chosen()!.text),
   noteMore: (t) => {
     const n = chosen()!;

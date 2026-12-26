@@ -19,14 +19,14 @@ interface PickedFile {
   size?: number;
 }
 
+import { effortName, effortOf, effectiveModelId, formatModelId, LEVEL_SUFFIX, levelsOf, modelDisplayName, modelLevel, modelOf, modelsFor } from "../models.js";
+export { effortName, effortOf, levelsOf, modelDisplayName, modelLevel, modelOf, modelsFor };
 const LONG_PASTE = 1500;
 const LONG_LINES = 25;
 const QUOTE = 1200;
-const EFFORTS: Record<string, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra High", max: "Max", ultra: "Ultra", persistent: "Persistent" };
 const CHIP_ICONS: Record<string, string> = { file: "file-text", image: "image", paste: "clipboard", note: "notebook" };
 export const TASK = "task";
 const draftAt = (id: string) => (id === TASK ? ui.task : draftOf(id));
-export const effortName = (level?: string | null) => EFFORTS[level!] || "Default";
 
 export function chips(id: string) {
   const list = draftAt(id).chips;
@@ -158,19 +158,10 @@ async function noteMenu(t: HTMLElement, id: string) {
   menu(t, [{ header: "Notes" }, ...recent.map((n) => ({ icon: "file-text", label: n.name.split("/").pop(), sub: n.name.includes("/") ? n.name.split("/").slice(0, -1).join("/") : "", run: () => attach(id, [{ kind: "note", name: n.name, meta: "Note" }]) }))]);
 }
 
-const LEVEL_SUFFIX = /-(low|medium|high|xhigh|max)$/;
-export const modelLevel = (model?: string | null) => model?.match(LEVEL_SUFFIX)?.[1] || "";
-export const modelsFor = (a: Agent) => a.endpoint ? [] : desk.models[a.provider as keyof Models] || [];
-export const modelOf = (a: Agent) => modelsFor(a).find((m) => m.id === a.model);
-export const effortOf = (a: Agent) => a.effort || (a.kind === "gemini" ? modelLevel(a.model || "gemini-4-neon-high") : "") || a.runs?.effort || "";
-export const levelsOf = (a: Agent) => {
-  const found = modelOf(a) || modelsFor(a).find((m) => m.id === (a.runs?.model || (a.kind === "gemini" && !a.model ? "gemini-4-neon-high" : "")));
-  if (found && !found.levels.length) return [];
-  return (found?.levels || ["low", "medium", "high"]).filter((l) => l in EFFORTS && l !== "ultra" && l !== "persistent");
-};
 export function setEffort(a: Agent, level: string) {
-  if (a.kind === "gemini" && level) {
-    const id = a.model || "gemini-4-neon-high";
+  if (a.kind === "gemini") {
+    if (!level) return call("model", { id: a.id, effort: "" });
+    const id = effectiveModelId(a) || "gemini-4-neon-high";
     const base = id.replace(LEVEL_SUFFIX, "");
     const next = base + "-" + level;
     if (LEVEL_SUFFIX.test(id) && modelsFor(a).some((m) => m.id === next))
@@ -181,10 +172,16 @@ export function setEffort(a: Agent, level: string) {
 export function modelMenu(t: HTMLElement, a: Agent, align: Align = "end") {
   const list = modelsFor(a);
   if (!list.length) return run("editAgent", t);
-  const pick = (model: string) => a.kind === "gemini" ? call("model", { id: a.id, model, effort: modelLevel(model) }) : call("model", { id: a.id, model });
+  const pick = (model: string) => {
+    if (a.kind === "gemini") return call("model", { id: a.id, model, effort: modelLevel(model) });
+    const chosen = list.find((m) => m.id === model);
+    const keepEffort = !chosen || !a.effort || chosen.levels.includes(a.effort);
+    return call("model", { id: a.id, model, ...(keepEffort ? {} : { effort: "" }) });
+  };
+  const fallback = a.runs?.model ? formatModelId(a.runs.model, a.kind) : "";
   menu(t, [
     { header: "Model" },
-    { label: "Default", sub: "Whatever " + (a.kind === "gemini" ? "Antigravity" : "the provider") + " uses", check: !a.model, run: () => pick("") },
+    { label: "Default", sub: fallback ? `Uses ${fallback}` : "Whatever " + (a.kind === "gemini" ? "Antigravity" : "the provider") + " uses", check: !a.model, run: () => pick("") },
     ...list.map((m) => ({ label: m.label, check: a.model === m.id, run: () => pick(m.id) })),
   ], align);
 }
@@ -201,7 +198,7 @@ function modesHtml(a: Agent) {
   return `<div class="modes">
     ${desk.settings.usagePilot ? `<div class="li li--col"><span class="label"><b>Next request</b><small>Quick Fix aims for 3 files or 150 lines. Standard aims for 8 or 500. Deep Work has no target. Native reads are unmeasured. Effort stays unchanged.</small></span>
       <div class="seg" role="tablist" aria-label="Task mode"><span ${ui.taskModes[a.id] ? "" : "hidden"} class="thumb" data-own="style"></span>${Object.entries(taskModes).map(([key, label]) => `<button role="tab" data-act="taskMode" data-id="${a.id}" data-v="${key}" aria-selected="${ui.taskModes[a.id] === key}">${label}</button>`).join("")}</div></div>` : ""}
-    <div class="li"><span class="label"><b>Model</b></span><button class="popup" data-act="modelMenu" data-id="${a.id}"><span>${esc(a.label)}</span>${icon("chevrons-up-down")}</button></div>
+    <div class="li"><span class="label"><b>Model</b></span><button class="popup" data-act="modelMenu" data-id="${a.id}"><span>${esc(modelDisplayName(a))}</span>${icon("chevrons-up-down")}</button></div>
     ${effortRow}
     ${gemini ? "" : `<div class="li"><span class="label"><b>Plan First</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan First" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
     <div class="li"><span class="label"><b>Fast</b><small>Quicker replies that use your limit faster.</small></span>${kbd("fastMode") ? `<kbd>${kbd("fastMode")}</kbd>` : ""}<button class="switch" role="switch" data-act="fast" data-id="${a.id}" aria-label="Fast" aria-checked="${!!ui.fast[a.id]}"></button></div>`}

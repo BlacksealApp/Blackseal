@@ -9,6 +9,7 @@ import { esc, icon } from "../dom.js";
 import { act, draw, page } from "../app.js";
 import { avatar } from "../avatar.js";
 import { ago, count, duration, dots } from "../format.js";
+import { modelSummary } from "../models.js";
 import { markdown, plain } from "../markdown.js";
 import { menu, toast } from "../overlay.js";
 import { agent, agents, call, desk, ui } from "../store.js";
@@ -90,7 +91,7 @@ act({
   },
   releaseMessage: (t) => call("releaseMessage", { id: t.dataset.id }),
   reassign: (t) =>
-    menu(t, [{ header: "Move to" }, ...agents().filter((a) => a.chatty && a.id !== desk.mail.find((m) => m.id === t.dataset.id)?.toId).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || a.label, run: async () => {
+    menu(t, [{ header: "Move to" }, ...agents().filter((a) => a.chatty && a.id !== desk.mail.find((m) => m.id === t.dataset.id)?.toId).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || modelSummary(a), run: async () => {
       await call("reassign", { id: t.dataset.id, to: a.id });
       toast("Moved to " + a.name, { icon: "arrow-right" });
     } }))]),

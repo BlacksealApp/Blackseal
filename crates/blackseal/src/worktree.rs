@@ -877,6 +877,7 @@ mod tests {
         fs::create_dir_all(&repo)?;
         let root = display(&repo);
         git(&root, &["init", "-b", "main"])?;
+        git(&root, &["config", "core.autocrlf", "false"])?;
         git(&root, &["config", "user.email", "test@blackseal.local"])?;
         git(&root, &["config", "user.name", "Test"])?;
         put(&root, "a.txt", "one\n")?;

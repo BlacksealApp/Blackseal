@@ -22,6 +22,7 @@ import { avatar } from "./avatar.js";
 import { baseName, clock, duration } from "./format.js";
 import { growing, markdown } from "./markdown.js";
 import { agent } from "./store.js";
+import { modelSummary } from "./models.js";
 
 const { Transcript } = window;
 const BLOCKS_SHOWN = 80;
@@ -369,7 +370,7 @@ export class Convo {
 export const convoAt = (node: Element) => (node.closest(".convo, .tile-body") as ConvoHost | null)?.convo;
 export const emptyState = (a: Agent | null | undefined, extra = "") =>
   a
-    ? `<div class="empty">${avatar(a, "avatar--xl", { still: true })}<h3>${esc(a.name)}</h3><p>${esc([a.role, a.label].filter(Boolean).join(" · "))}</p>${extra}</div>`
+    ? `<div class="empty">${avatar(a, "avatar--xl", { still: true })}<h3>${esc(a.name)}</h3><p>${esc([a.role, modelSummary(a)].filter(Boolean).join(" · "))}</p>${extra}</div>`
     : "";
 export const create = () => Transcript.create();
 export const apply = (t: Transcript, kind: string, value: unknown, at?: number) => Transcript.apply(t, kind, value, at);

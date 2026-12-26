@@ -5,6 +5,7 @@ import { compose as composeText } from "../chats.js";
 import { dots } from "../format.js";
 import { menu, toast } from "../overlay.js";
 import { agent, agents, call, deliveries, questions, ui } from "../store.js";
+import { modelSummary } from "../models.js";
 import { TASK, chips, dictation, micButton, pickFiles } from "./compose.js";
 import { fileCard } from "./files.js";
 import { questionCard } from "./questions.js";
@@ -87,7 +88,7 @@ act({
     menu(t, [
       { icon: "star", label: "Assign automatically", sub: "Prefer an available agent with a matching role", check: !ui.task.to, run: () => choose(null) },
       "-",
-      ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: dots(a.role, a.label), check: ui.task.to === a.id, run: () => choose(a.id) })),
+      ...agents().filter((a) => a.chatty).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: dots(a.role, modelSummary(a)), check: ui.task.to === a.id, run: () => choose(a.id) })),
     ]),
 });
 function choose(id: string | null) {
