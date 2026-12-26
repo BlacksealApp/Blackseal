@@ -26,13 +26,14 @@ const row = (a: Agent) => {
   return `<div class="row row--agent${chosen ? " sel" : ""}" data-key="${a.id}" role="button" tabindex="0" draggable="true" data-agent="${a.id}" data-ctx="agent" aria-label="${esc(a.name)}"${chosen ? ' aria-current="page"' : ""}>${avatar(a, "avatar--md")}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span><span class="arc-acts"><button class="ib arc-split" data-act="openBeside" data-id="${a.id}" data-tip="Open in Workspace" aria-label="Open ${esc(a.name)} in Workspace">${icon("columns-2")}</button><button class="ib arc-close" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></span></div>`;
 };
 const closedRow = (a: Agent) =>
-  `<div class="row row--agent row--closed" data-key="closed-${a.id}" role="button" tabindex="0" data-agent="${a.id}" data-ctx="agent" aria-label="Reopen ${esc(a.name)}">${avatar(a, "avatar--md", { still: true })}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span><button class="ib arc-reopen" data-act="reopenAgent" data-id="${a.id}" data-tip="Show in Sidebar" aria-label="Show ${esc(a.name)} in Sidebar">${icon("plus")}</button></div>`;
+  `<div class="row row--agent row--closed" data-key="closed-${a.id}" role="button" tabindex="0" draggable="true" data-agent="${a.id}" data-ctx="agent" aria-label="Reopen ${esc(a.name)}">${avatar(a, "avatar--md", { still: true })}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span><button class="ib arc-reopen" data-act="reopenAgent" data-id="${a.id}" data-tip="Reopen" aria-label="Reopen ${esc(a.name)}">${icon("plus")}</button></div>`;
 const folderBlock = (f: AgentFolder, members: Agent[]) => {
   const open = f.open !== false;
   const needs = members.filter((a) => a.status === "needs-you").length;
   const busy = members.filter((a) => a.status === "working").length;
   const badge = needs ? `<span class="side-folder-dot needs" aria-label="${count(needs, "agent")} needs you"></span>` : busy ? `<span class="side-folder-dot live" aria-label="${count(busy, "agent")} working"></span>` : "";
-  return `<div class="side-folder" data-key="folder-${f.id}"><button type="button" class="side-folder-head" draggable="true" data-act="toggleAgentFolder" data-folder="${f.id}" data-ctx="folder" aria-expanded="${open}">${icon(open ? "chevron-down" : "chevron-right", "sf-chev")}${icon(open ? "folder-open" : "folder", "sf-ic")}<span class="sf-name">${esc(f.name)}</span>${badge}<span class="side-folder-count">${members.length}</span></button>${open ? `<div class="side-folder-body">${members.map(row).join("") || `<div class="side-folder-empty">Drag agents here</div>`}</div>` : ""}</div>`;
+  const body = members.map((a) => (ui.panels.includes(a.id) ? row(a) : closedRow(a))).join("") || `<div class="side-folder-empty">Drag agents here</div>`;
+  return `<div class="side-folder" data-key="folder-${f.id}"><button type="button" class="side-folder-head" draggable="true" data-act="toggleAgentFolder" data-folder="${f.id}" data-ctx="folder" aria-expanded="${open}">${icon(open ? "chevron-down" : "chevron-right", "sf-chev")}${icon(open ? "folder-open" : "folder", "sf-ic")}<span class="sf-name">${esc(f.name)}</span>${badge}<span class="side-folder-count">${members.length}</span></button>${open ? `<div class="side-folder-body">${body}</div>` : ""}</div>`;
 };
 export const PLACES: [string, string, string, string][] = [
   ["home", "house", "Home", "home"],
@@ -47,16 +48,15 @@ region(".sidebar", () => {
     return `<button class="arc-fav${chosen ? " sel" : ""}" data-go="${id}"${hint(key)}${chosen ? ' aria-current="page"' : ""}>${icon(art)}<span>${label}</span>${n ? `<span class="arc-badge" aria-label="${count(n, "new item")}">${n}</span>` : ""}</button>`;
   }).join("");
   const team = agents(),
-    open = team.filter((a) => ui.panels.includes(a.id)),
-    closed = team.filter((a) => !ui.panels.includes(a.id)),
     live = team.filter((a) => a.status === "working").length,
+    foldered = new Set(ui.agentFolders.flatMap((f) => f.agents)),
+    closed = team.filter((a) => !ui.panels.includes(a.id) && !foldered.has(a.id)),
     closedNeeds = closed.filter((a) => a.status === "needs-you").length;
-  const foldered = new Set(ui.agentFolders.flatMap((f) => f.agents));
   const folderHtml = ui.agentFolders.map((f) => {
     const set = new Set(f.agents);
-    return folderBlock(f, open.filter((a) => set.has(a.id)));
+    return folderBlock(f, team.filter((a) => set.has(a.id)));
   }).join("");
-  const ungrouped = open.filter((a) => !foldered.has(a.id));
+  const ungrouped = team.filter((a) => ui.panels.includes(a.id) && !foldered.has(a.id));
   const folder = desk.workspace.focusProject ? baseName(desk.workspace.folder) : "Organization";
   const closedBlock = closed.length
     ? `<button type="button" class="side-closed-toggle" data-act="toggleClosed" aria-expanded="${ui.closedOpen}">${icon(ui.closedOpen ? "chevron-down" : "chevron-right")}<span>Closed</span><span class="side-closed-count">${closed.length}</span>${closedNeeds ? `<span class="side-closed-dot" aria-label="${count(closedNeeds, "agent")} needs you"></span>` : ""}</button>${ui.closedOpen ? `<div class="side-closed-list">${closed.map(closedRow).join("")}</div>` : ""}`

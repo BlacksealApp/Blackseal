@@ -198,11 +198,23 @@
 .row--agent.drop-after::after { bottom: -1px; }
 
 .row--closed {
-  opacity: 0.62;
+  opacity: 0.56;
+}
+
+.row--closed .avatar {
+  filter: grayscale(0.8);
+}
+
+.row--closed .meta {
+  padding-right: 32px;
 }
 
 .row--closed:hover {
-  opacity: 0.92;
+  opacity: 0.9;
+}
+
+.row--closed:hover .avatar {
+  filter: grayscale(0.2);
 }
 
 .side-closed-toggle {
