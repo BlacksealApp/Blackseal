@@ -179,6 +179,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    #[cfg(unix)]
     use crate::testing::{Folder, Outcome};
 
     const ID: &str = "49af0281-5065-4d01-856f-547f818b5f79";
