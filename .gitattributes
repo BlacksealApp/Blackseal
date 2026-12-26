@@ -1,1 +1,8 @@
 crates/blackseal/tests/recorded/*.gz binary
+test/** linguist-vendored
+scripts/** linguist-vendored
+design/** linguist-documentation
+docs/** linguist-documentation
+proofs/** linguist-documentation
+Cargo.lock linguist-generated
+package-lock.json linguist-generated

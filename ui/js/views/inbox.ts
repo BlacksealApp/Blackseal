@@ -34,7 +34,7 @@ function row(m: Mail, chosen: boolean) {
     a = agent(m.fromId),
     unread = !gone && (waiting(m) || (m.kind === "delivery" && !m.read)),
     kind = m.files?.length ? extension(m.files[0]!) : "";
-  const art = kind ? `<span class="out-ftype out-ftype--rich" style="--fc:${fileColor(kind)}">${esc(kind)}</span>` : a ? avatar(a, "avatar--sm", { still: true }) : `<span class="out-ftype">${icon("file-text")}</span>`;
+  const art = a ? avatar(a, "avatar--sm", { still: true }) : kind ? `<span class="out-ftype out-ftype--rich" style="--fc:${fileColor(kind)}">${esc(kind)}</span>` : `<span class="out-ftype">${icon("file-text")}</span>`;
   if (teamMail(m)) return `<button type="button" class="inb-row out-row${chosen ? " sel" : ""}" data-act="selectMail" data-id="${esc(m.id)}"${chosen ? ' aria-current="true"' : ""}><span class="out-dot"></span>${art}<span class="out-body"><span class="out-top"><b>${esc(route(m))}</b><time>${ago(m.at)}</time></span><span class="out-line2"><span class="out-prev">${esc(plain(m.body, 140))}</span></span></span></button>`;
   return swipeRow({
     kind: "mail",

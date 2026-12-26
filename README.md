@@ -1,6 +1,6 @@
 # Blackseal
 
-A Mac workspace for a team of AI agents. Work with Claude, Codex and Gemini in one app, give them tasks, and follow their conversations, handoffs and finished work.
+A local-first desktop workspace for a team of AI agents. Work with Claude, Codex and Gemini in one app, organize agents into folders, give them tasks, and follow their conversations, handoffs and finished work.
 
 ![Blackseal Workspace with three agent conversations open together](docs/screenshots/workspace.png)
 
@@ -11,7 +11,7 @@ A Mac workspace for a team of AI agents. Work with Claude, Codex and Gemini in o
 Start on **Home**: describe a task and choose an agent, or let Blackseal assign it. Open an agent from the sidebar for a focused conversation, or bring several into **Workspace** to follow them together.
 
 - **Conversations with context.** Streaming replies, expandable tool calls, attachments, conversation history, model and effort controls, and an interactive terminal when you need it.
-- **Agents that collaborate.** Teammates message, delegate and request second opinions by name or role. **Activity** shows task handoffs and results; the shared **Docket** in Workspace tracks what needs doing.
+- **Agents that collaborate.** Teammates message, delegate and request second opinions by name, role or sidebar folder (e.g. picking an idle agent from a Review folder). **Activity** shows task handoffs and results; the shared **Docket** in Workspace tracks what needs doing.
 - **Chat replies and file review.** Agents report their work in chat and send finished files to Inbox for review. Answer questions there or browse messages between agents in the Team tab.
 - **Shared notes.** **Notes** opens a local Markdown Brain for briefs, roles and project knowledge, with linked notes and a vault map.
 - **Background work you can manage.** A daemon keeps agents running when you close or quit the window client. Team settings control automatic work, usage reserves and delegation. **Usage** shows recorded tokens and available provider limits.
@@ -28,7 +28,7 @@ Connect MCP servers in **Settings → Tools and Servers**, choose which agents c
 
 ## Run from source
 
-You need macOS, Node.js and npm, Xcode command line tools, Rust, and a supported provider CLI installed and signed in. The build compiles native Mac helpers; it is not a cross-platform app.
+You need macOS, Node.js and npm, Xcode command line tools, Rust, and a supported provider CLI installed and signed in. Windows Tauri builds (`blackseal.exe` and `blackseal-app.exe`) are verified on `windows-latest` CI; full Windows runtime daemon/ConPTY support is in progress.
 
 ```sh
 git clone https://github.com/oMustang/Blackseal.git

@@ -157,4 +157,4 @@ Updates reject tracked changes or a checkout that has diverged from upstream. Un
 - [Current frontend structure](../design/README.md)
 - [Contribution and validation workflow](../CONTRIBUTING.md)
 
-`PLAN.md`, `notes.md` and `docs/INTEGRATION.md` are historical plans and implementation records, not the current user guide.
+See the [README](../README.md) and [frontend map](../design/README.md) for architecture and navigation.

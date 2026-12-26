@@ -23,6 +23,6 @@ Describe the change, the checks you ran and anything you did not check. Update u
 
 ## Sharing material
 
-Use fictional data in screenshots and examples. Keep app profiles, provider logs, tokens, private project paths and personal Brain notes out of commits. Historical plans may describe older behavior; verify current claims against the implementation.
+Use fictional data in screenshots and examples. Keep app profiles, provider logs, tokens, private project paths and personal Brain notes out of commits.
 
 The repository is all rights reserved. See [LICENSE](LICENSE) for the terms; these workflow notes do not grant additional rights.

@@ -2,13 +2,13 @@
 
 Status: started 2026-12-20. Phases 1 and 2 are done. From phase 3, the bridge, usage scan, history search, wire framing and all storage modules are in Rust. Dash moved the Tauri window (phase 6) to come straight after storage; it is being built on branch `tauri` in `~/Projects/Blackseal-tauri` against today's service. Work happens on branch `rust` in `~/Projects/Blackseal-rust` and reaches `main` when a step is finished and checked.
 
-This replaces the migration section of `docs/INTEGRATION.md`. Each phase is one Docket item named `Rust N/7`.
+Each phase is one Docket item named `Rust N/7`.
 
 ## Picking this up
 
 1. Read this file and the Docket item. Do not read the old JavaScript module until the phase needs it.
 2. Run the checks listed under the last finished phase.
-3. Continue at the first unchecked step. Add a line to `docs/RUST-LOG.md` before you stop.
+3. Continue at the first unchecked step.
 
 ## Goal
 
@@ -229,4 +229,4 @@ Dash, 2026-12-20:
 
 ## Log
 
-In `docs/RUST-LOG.md`.
+In git history on the `main` and `electron` branches.
