@@ -1,10 +1,9 @@
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    fs::{self, File},
+    fs,
     io::{self, Read, Write},
     net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
-    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::{ChildStdout, Command, ExitCode, Stdio},
     sync::{
@@ -14,6 +13,7 @@ use std::{
     thread,
 };
 
+#[cfg(unix)]
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Map, Value};
 use ureq::{
@@ -21,7 +21,10 @@ use ureq::{
     unversioned::transport as wire,
 };
 
-use crate::process::Env;
+use crate::{
+    ipc::{LocalListener, LocalStream},
+    process::{Env, hide_window},
+};
 use wire::{Buffers as _, Connector as _};
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -47,7 +50,10 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub(crate) fn entropy<const N: usize>() -> io::Result<[u8; N]> {
     let mut bytes = [0; N];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    #[cfg(unix)]
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    #[cfg(windows)]
+    getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
     Ok(bytes)
 }
 
@@ -89,8 +95,33 @@ fn hang_up(upstream: &Upstream) {
     }
 }
 
+#[cfg(unix)]
+type ChildId = Pid;
+#[cfg(windows)]
+type ChildId = u32;
+
+#[cfg(unix)]
+fn child_id(child: &std::process::Child) -> ChildId {
+    Pid::from_child(child)
+}
+
+#[cfg(windows)]
+fn child_id(child: &std::process::Child) -> ChildId {
+    child.id()
+}
+
+#[cfg(unix)]
+fn stop_child(id: ChildId) {
+    let _ = kill_process(id, Signal::TERM);
+}
+
+#[cfg(windows)]
+fn stop_child(id: ChildId) {
+    let _ = crate::process::terminate_pid(id);
+}
+
 enum Open {
-    Child(UnixStream, Pid),
+    Child(LocalStream, ChildId),
     Request(TcpStream, Upstream),
 }
 
@@ -99,7 +130,7 @@ impl Open {
         match self {
             Self::Child(socket, child) => {
                 let _ = socket.shutdown(Shutdown::Both);
-                let _ = kill_process(*child, Signal::TERM);
+                stop_child(*child);
             }
             Self::Request(client, upstream) => {
                 hang_up(upstream);
@@ -151,7 +182,7 @@ impl Drop for Server {
         }
         match &self.address {
             Address::Socket(path) => {
-                let _ = UnixStream::connect(path);
+                let _ = LocalStream::connect(path);
                 let _ = fs::remove_file(path);
             }
             Address::Port(port) => {
@@ -175,17 +206,19 @@ struct Program {
     env: Env,
 }
 
-fn relay_child(program: &Program, socket: UnixStream, active: &Active) -> io::Result<()> {
-    let mut child = Command::new(&program.command)
+fn relay_child(program: &Program, socket: LocalStream, active: &Active) -> io::Result<()> {
+    let mut command = Command::new(&program.command);
+    command
         .args(&program.args)
         .current_dir(&program.cwd)
         .env_clear()
         .envs(&program.env)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let id = active.add(Open::Child(socket.try_clone()?, Pid::from_child(&child)));
+        .stderr(Stdio::null());
+    hide_window(&mut command);
+    let mut child = command.spawn()?;
+    let id = active.add(Open::Child(socket.try_clone()?, child_id(&child)));
     let mut input = child.stdin.take();
     let mut reading = socket.try_clone()?;
     thread::spawn(move || {
@@ -200,17 +233,18 @@ fn relay_child(program: &Program, socket: UnixStream, active: &Active) -> io::Re
     }
     let _ = writing.shutdown(Shutdown::Both);
     active.remove(id);
-    let _ = kill_process(Pid::from_child(&child), Signal::TERM);
+    stop_child(child_id(&child));
     child.wait()?;
     Ok(())
 }
 
 fn stdio(program: Program, path: &Path) -> io::Result<Server> {
-    let listener = UnixListener::bind(path)?;
+    let listener = LocalListener::bind(path)?;
     let active = Arc::new(Active::default());
     let shared = Arc::clone(&active);
     thread::spawn(move || {
-        for socket in listener.incoming() {
+        loop {
+            let socket = listener.accept();
             if shared.stopped.load(Ordering::SeqCst) {
                 break;
             }
@@ -226,7 +260,7 @@ fn stdio(program: Program, path: &Path) -> io::Result<Server> {
 }
 
 pub fn relay(path: &Path) -> ExitCode {
-    let Ok(mut socket) = UnixStream::connect(path) else {
+    let Ok(mut socket) = LocalStream::connect(path) else {
         return ExitCode::FAILURE;
     };
     let Ok(mut sending) = socket.try_clone() else {

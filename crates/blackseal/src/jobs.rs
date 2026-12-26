@@ -173,6 +173,7 @@ pub fn restore<'a>(paths: impl IntoIterator<Item = &'a str>, roots: &[PathBuf]) 
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use serde_json::json;
@@ -208,6 +209,7 @@ mod tests {
         assert_eq!(owner_in(&unsafe_id.to_string(), ID), Held::Free);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_question_is_not_the_same_as_a_free_conversation() -> Outcome {
         let folder = Folder::new()?;
@@ -236,6 +238,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(unix)]
     #[test]
     fn launch_files_come_back_only_inside_the_real_folders() -> Outcome {
         let folder = Folder::new()?;

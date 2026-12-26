@@ -1,12 +1,8 @@
 use std::{
     env, fs,
-    fs::{DirBuilder, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, Read, Write},
     net::Shutdown,
-    os::unix::{
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
-    },
     path::{Path, PathBuf},
     process::ExitCode,
     sync::{
@@ -17,12 +13,11 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use rustix::{
-    fs::{FlockOperation, flock},
-    process::getuid,
-};
+#[cfg(unix)]
+use rustix::process::getuid;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
 use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},
     iterator::Signals,
@@ -34,7 +29,8 @@ use super::{
     now, text,
 };
 use crate::{
-    store::{create_dir, random, write_atomic},
+    ipc::{LocalListener, LocalStream},
+    store::{self, create_dir, random, write_atomic},
     wire::{Frames, MAX_FRAME},
 };
 
@@ -45,9 +41,19 @@ const TEMP_KEPT: Duration = Duration::from_hours(7 * 24);
 const TAKEOVER: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_millis(50);
 const FAREWELL: Duration = Duration::from_millis(300);
-const TEMP_ROOT: &str = "/tmp";
 const REFUSED: &str = "This window isn't allowed to use Blackseal's background service.";
 const TOKEN: usize = 32;
+
+fn temp_root() -> PathBuf {
+    #[cfg(unix)]
+    {
+        PathBuf::from("/tmp")
+    }
+    #[cfg(windows)]
+    {
+        env::temp_dir()
+    }
+}
 
 fn same(one: &str, other: &str) -> bool {
     Sha256::digest(one) == Sha256::digest(other)
@@ -55,9 +61,9 @@ fn same(one: &str, other: &str) -> bool {
 
 pub fn fingerprint(program: &Path) -> io::Result<String> {
     let found = fs::metadata(program)?;
-    let changed = i128::from(found.mtime()) * 1_000_000_000 + i128::from(found.mtime_nsec());
+    let changed = store::mtime_nanos(&found);
     let mut hash = Sha256::new();
-    hash.update(format!("{}:{changed}", found.size()));
+    hash.update(format!("{}:{changed}", found.len()));
     let start = hash
         .finalize()
         .iter()
@@ -67,24 +73,19 @@ pub fn fingerprint(program: &Path) -> io::Result<String> {
 }
 
 fn answers(file: &Path) -> bool {
-    UnixStream::connect(file).is_ok()
+    LocalStream::connect(file).is_ok()
 }
 
-fn listen(file: &Path) -> io::Result<UnixListener> {
-    let listener = UnixListener::bind(file)?;
-    fs::set_permissions(file, fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
+fn listen(file: &Path) -> io::Result<LocalListener> {
+    LocalListener::bind(file)
 }
 
-fn claim(data: &Path, socket: &Path) -> io::Result<Option<(File, UnixListener)>> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o600)
-        .open(data.join("daemon.lock"))?;
+fn claim(data: &Path, socket: &Path) -> io::Result<Option<(File, LocalListener)>> {
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    let lock = store::private(&mut options).open(data.join("daemon.lock"))?;
     let until = Instant::now() + TAKEOVER;
-    while flock(&lock, FlockOperation::NonBlockingLockExclusive).is_err() {
+    while lock.try_lock().is_err() {
         if answers(socket) || Instant::now() > until {
             return Ok(None);
         }
@@ -98,20 +99,32 @@ fn claim(data: &Path, socket: &Path) -> io::Result<Option<(File, UnixListener)>>
 }
 
 fn temporary() -> io::Result<PathBuf> {
-    let folder = Path::new(TEMP_ROOT).join(format!("bs-{:016x}", random()));
-    DirBuilder::new().mode(0o700).create(&folder)?;
+    let folder = temp_root().join(format!("bs-{:016x}", random()));
+    create_dir(&folder)?;
     Ok(folder)
 }
 
+fn own_folder(found: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::MetadataExt::uid(found) == getuid().as_raw()
+    }
+    #[cfg(windows)]
+    {
+        let _ = found;
+        true
+    }
+}
+
 fn sweep() -> io::Result<()> {
-    for entry in fs::read_dir(TEMP_ROOT)?.flatten() {
+    for entry in fs::read_dir(temp_root())?.flatten() {
         if !entry.file_name().to_string_lossy().starts_with("bs-") {
             continue;
         }
         let folder = entry.path();
         let kept = fs::symlink_metadata(&folder).is_ok_and(|found| {
             found.is_dir()
-                && found.uid() == getuid().as_raw()
+                && own_folder(&found)
                 && found
                     .modified()
                     .ok()
@@ -145,9 +158,9 @@ fn read_token() -> Outcome<String> {
     Ok(token.to_owned())
 }
 
-fn accept(listener: &UnixListener, serve: impl Fn(UnixStream) + Clone + Send + 'static) {
-    for stream in listener.incoming() {
-        match stream {
+fn accept(listener: &LocalListener, serve: impl Fn(LocalStream) + Clone + Send + 'static) {
+    loop {
+        match listener.accept() {
             Ok(stream) => {
                 let serve = serve.clone();
                 if thread::Builder::new().spawn(move || serve(stream)).is_err() {
@@ -166,7 +179,7 @@ fn waited(error: &io::Error) -> bool {
     )
 }
 
-fn write_lines(mut stream: UnixStream, lines: &Receiver<Line>) {
+fn write_lines(mut stream: LocalStream, lines: &Receiver<Line>) {
     for line in lines {
         if stream
             .write_all(line.as_bytes())
@@ -187,7 +200,7 @@ struct Door {
 }
 
 impl Door {
-    fn join(&self, stream: &UnixStream) -> Option<u64> {
+    fn join(&self, stream: &LocalStream) -> Option<u64> {
         let (out, lines) = mpsc::channel();
         let (joined, serial) = mpsc::channel();
         let writer = stream.try_clone().ok()?;
@@ -204,19 +217,18 @@ impl Door {
         serial.recv().ok()
     }
 
-    fn admit(&self, stream: &UnixStream, message: &str) -> Option<u64> {
+    fn admit(&self, stream: &mut LocalStream, message: &str) -> Option<u64> {
         let message: Value = serde_json::from_str(message).ok()?;
         let token = message.pointer("/hello/token").and_then(Value::as_str);
         if token.is_some_and(|token| same(token, &self.token)) {
             stream.set_read_timeout(Some(LOOK_AGAIN)).ok()?;
             return self.join(stream);
         }
-        let mut out = stream;
-        crate::wire::send(&mut out, &json!({ "refused": REFUSED }));
+        crate::wire::send(stream, &json!({ "refused": REFUSED }));
         None
     }
 
-    fn converse(&self, mut stream: UnixStream) {
+    fn converse(&self, mut stream: LocalStream) {
         let mut frames = Frames::new(MAX_FRAME);
         let mut known = None;
         let until = Instant::now() + HELLO;
@@ -237,7 +249,7 @@ impl Door {
             };
             let open = frames.push(chunk.get(..count).unwrap_or_default(), |message| {
                 let Some(client) = known else {
-                    known = self.admit(&stream, message);
+                    known = self.admit(&mut stream, message);
                     return known.is_some();
                 };
                 let Ok(message) = serde_json::from_str::<Value>(message) else {
@@ -294,7 +306,7 @@ fn ask_tool(inbox: &Sender<Step>, call: &str) -> Option<Value> {
     })
 }
 
-fn answer_tool(inbox: &Sender<Step>, mut stream: UnixStream) {
+fn answer_tool(inbox: &Sender<Step>, mut stream: LocalStream) {
     let mut frames = Frames::new(TOOL_CALL);
     let mut chunk = vec![0; 16 * 1024];
     let mut call = None;
@@ -333,7 +345,7 @@ impl Places {
     }
 }
 
-fn open(places: &Places, inbox: Sender<Step>) -> Outcome<(Desk, UnixListener)> {
+fn open(places: &Places, inbox: Sender<Step>) -> Outcome<(Desk, LocalListener)> {
     let program = env::current_exe()?;
     let base = program
         .parent()
@@ -377,13 +389,20 @@ fn serve(data: &Path) -> Outcome<()> {
     };
     let (inbox, steps) = mpsc::channel::<Step>();
     let (mut desk, tools) = open(&places, inbox.clone()).inspect_err(|_| places.clear())?;
-    let mut signals = Signals::new([SIGTERM, SIGINT, SIGHUP])?;
     let stopping = inbox.clone();
-    thread::spawn(move || {
-        for _ in &mut signals {
-            stopping.send(Box::new(Desk::close)).ok();
-        }
-    });
+    #[cfg(unix)]
+    {
+        let mut signals = Signals::new([SIGTERM, SIGINT, SIGHUP])?;
+        thread::spawn(move || {
+            for _ in &mut signals {
+                stopping.send(Box::new(Desk::close)).ok();
+            }
+        });
+    }
+    #[cfg(windows)]
+    ctrlc::set_handler(move || {
+        stopping.send(Box::new(Desk::close)).ok();
+    })?;
     thread::spawn(sweep);
     desk.begin();
     let (writing, written) = mpsc::channel();

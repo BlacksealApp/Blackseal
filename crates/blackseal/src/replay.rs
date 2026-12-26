@@ -806,6 +806,9 @@ pub fn live_session(provider: Provider, pid: u32, dirs: &Dirs, lsof: &Path) -> O
             (!id.is_empty()).then(|| id.to_owned())
         }
         Provider::Codex => {
+            if !lsof.exists() {
+                return None;
+            }
             let mut command = Command::new(lsof);
             command.args(["-p", &pid.to_string(), "-Fn"]);
             let output = capture(&mut command, Some(LSOF_WAIT)).ok()?;

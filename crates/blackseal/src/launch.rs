@@ -3,7 +3,6 @@ use std::{
     ffi::OsString,
     fs::{self, OpenOptions},
     io::{self, Write},
-    os::unix::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -12,6 +11,7 @@ use std::{
 };
 
 use regex::Regex;
+#[cfg(unix)]
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Map, Value, json};
 
@@ -129,7 +129,10 @@ impl Servers {
             return;
         };
         if matches!(child.try_wait(), Ok(None)) {
+            #[cfg(unix)]
             let _ = kill_process_group(Pid::from_child(&child), Signal::TERM);
+            #[cfg(windows)]
+            let _ = crate::process::terminate_pid(child.id());
             thread::spawn(move || child.wait());
         }
     }
@@ -162,15 +165,27 @@ impl ModelServer {
             return Err(io::Error::from(io::ErrorKind::Interrupted));
         }
         if !servers.alive(&self.url) {
-            let child = Command::new("/bin/zsh")
-                .args(["-lc", serve])
+            #[cfg(unix)]
+            let mut command = {
+                let mut cmd = Command::new("/bin/zsh");
+                cmd.args(["-lc", serve]);
+                std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+                cmd
+            };
+            #[cfg(windows)]
+            let mut command = {
+                let mut cmd = Command::new("cmd.exe");
+                cmd.args(["/C", serve]);
+                crate::process::hide_window(&mut cmd);
+                cmd
+            };
+            let child = command
                 .current_dir(&self.home)
                 .env_clear()
                 .envs(&self.env)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .process_group(0)
                 .spawn()?;
             servers.running.insert(self.url.clone(), child);
         }
@@ -206,13 +221,8 @@ impl ModelServer {
 
 fn stamp(exe: &Path) -> io::Result<String> {
     let found = fs::metadata(exe)?;
-    let seconds = Duration::from_secs(found.mtime().unsigned_abs()).as_secs_f64();
-    let nanos = f64::from(u32::try_from(found.mtime_nsec()).unwrap_or_default());
-    Ok(format!(
-        "{}:{}",
-        found.size(),
-        (seconds * 1e3 + nanos / 1e6).floor()
-    ))
+    let millis = store::mtime_nanos(&found) / 1_000_000;
+    Ok(format!("{}:{millis}", found.len()))
 }
 
 fn known(file: &Path, stamp: &str) -> Option<Vec<String>> {
@@ -610,7 +620,10 @@ impl Launcher {
                     "Set this agent's command in its settings.",
                 ));
             }
+            #[cfg(unix)]
             return Ok("/bin/zsh".into());
+            #[cfg(windows)]
+            return Ok(PathBuf::from(&self.env.shell));
         }
         let name = if provider == "antigravity" {
             "agy"

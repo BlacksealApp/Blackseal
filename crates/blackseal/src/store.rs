@@ -84,6 +84,16 @@ pub(crate) fn file_id(meta: &fs::Metadata) -> u64 {
     meta.len()
 }
 
+pub(crate) fn mtime_nanos(meta: &fs::Metadata) -> i128 {
+    match meta.modified() {
+        Ok(at) => match at.duration_since(std::time::UNIX_EPOCH) {
+            Ok(elapsed) => i128::try_from(elapsed.as_nanos()).unwrap_or(i128::MAX),
+            Err(before) => -i128::try_from(before.duration().as_nanos()).unwrap_or(i128::MAX),
+        },
+        Err(_) => 0,
+    }
+}
+
 pub(crate) fn clean_path(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
     {

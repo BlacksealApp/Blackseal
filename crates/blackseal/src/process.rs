@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
 use rustix::{
     fs::{Access, access},
     io::Errno,
@@ -45,6 +46,27 @@ pub struct Environment {
     found: Mutex<HashMap<String, (Instant, Option<PathBuf>)>>,
 }
 
+#[cfg(windows)]
+pub(crate) fn hide_window(command: &mut Command) {
+    std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
+}
+
+#[cfg(unix)]
+pub(crate) fn hide_window(_command: &mut Command) {}
+
+#[cfg(windows)]
+pub(crate) fn terminate_pid(pid: u32) -> bool {
+    let mut command = Command::new("taskkill");
+    command.args(["/T", "/F", "/PID", &pid.to_string()]);
+    hide_window(&mut command);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 impl Environment {
     #[must_use]
     pub fn new(data: &Path, home: &Path, mut base: Env) -> Self {
@@ -52,11 +74,19 @@ impl Environment {
             data.join("runtime/node_modules/.bin"),
             home.join(".local/bin"),
             home.join(".npm-global/bin"),
-            "/opt/homebrew/bin".into(),
-            "/usr/local/bin".into(),
         ];
+        #[cfg(unix)]
+        folders.extend(["/opt/homebrew/bin".into(), "/usr/local/bin".into()]);
+        #[cfg(windows)]
+        if let Some(appdata) = base
+            .get(OsStr::new("APPDATA"))
+            .filter(|value| !value.is_empty())
+        {
+            folders.push(PathBuf::from(appdata).join("npm"));
+        }
         let inherited = base.remove(OsStr::new("PATH")).unwrap_or_default();
         folders.extend(env::split_paths(&inherited).filter(|dir| !dir.as_os_str().is_empty()));
+        #[cfg(unix)]
         folders.extend(["/usr/bin".into(), "/bin".into()]);
         let mut seen = Vec::new();
         for folder in folders {
@@ -64,20 +94,34 @@ impl Environment {
                 seen.push(folder);
             }
         }
+        #[cfg(unix)]
         let shell = base
             .get(OsStr::new("SHELL"))
             .filter(|shell| !shell.is_empty())
             .cloned()
             .unwrap_or_else(|| "/bin/zsh".into());
+        #[cfg(windows)]
+        let shell = base
+            .get(OsStr::new("COMSPEC"))
+            .filter(|shell| !shell.is_empty())
+            .cloned()
+            .unwrap_or_else(|| "cmd.exe".into());
         base.remove(OsStr::new("ELECTRON_RUN_AS_NODE"));
         base.remove(OsStr::new("BLACKSEAL_DATA"));
-        base.insert(
-            "PATH".into(),
+        #[cfg(unix)]
+        let joined = seen
+            .iter()
+            .map(|dir| dir.as_os_str())
+            .collect::<Vec<_>>()
+            .join(OsStr::new(":"));
+        #[cfg(windows)]
+        let joined = env::join_paths(&seen).unwrap_or_else(|_| {
             seen.iter()
                 .map(|dir| dir.as_os_str())
                 .collect::<Vec<_>>()
-                .join(OsStr::new(":")),
-        );
+                .join(OsStr::new(";"))
+        });
+        base.insert("PATH".into(), joined);
         Self {
             home: home.to_owned(),
             shell,
@@ -101,11 +145,23 @@ impl Environment {
         {
             return file.clone();
         }
+        #[cfg(unix)]
         let file = self
             .folders
             .iter()
             .map(|dir| dir.join(name))
             .find(|file| file.is_file() && access(file, Access::EXEC_OK).is_ok());
+        #[cfg(windows)]
+        let file = self.folders.iter().find_map(|dir| {
+            let direct = dir.join(name);
+            if direct.is_file() {
+                return Some(direct);
+            }
+            [".exe", ".cmd", ".bat", ".com"]
+                .iter()
+                .map(|ext| dir.join(format!("{name}{ext}")))
+                .find(|candidate| candidate.is_file())
+        });
         found.insert(name.to_owned(), (Instant::now(), file.clone()));
         file
     }
@@ -140,9 +196,11 @@ pub struct Program<'a> {
     pub env: &'a Env,
 }
 
+#[cfg(unix)]
 #[derive(Clone, Default)]
 pub struct Life(Arc<Mutex<Option<Pid>>>);
 
+#[cfg(unix)]
 impl Life {
     pub(crate) fn of(child: &process::Child) -> Self {
         Self(Arc::new(Mutex::new(
@@ -197,6 +255,56 @@ impl Life {
     }
 }
 
+#[cfg(windows)]
+#[derive(Clone, Default)]
+pub struct Life(Arc<Mutex<Option<u32>>>);
+
+#[cfg(windows)]
+impl Life {
+    pub(crate) fn from_pid(pid: Option<u32>) -> Self {
+        Self(Arc::new(Mutex::new(pid)))
+    }
+
+    pub(crate) fn of(child: &process::Child) -> Self {
+        Self::from_pid(Some(child.id()))
+    }
+
+    #[must_use]
+    pub fn terminate(&self) -> bool {
+        self.pid().is_some_and(terminate_pid)
+    }
+
+    #[must_use]
+    pub fn interrupt(&self) -> bool {
+        self.terminate()
+    }
+
+    #[must_use]
+    pub fn hang_up(&self) -> bool {
+        self.terminate()
+    }
+
+    #[must_use]
+    pub fn pid(&self) -> Option<u32> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[must_use]
+    pub fn running(&self) -> bool {
+        self.pid().is_some()
+    }
+
+    pub(crate) fn clear(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    pub(crate) fn finish(&self, mut child: process::Child) -> Option<i32> {
+        let code = child.wait().ok().and_then(|status| status.code());
+        self.clear();
+        code
+    }
+}
+
 #[derive(Clone)]
 pub struct Input(Sender<Vec<u8>>);
 
@@ -235,15 +343,17 @@ impl Child {
         mut on_line: impl FnMut(&str) + Send + 'static,
         on_end: impl FnOnce(Ended) + Send + 'static,
     ) -> io::Result<Self> {
-        let mut child = Command::new(program.exe)
+        let mut command = Command::new(program.exe);
+        command
             .args(program.args)
             .current_dir(program.cwd)
             .env_clear()
             .envs(program.env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+            .stderr(Stdio::piped());
+        hide_window(&mut command);
+        let mut child = command.spawn()?;
         let life = Life::of(&child);
         let input = child.stdin.take().map(Input::into);
         let errors = child
@@ -296,7 +406,7 @@ fn last(mut from: impl Read) -> String {
     text::tail(&String::from_utf8_lossy(&kept), ERROR_CHARS).to_owned()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::fs;
 

@@ -155,6 +155,8 @@ fn launch(setup: &Setup) -> io::Result<()> {
         command.current_dir("/");
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
     }
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     let mut child = command.spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(setup.token.as_bytes())?;

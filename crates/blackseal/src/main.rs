@@ -20,19 +20,16 @@ fn main() -> ExitCode {
         }
         Some("history") => blackseal::history::run(),
         Some("usage") => usage::run(),
-        #[cfg(unix)]
         Some("statusline") => {
             let out = args.next().map(PathBuf::from);
             let chained = args.next().and_then(|command| command.into_string().ok());
             blackseal::limits::run_statusline(out.as_deref(), chained.as_deref());
             ExitCode::SUCCESS
         }
-        #[cfg(unix)]
         Some("relay") => match args.next() {
             Some(socket) => blackseal::private::relay(&PathBuf::from(socket)),
             None => ExitCode::from(2),
         },
-        #[cfg(unix)]
         Some("daemon") => match args.next() {
             Some(data) => blackseal::service::daemon::run(&PathBuf::from(data)),
             None => ExitCode::from(2),

@@ -208,7 +208,6 @@ pub fn statusline(
     run(chained, input)
 }
 
-#[cfg(unix)]
 pub fn run_statusline(out: Option<&Path>, chained: Option<&str>) {
     let mut input = Vec::new();
     if io::Read::read_to_end(&mut io::stdin().lock(), &mut input).is_err() {
@@ -218,8 +217,18 @@ pub fn run_statusline(out: Option<&Path>, chained: Option<&str>) {
     let millis = jiff::Timestamp::now().as_millisecond();
     let now = SignedDuration::from_millis(millis).as_millis_f64();
     let shell = |command: &str, input: &str| {
-        let mut shell = std::process::Command::new("/bin/sh");
-        shell.args(["-c", command]);
+        #[cfg(unix)]
+        let mut shell = {
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.args(["-c", command]);
+            cmd
+        };
+        #[cfg(windows)]
+        let mut shell = {
+            let mut cmd = std::process::Command::new("cmd.exe");
+            cmd.args(["/C", command]);
+            cmd
+        };
         let limit = Some(std::time::Duration::from_secs(5));
         let output = crate::worktree::feed(&mut shell, Some(input.into()), limit).ok()?;
         output.status.success().then_some(output.stdout)

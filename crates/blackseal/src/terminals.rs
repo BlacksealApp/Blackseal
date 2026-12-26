@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use std::sync::Mutex;
 use std::{
     io,
     path::Path,
@@ -6,11 +8,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+#[cfg(unix)]
 use pty_process::{
     Size,
     blocking::{Command, Pty, open},
 };
 use regex::Regex;
+#[cfg(unix)]
 use rustix::termios::{InputModes, OptionalActions, tcgetattr, tcsetattr};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -142,19 +148,36 @@ fn asks(screen: &str) -> bool {
     question.is_match(text::trim(line))
 }
 
-fn size(cols: u16, rows: u16) -> Size {
-    let fit = |value: u16, fallback| if value == 0 { fallback } else { value }.clamp(2, 500);
-    Size::new(fit(rows, 30), fit(cols, 100))
+fn fit_dim(value: u16, fallback: u16) -> u16 {
+    if value == 0 { fallback } else { value }.clamp(2, 500)
 }
 
+#[cfg(unix)]
+fn size(cols: u16, rows: u16) -> Size {
+    Size::new(fit_dim(rows, 30), fit_dim(cols, 100))
+}
+
+#[cfg(windows)]
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        rows: fit_dim(rows, 30),
+        cols: fit_dim(cols, 100),
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+
+#[cfg(unix)]
 pub struct Terminal {
     pub life: Life,
     input: Input,
     screen: Arc<Pty>,
 }
 
+#[cfg(unix)]
 struct Typed(Arc<Pty>);
 
+#[cfg(unix)]
 impl io::Write for Typed {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         (&*self.0).write(bytes)
@@ -165,6 +188,7 @@ impl io::Write for Typed {
     }
 }
 
+#[cfg(unix)]
 impl Terminal {
     pub fn start(
         program: Program<'_>,
@@ -220,14 +244,93 @@ impl Terminal {
     }
 }
 
+#[cfg(windows)]
+pub struct Terminal {
+    pub life: Life,
+    input: Input,
+    screen: Arc<Mutex<Box<dyn MasterPty + Send>>>,
+}
+
+#[cfg(windows)]
+impl Terminal {
+    pub fn start(
+        program: Program<'_>,
+        cols: u16,
+        rows: u16,
+        mut on_output: impl FnMut(String) + Send + 'static,
+        on_exit: impl FnOnce(i32) + Send + 'static,
+    ) -> io::Result<Self> {
+        let pair = native_pty_system()
+            .openpty(size(cols, rows))
+            .map_err(io::Error::other)?;
+        let mut command = CommandBuilder::new(program.exe);
+        command.args(program.args);
+        command.cwd(program.cwd);
+        command.env_clear();
+        for (key, value) in program.env {
+            command.env(key, value);
+        }
+        let mut child = pair
+            .slave
+            .spawn_command(command)
+            .map_err(io::Error::other)?;
+        drop(pair.slave);
+        let life = Life::from_pid(child.process_id());
+        let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
+        let writer = pair.master.take_writer().map_err(io::Error::other)?;
+        let input = Input::into(writer);
+        let screen = Arc::new(Mutex::new(pair.master));
+        let (drained, wait) = mpsc::channel::<()>();
+        thread::spawn(move || {
+            let mut decoder = Decoder::default();
+            chunks(&mut reader, |chunk| on_output(decoder.push(chunk)));
+            drop(drained);
+        });
+        let ending = life.clone();
+        thread::spawn(move || {
+            let code = child
+                .wait()
+                .ok()
+                .and_then(|status| i32::try_from(status.exit_code()).ok());
+            ending.clear();
+            wait.recv_timeout(DRAIN).ok();
+            on_exit(code.unwrap_or(1));
+        });
+        Ok(Self {
+            life,
+            input,
+            screen,
+        })
+    }
+
+    #[must_use]
+    pub fn write(&self, text: &str) -> bool {
+        self.input.send(text.as_bytes().to_vec())
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16) {
+        if cols > 1
+            && rows > 1
+            && let Ok(master) = self.screen.lock()
+        {
+            master.resize(size(cols, rows)).ok();
+        }
+    }
+}
+
 #[must_use]
 pub fn name_codex_thread(exe: &Path, env: &Env, version: &str, thread: &str, name: &str) -> bool {
     let (send, receive) = mpsc::channel();
+    let cwd = if cfg!(unix) {
+        std::path::PathBuf::from("/")
+    } else {
+        std::env::temp_dir()
+    };
     let Ok(child) = Child::start(
         Program {
             exe,
             args: &["app-server".to_owned()],
-            cwd: Path::new("/"),
+            cwd: &cwd,
             env,
         },
         move |line| {
@@ -274,7 +377,7 @@ pub fn name_codex_thread(exe: &Path, env: &Env, version: &str, thread: &str, nam
     named
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::{error::Error, fs, os::unix::fs::PermissionsExt};
 
