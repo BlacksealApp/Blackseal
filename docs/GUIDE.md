@@ -133,7 +133,7 @@ Dependency installation also generates icons and compiles the service and the na
 node --test test/renderer.test.cjs
 ```
 
-`npm test` runs all Node tests and `cargo test --workspace` all Rust tests; see [repository instructions](../AGENTS.md).
+`npm test` runs all Node tests and `cargo test --workspace` all Rust tests; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 `npm run package` creates a locally signed Mac app for the current architecture in a temporary folder. Pass `--out DIR` to choose an output folder or `--zip` to produce a shareable ZIP:
 
@@ -151,10 +151,7 @@ The updater fetches and fast-forwards the upstream branch, exports the commit to
 
 Updates reject tracked changes or a checkout that has diverged from upstream. Untracked files are not included in the build. `npm run update -- --check` reports status; `--dry-run` builds and verifies without installing.
 
-## Source map
+## More
 
-- [Repository instructions and module map](../AGENTS.md)
-- [Current frontend structure](../design/README.md)
+- [Overview](../README.md)
 - [Contribution and validation workflow](../CONTRIBUTING.md)
-
-See the [README](../README.md) and [frontend map](../design/README.md) for architecture and navigation.

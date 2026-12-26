@@ -53,8 +53,7 @@ Mac Control uses macOS Accessibility and requires an explicit, temporary grant. 
 A Tauri window shows the interface; a separate Rust service owns agents, chats and background work. Small Swift helpers provide Mac integration. The interface is TypeScript with xterm.js and Lucide.
 
 - [User guide](docs/GUIDE.md)
-- [Interface and frontend map](design/README.md)
-- [Repository instructions and code map](AGENTS.md)
+- [Contributing](CONTRIBUTING.md)
 - [Screenshot workflow](docs/screenshots/README.md)
 
 Designed and maintained by Dashiell Spencer, with AI agents working inside Blackseal contributing much of the implementation.

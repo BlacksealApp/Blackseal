@@ -1,7 +1,5 @@
-const { isAllowedGlyph, glyph } = require("../scripts/glass-marks.ts");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const { GLYPHS, randomGlyph, glyphGroups, glyphs, savedGlyph } = require("../ui/js/glyphs.ts");
 
 test("all picker glyphs can be saved and refreshed without a repeat", () => {
@@ -22,15 +20,6 @@ test("all picker glyphs can be saved and refreshed without a repeat", () => {
     const next = randomGlyph(key);
     assert.ok(GLYPHS[next]);
     assert.notEqual(next, key);
-  }
-});
-
-test("the catalog includes each recipe and the agent selection", () => {
-  const html = fs.readFileSync(require.resolve("../design/glyph-library.html"), "utf8");
-  assert.equal(html.match(/<figure /g).length, glyphs.length);
-  for (const { key, art } of glyphs) {
-    assert.ok(html.includes(art));
-    assert.ok(html.includes('id="' + key + '"'));
   }
 });
 
@@ -76,15 +65,4 @@ test("agent creation and edits retain the chosen glyph and color", async t => {
   const changed = { ...look, icon: randomGlyph(look.icon) };
   await c.must("look", { id, look: changed });
   assert.deepEqual((await get()).look, changed);
-});
-
-test("curve clearance excludes slivers in both orientations and triples", () => {
-  for (const ids of [[0, 2, 9], [0, 3, 9], [0, 2], [1, 2], [1, 3], [10], [1, 8, 10], [], [0, 0], [99], [1, 2, 3, 4]]) {
-    assert.equal(isAllowedGlyph(ids), false, ids.join(" + "));
-    assert.throws(() => glyph(ids), RangeError);
-  }
-  for (const ids of [[0], [8], [8, 9], [6, 8], [2, 3], [5, 8]]) {
-    assert.equal(isAllowedGlyph(ids), true, ids.join(" + "));
-    assert.doesNotThrow(() => glyph(ids));
-  }
 });

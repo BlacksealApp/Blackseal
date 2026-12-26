@@ -1,12 +1,12 @@
 # Working on Blackseal
 
-Read [AGENTS.md](AGENTS.md) for the current code map and project rules. Blackseal is a production Mac app; use a separate test profile when a check needs to launch it.
+Blackseal is a production desktop app; use a separate test profile when a check needs to launch it.
 
 ## Setup
 
 Use macOS, Node.js with npm, Xcode command line tools and Rust. Run `npm ci` from the checkout to install dependencies and compile the service and native helpers. The guide shows how to open a preview with its own data. Provider conversations require your own installed, signed-in CLI.
 
-The [guide](docs/GUIDE.md) covers setup, packaging and updates. The [frontend map](design/README.md) locates the current interface.
+The [guide](docs/GUIDE.md) covers setup, packaging and updates.
 
 ## Changes and validation
 

@@ -249,7 +249,7 @@ function offenders(filter) {
   }
   return out;
 }
-const area = (f) => (f.startsWith("ui/") ? "ui" : f.startsWith("design/") ? "design" : "other");
+const area = (f) => (f.startsWith("ui/") ? "ui" : "other");
 
 test("the scanner finds comments in every language", () => {
   assert.deepEqual(commentLines("a.js", "a();\n// one\nb(); /* two */\n"), [2, 3]);
@@ -305,8 +305,8 @@ test("the source list scans update archives without Git metadata", () => {
   }
 });
 
-for (const name of ["other", "ui", "design"])
-  test("no comments in " + (name === "other" ? "core, tests, scripts and native code" : name + "/"), () => {
+for (const name of ["other", "ui"])
+  test("no comments in " + (name === "other" ? "service, tests, scripts and native code" : name + "/"), () => {
     const bad = offenders((f) => area(f) === name);
     assert.deepEqual(bad, [], "Remove the comments in:\n" + bad.join("\n"));
   });
