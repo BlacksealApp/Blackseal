@@ -479,6 +479,7 @@ impl Desk {
             "tools": self.tools_view(),
             "roles": agents::roles(Path::new(self.setting("brainRoot"))),
             "docket": either("docket", json!([])),
+            "docketFolders": either("docketFolders", json!([])),
             "settings": self.settings_view(),
             "prefs": either("prefs", json!({})),
             "control": self.access(),

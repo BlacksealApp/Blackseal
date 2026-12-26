@@ -169,6 +169,12 @@ export interface Settings {
   checks: Record<string, unknown>;
 }
 
+export interface DocketFolder {
+  id: string;
+  name: string;
+  open: boolean;
+}
+
 export interface DocketItem {
   id: number;
   text: string;
@@ -176,6 +182,7 @@ export interface DocketItem {
   by: string | null;
   who: string | null;
   at: number;
+  folder?: string | null;
   doneAt?: number;
   doneBy?: string | null;
 }
@@ -265,6 +272,7 @@ export interface Views {
   tools: Tools;
   roles: string[];
   docket: DocketItem[];
+  docketFolders?: DocketFolder[];
   settings: Settings;
   prefs: Record<string, unknown>;
   control: Access | null;
@@ -291,7 +299,7 @@ export interface Hello {
   login: boolean;
 }
 
-export interface Desk extends Partial<Omit<Snapshot, "agents" | "mail" | "live" | "settings" | "prefs" | "workspace" | "tools" | "models" | "docket">> {
+export interface Desk extends Partial<Omit<Snapshot, "agents" | "mail" | "live" | "settings" | "prefs" | "workspace" | "tools" | "models" | "docket" | "docketFolders">> {
   connected: boolean;
   mail: Mail[];
   agents: AgentView[];
@@ -302,6 +310,7 @@ export interface Desk extends Partial<Omit<Snapshot, "agents" | "mail" | "live" 
   tools: Tools;
   models: Models;
   docket: DocketItem[];
+  docketFolders: DocketFolder[];
   error?: string | null;
   allowed?: { trusted: boolean; shortcut: boolean };
   version?: string;

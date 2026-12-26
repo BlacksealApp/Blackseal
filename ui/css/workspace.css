@@ -244,6 +244,26 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .dk-sec-head em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--label-3); }
 .dk-empty { margin: 6px 8px; font: var(--t-callout); color: var(--label-3); }
 .dk-edit { width: 260px; margin: 0; }
+.dk-folder { margin-bottom: 6px; border-radius: 10px; }
+.dk-folder-head { position: relative; display: flex; align-items: center; gap: 2px; border-radius: 8px; padding-right: 4px; }
+.dk-folder-head:hover { background: var(--fill-4); }
+.dk-folder-head.is-dragging, .dk-item.is-dragging { opacity: 0.45; }
+.dk-folder-head.drop-before::before, .dk-folder-head.drop-after::after { content: ""; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.dk-folder-head.drop-before::before { top: -1px; }
+.dk-folder-head.drop-after::after { bottom: -1px; }
+.dk-folder.drop-into, .dk-sec.drop-into, .dk-root-drop.drop-into, .dk-scroll.drop-into { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 10px; }
+.dk-folder-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 5px 6px 5px 6px; border: 0; background: transparent; color: var(--label-2); font: var(--t-sub); font-weight: 600; text-align: left; }
+.dk-folder-toggle:hover { color: var(--label); }
+.dk-folder-toggle .dk-chev { width: 12px; height: 12px; flex: none; color: var(--label-3); }
+.dk-folder-toggle .dk-fic { width: 13px; height: 13px; flex: none; color: var(--label-3); }
+.dk-folder-toggle .dk-fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-folder-toggle em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--label-3); }
+.dk-folder-acts { flex: none; display: flex; align-items: center; gap: 1px; }
+.dk-folder-acts .ib { width: 20px; height: 20px; opacity: 0; }
+.dk-folder-acts .ib .lucide { width: 12px; height: 12px; }
+.dk-folder-head:hover .dk-folder-acts .ib, .dk-folder-head:focus-within .dk-folder-acts .ib { opacity: 1; }
+.dk-folder-empty { margin: 2px 8px 6px 26px; font: var(--t-sub); color: var(--label-3); }
+.dk-root-drop { min-height: 12px; border-radius: 8px; }
 .task-usage { font: var(--t-sub); color: var(--label-2); font-variant-numeric: tabular-nums; }
 .task-usage.card { padding: 14px; margin-top: 12px; }
 .task-usage summary { cursor: pointer; }

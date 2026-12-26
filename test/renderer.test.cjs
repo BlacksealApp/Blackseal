@@ -113,6 +113,31 @@ test("docket renders In Progress, Up Next and Done sections with quick-remove bu
   desk.docket = [];
 });
 
+test("docket groups foldered items, shows empty folders, and tags done items", async () => {
+  const { desk, ui } = await import("../ui/js/store.js");
+  const { docketPanel } = await import("../ui/js/views/docket.js");
+  ui.docket = true;
+  desk.docketFolders = [
+    { id: "df-1", name: "Bugs", open: true },
+    { id: "df-2", name: "Later", open: true },
+  ];
+  desk.docket = [
+    { id: 1, text: "Fix crash", state: "doing", who: null, folder: "df-1" },
+    { id: 2, text: "Root task", state: "open" },
+    { id: 3, text: "Old bug", state: "done", doneBy: null, doneAt: Date.now(), folder: "df-1" },
+  ];
+  const html = docketPanel();
+  assert.ok(html.includes('data-dk-folder="df-1"'));
+  assert.ok(html.includes('<span class="dk-fname">Bugs</span>'));
+  assert.ok(html.includes("Drag items here"));
+  assert.ok(html.includes("<span>Up Next</span>"));
+  assert.ok(html.includes("· Bugs</small>"));
+  assert.equal(html.includes("<span>In Progress</span>"), false);
+  ui.docket = false;
+  desk.docket = [];
+  desk.docketFolders = [];
+});
+
 test("grow keeps an empty textarea at single-line height even when placeholder wraps", async () => {
   const { grow } = await import("../ui/js/app.js");
   const area = { value: "", dataset: { grow: "220" }, scrollHeight: 92, style: { height: "92px" } };

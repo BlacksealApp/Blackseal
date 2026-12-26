@@ -67,7 +67,7 @@ export const PROVIDERS: Record<Kind, Provider> = {
 };
 export const ENGINE: Partial<Record<string, string>> = { gemini: "antigravity" };
 
-export const desk: Desk = { connected: false, mail: [], agents: [], live: {}, settings: {} as Settings, prefs: {}, workspace: {} as Workspace, tools: {} as Tools, models: {} as Models, docket: [] };
+export const desk: Desk = { connected: false, mail: [], agents: [], live: {}, settings: {} as Settings, prefs: {}, workspace: {} as Workspace, tools: {} as Tools, models: {} as Models, docket: [], docketFolders: [] };
 const load = <T>(key: string, fallback: T): T => {
   try {
     return JSON.parse(localStorage.getItem(key)!) ?? fallback;

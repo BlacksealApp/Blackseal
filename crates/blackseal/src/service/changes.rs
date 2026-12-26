@@ -175,9 +175,17 @@ impl Desk {
             }
             "saveRole" => self.save_role(text(args, "name"), args.get("text")),
             "removeRole" => self.remove_role(text(args, "name")),
-            "docketAdd" | "docketMark" | "docketEdit" | "docketRemove" | "docketClear" => {
-                self.change_docket(op, args)
-            }
+            "docketAdd"
+            | "docketMark"
+            | "docketEdit"
+            | "docketRemove"
+            | "docketClear"
+            | "docketMove"
+            | "docketFolderAdd"
+            | "docketFolderRename"
+            | "docketFolderRemove"
+            | "docketFolderToggle"
+            | "docketFolderOrder" => self.change_docket(op, args),
             "pref" => self.set_pref(text(args, "key"), args.get("value")),
             "setting" => {
                 self.set_settings(args);
@@ -594,13 +602,31 @@ impl Desk {
         let (state, id, now) = (&mut self.store.state, args.get("id"), float(self.now));
         match op {
             "docketAdd" => {
-                docket::add(state, args.get("text"), None, None, now)?;
+                docket::add_in(state, args.get("text"), None, None, args.get("folder"), now)?;
             }
             "docketMark" => {
                 docket::mark(state, id, text(args, "to"), None, None, now)?;
             }
             "docketEdit" => docket::edit(state, id, args.get("text"))?,
             "docketRemove" => docket::remove(state, id)?,
+            "docketMove" => {
+                docket::move_item(state, id, args.get("folder"))?;
+            }
+            "docketFolderAdd" => {
+                docket::add_folder(state, args.get("name"))?;
+            }
+            "docketFolderRename" => {
+                docket::rename_folder(state, id, args.get("name"))?;
+            }
+            "docketFolderRemove" => {
+                docket::remove_folder(state, id)?;
+            }
+            "docketFolderToggle" => {
+                docket::toggle_folder(state, id, args.get("open"))?;
+            }
+            "docketFolderOrder" => {
+                docket::order_folder(state, id, args.get("before"))?;
+            }
             _ => docket::clear(state),
         }
         Ok(())
