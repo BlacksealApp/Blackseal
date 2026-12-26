@@ -934,6 +934,19 @@ impl Launcher {
         if request.terminal && kind == Kind::Codex {
             extra.push(("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "blackseal".to_owned()));
         }
+        if kind == Kind::Codex
+            && let Some(limit) = agents::subagent_cli_limit(pane)
+        {
+            args.extend([
+                "-c".to_owned(),
+                format!("agents.max_concurrent_threads_per_session={limit}"),
+            ]);
+        }
+        if kind == Kind::Claude
+            && let Some(limit) = agents::subagent_cli_limit(pane)
+        {
+            extra.push(("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", limit.to_string()));
+        }
         run.args = join_prompts(args);
         run.env = self.env.agent();
         run.env.extend(

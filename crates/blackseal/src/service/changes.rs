@@ -243,6 +243,10 @@ impl Desk {
                 | "level"
                 | "assignRule"
                 | "resumeRule"
+                | "subagentLimit"
+                | "addSubagent"
+                | "updateSubagent"
+                | "removeSubagent"
                 | "toggleServer"
                 | "agentFolder"
                 | "worktreeOff"
@@ -295,6 +299,30 @@ impl Desk {
             "resumeRule" => {
                 self.set_resumes(yes(args, "on"), Some(id));
                 Ok(())
+            }
+            "subagentLimit" => {
+                let limit = agents::normalize_subagent_limit(args.get("limit"));
+                self.edit_pane(id, |pane| put(pane, "maxSubagents", limit));
+                Ok(())
+            }
+            "addSubagent" => match self.agent_mut(id) {
+                Some(pane) => agents::add_subagent(pane, args)
+                    .map(|_| ())
+                    .map_err(Into::into),
+                None => fail("That agent doesn't exist."),
+            },
+            "updateSubagent" => match self.agent_mut(id) {
+                Some(pane) => agents::update_subagent(pane, args)
+                    .map(|_| ())
+                    .map_err(Into::into),
+                None => fail("That agent doesn't exist."),
+            },
+            "removeSubagent" => {
+                let target = text(args, "subagentId").to_owned();
+                match self.agent_mut(id) {
+                    Some(pane) => agents::remove_subagent(pane, &target).map_err(Into::into),
+                    None => fail("That agent doesn't exist."),
+                }
             }
             "toggleServer" => self.toggle_server(&pane, text(args, "name")),
             "worktreeCheck" => self.set_check(&pane, args.get("command")),
@@ -678,7 +706,7 @@ impl Desk {
                 within(limits.get(name), low, high).or_else(|| now.get(name).cloned())
             };
             let limits = json!({
-                "concurrent": next("concurrent", 1.0, 12.0),
+                "concurrent": next("concurrent", 1.0, 2_147_483_647.0),
                 "plan": next("plan", 10.0, 100.0),
             });
             self.store.state.insert("wakeLimits".into(), limits);

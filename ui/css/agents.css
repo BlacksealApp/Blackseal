@@ -323,6 +323,15 @@
 }
 
 .insp-pair { display: inline-flex; gap: 6px; }
+.sa-row .sa-acts { display: flex; align-items: center; gap: 2px; flex: none; }
+.sa-row .sa-acts .ib { width: 22px; height: 22px; opacity: 0; }
+.sa-row:hover .sa-acts .ib, .sa-row:focus-within .sa-acts .ib { opacity: 1; }
+.sa-row .sa-acts .ib .lucide { width: 12px; height: 12px; }
+.sa-form { width: 180px; margin: 0; }
+.sa-sheet { width: 256px; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.sa-sheet .field { margin: 0; }
+.sa-sheet textarea { width: 100%; resize: vertical; border: 0.5px solid var(--separator-strong); border-radius: var(--r-control); padding: 7px 9px; background: var(--bg-3); color: var(--label); font: var(--t-callout); }
+.sa-btns { display: flex; justify-content: flex-end; gap: 6px; }
 .unit-head .uh-top > .ib { align-self: flex-start; width: 24px; height: 24px; margin: -2px -2px 0 0; }
 .inspector .li.link { width: 100%; }
 .inspector .li.link .label { flex: 1; text-align: left; }

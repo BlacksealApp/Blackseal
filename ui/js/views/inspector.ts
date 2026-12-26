@@ -1,11 +1,11 @@
-import type { Agent } from "../model.js";
+import type { Agent, Subagent } from "../model.js";
 import { DEVICE } from "../system.js";
 import { $, esc, icon, settingRow as li } from "../dom.js";
 import { act, draw, region, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { chatOf } from "../chats.js";
 import { compact, dots } from "../format.js";
-import { confirm, toast } from "../overlay.js";
+import { closeLayers, confirm, menu, popover, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, ui } from "../store.js";
 import { LEVELS, ruleName } from "./agents.js";
 import { effortName, effortOf, levelsOf } from "./compose.js";
@@ -27,13 +27,51 @@ function facts(a: Agent, id: string) {
     <div class="list">${a.chatty ? link("notebook", "Brief", "openBrief", id) : ""}${link("image", "Recent Files", "recentFiles", id)}
       ${li("Account", `<span class="value">${esc(PROVIDERS[a.kind]?.via || "This " + DEVICE)}</span>`)}</div>`;
 }
+function subagentCapLabel(value: Agent["maxSubagents"]) {
+  if (value === "max") return "Uncapped";
+  if (typeof value === "number" && value > 0) return String(value);
+  return "Default";
+}
+function subagentList(a: Agent, id: string) {
+  const items = Array.isArray(a.subagents) ? a.subagents : [];
+  const rows = items.map((s) => {
+    const meta = dots(s.role, s.model);
+    return `<div class="li sa-row"><span class="label"><b>${esc(s.name)}</b>${meta ? `<small>${esc(meta)}</small>` : ""}</span><span class="sa-acts"><button type="button" class="ib" data-act="editSubagent" data-id="${id}" data-sub="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">${icon("pencil")}</button><button type="button" class="ib" data-act="removeSubagent" data-id="${id}" data-sub="${esc(s.id)}" aria-label="Remove ${esc(s.name)}">${icon("x")}</button></span></div>`;
+  }).join("");
+  return `<div class="list">${li("Max subagents", popup(subagentCapLabel(a.maxSubagents), "subagentLimitMenu", id), "Default, custom count, or Uncapped")}${rows}<button type="button" class="li link" data-act="addSubagent" data-id="${id}">${icon("plus", "li-ic")}<span class="label"><b>Add Subagent…</b></span></button></div>`;
+}
+function customLimitPrompt(anchor: Element, a: Agent) {
+  const current = typeof a.maxSubagents === "number" ? String(a.maxSubagents) : "";
+  const p = popover(anchor, `<form class="field sa-form" data-form="subagentLimitSave" data-id="${esc(a.id)}"><input type="number" min="1" max="2147483647" step="1" value="${esc(current)}" placeholder="Up to 2147483647" aria-label="Max subagents"></form>`, "end", "pop-name");
+  if (!p) return;
+  const input = $<HTMLInputElement>("input", p);
+  input!.focus({ preventScroll: true });
+  input!.select();
+}
+function subagentForm(anchor: Element, a: Agent, existing?: Subagent) {
+  const p = popover(
+    anchor,
+    `<form class="sa-sheet" data-form="${existing ? "updateSubagentSave" : "addSubagentSave"}" data-id="${esc(a.id)}"${existing ? ` data-sub="${esc(existing.id)}"` : ""}>
+      <label class="field"><input name="name" value="${esc(existing?.name || "")}" placeholder="Name (e.g. Reviewer)" maxlength="60" aria-label="Subagent name" autocomplete="off" required></label>
+      <label class="field"><input name="role" value="${esc(existing?.role || "")}" placeholder="Specialty (optional)" maxlength="80" aria-label="Subagent specialty" autocomplete="off"></label>
+      <label class="field"><input name="model" value="${esc(existing?.model || "")}" placeholder="Model override (optional)" maxlength="80" aria-label="Subagent model" autocomplete="off"></label>
+      <textarea name="instructions" rows="3" placeholder="Instructions (optional)" aria-label="Subagent instructions">${esc(existing?.instructions || "")}</textarea>
+      <div class="sa-btns"><button type="button" class="btn btn--pill" data-act="cancelSubagent">Cancel</button><button type="submit" class="btn btn--pill btn--primary">${existing ? "Save" : "Add"}</button></div>
+    </form>`,
+    "end",
+    "pop-name",
+  );
+  if (!p) return;
+  const input = $<HTMLInputElement>("input[name='name']", p);
+  input!.focus({ preventScroll: true });
+}
 function setup(a: Agent, id: string) {
   const level = LEVELS.find(([n]) => n === a.tier)?.[1];
   return `${a.chatty ? `<div class="list">
       ${li("Work on a separate copy", `<button class="switch" role="switch" data-act="separateCopy" data-id="${id}" aria-checked="${!!a.worktree}" aria-label="Work on a separate copy"></button>`, "Needs a Git project")}
       ${li("Can assign to", popup(ruleName(a.assign), "assignMenu", id))}
       ${li("Continue after usage resets", `<button class="switch" role="switch" data-act="resumeRule" data-id="${id}" aria-checked="${!!a.resumes}" aria-label="Continue after usage resets"></button>`, a.resumes ? "Starts again when the limit resets" : "Waits for you")}
-      ${level ? li("Team level", `<span class="value">${level}</span>`) : ""}</div>` : ""}
+      ${level ? li("Team level", `<span class="value">${level}</span>`) : ""}</div>${subagentList(a, id)}` : ""}
     <div class="list">${link("pencil", "Name, Icon and Color", "editAgent", id)}</div>
     <button class="btn btn--pill btn--danger insp-delete" data-act="deleteAgent" data-id="${id}">Delete Agent…</button>`;
 }
@@ -80,6 +118,62 @@ act({
     });
   },
   resumeRule: (t) => call("resumeRule", { id: t.dataset.id, on: !agent(t.dataset.id)!.resumes }),
+  subagentLimitMenu: (t) => {
+    const a = agent(t.dataset.id)!;
+    const pick = (limit: number | "max" | null) => () => call("subagentLimit", { id: a.id, limit });
+    menu(t, [
+      { label: "Default", check: a.maxSubagents == null, run: pick(null) },
+      "-",
+      ...[4, 16, 64, 256].map((n) => ({ label: String(n), check: a.maxSubagents === n, run: pick(n) })),
+      { label: "Uncapped", check: a.maxSubagents === "max", run: pick("max") },
+      "-",
+      { label: "Custom…", run: () => customLimitPrompt(t, a) },
+    ], "end");
+  },
+  subagentLimitSave: async (t) => {
+    const raw = $<HTMLInputElement>("input", t)!.value.trim();
+    const num = Number(raw);
+    if (Number.isFinite(num) && num >= 1) await call("subagentLimit", { id: t.dataset.id, limit: Math.min(2147483647, Math.floor(num)) });
+    closeLayers();
+  },
+  addSubagent: (t) => {
+    const a = agent(t.dataset.id);
+    if (a) subagentForm(t, a);
+  },
+  editSubagent: (t) => {
+    const a = agent(t.dataset.id);
+    const existing = a?.subagents?.find((s) => s.id === t.dataset.sub);
+    if (a && existing) subagentForm(t, a, existing);
+  },
+  cancelSubagent: () => closeLayers(),
+  addSubagentSave: async (t) => {
+    const form = new FormData(t as HTMLFormElement);
+    const name = String(form.get("name") || "").trim();
+    if (!name) return;
+    await call("addSubagent", {
+      id: t.dataset.id,
+      name,
+      role: String(form.get("role") || "").trim(),
+      model: String(form.get("model") || "").trim(),
+      instructions: String(form.get("instructions") || "").trim(),
+    });
+    closeLayers();
+  },
+  updateSubagentSave: async (t) => {
+    const form = new FormData(t as HTMLFormElement);
+    const name = String(form.get("name") || "").trim();
+    if (!name) return;
+    await call("updateSubagent", {
+      id: t.dataset.id,
+      subagentId: t.dataset.sub,
+      name,
+      role: String(form.get("role") || "").trim(),
+      model: String(form.get("model") || "").trim(),
+      instructions: String(form.get("instructions") || "").trim(),
+    });
+    closeLayers();
+  },
+  removeSubagent: (t) => call("removeSubagent", { id: t.dataset.id, subagentId: t.dataset.sub }),
   mergeCopy: (t) => {
     const a = agent(t.dataset.id)!;
     confirm({

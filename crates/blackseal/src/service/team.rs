@@ -61,8 +61,25 @@ fn shown(letter: &Value) -> Value {
 
 impl Desk {
     pub(super) fn check_delegation(&self, sender: &str, to: &str, depth: i64) -> Outcome<()> {
-        self.agent(sender)?;
+        let me = self.agent(sender)?;
         self.agent(to)?;
+        if let Some(limit) = agents::subagent_limit(me) {
+            let active = self
+                .store
+                .mail
+                .iter()
+                .filter(|letter| {
+                    text(letter, "kind") == "task"
+                        && text(letter, "fromId") == sender
+                        && self.job(text(letter, "toId")).is_some()
+                })
+                .count();
+            if u32::try_from(active).is_ok_and(|count| count >= limit) {
+                return fail(format!(
+                    "Subagent limit reached ({active}/{limit}). Raise it in Agent Info or set it to Uncapped."
+                ));
+            }
+        }
         let depth = u32::try_from(depth).unwrap_or(u32::MAX);
         check_delegation(&self.store.state, sender, to, depth)
             .map_err(|refusal| refusal.to_string().into())

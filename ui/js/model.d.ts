@@ -22,6 +22,14 @@ export interface Endpoint {
   serve?: string;
 }
 
+export interface Subagent {
+  id: string;
+  name: string;
+  role: string;
+  model: string;
+  instructions: string;
+}
+
 export interface AgentView {
   id: string;
   name: string;
@@ -36,6 +44,8 @@ export interface AgentView {
   tier: number;
   tierSet: boolean;
   assign: string | null;
+  maxSubagents?: number | "max" | null;
+  subagents?: Subagent[];
   resumes: boolean;
   enabled: string[];
   ownFolder: string | null;

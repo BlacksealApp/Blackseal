@@ -593,7 +593,193 @@ pub fn instructions(state: &Map<String, Value>, pane: &Value, windows: Option<&s
             }
         }
     }
+    if let Some(note) = subagents_note(pane) {
+        lines.push(note);
+    }
     lines.join("\n\n")
+}
+
+const MAX_SUBAGENT_CAP: u32 = 2_147_483_647;
+
+pub fn subagents(pane: &Value) -> &[Value] {
+    pane.get("subagents")
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+#[must_use]
+pub fn is_subagents_uncapped(pane: &Value) -> bool {
+    pane.get("maxSubagents").and_then(Value::as_str) == Some("max")
+}
+
+#[must_use]
+pub fn subagent_limit(pane: &Value) -> Option<u32> {
+    if is_subagents_uncapped(pane) {
+        return None;
+    }
+    pane.get("maxSubagents")
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value > 0)
+}
+
+#[must_use]
+pub fn subagent_cli_limit(pane: &Value) -> Option<u32> {
+    if is_subagents_uncapped(pane) {
+        return Some(MAX_SUBAGENT_CAP);
+    }
+    subagent_limit(pane).map(|value| value.min(MAX_SUBAGENT_CAP))
+}
+
+#[must_use]
+pub fn normalize_subagent_limit(value: Option<&Value>) -> Option<Value> {
+    let value = value?;
+    if value.is_null() {
+        return None;
+    }
+    if let Some(raw) = value.as_str() {
+        let trimmed = text::trim(raw);
+        if trimmed.eq_ignore_ascii_case("max") || trimmed.eq_ignore_ascii_case("uncapped") {
+            return Some(json!("max"));
+        }
+        if trimmed.is_empty() {
+            return None;
+        }
+        let parsed = trimmed.parse::<u32>().ok()?;
+        return (parsed > 0).then(|| json!(parsed.min(MAX_SUBAGENT_CAP)));
+    }
+    let parsed = value
+        .as_u64()
+        .and_then(|num| u32::try_from(num).ok())
+        .or_else(|| {
+            value
+                .as_f64()
+                .filter(|num| num.is_finite() && *num >= 1.0)
+                .map(|num| num.floor().min(f64::from(MAX_SUBAGENT_CAP)))
+                .and_then(|num| format!("{num:.0}").parse::<u32>().ok())
+        })?;
+    (parsed > 0).then(|| json!(parsed.min(MAX_SUBAGENT_CAP)))
+}
+
+fn subagent_entry(args: &Value, existing_id: Option<&str>) -> io::Result<Value> {
+    let name = text::collapse(args.get("name").and_then(Value::as_str).unwrap_or_default());
+    let name = text::trim(&name);
+    if name.is_empty() || text::units(name) > 60 {
+        return Err(io::Error::other(
+            "Write the subagent name in 1 to 60 characters.",
+        ));
+    }
+    let role = text::collapse(args.get("role").and_then(Value::as_str).unwrap_or_default());
+    let role = text::trim(&role);
+    let model = text::trim(args.get("model").and_then(Value::as_str).unwrap_or_default());
+    let instructions = text::trim(
+        args.get("instructions")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    let id = existing_id
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("sa-{:08x}", random()));
+    Ok(json!({
+        "id": id,
+        "name": name,
+        "role": role,
+        "model": model,
+        "instructions": instructions,
+    }))
+}
+
+pub fn add_subagent(pane: &mut Map<String, Value>, args: &Value) -> io::Result<Value> {
+    let item = subagent_entry(args, None)?;
+    let list = pane.entry("subagents").or_insert_with(|| json!([]));
+    if !list.is_array() {
+        *list = json!([]);
+    }
+    if let Some(items) = list.as_array_mut() {
+        items.push(item.clone());
+    }
+    Ok(item)
+}
+
+pub fn update_subagent(pane: &mut Map<String, Value>, args: &Value) -> io::Result<Value> {
+    let target = args
+        .get("subagentId")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if target.is_empty() {
+        return Err(io::Error::other("Missing subagent id."));
+    }
+    let item = subagent_entry(args, Some(target))?;
+    let Some(items) = pane.get_mut("subagents").and_then(Value::as_array_mut) else {
+        return Err(io::Error::other("That subagent doesn't exist."));
+    };
+    let Some(slot) = items
+        .iter_mut()
+        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(target))
+    else {
+        return Err(io::Error::other("That subagent doesn't exist."));
+    };
+    *slot = item.clone();
+    Ok(item)
+}
+
+pub fn remove_subagent(pane: &mut Map<String, Value>, subagent_id: &str) -> io::Result<()> {
+    let Some(items) = pane.get_mut("subagents").and_then(Value::as_array_mut) else {
+        return Err(io::Error::other("That subagent doesn't exist."));
+    };
+    let before = items.len();
+    items.retain(|entry| entry.get("id").and_then(Value::as_str) != Some(subagent_id));
+    if items.len() == before {
+        return Err(io::Error::other("That subagent doesn't exist."));
+    }
+    Ok(())
+}
+
+fn subagents_note(pane: &Value) -> Option<String> {
+    let cap = if is_subagents_uncapped(pane) {
+        Some("Subagent concurrency limit: uncapped.".to_owned())
+    } else {
+        subagent_limit(pane).map(|limit| format!("Subagent concurrency limit: {limit}."))
+    };
+    let roster: Vec<String> = subagents(pane)
+        .iter()
+        .filter_map(|entry| {
+            let name = text::trim(entry.get("name").and_then(Value::as_str).unwrap_or_default());
+            if name.is_empty() {
+                return None;
+            }
+            let role = text::trim(entry.get("role").and_then(Value::as_str).unwrap_or_default());
+            let model = text::trim(entry.get("model").and_then(Value::as_str).unwrap_or_default());
+            let instructions = text::trim(
+                entry
+                    .get("instructions")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            let mut head = format!("- {name}");
+            if !role.is_empty() {
+                head.push_str(&format!(" ({role})"));
+            }
+            if !model.is_empty() {
+                head.push_str(&format!(" [model: {model}]"));
+            }
+            if !instructions.is_empty() {
+                head.push_str(&format!(": {instructions}"));
+            }
+            Some(head)
+        })
+        .collect();
+    if cap.is_none() && roster.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if let Some(cap) = cap {
+        parts.push(cap);
+    }
+    if !roster.is_empty() {
+        parts.push(format!("Managed subagents:\n{}", roster.join("\n")));
+    }
+    Some(parts.join("\n\n"))
 }
 
 fn create(file: &Path, content: &str) -> io::Result<()> {

@@ -122,7 +122,7 @@ const PAGES = {
       toggle("Claude Coding Tools", s.claudeCodingTools, "claudeCodingTools", "Limit built-in tools in Claude chats to file edits, search, shell and tool discovery. Blackseal delegation and connected tools stay available. Turn off for native subagents and web tools.") +
       toggle("Agents Work on Their Own", s.autoWake, "autoWake", "They start when another agent sends them a task or an answer. Messages you send always go through.") +
         (s.autoWake
-          ? li("At the Same Time", number("concurrent", concurrent, 1, 12, "agents"), "How many can run without you.") +
+          ? li("At the Same Time", number("concurrent", concurrent, 1, 2147483647, "agents"), "How many can run without you.") +
             li("Keep for You", number("plan", 100 - plan!, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.") +
             li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Currently fixed at ${Math.round(s.handoffTokens / 1000)}K tokens. Change this percentage to switch to model-based limits.` : "Automatic work continues in a new chat at this share of the model’s context. If the size is unknown, we assume 200K tokens.")
           : ""),

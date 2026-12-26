@@ -248,6 +248,8 @@ impl Desk {
             "tier": pick::tier(pane),
             "tierSet": truthy(pane.get("tier")),
             "assign": or_null(pane.get("assign")),
+            "maxSubagents": or_null(pane.get("maxSubagents")),
+            "subagents": pane.get("subagents").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
             "resumes": self.resumes(Some(pane)),
             "enabled": pane.get("enabled"),
             "ownFolder": or_null(pane.get("cwd")),
