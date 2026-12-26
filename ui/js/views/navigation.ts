@@ -3,8 +3,10 @@ import { act, go } from "../app.js";
 import { avatar, stateWord } from "../avatar.js";
 import { dots } from "../format.js";
 import { kbd } from "../keys.js";
-import { attempt, sheet, toast } from "../overlay.js";
+import { attempt, closeLayers, confirm, sheet, toast } from "../overlay.js";
 import { agents, agent, call, desk, on } from "../store.js";
+import { renderDiff } from "../convo.js";
+import { attach } from "./compose.js";
 import { assignTask, newAgent } from "./agents.js";
 import { openMail } from "./inbox.js";
 import { newNote } from "./notes.js";
@@ -104,11 +106,146 @@ function palette() {
   input.focus();
 }
 
-async function changes(t: HTMLElement) {
-  const diff = await call<Diff | null>("worktreeDiff", { id: t.dataset.id });
-  if (!diff) return toast("This separate copy is no longer available.");
-  const files = diff.files.map((f) => (f.fresh ? "Untracked" : f.binary ? "Binary" : "+" + f.added + " −" + f.removed) + "  " + f.file);
-  sheet(`<div class="sheet-body scroll"><h2>Changes</h2><pre>${esc(files.join("\n") || "No changes")}</pre><pre>${esc(diff.patch)}</pre>${diff.cut ? "<p>Preview truncated</p>" : ""}</div>
-    <div class="sheet-foot"><button class="btn btn--pill" data-close>Done</button></div>`);
+interface ReviewFile {
+  file: string;
+  added: number;
+  removed: number;
+  binary?: boolean;
+  fresh?: boolean;
 }
-act({ palette, "key:commands": palette, changes });
+interface Review {
+  branch: string;
+  base: string | null;
+  worktree: boolean;
+  gh: boolean;
+  files: ReviewFile[];
+  patch: string;
+  cut: boolean;
+}
+function splitPatch(patch: string) {
+  const sections = new Map<string, string>();
+  const parts = patch.split(/^(?=diff --git )/m);
+  for (const part of parts) {
+    if (!part.trim()) continue;
+    const match = part.match(/^diff --git a\/(.+?) b\/(.+)$/m);
+    const key = match ? match[2]! : "";
+    if (key) sections.set(key, part);
+  }
+  return sections;
+}
+function reviewHtml(id: string, review: Review) {
+  const totalAdd = review.files.reduce((n, f) => n + f.added, 0);
+  const totalDel = review.files.reduce((n, f) => n + f.removed, 0);
+  const sections = splitPatch(review.patch);
+  const files = review.files
+    .map((f, index) => {
+      const badge = f.fresh
+        ? `<span class="rv-badge">New</span>`
+        : f.binary
+          ? `<span class="rv-badge">Binary</span>`
+          : `<span class="diff-stat">${f.added ? `<i class="diff-plus">+${f.added}</i>` : ""}${f.removed ? `<i class="diff-minus">−${f.removed}</i>` : ""}</span>`;
+      return `<div class="rv-file-row">
+        <a class="rv-file-link" href="#rv-${index}">${esc(f.file)}</a>
+        ${badge}
+        <button type="button" class="ib" data-act="rvComment" data-id="${esc(id)}" data-file="${esc(f.file)}" data-tip="Comment to agent" aria-label="Comment on ${esc(f.file)}">${icon("message-square")}</button>
+        <button type="button" class="ib" data-act="rvRevert" data-id="${esc(id)}" data-file="${esc(f.file)}" data-fresh="${f.fresh ? "1" : ""}" data-tip="Revert file" aria-label="Revert ${esc(f.file)}">${icon("rotate-ccw")}</button>
+      </div>`;
+    })
+    .join("");
+  const diffs = review.files
+    .map((f, index) => {
+      const chunk = sections.get(f.file) || "";
+      const body = f.fresh
+        ? `<p class="rv-note">Untracked new file</p>`
+        : f.binary
+          ? `<p class="rv-note">Binary file</p>`
+          : chunk
+            ? renderDiff(chunk)
+            : "";
+      return `<section class="rv-sec" id="rv-${index}"><div class="rv-sec-head"><span>${esc(f.file)}</span></div>${body}</section>`;
+    })
+    .join("");
+  return `<div class="sheet-body scroll rv-sheet">
+      <div class="rv-head">
+        <h2>Changes</h2>
+        <span class="rv-branch">${icon("git-branch")}<span>${esc(review.branch)}</span></span>
+        <span class="diff-stat">${totalAdd ? `<i class="diff-plus">+${totalAdd}</i>` : ""}${totalDel ? `<i class="diff-minus">−${totalDel}</i>` : ""}</span>
+      </div>
+      ${review.files.length ? `<div class="rv-files">${files}</div>${diffs}` : `<p class="rv-empty">No uncommitted changes.</p>`}
+      ${review.cut ? `<p class="rv-note">Diff preview truncated.</p>` : ""}
+    </div>
+    <div class="sheet-foot rv-foot">
+      <form class="rv-commit" data-form="rvCommit" data-id="${esc(id)}">
+        <input class="field" name="message" placeholder="Commit message" aria-label="Commit message" autocomplete="off">
+        <button type="submit" class="btn btn--pill"${review.files.length ? "" : " disabled"}>Commit</button>
+      </form>
+      <div class="rv-actions">
+        ${review.gh ? `<button type="button" class="btn btn--pill" data-act="rvOpenPr" data-id="${esc(id)}" data-branch="${esc(review.branch)}">Push &amp; Open PR…</button>` : ""}
+        ${review.worktree ? `<button type="button" class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${esc(id)}">Merge…</button>` : ""}
+        <button type="button" class="btn btn--pill" data-close>Done</button>
+      </div>
+    </div>`;
+}
+async function changes(t: HTMLElement) {
+  const id = t.dataset.id!;
+  const review = await call<Review | null>("changes", { id });
+  if (!review) return toast("No Git repository found for this agent.");
+  sheet(reviewHtml(id, review));
+}
+async function rvComment(t: HTMLElement) {
+  const id = t.dataset.id!;
+  const file = t.dataset.file || "";
+  attach(id, [{ kind: "quote", text: `Please review/update ${file}: ` }]);
+  closeLayers();
+  toast(`Added ${file} to reply`, { icon: "message-circle" });
+}
+function rvRevert(t: HTMLElement) {
+  const id = t.dataset.id!;
+  const file = t.dataset.file || "";
+  const fresh = t.dataset.fresh === "1";
+  confirm({
+    title: `Revert ${file}?`,
+    text: fresh ? "This deletes the untracked file." : "Uncommitted changes to this file will be discarded.",
+    actions: [
+      {
+        label: "Revert",
+        style: "btn--danger",
+        run: async () => {
+          await call("revertFile", { id, file, fresh });
+          toast(`Reverted ${file}`, { icon: "rotate-ccw" });
+          await changes(t);
+        },
+      },
+      { label: "Cancel" },
+    ],
+  });
+}
+async function rvCommit(t: HTMLElement) {
+  const form = new FormData(t as HTMLFormElement);
+  const message = String(form.get("message") || "").trim();
+  if (!message) return toast("Enter a commit message.");
+  const res = await call<{ commit: string }>("gitCommit", { id: t.dataset.id, message });
+  toast(`Committed ${res.commit}`, { icon: "check" });
+  await changes(t);
+}
+function rvOpenPr(t: HTMLElement) {
+  const id = t.dataset.id!;
+  const branch = t.dataset.branch || "";
+  sheet(`<form class="sheet-body rv-pr" data-form="rvCreatePr" data-id="${esc(id)}">
+      <h2>Push &amp; Open PR</h2>
+      <p class="rv-note">Pushes <b>${esc(branch)}</b> to origin and opens a GitHub pull request with <code>gh</code>.</p>
+      <label class="field"><input name="title" placeholder="Pull request title" aria-label="Pull request title" required autocomplete="off"></label>
+      <textarea class="rv-pr-body" name="body" rows="4" placeholder="Summary (optional)" aria-label="Pull request body"></textarea>
+      <div class="sheet-foot"><button type="button" class="btn btn--pill" data-close>Cancel</button><button type="submit" class="btn btn--pill btn--primary">Create PR</button></div>
+    </form>`);
+}
+async function rvCreatePr(t: HTMLElement) {
+  const form = new FormData(t as HTMLFormElement);
+  const title = String(form.get("title") || "").trim();
+  const body = String(form.get("body") || "").trim();
+  if (!title) return toast("Enter a pull request title.");
+  const res = await call<{ url: string }>("openPr", { id: t.dataset.id, title, body });
+  closeLayers();
+  toast(res.url ? `Opened PR: ${res.url}` : "Opened pull request", { icon: "git-pull-request" });
+}
+act({ palette, "key:commands": palette, changes, rvComment, rvRevert, rvCommit, rvOpenPr, rvCreatePr });

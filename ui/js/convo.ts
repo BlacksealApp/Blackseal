@@ -64,6 +64,26 @@ function userHtml(it: Item) {
   const how = it.pending ? "sending" : it.steered ? "added while working" : "";
   return `<div class="m m-user m-directive"><div class="dir-head"><span class="dir-mark"></span><b>You</b>${how ? `<span>${how}</span>` : ""}${time}</div>${files}${it.text ? `<div class="dir-body selectable">${esc(it.text)}</div>` : ""}</div>`;
 }
+export function renderDiff(patch: string) {
+  const lines = patch.split("\n").map((line) => {
+    const cls =
+      line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ")
+        ? "diff-meta"
+        : line.startsWith("@@")
+          ? "diff-hunk"
+          : line.startsWith("+")
+            ? "diff-add"
+            : line.startsWith("-")
+              ? "diff-del"
+              : "diff-ctx";
+    return `<div class="${cls}">${esc(line || " ")}</div>`;
+  });
+  return `<div class="diff-view selectable">${lines.join("")}</div>`;
+}
+function diffBadge(diff?: { plus: number; minus: number }) {
+  if (!diff || (!diff.plus && !diff.minus)) return "";
+  return `<span class="diff-stat">${diff.plus ? `<i class="diff-plus">+${diff.plus}</i>` : ""}${diff.minus ? `<i class="diff-minus">−${diff.minus}</i>` : ""}</span>`;
+}
 function stepHtml(it: Item) {
   if (it.kind === "think")
     return it.text
@@ -71,7 +91,11 @@ function stepHtml(it: Item) {
       : "";
   const output = String(it.output || "");
   const state = it.status === "running" ? spinner() : it.status === "error" || it.error ? `<span class="step-bad">failed</span>` : "";
-  const head = `<b>${esc(toolName(it.name))}</b> <span>${esc(it.label || "")}</span>${state}`;
+  const head = `<b>${esc(toolName(it.name))}</b> <span>${esc(it.label || "")}</span>${diffBadge(it.diff)}${state}`;
+  if (it.diff?.text) {
+    const cut = it.diff.text.length > OUTPUT_SHOWN ? it.diff.text.slice(0, OUTPUT_SHOWN) + "\n…" : it.diff.text;
+    return `<li><details class="step"><summary>${head}</summary>${renderDiff(cut)}</details></li>`;
+  }
   if (!output.trim()) return `<li>${head}</li>`;
   if (it.testSummary) return `<li><details class="step"><summary>${head} · ${esc(it.testSummary)}</summary><pre class="selectable">${esc(output)}</pre></details></li>`;
   const cut = output.length > OUTPUT_SHOWN ? output.slice(0, OUTPUT_SHOWN) + "\n…" : output;

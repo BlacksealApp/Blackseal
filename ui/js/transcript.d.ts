@@ -27,6 +27,7 @@ export interface Item {
   taskId?: string;
   error?: boolean;
   testSummary?: string;
+  diff?: { plus: number; minus: number; text: string };
   mailId?: string;
   team?: boolean;
   title?: string;

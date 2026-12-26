@@ -119,6 +119,36 @@
 .m-slot { min-width: 0; }
 .m-work b, .dir-head > *, .convo-inner .btn { overflow-wrap: break-word; }
 .step pre { margin: 4px 0 6px; padding: 8px 11px; border-radius: 8px; background: var(--code-bg, var(--fill-4)); font: var(--t-mono); font-size: calc(11.5px * var(--ts)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-stat { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; font-family: var(--font-mono); font-size: calc(11px * var(--ts)); font-variant-numeric: tabular-nums; }
+.diff-plus { font-style: normal; color: var(--ok); }
+.diff-minus { font-style: normal; color: var(--danger); }
+.diff-view { margin: 4px 0 6px; border-radius: 8px; overflow-x: auto; background: var(--code-bg, var(--fill-4)); font: var(--t-mono); font-size: calc(11.5px * var(--ts)); line-height: 1.5; padding: 4px 0; }
+.diff-view > div { padding: 0 10px; white-space: pre; }
+.diff-add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--label); }
+.diff-del { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--label); }
+.diff-hunk { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.diff-meta { color: var(--label-3); font-weight: 600; }
+.diff-ctx { color: var(--label-2); }
+.rv-sheet { display: flex; flex-direction: column; gap: 10px; }
+.rv-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rv-head h2 { margin: 0; }
+.rv-branch { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--fill-3); font: var(--t-sub); color: var(--label-2); }
+.rv-branch .lucide { width: 12px; height: 12px; }
+.rv-files { display: flex; flex-direction: column; border: 0.5px solid var(--separator); border-radius: 10px; overflow: hidden; }
+.rv-file-row { display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 10px; font: var(--t-callout); }
+.rv-file-row + .rv-file-row { border-top: 0.5px solid var(--separator); }
+.rv-file-link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label); text-decoration: none; font-family: var(--font-mono); font-size: calc(12px * var(--ts)); }
+.rv-file-link:hover { color: var(--accent-text); }
+.rv-badge { font: var(--t-sub); padding: 1px 6px; border-radius: var(--r-pill); background: var(--fill-3); color: var(--label-2); }
+.rv-sec { display: flex; flex-direction: column; gap: 3px; }
+.rv-sec-head { font-family: var(--font-mono); font-size: calc(12px * var(--ts)); font-weight: 600; color: var(--label-2); padding-top: 4px; }
+.rv-note, .rv-empty { margin: 4px 0; font: var(--t-callout); color: var(--label-3); }
+.rv-foot { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.rv-commit { display: flex; align-items: center; gap: 8px; }
+.rv-commit .field { flex: 1; min-width: 0; margin: 0; }
+.rv-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.rv-pr { display: flex; flex-direction: column; gap: 10px; }
+.rv-pr-body { width: 100%; resize: vertical; border: 0.5px solid var(--separator-strong); border-radius: var(--r-control); padding: 8px 10px; background: var(--bg-3); color: var(--label); font: var(--t-callout); }
 
 .convo-notice {
   position: absolute;

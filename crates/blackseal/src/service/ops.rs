@@ -194,6 +194,10 @@ impl Desk {
             "worktreeDiff" => self.look_at_copy(id, answer, |copy| {
                 Ok(serde_json::to_value(worktree::diff(copy)?).unwrap_or_default())
             }),
+            "changes" => self.review_changes(id, answer),
+            "revertFile" => self.revert_file(id, args, answer),
+            "gitCommit" => self.git_commit(id, text(args, "message"), answer),
+            "openPr" => self.open_pr(id, text(args, "title"), text(args, "body"), answer),
             "repos" => self.repos(answer),
             "askHandoff" => self.ask_handoff(id, answer),
             "send" => match self.sending(args) {
@@ -405,6 +409,98 @@ impl Desk {
                     Err(error) => Err(error.into()),
                 };
                 answer(desk, result);
+            },
+        );
+    }
+
+    fn review_target(&self, id: &str) -> Outcome<(String, Option<Worktree>)> {
+        let pane = self.agent(id)?;
+        let copy = self.copy_of(id)?;
+        let dir = copy.as_ref().map_or_else(
+            || workspace::working_directory(&self.store.state, pane),
+            |copy| Ok(copy.path.clone()),
+        )?;
+        Ok((dir, copy))
+    }
+
+    fn review_changes(&mut self, id: &str, answer: Answer) {
+        let (dir, copy) = match self.review_target(id) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let has_gh = self.env.binary("gh").is_some();
+        self.work(
+            move || worktree::folder_review(&dir, copy.as_ref()),
+            move |desk, review| {
+                let result = review
+                    .map(|review| {
+                        let mut value = serde_json::to_value(review).unwrap_or_default();
+                        if let Some(map) = value.as_object_mut() {
+                            map.insert("gh".into(), json!(has_gh));
+                        }
+                        value
+                    })
+                    .map_err(Into::into);
+                answer(desk, result);
+            },
+        );
+    }
+
+    fn revert_file(&mut self, id: &str, args: &Value, answer: Answer) {
+        let (dir, _) = match self.review_target(id) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let file = text(args, "file").to_owned();
+        let fresh = yes(args, "fresh");
+        self.work(
+            move || worktree::revert_file(&dir, &file, fresh),
+            |desk, reverted| answer(desk, reverted.map(|()| Value::Null).map_err(Into::into)),
+        );
+    }
+
+    fn git_commit(&mut self, id: &str, message: &str, answer: Answer) {
+        let (dir, _) = match self.review_target(id) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let message = message.to_owned();
+        self.work(
+            move || worktree::commit_all(&dir, &message),
+            |desk, committed| {
+                answer(
+                    desk,
+                    committed
+                        .map(|commit| json!({ "commit": commit }))
+                        .map_err(Into::into),
+                );
+            },
+        );
+    }
+
+    fn open_pr(&mut self, id: &str, title: &str, body: &str, answer: Answer) {
+        let Some(gh) = self.env.binary("gh") else {
+            return answer(self, fail(GET_GH));
+        };
+        let (dir, copy) = match self.review_target(id) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let (title, body, base, env) = (
+            title.to_owned(),
+            body.to_owned(),
+            copy.map(|copy| copy.base),
+            self.env.cli(),
+        );
+        self.work(
+            move || worktree::open_pr(&dir, &title, &body, base.as_deref(), &gh, &env),
+            |desk, opened| {
+                answer(
+                    desk,
+                    opened
+                        .map(|url| json!({ "url": url }))
+                        .map_err(Into::into),
+                );
             },
         );
     }

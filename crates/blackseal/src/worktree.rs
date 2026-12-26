@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     fs,
     io::{self, Read},
-    path::Path,
+    path::{Component, Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     sync::mpsc,
     thread,
@@ -395,13 +395,11 @@ fn cut(mut patch: String) -> (String, bool) {
     (patch, end.is_some())
 }
 
-pub fn diff(worktree: &Worktree) -> io::Result<Diff> {
-    let dir = &worktree.path;
-    let from = git(dir, &["merge-base", &worktree.base, "HEAD"])?;
-    let numbers = git(dir, &["diff", "--numstat", "--no-renames", "-z", &from])?;
+fn diff_against(dir: &str, from: &str) -> io::Result<Diff> {
+    let numbers = git(dir, &["diff", "--numstat", "--no-renames", "-z", from])?;
     let patch = git(
         dir,
-        &["diff", "--no-color", "--no-ext-diff", "--no-renames", &from],
+        &["diff", "--no-color", "--no-ext-diff", "--no-renames", from],
     )?;
     let untracked = git(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     let changed = numbers
@@ -432,6 +430,117 @@ pub fn diff(worktree: &Worktree) -> io::Result<Diff> {
     let files = changed.chain(fresh).collect();
     let (patch, cut) = cut(patch);
     Ok(Diff { files, patch, cut })
+}
+
+pub fn diff(worktree: &Worktree) -> io::Result<Diff> {
+    let dir = &worktree.path;
+    let from = git(dir, &["merge-base", &worktree.base, "HEAD"])?;
+    diff_against(dir, &from)
+}
+
+#[derive(Debug, Serialize)]
+pub struct Review {
+    pub branch: String,
+    pub base: Option<String>,
+    pub worktree: bool,
+    pub files: Vec<Change>,
+    pub patch: String,
+    pub cut: bool,
+}
+
+pub fn folder_review(dir: &str, worktree: Option<&Worktree>) -> io::Result<Review> {
+    let target = worktree.map_or(dir, |copy| copy.path.as_str());
+    let branch = git(target, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let (base, diff) = if let Some(copy) = worktree {
+        (Some(copy.base.clone()), diff(copy)?)
+    } else {
+        (None, diff_against(target, "HEAD")?)
+    };
+    Ok(Review {
+        branch,
+        base,
+        worktree: worktree.is_some(),
+        files: diff.files,
+        patch: diff.patch,
+        cut: diff.cut,
+    })
+}
+
+fn safe_rel(dir: &str, file: &str) -> io::Result<PathBuf> {
+    if file.is_empty() || file.contains('\0') {
+        return Err(io::Error::other("Invalid file path."));
+    }
+    let rel = Path::new(file);
+    if rel.is_absolute()
+        || rel
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(io::Error::other("File path must stay inside the project."));
+    }
+    let root = normalize(Path::new(dir));
+    let full = normalize(&root.join(rel));
+    if !full.starts_with(&root) || full == root {
+        return Err(io::Error::other("File path must stay inside the project."));
+    }
+    Ok(full)
+}
+
+pub fn revert_file(dir: &str, file: &str, fresh: bool) -> io::Result<()> {
+    let full = safe_rel(dir, file)?;
+    if fresh {
+        if full.is_dir() {
+            fs::remove_dir_all(&full)?;
+        } else if full.exists() {
+            fs::remove_file(&full)?;
+        }
+        return Ok(());
+    }
+    if git(dir, &["checkout", "HEAD", "--", file]).is_ok() {
+        return Ok(());
+    }
+    git(dir, &["restore", "--staged", "--worktree", "--", file]).map(|_| ())
+}
+
+pub fn commit_all(dir: &str, message: &str) -> io::Result<String> {
+    let trimmed = message.trim();
+    if trimmed.is_empty() {
+        return Err(io::Error::other("Enter a commit message."));
+    }
+    git(dir, &["add", "-A"])?;
+    git(dir, &["commit", "-m", trimmed])?;
+    git(dir, &["rev-parse", "--short", "HEAD"])
+}
+
+pub fn open_pr(
+    dir: &str,
+    title: &str,
+    body: &str,
+    base: Option<&str>,
+    gh: &Path,
+    env: &crate::process::Env,
+) -> io::Result<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(io::Error::other("Enter a pull request title."));
+    }
+    git(dir, &["push", "-u", "origin", "HEAD"])?;
+    let mut command = Command::new(gh);
+    command
+        .args(["pr", "create", "--title", title, "--body", body.trim()])
+        .current_dir(dir)
+        .env_clear()
+        .envs(env);
+    if let Some(base) = base.filter(|base| !base.is_empty()) {
+        command.args(["--base", base]);
+    }
+    #[cfg(windows)]
+    crate::process::hide_window(&mut command);
+    let output = capture(&mut command, Some(Duration::from_secs(60)))?;
+    if let Some(problem) = output.problem("gh pr create") {
+        return Err(io::Error::other(problem));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 #[derive(Debug, Serialize)]
@@ -758,6 +867,36 @@ mod tests {
             assert_eq!(d.patch, exact);
             fs::remove_file(Path::new(&w.path).join(name))?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn review_revert_and_commit_stay_inside_the_project() -> Outcome {
+        let dir = Folder::new()?;
+        let repo = dir.file("repo");
+        fs::create_dir_all(&repo)?;
+        let root = display(&repo);
+        git(&root, &["init", "-b", "main"])?;
+        git(&root, &["config", "user.email", "test@blackseal.local"])?;
+        git(&root, &["config", "user.name", "Test"])?;
+        put(&root, "a.txt", "one\n")?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "init"])?;
+        put(&root, "a.txt", "two\n")?;
+        put(&root, "new.txt", "hello\n")?;
+        let review = folder_review(&root, None)?;
+        assert_eq!(review.branch, "main");
+        assert!(!review.worktree);
+        assert_eq!(review.files.len(), 2);
+        assert!(revert_file(&root, "../escape.txt", true).is_err());
+        revert_file(&root, "new.txt", true)?;
+        assert!(!repo.join("new.txt").exists());
+        revert_file(&root, "a.txt", false)?;
+        assert_eq!(fs::read_to_string(repo.join("a.txt"))?, "one\n");
+        put(&root, "a.txt", "three\n")?;
+        let sha = commit_all(&root, "update a")?;
+        assert!(!sha.is_empty());
+        assert!(folder_review(&root, None)?.files.is_empty());
         Ok(())
     }
 }

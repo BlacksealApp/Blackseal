@@ -38,6 +38,7 @@ function agentTools(a: Agent) {
     ? seg("view", "view", [["chat", icon("message-circle"), 'data-tip="Conversation" aria-label="Conversation"'], ["terminal", icon("square-terminal"), `data-tip="Terminal" aria-label="Terminal"${hint("terminal")}`]], view, "seg--glass", "View") + '<span class="cap-sep"></span>'
     : "";
   return `<div class="capsule glass">${views}
+    ${a.chatty ? `<button class="ib" data-act="changes" data-id="${a.id}" data-tip="Review Changes" aria-label="Review Changes">${icon("git-compare")}</button>` : ""}
     <button class="ib" data-go="workspace" data-tip="Show in Workspace" aria-label="Show in Workspace"${hint("grid")}>${icon("minimize-2")}</button>
     <button class="ib${ui.inspector ? " on" : ""}" data-act="inspector" data-tip="Agent Info" aria-label="Agent Info" aria-pressed="${ui.inspector}"${hint("inspector")}>${icon("info")}</button>
     <button class="ib" data-act="agentMore" data-id="${a.id}" data-tip="More" aria-label="More" aria-haspopup="menu">${icon("ellipsis")}</button>
