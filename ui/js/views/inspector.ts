@@ -36,8 +36,23 @@ function subagentList(a: Agent, id: string) {
   const items = Array.isArray(a.subagents) ? a.subagents : [];
   const active = Array.isArray(a.activeChildren) ? a.activeChildren : [];
   const liveRows = active.map((c) => {
-    const sub = dots(c.status === "working" ? "Running" : c.status === "needs-you" ? "Needs you" : "Queued", c.branch);
-    return `<div class="li sa-row"><span class="label"><b>${esc(c.name)}</b><small>${esc(sub)}</small></span><span class="sa-acts"><button type="button" class="ib" data-act="openChildAgent" data-id="${esc(c.id)}" aria-label="Open ${esc(c.name)}">${icon("arrow-up-right")}</button>${c.status === "working" ? `<button type="button" class="ib" data-act="stopChildAgent" data-id="${esc(c.id)}" aria-label="Stop ${esc(c.name)}">${icon("square")}</button>` : ""}</span></div>`;
+    const native = !!c.source && c.source !== "blackseal";
+    const state =
+      c.status === "working"
+        ? "Running"
+        : c.status === "needs-you"
+          ? "Needs you"
+          : c.status === "done"
+            ? "Done"
+            : c.status === "error"
+              ? "Error"
+              : "Queued";
+    const origin = native ? c.source!.charAt(0).toUpperCase() + c.source!.slice(1) : "";
+    const sub = dots(state, origin, c.step || c.branch);
+    const acts = native
+      ? ""
+      : `<span class="sa-acts"><button type="button" class="ib" data-act="openChildAgent" data-id="${esc(c.id)}" aria-label="Open ${esc(c.name)}">${icon("arrow-up-right")}</button>${c.status === "working" ? `<button type="button" class="ib" data-act="stopChildAgent" data-id="${esc(c.id)}" aria-label="Stop ${esc(c.name)}">${icon("square")}</button>` : ""}</span>`;
+    return `<div class="li sa-row"><span class="label"><b>${esc(c.name)}</b><small>${esc(sub)}</small></span>${acts}</div>`;
   }).join("");
   const rows = items.map((s) => {
     const meta = dots(s.role, s.model);

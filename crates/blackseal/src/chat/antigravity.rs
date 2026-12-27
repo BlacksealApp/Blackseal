@@ -14,6 +14,7 @@ pub(super) struct Antigravity {
     place: Place,
     pending: usize,
     session: bool,
+    root_session: Option<String>,
     results: u64,
     reported: bool,
     landed: bool,
@@ -94,12 +95,50 @@ fn measure(usage: Option<&Value>, id: &str) -> Option<Usage> {
     })
 }
 
+fn child_conversation_id(out: Option<&Value>) -> Option<String> {
+    let pick = |value: &Value| {
+        ["conversationId", "conversation_id"]
+            .into_iter()
+            .find_map(|key| value.get(key).and_then(Value::as_str))
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    };
+    let out = out?;
+    if let Some(found) = pick(out) {
+        return Some(found);
+    }
+    if let Some(text) = out
+        .as_str()
+        .or_else(|| out.get("content").and_then(|c| c.get(0)).and_then(|c| c.get("text")).and_then(Value::as_str))
+        && let Ok(parsed) = serde_json::from_str::<Value>(text)
+        && let Some(found) = pick(&parsed)
+    {
+        return Some(found);
+    }
+    let words = plain(Some(out));
+    for needle in ["conversationId", "conversation_id"] {
+        if let Some(at) = words.find(needle) {
+            let tail = words.get(at + needle.len()..).unwrap_or_default();
+            let candidate: String = tail
+                .chars()
+                .skip_while(|ch| matches!(ch, '"' | '\'' | ':' | '=' | ' '))
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            if candidate.len() >= 8 {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 impl Antigravity {
     pub(super) fn new(place: Place) -> Self {
         Self {
             place,
             pending: 0,
             session: false,
+            root_session: None,
             results: 0,
             reported: false,
             landed: false,
@@ -132,26 +171,71 @@ impl Antigravity {
         }));
     }
 
-    pub(super) fn line(&mut self, base: &mut Base, line: &Value) {
+    pub(super) fn line(&mut self, base: &mut Base, line: &Value, now: i64) {
         match field(line, "event") {
             "init" => {
                 let session = field(line, "conversation_id");
                 if !session.is_empty() && !self.session {
                     self.session = true;
+                    self.root_session = Some(session.to_owned());
                     base.emit(Event::Session(session.to_owned()));
                 }
                 let model = line.get("init").map_or("", |init| field(init, "model"));
                 base.emit(Event::Model(model.to_owned()));
             }
-            "step_update" => self.step(base, line.get("step_update").unwrap_or(&Value::Null)),
+            "step_update" => self.step(base, line.get("step_update").unwrap_or(&Value::Null), now),
             "result" => self.result(base, line),
             _ => {}
         }
     }
 
-    fn step(&mut self, base: &mut Base, step: &Value) {
+    fn child_step(&self, base: &mut Base, conv: &str, step: &Value, now: i64) {
+        match field(step, "step_type") {
+            "tool" => {
+                let info = step.get("tool_info").unwrap_or(&Value::Null);
+                let raw = [field(step, "tool_name"), field(info, "name"), "tool"]
+                    .into_iter()
+                    .find(|raw| !raw.is_empty())
+                    .unwrap_or_default();
+                let params = info.get("parameters").unwrap_or(&Value::Null);
+                let state = field(step, "state");
+                let failed = ["ERROR", "FAIL", "CANCEL"]
+                    .iter()
+                    .any(|bad| state.contains(bad));
+                let detail = label(&self.place, raw, params);
+                let entry = if detail.is_empty() {
+                    tool(raw)
+                } else {
+                    format!("{} {detail}", tool(raw))
+                };
+                let entry = if failed {
+                    format!("Error: {entry}")
+                } else {
+                    entry
+                };
+                base.children.step(conv, "gemini", &entry, now);
+            }
+            "agent_response" => {
+                let text = one_line(field(step, "text_delta"), 120);
+                if !text.is_empty() {
+                    base.children.step(conv, "gemini", &text, now);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn step(&mut self, base: &mut Base, step: &Value, now: i64) {
         let part = |name| string(step.get(name));
-        let id = format!("agy:{}:{}", part("conversation_id"), part("step_index"));
+        let conv = part("conversation_id");
+        if let Some(root) = self.root_session.as_deref()
+            && !conv.is_empty()
+            && conv != root
+        {
+            self.child_step(base, &conv, step, now);
+            return;
+        }
+        let id = format!("agy:{conv}:{}", part("step_index"));
         match field(step, "step_type") {
             "user_input" => {
                 if self.steps.insert(id) {
@@ -175,7 +259,7 @@ impl Antigravity {
                     self.measured(base, step, id);
                 }
             }
-            "tool" => self.tool(base, step, id),
+            "tool" => self.tool(base, step, id, now),
             _ => {}
         }
     }
@@ -199,7 +283,7 @@ impl Antigravity {
         base.emit(Event::Usage(Box::new(usage)));
     }
 
-    fn tool(&mut self, base: &mut Base, step: &Value, id: String) {
+    fn tool(&mut self, base: &mut Base, step: &Value, id: String, now: i64) {
         let info = step.get("tool_info").unwrap_or(&Value::Null);
         let raw = [field(step, "tool_name"), field(info, "name"), "tool"];
         let raw = raw.into_iter().find(|raw| !raw.is_empty());
@@ -215,6 +299,58 @@ impl Antigravity {
             return;
         }
         let out = info.get("output").filter(|_| over);
+        if raw == "invoke_subagent" {
+            let role = [field(params, "Role"), field(params, "TypeName")]
+                .into_iter()
+                .find(|value| !value.is_empty())
+                .unwrap_or("Subagent");
+            let task = field(params, "Prompt");
+            let model = set(params, "Model")
+                .and_then(Value::as_str)
+                .filter(|value| *value != "inherit")
+                .map(str::to_owned);
+            base.children
+                .start(&id, "gemini", role, task, model, now);
+            if over {
+                if let Some(conv_id) = child_conversation_id(out) {
+                    base.children.alias(&id, &conv_id);
+                } else if failed {
+                    let note = one_line(&plain(out), 120);
+                    base.children.finish(
+                        &id,
+                        Status::Error,
+                        (!note.is_empty()).then_some(note.as_str()),
+                    );
+                } else {
+                    base.children.finish(&id, Status::Done, None);
+                }
+            }
+        } else if raw == "manage_subagents" && over {
+            let action = field(params, "Action");
+            if action == "kill_all" {
+                base.children.finish_all();
+            } else if action == "kill" {
+                for cid in params
+                    .get("ConversationIds")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    base.children.finish(cid, Status::Done, None);
+                }
+            }
+        } else if raw == "send_message" {
+            let recipient = field(params, "Recipient");
+            let message = one_line(field(params, "Message"), 100);
+            if !recipient.is_empty()
+                && !message.is_empty()
+                && base.children.slice().iter().any(|c| c.id == recipient)
+            {
+                base.children
+                    .step(recipient, "gemini", &format!("Message: {message}"), now);
+            }
+        }
         let bridge = raw == "call_mcp_tool"
             && named(params, ["ServerName", "server_name", "server"]) == Some("blackseal")
             && named(params, ["ToolName", "tool_name", "tool"]) == Some("delegate");

@@ -22,7 +22,7 @@ use super::{
     wakes::{Ended, ToSelf},
 };
 use crate::{
-    chat::{Event, Image, Message, Part, Place, Provider, Setup, Status, test_report},
+    chat::{Event, Image, Message, NativeChild, Part, Place, Provider, Setup, Status, test_report},
     clock::Timer,
     jobs::{self, Held},
     launch::{Run, title},
@@ -90,6 +90,7 @@ pub(super) struct Session {
     log: Option<Log>,
     tasks: task_usage::Session,
     search: Searches,
+    pub native_children: Vec<NativeChild>,
 }
 
 #[derive(Default)]
@@ -656,6 +657,7 @@ impl Desk {
             log: (provider == Provider::Antigravity).then(Log::default),
             tasks: task_usage::Session::default(),
             search: Searches::default(),
+            native_children: Vec::new(),
         };
         self.chats.sessions.insert(agent.to_owned(), session);
         if self.planning(agent)

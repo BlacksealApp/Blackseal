@@ -268,7 +268,8 @@ impl Desk {
     }
 
     fn active_children(&self, parent: &str) -> Vec<Value> {
-        self.store
+        let mut list: Vec<Value> = self
+            .store
             .mail
             .iter()
             .filter(|letter| {
@@ -311,6 +312,7 @@ impl Desk {
                     .unwrap_or_default();
                 Some(json!({
                     "id": child_id,
+                    "source": "blackseal",
                     "mailId": text(letter, "id"),
                     "name": text(child_pane, "name"),
                     "task": snippet,
@@ -320,7 +322,37 @@ impl Desk {
                     "autoWorktree": auto_wt,
                 }))
             })
-            .collect()
+            .collect();
+        if let Some(session) = self.chats.sessions.get(parent) {
+            for child in &session.native_children {
+                let status = match child.status {
+                    crate::chat::Status::Running => "working",
+                    crate::chat::Status::Done => "done",
+                    crate::chat::Status::Error => "error",
+                };
+                let mut item = json!({
+                    "id": child.id,
+                    "source": child.source,
+                    "name": child.name,
+                    "task": child.task,
+                    "step": child.step,
+                    "status": status,
+                    "startedAt": child.started_at,
+                    "branch": "",
+                    "autoWorktree": false,
+                });
+                if let Some(map) = item.as_object_mut() {
+                    if let Some(model) = &child.model {
+                        map.insert("model".into(), json!(model));
+                    }
+                    if !child.log.is_empty() {
+                        map.insert("log".into(), json!(child.log));
+                    }
+                }
+                list.push(item);
+            }
+        }
+        list
     }
 
     fn locations(&self) -> Vec<Value> {

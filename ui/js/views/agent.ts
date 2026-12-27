@@ -38,32 +38,57 @@ function strip(a: Agent) {
     ${share === null ? "" : `<button class="us-ctx" data-act="modes" data-id="${a.id}" aria-label="Context ${share}% full"><span>Context</span><span class="us-bar"><i style="width:${share}%"></i></span><b>${share}%</b></button>`}
   </div>`;
 }
+const SOURCE_LABEL: Record<string, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  gemini: "Gemini",
+};
 function subagentTree(a: Agent) {
   const children = Array.isArray(a.activeChildren) ? a.activeChildren : [];
   if (!children.length) return "";
   const working = children.filter((c) => c.status === "working").length;
   const rows = children
     .map((c) => {
-      const mark = c.status === "working" ? spinner() : c.status === "needs-you" ? icon("circle-alert") : icon("clock");
+      const native = !!c.source && c.source !== "blackseal";
+      const mark =
+        c.status === "working"
+          ? spinner()
+          : c.status === "needs-you" || c.status === "error"
+            ? icon("circle-alert")
+            : c.status === "done"
+              ? icon("circle-check")
+              : icon("clock");
+      const badge = native ? `<span class="sa-child-badge">${esc(SOURCE_LABEL[c.source!] || c.source!)}</span>` : "";
+      const model = c.model ? `<span class="sa-child-badge">${esc(c.model)}</span>` : "";
       const branch = c.branch
         ? `<button type="button" class="sa-child-branch" data-act="changes" data-id="${esc(c.id)}" title="${c.autoWorktree ? "Auto-isolated worktree" : "Separate copy"}">${icon("git-branch")}<span>${esc(c.branch)}</span></button>`
         : "";
       const when = c.startedAt ? `<time>${ago(c.startedAt)}</time>` : "";
+      const step = c.step ? `<span class="sa-child-step">${esc(c.step)}</span>` : "";
+      const log =
+        Array.isArray(c.log) && c.log.length > 0
+          ? `<details class="sa-child-log"><summary>${icon("chevron-right", "sa-child-chev")}<span>${c.log.length} step${c.log.length === 1 ? "" : "s"}</span></summary><ol>${c.log.map((line) => `<li>${esc(line)}</li>`).join("")}</ol></details>`
+          : "";
+      const actions = native
+        ? ""
+        : `<span class="sa-child-acts">
+          <button type="button" class="ib" data-act="openChildAgent" data-id="${esc(c.id)}" data-tip="Open" aria-label="Open ${esc(c.name)}">${icon("arrow-up-right")}</button>
+          ${c.status === "working" ? `<button type="button" class="ib" data-act="stopChildAgent" data-id="${esc(c.id)}" data-tip="Stop" aria-label="Stop ${esc(c.name)}">${icon("square")}</button>` : ""}
+        </span>`;
       return `<div class="sa-child sa-child--${c.status}">
         <span class="sa-child-mark">${mark}</span>
         <div class="sa-child-main">
-          <div class="sa-child-top"><b>${esc(c.name)}</b>${branch}${when}</div>
-          ${c.task ? `<span class="sa-child-task">${esc(c.task)}</span>` : ""}
+          <div class="sa-child-top"><b>${esc(c.name)}</b>${badge}${model}${branch}${when}</div>
+          ${c.task ? `<span class="sa-child-task">${esc(c.task)}</span>` : ""}${step}${log}
         </div>
-        <span class="sa-child-acts">
-          <button type="button" class="ib" data-act="openChildAgent" data-id="${esc(c.id)}" data-tip="Open" aria-label="Open ${esc(c.name)}">${icon("arrow-up-right")}</button>
-          ${c.status === "working" ? `<button type="button" class="ib" data-act="stopChildAgent" data-id="${esc(c.id)}" data-tip="Stop" aria-label="Stop ${esc(c.name)}">${icon("square")}</button>` : ""}
-        </span>
+        ${actions}
       </div>`;
     })
     .join("");
+  const label = `${children.length} subagent${children.length === 1 ? "" : "s"}`;
+  const count = working ? `<em>${working} running</em>` : "";
   return `<details class="sa-tree" open>
-    <summary class="sa-tree-head">${working ? spinner() : icon("git-branch")}<span>${children.length} active subagent${children.length === 1 ? "" : "s"}</span>${working ? `<em>${working} running</em>` : ""}</summary>
+    <summary class="sa-tree-head">${working ? spinner() : icon("git-branch")}<span>${label}</span>${count}</summary>
     <div class="sa-tree-list">${rows}</div>
   </details>`;
 }

@@ -32,10 +32,14 @@ export interface Subagent {
 
 export interface ChildRun {
   id: string;
-  mailId: string;
+  source?: "blackseal" | "claude" | "codex" | "gemini";
+  mailId?: string;
   name: string;
   task: string;
-  status: "working" | "needs-you" | "queued";
+  step?: string;
+  model?: string;
+  log?: string[];
+  status: "working" | "needs-you" | "queued" | "done" | "error";
   startedAt: number;
   branch: string;
   autoWorktree: boolean;

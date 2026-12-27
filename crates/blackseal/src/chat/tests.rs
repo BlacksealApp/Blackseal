@@ -3,7 +3,7 @@ use std::fs;
 
 use serde_json::{Map, Value, json};
 
-use super::{Act, Chat, Event, Force, Image, Message, Place, Provider, Setup, arguments};
+use super::{Act, Chat, Event, Force, Image, Message, Place, Provider, Setup, Status, arguments};
 #[cfg(unix)]
 use crate::testing::Folder;
 use crate::{
@@ -632,4 +632,258 @@ fn claude_images_are_sent_as_data() -> Outcome {
     let theirs = theirs.pointer("/0/out").cloned().map(strip);
     assert_eq!(theirs, Some(player.out.into()));
     Ok(())
+}
+
+#[test]
+fn claude_native_subagents_track_steps_and_finish() {
+    let mut chat = Chat::open(
+        Provider::Claude,
+        Setup {
+            place: Place {
+                cwd: "/repo".into(),
+                home: "/home".into(),
+            },
+            ..Setup::default()
+        },
+    );
+    let _ = chat.send(Message {
+        text: "audit repo".into(),
+        images: Vec::new(),
+    });
+    let _ = chat.take();
+    let _ = chat.take_children();
+    chat.line(
+        &json!({
+            "type": "assistant",
+            "message": {
+                "id": "m1",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "t_sub1",
+                    "name": "Agent",
+                    "input": {
+                        "subagent_type": "Explore",
+                        "description": "Scan store module",
+                        "model": "haiku"
+                    }
+                }]
+            }
+        }),
+        100,
+    );
+    let started = chat.take_children();
+    assert!(started.is_some());
+    assert_eq!(chat.native_children().len(), 1);
+    assert_eq!(
+        chat.native_children().first().map(|c| c.name.as_str()),
+        Some("Explore")
+    );
+    assert_eq!(
+        chat.native_children().first().map(|c| c.source),
+        Some("claude")
+    );
+    chat.line(
+        &json!({
+            "type": "assistant",
+            "parent_tool_use_id": "t_sub1",
+            "message": {
+                "id": "m2",
+                "content": [{
+                    "type": "tool_use",
+                    "id": "t_read1",
+                    "name": "Read",
+                    "input": { "file_path": "src/store.rs" }
+                }]
+            }
+        }),
+        150,
+    );
+    assert!(chat.take_children().is_some());
+    assert_eq!(
+        chat.native_children().first().map(|c| c.step.as_str()),
+        Some("Read src/store.rs")
+    );
+    chat.line(
+        &json!({
+            "type": "user",
+            "message": {
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": "t_sub1",
+                    "content": "all clear"
+                }]
+            }
+        }),
+        200,
+    );
+    assert!(chat.take_children().is_some());
+    assert_eq!(
+        chat.native_children().first().map(|c| c.status),
+        Some(Status::Done)
+    );
+}
+
+#[test]
+fn codex_native_subagents_track_agents_states() {
+    let mut chat = Chat::open(Provider::Codex, Setup::default());
+    let _ = chat.send(Message {
+        text: "parallel check".into(),
+        images: Vec::new(),
+    });
+    let _ = chat.take();
+    let _ = chat.take_children();
+    chat.item(
+        &json!({
+            "id": "c1",
+            "type": "collabAgentToolCall",
+            "tool": "spawnAgent",
+            "prompt": "Check Windows build",
+            "receiverThreadIds": ["th-1"],
+            "agentsStates": {
+                "th-1": {
+                    "nickname": "WinCheck",
+                    "status": "running",
+                    "message": "Inspecting workflow"
+                }
+            },
+            "status": "inProgress"
+        }),
+        100,
+    );
+    assert!(chat.take_children().is_some());
+    assert_eq!(chat.native_children().len(), 1);
+    assert_eq!(
+        chat.native_children().first().map(|c| c.name.as_str()),
+        Some("WinCheck")
+    );
+    assert_eq!(
+        chat.native_children().first().map(|c| c.step.as_str()),
+        Some("Inspecting workflow")
+    );
+    chat.item(
+        &json!({
+            "id": "c1",
+            "type": "collabAgentToolCall",
+            "tool": "wait",
+            "receiverThreadIds": ["th-1"],
+            "agentsStates": {
+                "th-1": {
+                    "nickname": "WinCheck",
+                    "status": "completed",
+                    "message": "Workflow clean"
+                }
+            },
+            "status": "completed"
+        }),
+        250,
+    );
+    assert!(chat.take_children().is_some());
+    assert_eq!(
+        chat.native_children().first().map(|c| c.status),
+        Some(Status::Done)
+    );
+}
+
+#[test]
+fn gemini_native_subagents_isolate_child_steps_and_alias_conversation_id() {
+    let mut chat = Chat::open(Provider::Antigravity, Setup::default());
+    let _ = chat.send(Message {
+        text: "research".into(),
+        images: Vec::new(),
+    });
+    let _ = chat.take();
+    let _ = chat.take_children();
+    chat.line(
+        &json!({
+            "event": "init",
+            "conversation_id": "root-1",
+            "init": { "model": "gemini-helium" }
+        }),
+        10,
+    );
+    let _ = chat.take();
+    chat.line(
+        &json!({
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": "root-1",
+                "step_index": 1,
+                "step_type": "tool",
+                "tool_name": "invoke_subagent",
+                "state": "DONE",
+                "tool_info": {
+                    "name": "invoke_subagent",
+                    "parameters": {
+                        "Role": "Codebase Researcher",
+                        "Prompt": "Find parser hooks",
+                        "Model": "flash"
+                    },
+                    "output": { "conversationId": "sub-conv-99" }
+                }
+            }
+        }),
+        50,
+    );
+    let _ = chat.take();
+    assert!(chat.take_children().is_some());
+    assert_eq!(
+        chat.native_children().first().map(|c| c.id.as_str()),
+        Some("sub-conv-99")
+    );
+    assert_eq!(
+        chat.native_children().first().map(|c| c.name.as_str()),
+        Some("Codebase Researcher")
+    );
+    assert_eq!(
+        chat.native_children().first().map(|c| c.source),
+        Some("gemini")
+    );
+    chat.line(
+        &json!({
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": "sub-conv-99",
+                "step_index": 1,
+                "step_type": "tool",
+                "tool_name": "grep_search",
+                "state": "RUNNING",
+                "tool_info": {
+                    "name": "grep_search",
+                    "parameters": { "Query": "collabAgentToolCall" }
+                }
+            }
+        }),
+        90,
+    );
+    assert!(chat.take().is_empty());
+    assert!(chat.take_children().is_some());
+    assert_eq!(
+        chat.native_children().first().map(|c| c.step.as_str()),
+        Some("Grep collabAgentToolCall")
+    );
+    chat.line(
+        &json!({
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": "root-1",
+                "step_index": 2,
+                "step_type": "tool",
+                "tool_name": "manage_subagents",
+                "state": "DONE",
+                "tool_info": {
+                    "name": "manage_subagents",
+                    "parameters": {
+                        "Action": "kill",
+                        "ConversationIds": ["sub-conv-99"]
+                    }
+                }
+            }
+        }),
+        140,
+    );
+    assert!(chat.take_children().is_some());
+    assert_eq!(
+        chat.native_children().first().map(|c| c.status),
+        Some(Status::Done)
+    );
 }

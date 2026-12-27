@@ -725,12 +725,102 @@ impl Codex {
             "webSearch" => about("WebSearch", words("query"), over),
             "imageView" => about("View image", place.rel(field(item, "path")), over),
             "collabAgentToolCall" => {
+                Self::collab(base, item, &id, status, done, now);
                 let prompt = set(item, "prompt").map_or("tool", |_| "prompt");
                 about("Agent", words(prompt), status)
             }
             _ => return,
         };
         base.emit(Event::Tool(Box::new(tool)));
+    }
+
+    fn collab(
+        base: &mut Base,
+        item: &Value,
+        id: &str,
+        status: Status,
+        done: bool,
+        now: i64,
+    ) {
+        let tool = field(item, "tool");
+        let task = one_line(&plain(item.get("prompt")), 120);
+        let fallback_name = [
+            field(item, "nickname"),
+            field(item, "agentRole"),
+            field(item, "role"),
+        ]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .unwrap_or("Subagent");
+        let model = set(item, "model")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let agent_map = item.get("agentsStates").and_then(Value::as_object);
+        let receivers: Vec<&str> = list(item, "receiverThreadIds")
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|tid| !tid.is_empty())
+            .collect();
+        if agent_map.is_none_or(serde_json::Map::is_empty) && receivers.is_empty() {
+            base.children
+                .start(id, "codex", fallback_name, &task, model, now);
+            if done {
+                base.children.finish(id, status, None);
+            } else if !tool.is_empty() {
+                base.children.step(id, "codex", tool, now);
+            }
+            return;
+        }
+        let mut ids: Vec<&str> = receivers;
+        if let Some(agent_map) = agent_map {
+            for tid in agent_map.keys() {
+                if !tid.is_empty() && !ids.contains(&tid.as_str()) {
+                    ids.push(tid.as_str());
+                }
+            }
+        }
+        for tid in ids {
+            let state = agent_map.and_then(|map| map.get(tid));
+            let name = state
+                .and_then(Value::as_object)
+                .and_then(|obj| {
+                    ["nickname", "agentRole", "role", "name"]
+                        .into_iter()
+                        .find_map(|key| obj.get(key).and_then(Value::as_str))
+                        .filter(|value| !value.is_empty())
+                })
+                .unwrap_or(fallback_name);
+            let child_model = state
+                .and_then(|value| value.get("model").and_then(Value::as_str))
+                .map(str::to_owned)
+                .or_else(|| model.clone());
+            base.children
+                .start(tid, "codex", name, &task, child_model, now);
+            let raw_state = state.map_or("", |value| field(value, "status"));
+            let note = state
+                .map_or_default(|value| one_line(&plain(value.get("message")), 120));
+            if !note.is_empty() {
+                base.children.step(tid, "codex", &note, now);
+            } else if !raw_state.is_empty() && raw_state != "completed" && raw_state != "done" {
+                base.children.step(tid, "codex", raw_state, now);
+            } else if !done && !tool.is_empty() {
+                base.children.step(tid, "codex", tool, now);
+            }
+            let finished = match raw_state {
+                "completed" | "done" => Some(Status::Done),
+                "errored" | "failed" | "error" | "shutdown" => Some(Status::Error),
+                _ if tool == "closeAgent" && done => Some(Status::Done),
+                _ if done => Some(status),
+                _ => None,
+            };
+            if let Some(finished) = finished {
+                base.children.finish(
+                    tid,
+                    finished,
+                    (!note.is_empty()).then_some(note.as_str()),
+                );
+            }
+        }
     }
 
     fn changed(&self, item: &Value, id: String, status: Status) -> Tool {

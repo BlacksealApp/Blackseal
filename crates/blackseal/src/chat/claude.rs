@@ -174,13 +174,25 @@ impl Claude {
                     base.emit(Event::Limits(limits.clone()));
                 }
             }
-            "stream_event" if set(line, "parent_tool_use_id").is_none() => {
-                self.streamed(base, line.get("event").unwrap_or(&Value::Null), now);
-            }
+            "stream_event" => match set(line, "parent_tool_use_id") {
+                None => self.streamed(base, line.get("event").unwrap_or(&Value::Null), now),
+                Some(parent) => Self::child_stream(
+                    base,
+                    parent.as_str().unwrap_or_default(),
+                    line.get("event").unwrap_or(&Value::Null),
+                    now,
+                ),
+            },
             "system" => self.system(base, line),
-            "assistant" if set(line, "parent_tool_use_id").is_none() => {
-                self.assistant(base, line.get("message").unwrap_or(&Value::Null));
-            }
+            "assistant" => match set(line, "parent_tool_use_id") {
+                None => self.assistant(base, line.get("message").unwrap_or(&Value::Null), now),
+                Some(parent) => self.child_assistant(
+                    base,
+                    parent.as_str().unwrap_or_default(),
+                    line.get("message").unwrap_or(&Value::Null),
+                    now,
+                ),
+            },
             "user" => self.user(base, line),
             "result" => self.result(base, line, now),
             "control_request" => self.asked(base, line),
@@ -343,7 +355,63 @@ impl Claude {
         }
     }
 
-    fn assistant(&mut self, base: &mut Base, message: &Value) {
+    fn child_stream(base: &mut Base, parent: &str, event: &Value, now: i64) {
+        if field(event, "type") == "content_block_start" {
+            let block = event.get("content_block").unwrap_or(&Value::Null);
+            if kind_of(block) == "tool_use" {
+                base.children
+                    .step(parent, "claude", &tool_name(field(block, "name")), now);
+            }
+        }
+    }
+
+    fn child_assistant(&self, base: &mut Base, parent: &str, message: &Value, now: i64) {
+        let mut saw_tool = false;
+        let mut first_text = None;
+        for block in list(message, "content") {
+            match kind_of(block) {
+                "tool_use" => {
+                    saw_tool = true;
+                    let name = field(block, "name");
+                    let input = block.get("input").unwrap_or(&Value::Null);
+                    let detail = self.place.describe(name, input);
+                    let step = if detail.is_empty() {
+                        tool_name(name)
+                    } else {
+                        format!("{} {detail}", tool_name(name))
+                    };
+                    base.children.step(parent, "claude", &step, now);
+                }
+                "text" if first_text.is_none() => {
+                    let text = one_line(field(block, "text"), 120);
+                    if !text.is_empty() {
+                        first_text = Some(text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !saw_tool
+            && let Some(text) = first_text
+        {
+            base.children.step(parent, "claude", &text, now);
+        }
+    }
+
+    fn child_user(base: &mut Base, parent: &str, message: &Value, now: i64) {
+        for block in list(message, "content") {
+            if field(block, "type") == "tool_result" && set(block, "is_error").is_some() {
+                let out = result_text(block.get("content").filter(|c| !c.is_null()));
+                let note = one_line(&out, 100);
+                if !note.is_empty() {
+                    base.children
+                        .step(parent, "claude", &format!("Error: {note}"), now);
+                }
+            }
+        }
+    }
+
+    fn assistant(&mut self, base: &mut Base, message: &Value, now: i64) {
         let model = field(message, "model");
         if !model.is_empty() && model != self.model && model != "<synthetic>" {
             model.clone_into(&mut self.model);
@@ -375,7 +443,7 @@ impl Claude {
                     };
                     base.emit(Event::Think { id, thought });
                 }
-                "tool_use" => self.tool_used(base, block),
+                "tool_use" => self.tool_used(base, block, now),
                 _ => {}
             }
         }
@@ -384,7 +452,7 @@ impl Claude {
         }
     }
 
-    fn tool_used(&mut self, base: &mut Base, block: &Value) {
+    fn tool_used(&mut self, base: &mut Base, block: &Value, now: i64) {
         let (id, name) = (field(block, "id"), field(block, "name"));
         let input = block.get("input").unwrap_or(&Value::Null);
         let running = Running {
@@ -392,6 +460,19 @@ impl Claude {
             input: Some(input.clone()).filter(|input| !input.is_null()),
         };
         self.turn.tools.insert(id.to_owned(), running);
+        if matches!(name, "Task" | "Agent") {
+            let label = [field(input, "subagent_type"), field(input, "name")]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or("Subagent");
+            let task = [field(input, "description"), field(input, "prompt")]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or_default();
+            let model = set(input, "model").and_then(Value::as_str).map(str::to_owned);
+            base.children
+                .start(id, "claude", label, task, model, now);
+        }
         base.emit(Event::Tool(Box::new(Tool {
             id: id.to_owned(),
             name: Some(tool_name(name)),
@@ -425,7 +506,8 @@ impl Claude {
             }
             return;
         }
-        if set(line, "parent_tool_use_id").is_some() {
+        if let Some(parent) = set(line, "parent_tool_use_id") {
+            Self::child_user(base, parent.as_str().unwrap_or_default(), message, 0);
             return;
         }
         let outcome = line.get("tool_use_result").unwrap_or(&Value::Null);
@@ -444,6 +526,11 @@ impl Claude {
                 && let Some(receipt) = receipt(&Value::String(out.clone()))
             {
                 base.emit(Event::Receipt(receipt));
+            }
+            if matches!(name, "Task" | "Agent") {
+                let state = if failed { Status::Error } else { Status::Done };
+                let note = failed.then(|| one_line(&out, 120));
+                base.children.finish(id, state, note.as_deref());
             }
             let patch = list(outcome, "structuredPatch");
             let diff = if patch.is_empty() {

@@ -1,4 +1,5 @@
 mod antigravity;
+mod children;
 mod claude;
 mod codex;
 mod rows;
@@ -10,6 +11,8 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use antigravity::Antigravity;
+use children::Children;
+pub use children::NativeChild;
 use claude::Claude;
 pub(crate) use claude::window as claude_window;
 use codex::Codex;
@@ -259,6 +262,7 @@ struct Base {
     stopping: bool,
     ended: bool,
     acts: Vec<Act>,
+    children: Children,
 }
 
 impl Base {
@@ -284,11 +288,13 @@ impl Base {
     fn turn_started(&mut self) {
         self.busy = true;
         self.stopping = false;
+        self.children.clear();
         self.emit(Event::Turn { phase: "start" });
     }
 
     fn turn_ended(&mut self) {
         self.busy = false;
+        self.children.finish_all();
         self.acts.push(Act::Force(None));
     }
 
@@ -340,6 +346,16 @@ impl Chat {
     }
 
     #[must_use]
+    pub fn take_children(&mut self) -> Option<Vec<NativeChild>> {
+        self.base.children.take_dirty()
+    }
+
+    #[must_use]
+    pub fn native_children(&self) -> &[NativeChild] {
+        self.base.children.slice()
+    }
+
+    #[must_use]
     pub fn busy(&self) -> bool {
         self.base.busy
     }
@@ -351,7 +367,7 @@ impl Chat {
         match &mut self.stream {
             Stream::Claude(claude) => claude.line(&mut self.base, message, now),
             Stream::Codex(codex) => codex.line(&mut self.base, message, now),
-            Stream::Antigravity(antigravity) => antigravity.line(&mut self.base, message),
+            Stream::Antigravity(antigravity) => antigravity.line(&mut self.base, message, now),
         }
     }
 
@@ -436,6 +452,7 @@ impl Chat {
             return;
         }
         self.base.busy = false;
+        self.base.children.finish_all();
         let stopped = self.base.stopping;
         if !stopped {
             let error = rows::one_line(stderr, 600);

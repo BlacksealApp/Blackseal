@@ -159,13 +159,40 @@ impl Desk {
         }
         while let Some(pipe) = self.pipes.get_mut(&serial) {
             let acts = pipe.chat.take();
+            let children = match (&pipe.reader, pipe.chat.take_children()) {
+                (Reader::Chat(agent), Some(children)) => Some((agent.clone(), children)),
+                _ => None,
+            };
             if acts.is_empty() {
                 pipe.driving = false;
+                if let Some((agent, children)) = children {
+                    self.update_native_children(&agent, serial, children);
+                }
                 return;
             }
             for act in acts {
                 self.act(serial, act);
             }
+            if let Some((agent, children)) = children {
+                self.update_native_children(&agent, serial, children);
+            }
+        }
+    }
+
+    fn update_native_children(
+        &mut self,
+        agent: &str,
+        serial: u64,
+        children: Vec<crate::chat::NativeChild>,
+    ) {
+        if let Some(session) = self
+            .chats
+            .sessions
+            .get_mut(agent)
+            .filter(|session| session.serial == serial)
+        {
+            session.native_children = children;
+            self.sync();
         }
     }
 
