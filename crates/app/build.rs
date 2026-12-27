@@ -52,19 +52,30 @@ fn main() -> io::Result<()> {
     }
     copy(&root.join("ui"), &dist.join("ui"))?;
     for file in LIBRARIES {
-        let file = Path::new("node_modules/@xterm").join(file);
-        copy(&root.join(&file), &dist.join(&file))?;
+        let from = Path::new("node_modules/@xterm").join(file);
+        let to = Path::new("vendor/@xterm").join(file);
+        copy(&root.join(&from), &dist.join(&to))?;
     }
     let page = dist.join("ui/index.html");
     let text = fs::read_to_string(&page)?;
-    let allowed = text.replace(
-        "connect-src 'none'",
-        "connect-src ipc: http://ipc.localhost",
-    );
+    let allowed = text
+        .replace(
+            "connect-src 'none'",
+            "connect-src ipc: http://ipc.localhost",
+        )
+        .replace("../node_modules/@xterm/", "../vendor/@xterm/");
     if allowed == text {
         return Err(io::Error::other("The page policy changed"));
     }
     fs::write(page, allowed)?;
+    let term = dist.join("ui/js/views/terminal.js");
+    if term.exists() {
+        let code = fs::read_to_string(&term)?;
+        let rewritten = code.replace("../node_modules/@xterm/", "../vendor/@xterm/");
+        if rewritten != code {
+            fs::write(term, rewritten)?;
+        }
+    }
     tauri_build::build();
     Ok(())
 }

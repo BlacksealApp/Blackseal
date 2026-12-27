@@ -3,7 +3,7 @@ import { act, go } from "../app.js";
 import { avatar, stateWord } from "../avatar.js";
 import { baseName, dots } from "../format.js";
 import { kbd } from "../keys.js";
-import { attempt, closeLayers, confirm, menu, popover, sheet, toast } from "../overlay.js";
+import { attempt, closeLayers, confirm, menu, popover, sheet, toast, type Sheet } from "../overlay.js";
 import { agents, agent, call, desk, on } from "../store.js";
 import { renderDiff } from "../convo.js";
 import { attach } from "./compose.js";
@@ -114,8 +114,17 @@ interface ReviewFile {
   binary?: boolean;
   fresh?: boolean;
 }
+interface RepoSummary {
+  name: string;
+  path: string;
+  branch: string;
+}
 interface Review {
   folder?: string;
+  agentFolder?: string;
+  repoRoot?: string;
+  repoName?: string | null;
+  knownRepos?: RepoSummary[];
   branch: string;
   branches?: string[];
   ahead?: number | null;
@@ -128,7 +137,24 @@ interface Review {
   patch: string;
   cut: boolean;
 }
-const lastReview = new Map<string, Review>();
+interface ReviewState {
+  id: string;
+  repo: string;
+  agentPath: string;
+  mode: "changes" | "pr";
+  sheet: Sheet;
+  review: Review;
+  fingerprint: string;
+  draft: string;
+  timer: number;
+  busy: boolean;
+}
+let reviewState: ReviewState | null = null;
+function repoLabel(review: Review) {
+  if (review.repoName) return review.repoName;
+  const root = review.repoRoot || review.folder || "";
+  return root ? baseName(root) : "Repository";
+}
 function splitPatch(patch: string) {
   const sections = new Map<string, string>();
   const parts = patch.split(/^(?=diff --git )/m);
@@ -150,10 +176,18 @@ function syncStatus(review: Review) {
   if (behind) return `${behind} update${behind === 1 ? "" : "s"} available on remote`;
   return "Up to date with remote";
 }
-function reviewHtml(id: string, review: Review) {
+function reviewHtml(id: string, review: Review, draft = "") {
   const a = agent(id);
-  const folderPath = review.folder || a?.folder.path || "";
-  const folderTitle = folderPath ? baseName(folderPath) : "Project";
+  const rootPath = review.repoRoot || review.folder || a?.folder.path || "";
+  const title = repoLabel(review);
+  const agentFolder = review.agentFolder || "";
+  const isSubfolder =
+    !!rootPath &&
+    !!agentFolder &&
+    !review.worktree &&
+    agentFolder.replace(/\/+$/, "") !== rootPath.replace(/\/+$/, "") &&
+    agentFolder.startsWith(rootPath.replace(/\/+$/, "") + "/");
+  const subLabel = isSubfolder ? agentFolder.slice(rootPath.replace(/\/+$/, "").length + 1) : "";
   const fileCount = review.files.length;
   const totalAdd = review.files.reduce((n, f) => n + f.added, 0);
   const totalDel = review.files.reduce((n, f) => n + f.removed, 0);
@@ -190,17 +224,20 @@ function reviewHtml(id: string, review: Review) {
     ? `<div class="rv-banner">
         <div>
           <b>Separate copy</b>
-          <span>This agent is editing a copy on <code>${esc(review.branch)}</code>. Your main folder isn't touched until you merge into <code>${esc(review.base || "main")}</code>.</span>
+          <span>This agent is editing a copy on <code>${esc(review.branch)}</code>. Your main repo isn't touched until you merge into <code>${esc(review.base || "main")}</code>.</span>
         </div>
         <button type="button" class="btn btn--pill" data-act="rvLeaveCopy" data-id="${esc(id)}">Stop using copy</button>
       </div>`
+    : "";
+  const subNotice = isSubfolder
+    ? `<p class="rv-hint">Git tracks the whole <b>${esc(title)}</b> repo together. This agent's folder is <code>${esc(subLabel)}/</code>, so changes from other folders inside the same repo also appear here.</p>`
     : "";
   const canPush = !!review.hasRemote;
   const pushBtn = canPush
     ? `<button type="button" class="btn btn--pill" data-act="rvPush" data-id="${esc(id)}">${icon("upload")}<span>Push to GitHub</span></button>`
     : "";
   const prBtn = review.gh && canPush
-    ? `<button type="button" class="btn btn--pill" data-act="rvOpenPr" data-id="${esc(id)}" data-branch="${esc(review.branch)}" data-base="${esc(review.base || "")}">${icon("git-pull-request")}<span>Open Pull Request…</span></button>`
+    ? `<button type="button" class="btn btn--pill" data-act="rvOpenPr" data-id="${esc(id)}">${icon("git-pull-request")}<span>Open Pull Request…</span></button>`
     : "";
   const mergeBtn = review.worktree
     ? `<button type="button" class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${esc(id)}">Merge into ${esc(review.base || "main")}…</button>`
@@ -213,9 +250,11 @@ function reviewHtml(id: string, review: Review) {
       <div class="rv-where">
         <div class="rv-where-row">
           <div class="rv-where-item">
-            <span class="rv-kicker">Project folder</span>
-            <div class="rv-where-val" title="${esc(folderPath)}">${icon("folder")}<b>${esc(folderTitle)}</b></div>
-            ${folderPath ? `<span class="rv-path">${esc(short(folderPath))}</span>` : ""}
+            <span class="rv-kicker">Git repository</span>
+            <button type="button" class="popup rv-branch-btn" data-act="rvRepoMenu" data-id="${esc(id)}" aria-haspopup="menu">
+              ${icon("folder")}<span>${esc(title)}</span>${icon("chevrons-up-down")}
+            </button>
+            ${rootPath ? `<span class="rv-path">${esc(short(rootPath))}</span>` : ""}
           </div>
           <button type="button" class="btn btn--pill" data-act="agentFolder" data-id="${esc(id)}">Change folder…</button>
         </div>
@@ -229,13 +268,14 @@ function reviewHtml(id: string, review: Review) {
           <span class="rv-sync">${esc(syncStatus(review))}</span>
         </div>
       </div>
+      ${subNotice}
       ${copyNotice}
       <div class="rv-step">
         <div class="rv-step-head">
           <h3>1. Review changes</h3>
           <span class="rv-step-meta">${fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"} changed` : "All caught up"} ${totalAdd || totalDel ? `<span class="diff-stat">${totalAdd ? `<i class="diff-plus">+${totalAdd}</i>` : ""}${totalDel ? `<i class="diff-minus">−${totalDel}</i>` : ""}</span>` : ""}</span>
         </div>
-        ${fileCount ? `<p class="rv-hint">Click any line number below to leave feedback for the agent, or use <b>Undo</b> to discard a file's changes.</p><div class="rv-files">${files}</div>${diffs}` : `<p class="rv-empty">No unsaved changes in <b>${esc(folderTitle)}</b> on branch <b>${esc(review.branch)}</b>.</p>`}
+        ${fileCount ? `<p class="rv-hint">Click any line number below to leave feedback for the agent, or use <b>Undo</b> to discard a file's changes.</p><div class="rv-files">${files}</div>${diffs}` : `<p class="rv-empty">No unsaved changes in <b>${esc(title)}</b> on branch <b>${esc(review.branch)}</b>.</p>`}
         ${review.cut ? `<p class="rv-note">Diff preview was trimmed because the changes are large.</p>` : ""}
       </div>
     </div>
@@ -246,7 +286,7 @@ function reviewHtml(id: string, review: Review) {
           <span class="rv-step-meta">${fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"} will be saved` : "Nothing to save"}</span>
         </div>
         <form class="rv-commit" data-form="rvCommit" data-id="${esc(id)}">
-          <input class="field" name="message" placeholder="${fileCount ? "Short summary of what changed" : "No changes to commit right now"}" aria-label="Commit message" autocomplete="off"${fileCount ? "" : " disabled"}>
+          <input class="field" name="message" value="${esc(draft)}" placeholder="${fileCount ? "Short summary of what changed" : "No changes to commit right now"}" aria-label="Commit message" autocomplete="off"${fileCount ? "" : " disabled"}>
           <button type="submit" class="btn btn--pill btn--primary"${fileCount ? "" : " disabled"}>Save commit</button>
         </form>
       </div>
@@ -262,28 +302,152 @@ function reviewHtml(id: string, review: Review) {
       </div>
     </div>`;
 }
-async function openChanges(id: string) {
-  const review = await call<Review | null>("changes", { id });
-  if (!review) return toast("No Git project found in this agent's folder. Click the folder name to pick one.");
-  lastReview.set(id, review);
-  sheet(reviewHtml(id, review));
+function prHtml(id: string, review: Review) {
+  const title = repoLabel(review);
+  return `<form class="sheet-body rv-pr" data-form="rvCreatePr" data-id="${esc(id)}">
+      <div class="rv-head">
+        <h2>Open a Pull Request</h2>
+        <button type="button" class="btn btn--pill" data-act="rvBack">Back</button>
+      </div>
+      <p class="rv-note">Uploads branch <b>${esc(review.branch)}</b> in <b>${esc(title)}</b> to GitHub${review.base ? ` and asks to merge it into <b>${esc(review.base)}</b>` : ""}. Remember to save a commit first if you have unsaved changes.</p>
+      <label class="field"><input name="title" placeholder="Short title for your change" aria-label="Pull request title" required autocomplete="off"></label>
+      <textarea class="rv-pr-body" name="body" rows="4" placeholder="What changed and why? (optional)" aria-label="Pull request body"></textarea>
+      <div class="sheet-foot"><button type="button" class="btn btn--pill" data-act="rvBack">Cancel</button><button type="submit" class="btn btn--pill btn--primary">Push &amp; create PR</button></div>
+    </form>`;
 }
+function renderReviewSheet() {
+  const state = reviewState;
+  if (!state || !state.sheet.isConnected) return;
+  const scroller = $<HTMLElement>(".rv-sheet", state.sheet);
+  const top = scroller?.scrollTop || 0;
+  const input = $<HTMLInputElement>(".rv-commit input[name='message']", state.sheet);
+  if (input) state.draft = input.value;
+  state.sheet.innerHTML =
+    state.mode === "pr"
+      ? prHtml(state.id, state.review)
+      : reviewHtml(state.id, state.review, state.draft);
+  if (state.mode === "changes") {
+    const nextScroller = $<HTMLElement>(".rv-sheet", state.sheet);
+    if (nextScroller) nextScroller.scrollTop = top;
+    const nextInput = $<HTMLInputElement>(".rv-commit input[name='message']", state.sheet);
+    nextInput?.addEventListener("input", () => {
+      if (reviewState === state) state.draft = nextInput.value;
+    });
+  }
+}
+function stopReviewTimer() {
+  if (reviewState?.timer) clearInterval(reviewState.timer);
+}
+async function refreshReview(silent = false) {
+  const state = reviewState;
+  if (!state || !state.sheet.isConnected || state.busy) return;
+  if (state.mode === "pr" && silent) return;
+  state.busy = true;
+  try {
+    const review = await call<Review | null>("changes", { id: state.id, ...(state.repo ? { repo: state.repo } : {}) });
+    if (!review || reviewState !== state || !state.sheet.isConnected) return;
+    const next = JSON.stringify(review);
+    if (silent && next === state.fingerprint) return;
+    const active = document.activeElement;
+    if (silent && active && state.sheet.contains(active) && active.matches("input, textarea")) {
+      state.review = review;
+      state.fingerprint = next;
+      return;
+    }
+    state.review = review;
+    state.fingerprint = next;
+    renderReviewSheet();
+  } finally {
+    if (reviewState === state) state.busy = false;
+  }
+}
+async function openChanges(id: string, repo = "") {
+  const review = await call<Review | null>("changes", { id, ...(repo ? { repo } : {}) });
+  if (!review) return toast("No Git repository found in this agent's folder. Click the folder name to pick one.");
+  const fingerprint = JSON.stringify(review);
+  if (reviewState?.sheet.isConnected) {
+    reviewState.id = id;
+    reviewState.repo = repo;
+    reviewState.mode = "changes";
+    reviewState.review = review;
+    reviewState.fingerprint = fingerprint;
+    renderReviewSheet();
+    return;
+  }
+  stopReviewTimer();
+  const s = sheet(reviewHtml(id, review), {
+    onClose: () => {
+      if (reviewState?.sheet === s) {
+        stopReviewTimer();
+        reviewState = null;
+      }
+    },
+  });
+  const timer = window.setInterval(() => {
+    void refreshReview(true);
+  }, 3000);
+  const agentPath = agent(id)?.folder.path || "";
+  reviewState = { id, repo, agentPath, mode: "changes", sheet: s, review, fingerprint, draft: "", timer, busy: false };
+  const input = $<HTMLInputElement>(".rv-commit input[name='message']", s);
+  input?.addEventListener("input", () => {
+    if (reviewState?.sheet === s) reviewState.draft = input.value;
+  });
+}
+on("change", () => {
+  if (!reviewState?.sheet.isConnected || reviewState.mode !== "changes") return;
+  const nextPath = agent(reviewState.id)?.folder.path || "";
+  if (nextPath && nextPath !== reviewState.agentPath) {
+    reviewState.agentPath = nextPath;
+    reviewState.repo = "";
+  }
+  void refreshReview(true);
+});
 async function changes(t: HTMLElement) {
   await openChanges(t.dataset.id!);
 }
+function activeRepo() {
+  return reviewState?.repo ? { repo: reviewState.repo } : {};
+}
+function rvRepoMenu(t: HTMLElement) {
+  const state = reviewState;
+  if (!state) return;
+  const known = state.review.knownRepos || [];
+  const currentRoot = state.review.repoRoot || state.review.folder || "";
+  menu(t, [
+    ...known.map((repo) => ({
+      label: repo.name,
+      sub: repo.branch,
+      check: repo.path === currentRoot,
+      run: async () => {
+        await openChanges(state.id, repo.path);
+      },
+    })),
+    ...(known.length ? ["-" as const] : []),
+    {
+      label: "Follow agent's folder",
+      icon: "folder",
+      check: !state.repo,
+      run: async () => {
+        await openChanges(state.id, "");
+      },
+    },
+  ], "start");
+}
 function rvBranchMenu(t: HTMLElement) {
-  const id = t.dataset.id!;
-  const review = lastReview.get(id);
-  const branches = review?.branches || (review?.branch ? [review.branch] : []);
+  const state = reviewState;
+  if (!state) return;
+  const id = state.id;
+  const review = state.review;
+  const branches = review.branches || (review.branch ? [review.branch] : []);
   menu(t, [
     ...branches.map((branch) => ({
       label: branch,
-      check: branch === review?.branch,
+      check: branch === review.branch,
       run: async () => {
-        if (branch === review?.branch) return;
-        await call("switchBranch", { id, branch, create: false });
+        if (branch === review.branch) return;
+        await call("switchBranch", { id, branch, create: false, ...activeRepo() });
         toast(`Switched to ${branch}`, { icon: "git-branch" });
-        await openChanges(id);
+        await refreshReview(false);
       },
     })),
     "-",
@@ -306,17 +470,17 @@ async function rvNewBranch(t: HTMLElement) {
   const id = t.dataset.id!;
   const branch = String(new FormData(t as HTMLFormElement).get("branch") || "").trim();
   if (!branch) return closeLayers();
-  await call("switchBranch", { id, branch, create: true });
+  await call("switchBranch", { id, branch, create: true, ...activeRepo() });
   closeLayers();
   toast(`Created and switched to ${branch}`, { icon: "git-branch" });
-  await openChanges(id);
+  await refreshReview(false);
 }
 async function rvLeaveCopy(t: HTMLElement) {
   const id = t.dataset.id!;
   const a = agent(id);
-  const branch = lastReview.get(id)?.branch || a?.worktree?.branch || "";
+  const branch = reviewState?.review.branch || a?.worktree?.branch || "";
   confirm({
-    title: "Switch back to your main folder?",
+    title: "Switch back to your main repo?",
     text: `${a?.name || "This agent"} will stop using the separate copy. Any work already saved stays safe on branch ${branch || "for this copy"}.`,
     actions: [
       {
@@ -324,8 +488,8 @@ async function rvLeaveCopy(t: HTMLElement) {
         style: "btn--primary",
         run: async () => {
           await call("worktreeOff", { id });
-          toast("Switched back to main folder", { icon: "folder" });
-          await openChanges(id);
+          toast("Switched back to main repo", { icon: "folder" });
+          await openChanges(id, "");
         },
       },
       { label: "Cancel" },
@@ -374,9 +538,9 @@ function rvRevert(t: HTMLElement) {
         label: "Undo changes",
         style: "btn--danger",
         run: async () => {
-          await call("revertFile", { id, file, fresh });
+          await call("revertFile", { id, file, fresh, ...activeRepo() });
           toast(`Undid changes to ${file}`, { icon: "rotate-ccw" });
-          await openChanges(id);
+          await refreshReview(false);
         },
       },
       { label: "Cancel" },
@@ -388,35 +552,38 @@ async function rvCommit(t: HTMLElement) {
   const form = new FormData(t as HTMLFormElement);
   const message = String(form.get("message") || "").trim();
   if (!message) return toast("Write a short summary of what changed first.");
-  const res = await call<{ commit: string }>("gitCommit", { id, message });
+  const res = await call<{ commit: string }>("gitCommit", { id, message, ...activeRepo() });
+  if (reviewState) reviewState.draft = "";
   toast(`Saved commit ${res.commit}`, { icon: "check" });
-  await openChanges(id);
+  await refreshReview(false);
 }
 async function rvPush(t: HTMLElement) {
   const id = t.dataset.id!;
-  const res = await call<{ branch: string }>("gitPush", { id });
+  const res = await call<{ branch: string }>("gitPush", { id, ...activeRepo() });
   toast(`Pushed ${res.branch} to GitHub`, { icon: "upload" });
-  await openChanges(id);
+  await refreshReview(false);
 }
-function rvOpenPr(t: HTMLElement) {
-  const id = t.dataset.id!;
-  const branch = t.dataset.branch || "";
-  const base = t.dataset.base || "";
-  sheet(`<form class="sheet-body rv-pr" data-form="rvCreatePr" data-id="${esc(id)}">
-      <h2>Open a Pull Request</h2>
-      <p class="rv-note">Uploads <b>${esc(branch)}</b> to GitHub${base ? ` and asks to merge it into <b>${esc(base)}</b>` : ""}. Remember to save a commit first if you have unsaved changes.</p>
-      <label class="field"><input name="title" placeholder="Short title for your change" aria-label="Pull request title" required autocomplete="off"></label>
-      <textarea class="rv-pr-body" name="body" rows="4" placeholder="What changed and why? (optional)" aria-label="Pull request body"></textarea>
-      <div class="sheet-foot"><button type="button" class="btn btn--pill" data-close>Cancel</button><button type="submit" class="btn btn--pill btn--primary">Push &amp; create PR</button></div>
-    </form>`);
+function rvOpenPr() {
+  if (!reviewState) return;
+  reviewState.mode = "pr";
+  renderReviewSheet();
+  $<HTMLInputElement>("input[name='title']", reviewState.sheet)?.focus({ preventScroll: true });
+}
+function rvBack() {
+  if (!reviewState) return;
+  reviewState.mode = "changes";
+  renderReviewSheet();
 }
 async function rvCreatePr(t: HTMLElement) {
   const form = new FormData(t as HTMLFormElement);
   const title = String(form.get("title") || "").trim();
   const body = String(form.get("body") || "").trim();
   if (!title) return toast("Enter a pull request title.");
-  const res = await call<{ url: string }>("openPr", { id: t.dataset.id, title, body });
-  closeLayers();
+  const res = await call<{ url: string }>("openPr", { id: t.dataset.id, title, body, ...activeRepo() });
+  if (reviewState) {
+    reviewState.mode = "changes";
+    await refreshReview(false);
+  }
   toast(res.url ? `Opened PR: ${res.url}` : "Opened pull request", { icon: "git-pull-request" });
 }
-act({ palette, "key:commands": palette, changes, rvBranchMenu, rvNewBranch, rvLeaveCopy, rvComment, rvLineComment, rvLineSend, rvRevert, rvCommit, rvPush, rvOpenPr, rvCreatePr });
+act({ palette, "key:commands": palette, changes, rvRepoMenu, rvBranchMenu, rvNewBranch, rvLeaveCopy, rvComment, rvLineComment, rvLineSend, rvRevert, rvCommit, rvPush, rvOpenPr, rvBack, rvCreatePr });

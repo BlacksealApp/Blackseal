@@ -438,10 +438,21 @@ pub fn diff(worktree: &Worktree) -> io::Result<Diff> {
     diff_against(dir, &from)
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSummary {
+    pub name: String,
+    pub path: String,
+    pub branch: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
     pub folder: String,
+    pub agent_folder: String,
+    pub repo_root: String,
+    pub repo_name: Option<String>,
     pub branch: String,
     pub branches: Vec<String>,
     pub ahead: Option<i64>,
@@ -452,6 +463,42 @@ pub struct Review {
     pub files: Vec<Change>,
     pub patch: String,
     pub cut: bool,
+}
+
+fn origin_name(target: &str) -> Option<String> {
+    let url = git(target, &["remote", "get-url", "origin"]).ok()?;
+    let trimmed = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    if let Some(after) = trimmed.split("github.com:").nth(1) {
+        let name = after.trim_matches('/');
+        if !name.is_empty() {
+            return Some(name.to_owned());
+        }
+    }
+    let parts: Vec<&str> = trimmed
+        .split(['/', ':'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    if let [.., owner, repo] = parts.as_slice() {
+        return Some(format!("{owner}/{repo}"));
+    }
+    None
+}
+
+#[must_use]
+pub fn repo_summary(dir: &str) -> Option<RepoSummary> {
+    let top = root(dir)?;
+    let branch = git(&top, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
+    let fallback = Path::new(&top)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(&top)
+        .to_owned();
+    let name = origin_name(&top).unwrap_or(fallback);
+    Some(RepoSummary {
+        name,
+        path: top,
+        branch,
+    })
 }
 
 fn ahead_behind(target: &str) -> (Option<i64>, Option<i64>) {
@@ -487,9 +534,11 @@ fn local_branches(target: &str) -> Vec<String> {
 
 pub fn folder_review(dir: &str, worktree: Option<&Worktree>) -> io::Result<Review> {
     let target = worktree.map_or(dir, |copy| copy.path.as_str());
+    let repo_root = root(target).unwrap_or_else(|| target.to_owned());
     let branch = git(target, &["rev-parse", "--abbrev-ref", "HEAD"])?;
     let branches = local_branches(target);
-    let has_remote = git(target, &["remote", "get-url", "origin"]).is_ok();
+    let repo_name = origin_name(target);
+    let has_remote = repo_name.is_some() || git(target, &["remote", "get-url", "origin"]).is_ok();
     let (ahead, behind) = ahead_behind(target);
     let (base, diff) = if let Some(copy) = worktree {
         (Some(copy.base.clone()), diff(copy)?)
@@ -498,6 +547,9 @@ pub fn folder_review(dir: &str, worktree: Option<&Worktree>) -> io::Result<Revie
     };
     Ok(Review {
         folder: target.to_owned(),
+        agent_folder: dir.to_owned(),
+        repo_root,
+        repo_name,
         branch,
         branches,
         ahead,
@@ -973,6 +1025,14 @@ mod tests {
         assert_eq!(after.branch, "feature-x");
         assert!(after.branches.contains(&"main".to_owned()));
         assert!(after.branches.contains(&"feature-x".to_owned()));
+        let sub = repo.join("sub");
+        fs::create_dir_all(&sub)?;
+        let sub_review = folder_review(&display(&sub), None)?;
+        assert_eq!(sub_review.repo_root, after.repo_root);
+        assert_eq!(sub_review.agent_folder, display(&sub));
+        git(&root, &["remote", "add", "origin", "https://github.com/BlacksealApp/Blackseal.git"])?;
+        let summary = repo_summary(&display(&sub));
+        assert_eq!(summary.map(|s| s.name), Some("BlacksealApp/Blackseal".to_owned()));
         assert_eq!(switch_branch(&root, "main", false)?, "main");
         Ok(())
     }

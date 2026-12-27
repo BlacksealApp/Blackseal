@@ -194,12 +194,12 @@ impl Desk {
             "worktreeDiff" => self.look_at_copy(id, answer, |copy| {
                 Ok(serde_json::to_value(worktree::diff(copy)?).unwrap_or_default())
             }),
-            "changes" => self.review_changes(id, answer),
+            "changes" => self.review_changes(id, text(args, "repo"), answer),
             "revertFile" => self.revert_file(id, args, answer),
-            "gitCommit" => self.git_commit(id, text(args, "message"), answer),
-            "gitPush" => self.git_push(id, answer),
-            "switchBranch" => self.switch_branch(id, text(args, "branch"), yes(args, "create"), answer),
-            "openPr" => self.open_pr(id, text(args, "title"), text(args, "body"), answer),
+            "gitCommit" => self.git_commit(id, text(args, "repo"), text(args, "message"), answer),
+            "gitPush" => self.git_push(id, text(args, "repo"), answer),
+            "switchBranch" => self.switch_branch(id, text(args, "repo"), text(args, "branch"), yes(args, "create"), answer),
+            "openPr" => self.open_pr(id, text(args, "repo"), text(args, "title"), text(args, "body"), answer),
             "repos" => self.repos(answer),
             "askHandoff" => self.ask_handoff(id, answer),
             "send" => match self.sending(args) {
@@ -415,7 +415,12 @@ impl Desk {
         );
     }
 
-    fn review_target(&self, id: &str) -> Outcome<(String, Option<Worktree>)> {
+    fn review_target(&self, id: &str, repo: &str) -> Outcome<(String, Option<Worktree>)> {
+        if !repo.is_empty() {
+            let clean = crate::store::clean_path(std::path::PathBuf::from(repo));
+            let dir = clean.to_string_lossy().into_owned();
+            return Ok((dir, None));
+        }
         let pane = self.agent(id)?;
         let copy = self.copy_of(id)?;
         let dir = copy.as_ref().map_or_else(
@@ -425,20 +430,56 @@ impl Desk {
         Ok((dir, copy))
     }
 
-    fn review_changes(&mut self, id: &str, answer: Answer) {
-        let (dir, copy) = match self.review_target(id) {
+    fn known_repo_candidates(&self) -> Vec<String> {
+        let mut dirs = Vec::new();
+        if let Some(root) = self
+            .store
+            .state
+            .get("folder")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            dirs.push(root.to_owned());
+        }
+        if let Some(panes) = self.store.state.get("panes").and_then(Value::as_array) {
+            for pane in panes {
+                if let Ok(dir) = workspace::working_directory(&self.store.state, pane) {
+                    dirs.push(dir);
+                }
+            }
+        }
+        dirs
+    }
+
+    fn review_changes(&mut self, id: &str, repo: &str, answer: Answer) {
+        let (dir, copy) = match self.review_target(id, repo) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };
         let has_gh = self.env.binary("gh").is_some();
+        let candidates = self.known_repo_candidates();
         self.work(
-            move || worktree::folder_review(&dir, copy.as_ref()),
+            move || {
+                let review = worktree::folder_review(&dir, copy.as_ref())?;
+                let mut seen = std::collections::BTreeSet::new();
+                let mut known = Vec::new();
+                for candidate in candidates.into_iter().chain(std::iter::once(dir)) {
+                    if let Some(summary) = worktree::repo_summary(&candidate)
+                        && seen.insert(summary.path.clone())
+                    {
+                        known.push(summary);
+                    }
+                }
+                known.sort_by_key(|a| a.name.to_lowercase());
+                Ok::<_, std::io::Error>((review, known))
+            },
             move |desk, review| {
                 let result = review
-                    .map(|review| {
+                    .map(|(review, known)| {
                         let mut value = serde_json::to_value(review).unwrap_or_default();
                         if let Some(map) = value.as_object_mut() {
                             map.insert("gh".into(), json!(has_gh));
+                            map.insert("knownRepos".into(), json!(known));
                         }
                         value
                     })
@@ -449,7 +490,7 @@ impl Desk {
     }
 
     fn revert_file(&mut self, id: &str, args: &Value, answer: Answer) {
-        let (dir, _) = match self.review_target(id) {
+        let (dir, _) = match self.review_target(id, text(args, "repo")) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };
@@ -461,8 +502,8 @@ impl Desk {
         );
     }
 
-    fn git_commit(&mut self, id: &str, message: &str, answer: Answer) {
-        let (dir, _) = match self.review_target(id) {
+    fn git_commit(&mut self, id: &str, repo: &str, message: &str, answer: Answer) {
+        let (dir, _) = match self.review_target(id, repo) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };
@@ -480,8 +521,8 @@ impl Desk {
         );
     }
 
-    fn git_push(&mut self, id: &str, answer: Answer) {
-        let (dir, _) = match self.review_target(id) {
+    fn git_push(&mut self, id: &str, repo: &str, answer: Answer) {
+        let (dir, _) = match self.review_target(id, repo) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };
@@ -498,8 +539,8 @@ impl Desk {
         );
     }
 
-    fn switch_branch(&mut self, id: &str, branch: &str, create: bool, answer: Answer) {
-        let (dir, _) = match self.review_target(id) {
+    fn switch_branch(&mut self, id: &str, repo: &str, branch: &str, create: bool, answer: Answer) {
+        let (dir, _) = match self.review_target(id, repo) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };
@@ -517,11 +558,11 @@ impl Desk {
         );
     }
 
-    fn open_pr(&mut self, id: &str, title: &str, body: &str, answer: Answer) {
+    fn open_pr(&mut self, id: &str, repo: &str, title: &str, body: &str, answer: Answer) {
         let Some(gh) = self.env.binary("gh") else {
             return answer(self, fail(GET_GH));
         };
-        let (dir, copy) = match self.review_target(id) {
+        let (dir, copy) = match self.review_target(id, repo) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };

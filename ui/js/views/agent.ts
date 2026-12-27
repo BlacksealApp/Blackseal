@@ -88,7 +88,7 @@ function subagentTree(a: Agent) {
   const label = `${children.length} subagent${children.length === 1 ? "" : "s"}`;
   const count = working ? `<em>${working} running</em>` : "";
   const isOpen = !ui.subagentsClosed[a.id];
-  return `<details class="sa-tree"${isOpen ? " open" : ""}>
+  return `<details class="sa-tree" data-key="sa-${esc(a.id)}-${isOpen ? 1 : 0}"${isOpen ? " open" : ""}>
     <summary class="sa-tree-head" data-act="toggleSubagentTree" data-id="${esc(a.id)}">${working ? spinner() : icon("git-branch")}<span>${label}</span>${count}</summary>
     <div class="sa-tree-list">${rows}</div>
   </details>`;
@@ -229,8 +229,11 @@ act({
   toggleSubagentTree: (t, e) => {
     e?.preventDefault();
     const id = t.dataset.id!;
-    if (ui.subagentsClosed[id]) delete ui.subagentsClosed[id];
-    else ui.subagentsClosed[id] = true;
+    const nextClosed = !ui.subagentsClosed[id];
+    if (nextClosed) ui.subagentsClosed[id] = true;
+    else delete ui.subagentsClosed[id];
+    const details = t.closest("details");
+    if (details) details.open = !nextClosed;
     remember();
     draw();
   },
