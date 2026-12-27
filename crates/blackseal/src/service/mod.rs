@@ -1,4 +1,5 @@
 mod assign;
+mod bots;
 mod changes;
 mod chats;
 mod consult;
@@ -175,6 +176,7 @@ pub(crate) struct Desk {
     chats: chats::Chats,
     launcher: Launcher,
     hub: hub::Hub,
+    bot_api: bots::BotApi,
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> &'a str {
@@ -286,6 +288,7 @@ impl Desk {
             control: control::Control::default(),
             wakes: wakes::Wakes::default(),
             chats: chats::Chats::default(),
+            bot_api: bots::BotApi::default(),
             data,
         };
         desk.prepare(&organization)?;
@@ -300,6 +303,7 @@ impl Desk {
         self.begin_usage();
         self.resume_waiting();
         self.watch_idle();
+        self.sync_bot_api();
     }
 
     fn close(&mut self) {
@@ -310,6 +314,7 @@ impl Desk {
         self.let_sleep();
         self.stop_wakes();
         self.close_previews();
+        self.bot_api.stop();
         self.revoke();
         self.close_chats();
         for job in &self.jobs {

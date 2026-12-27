@@ -97,10 +97,32 @@ function subagentTree(a: Agent) {
 const pastBar = (a: Agent, chat: ChatRecord) =>
   `<div class="past-bar glass"><span>${icon("clock")}${esc(chat.title)} · ${ago(chat.at)}, with ${esc(PROVIDERS[(chat.provider === "antigravity" ? "gemini" : chat.provider) as Kind]?.name || chat.provider)}</span><button class="btn btn--pill btn--primary" data-act="newChat" data-id="${a.id}">New Conversation</button></div>`;
 
+function botView(a: Agent) {
+  const b = a.bot;
+  const state = b?.status === "working" ? "Working" : b?.status === "idle" ? "Connected" : "Waiting for daemon";
+  const seen = b?.seenAt ? ago(b.seenAt) : "Never";
+  const mail = desk.mail
+    .filter((m) => m.toId === a.id)
+    .slice(0, 12)
+    .map((m) => `<div class="bot-mail"><b>${esc(m.title || "Task")}</b><span>${esc(m.from || "You")} · ${ago(m.at)}${m.agentRead ? " · Read" : " · Unread"}</span><p>${esc((m.body || "").slice(0, 220))}</p></div>`)
+    .join("");
+  return `<div class="bot-panel scroll" data-key="bot-${esc(a.id)}">
+    <div class="bot-head">
+      <div><h2>${esc(a.name)}</h2><span class="bot-meta">${esc(state)} · Last seen ${esc(seen)}${b?.note ? ` · ${esc(b.note)}` : ""}</span></div>
+      <button type="button" class="btn btn--pill" data-act="rotateBotToken" data-id="${esc(a.id)}">New Token…</button>
+    </div>
+    <form class="bot-send" data-form="sendBotTask" data-id="${esc(a.id)}">
+      <input class="field" name="text" placeholder="Send a task or message to ${esc(a.name)}…" aria-label="Message for bot" autocomplete="off">
+      <button type="submit" class="btn btn--pill btn--primary">Send</button>
+    </form>
+    <div class="bot-list"><h3>Inbox (${desk.mail.filter((m) => m.toId === a.id).length})</h3>${mail || `<p class="bot-empty">No messages queued yet. Send a task above or delegate to ${esc(a.name)} from another agent.</p>`}</div>
+  </div>`;
+}
 page("agent", {
   html() {
     const a = current();
     if (!a) return "";
+    if (a.provider === "bot") return botView(a);
     if (viewOf(a) === "terminal") return `<div class="term-host" data-key="term-${a.id}" data-live></div>`;
     const chat = chatOf(a.id)?.chat;
     return `<div class="convo-wrap" data-key="chat-${a.id}" data-own="style">${strip(a)}${subagentTree(a)}
@@ -112,7 +134,11 @@ page("agent", {
   },
   update(host) {
     const a = current();
-    if (!a) return;
+    if (!a || a.provider === "bot") {
+      shown?.close();
+      shown = null;
+      return;
+    }
     const key = a.id + ":" + viewOf(a);
     if (shown?.key === key && shown.host.isConnected) return;
     shown?.close();
@@ -236,6 +262,15 @@ act({
     if (details) details.open = !nextClosed;
     remember();
     draw();
+  },
+  sendBotTask: async (t) => {
+    const form = t as HTMLFormElement;
+    const input = $<HTMLInputElement>("input[name='text']", form);
+    const body = input?.value.trim() || "";
+    if (!body) return;
+    await call("assign", { to: t.dataset.id, text: body });
+    if (input) input.value = "";
+    toast("Sent to bot inbox", { icon: "send" });
   },
   stopChildAgent: (t) => call("stop", { id: t.dataset.id }),
   starter: (t) => {

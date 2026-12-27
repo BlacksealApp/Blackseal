@@ -21,6 +21,7 @@ interface Form {
   recording?: string | null;
   update?: string;
   role?: boolean;
+  bot?: boolean;
   access?: string | null;
 }
 
@@ -131,6 +132,15 @@ const PAGES = {
         agents().filter((a) => a.chatty).map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("")) +
       group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
         toggle("Auto-Isolate Parallel Writers", s.autoWorktree !== false, "autoWorktree", "Give delegated write tasks their own Git worktree when teammates share the same repo. Read-only reviews stay in place.")) +
+      group(
+        toggle("HTTP API for Cloud Bots", !!s.botApiEnabled, "botApiEnabled", "Optional token-protected endpoint so remote bots (Grok Cloud, n8n, webhooks, Python) can collaborate headlessly alongside your team.") +
+          (s.botApiEnabled
+            ? li("Listen Address", `<span class="value">${esc(s.botApiRunning ? "http://" + s.botApiRunning : "Not running")}</span>`, s.botApiHost && s.botApiHost !== "127.0.0.1" ? "Exposed beyond loopback — keep behind TLS or Tailscale." : "Loopback only. Use Tailscale or a reverse proxy for cloud bots.") +
+              `<div class="li set-form"><form data-save="botApi"><input class="field" name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"><input class="field" name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"><button class="btn btn--primary">Apply</button></form></div>`
+            : "") +
+          (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
+        "External Bots & Daemon API",
+      ) +
       group(
         desk.roles!.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
           (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add Role</button></div>`),
@@ -307,6 +317,19 @@ const SAVE: Record<string, (f: HTMLFormElement) => Promise<void>> = {
     put({});
     editRole(name);
   },
+  async botApi(f) {
+    const host = $<HTMLInputElement>("input[name='host']", f)!.value.trim() || "127.0.0.1";
+    const port = Number($<HTMLInputElement>("input[name='port']", f)!.value || 48190);
+    await call("setting", { botApiHost: host, botApiPort: port });
+    toast("Updated Bot API settings", { icon: "check" });
+  },
+  async bot(f) {
+    const name = $<HTMLInputElement>("input", f)!.value.trim();
+    if (!name) return;
+    const made = await call<{ id: string; name: string; token: string; apiUrl: string; apiEnabled: boolean }>("createBot", { name });
+    put({});
+    showBotToken(made);
+  },
   async server(f) {
     const raw = $<HTMLTextAreaElement>("textarea", f)?.value.trim();
     const found = raw === undefined ? fromFields($$<HTMLInputElement>("input", f).map((i) => i.value.trim())) : fromJson(raw);
@@ -385,6 +408,9 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   resumeAfterReset: () => setting("resumeAfterReset"),
   resumeFor: (t) => call("resumeRule", { id: t.dataset.v, on: !agent(t.dataset.v)!.resumes }),
   consults: () => setting("consults"),
+  autoWorktree: () => call("setting", { autoWorktree: desk.settings.autoWorktree === false }),
+  botApiEnabled: () => call("setting", { botApiEnabled: !desk.settings.botApiEnabled }),
+  addBot: () => put({ bot: true }),
   addRole: () => put({ role: true }),
   editRole: (t) => editRole(t.dataset.v!),
   accessibility: () => call("allowControl"),
@@ -443,6 +469,25 @@ document.addEventListener(
   true,
 );
 
+export function showBotToken(info: { name: string; token: string; apiUrl: string; apiEnabled: boolean }) {
+  const curl = `curl -H "Authorization: Bearer ${info.token}" ${info.apiUrl}/v1/inbox`;
+  const cli = `blackseal bot --token ${info.token} inbox`;
+  sheet(`<div class="sheet-body bot-sheet">
+      <h2>Connect ${esc(info.name)}</h2>
+      <p class="lead">Copy this token now — Blackseal only stores its secure hash and will not show it again.</p>
+      <div class="bot-secret"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">Copy Token</button></div>
+      <div class="bot-snippet"><b>Cloud / Remote HTTP (Grok Cloud, n8n, Python)</b><pre><code>${esc(curl)}</code></pre><span class="bot-note">${info.apiEnabled ? "HTTP API is running." : "Turn on HTTP API for Cloud Bots in Settings → Team to use this URL."}</span></div>
+      <div class="bot-snippet"><b>Local Daemon CLI (same computer)</b><pre><code>${esc(cli)}</code></pre></div>
+      <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
+    </div>`);
+}
+act({
+  copyRaw: (t) => navigator.clipboard.writeText(t.dataset.text || "").then(() => toast("Copied", { icon: "copy" })),
+  rotateBotToken: async (t) => {
+    const info = await call<{ name: string; token: string; apiUrl: string; apiEnabled: boolean }>("rotateBotToken", { id: t.dataset.id });
+    showBotToken(info);
+  },
+});
 async function editRole(name: string) {
   const { text } = await call<{ text: string }>("role", { name });
   const s = sheet(

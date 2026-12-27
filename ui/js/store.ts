@@ -2,7 +2,7 @@ import { DEVICE } from "./system.js";
 import { capital, readable } from "./format.js";
 import type { Agent, AgentView, Desk, Hello, Mail, Models, Presence, Snapshot, Tools, Usage, Views, Workspace, Settings } from "./model.js";
 
-export type Kind = "claude" | "codex" | "gemini" | "openrouter" | "local" | "command" | "shell";
+export type Kind = "claude" | "codex" | "gemini" | "openrouter" | "local" | "command" | "shell" | "bot";
 export interface Provider {
   name: string;
   via: string;
@@ -65,6 +65,7 @@ export const PROVIDERS: Record<Kind, Provider> = {
   local: { name: "Local Model", via: "Server on this " + DEVICE, icon: "cpu", color: "var(--prov-local)" },
   command: { name: "Command", via: "Any command line tool", icon: "square-terminal", color: "var(--prov-shell)" },
   shell: { name: "Shell", via: "Terminal", icon: "terminal", color: "var(--prov-shell)" },
+  bot: { name: "External Bot", via: "Local or cloud daemon", icon: "plug", color: "var(--prov-local)" },
 };
 export const ENGINE: Partial<Record<string, string>> = { gemini: "antigravity" };
 

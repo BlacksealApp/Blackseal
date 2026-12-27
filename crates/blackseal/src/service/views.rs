@@ -173,6 +173,26 @@ impl Desk {
         if self.terminal_asking(id) {
             return shown("needs-you", "Waiting for an answer in the terminal".into());
         }
+        if text(pane, "provider") == "bot" {
+            let status = match text(pane, "botStatus") {
+                "working" => "working",
+                "idle" => "idle",
+                _ => "stopped",
+            };
+            let note = text(pane, "botNote");
+            let activity = if !note.is_empty() {
+                note.to_owned()
+            } else if status == "idle" {
+                "Connected".to_owned()
+            } else {
+                "Waiting for daemon".to_owned()
+            };
+            return json!({
+                "status": status,
+                "activity": activity,
+                "since": pane.get("botSeenAt"),
+            });
+        }
         if job.is_some_and(super::Job::advisor) {
             return shown("working", "Giving a second opinion".into());
         }
@@ -262,6 +282,11 @@ impl Desk {
             "running": job.is_some(),
             "terminal": job.is_some_and(|job| matches!(job.kind, Kind::Terminal)),
             "chatty": super::chatty(pane),
+            "bot": (text(pane, "provider") == "bot").then(|| json!({
+                "status": text(pane, "botStatus"),
+                "note": text(pane, "botNote"),
+                "seenAt": pane.get("botSeenAt").cloned().unwrap_or(Value::Null),
+            })),
             "plan": self.planning(id),
             "context": usage.map(|usage| json!({ "used": usage.get("used"), "window": usage.get("window") })),
         })
@@ -480,6 +505,7 @@ impl Desk {
             Value::Null => json!({}),
             given => given.clone(),
         };
+        let (bot_on, bot_host, bot_port) = self.bot_api_addr();
         json!({
             "usagePilot": self.on("usagePilot"),
             "claudeCodingTools": self.on("claudeCodingTools"),
@@ -490,6 +516,10 @@ impl Desk {
             "handoffTokens": tokens,
             "escStops": self.on("escStops"),
             "autoWorktree": self.not_off("autoWorktree"),
+            "botApiEnabled": bot_on,
+            "botApiHost": bot_host,
+            "botApiPort": bot_port,
+            "botApiRunning": self.bot_api.running(),
             "consults": self.not_off("consults"),
             "delegateSame": self.on("delegateSame"),
             "delegateUp": self.on("delegateUp"),

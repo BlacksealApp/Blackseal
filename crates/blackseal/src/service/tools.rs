@@ -131,9 +131,13 @@ impl Desk {
         let Some(caller) = self.caller(token) else {
             return answer(self, fail("Inactive session"));
         };
+        self.tool_for(&caller, name, args, answer);
+    }
+
+    pub(super) fn tool_for(&mut self, caller: &Caller, name: &str, args: &Value, answer: Answer) {
         match name {
-            "team" => self.team_tool(&caller, args, answer),
-            "code" | "conversations" => self.look(&caller, name, args, answer),
+            "team" => self.team_tool(caller, args, answer),
+            "code" | "conversations" => self.look(caller, name, args, answer),
             "desktop" => self.use_control(&caller.agent, caller.serial, args.clone(), answer),
             "brain" => {
                 let result = self.brain_tool(&caller.agent, args);

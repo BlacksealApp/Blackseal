@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod bot_cli;
 pub mod brain;
 pub mod chat;
 pub mod clock;

@@ -73,6 +73,7 @@ export interface AgentView {
   running: boolean;
   terminal: boolean;
   chatty: boolean;
+  bot?: { status: string; note: string; seenAt: number | null } | null;
   plan: boolean;
   context: { used: number; window: number } | null;
 }
@@ -186,6 +187,10 @@ export interface Settings {
   handoffTokens?: number | null;
   escStops: boolean;
   autoWorktree: boolean;
+  botApiEnabled?: boolean;
+  botApiHost?: string;
+  botApiPort?: number;
+  botApiRunning?: string | null;
   consults: boolean;
   delegateSame: boolean;
   delegateUp: boolean;

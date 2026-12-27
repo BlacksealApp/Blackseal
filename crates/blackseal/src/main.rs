@@ -30,13 +30,19 @@ fn main() -> ExitCode {
             Some(socket) => blackseal::private::relay(&PathBuf::from(socket)),
             None => ExitCode::from(2),
         },
+        Some("bot") => {
+            let rest: Vec<String> = args
+                .map(|part| part.to_string_lossy().into_owned())
+                .collect();
+            blackseal::bot_cli::run(rest)
+        }
         Some("daemon") => match args.next() {
             Some(data) => blackseal::service::daemon::run(&PathBuf::from(data)),
             None => ExitCode::from(2),
         },
         _ => {
             eprintln!(
-                "Usage: blackseal daemon <data> | bridge <ticket> | history | usage | relay <socket> | statusline <file> [command]"
+                "Usage: blackseal daemon <data> | bot [options] <cmd> | bridge <ticket> | history | usage | relay <socket> | statusline <file> [command]"
             );
             ExitCode::from(2)
         }

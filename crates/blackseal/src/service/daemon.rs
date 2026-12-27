@@ -277,6 +277,20 @@ fn ask_tool(inbox: &Sender<Step>, call: &str) -> Option<Value> {
     let (done, result) = mpsc::channel();
     inbox
         .send(Box::new(move |desk| {
+            if let Some(bot) = call.get("bot") {
+                desk.bot_request(
+                    text(&call, "token"),
+                    bot,
+                    Box::new(move |desk, outcome| {
+                        let outcome = outcome.and_then(|value| {
+                            desk.store.settle()?;
+                            Ok(value)
+                        });
+                        done.send(outcome).ok();
+                    }),
+                );
+                return;
+            }
             let blank = json!({});
             let args = call.get("args").unwrap_or(&blank);
             desk.tool(
@@ -363,11 +377,13 @@ fn open(places: &Places, inbox: Sender<Step>) -> Outcome<(Desk, LocalListener)> 
         hub: Hub::new(build, now()),
         inbox,
     })?;
-    let tools = listen(&places.temp.join(TOOLS))?;
+    let bot_socket = places.temp.join(TOOLS);
+    let tools = listen(&bot_socket)?;
     let info = json!({
         "pid": std::process::id(),
         "build": desk.hub.build,
         "protocol": PROTOCOL,
+        "botSocket": bot_socket.to_string_lossy(),
         "at": now(),
     });
     write_atomic(&places.info, &info.to_string())?;

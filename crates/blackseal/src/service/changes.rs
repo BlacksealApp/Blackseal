@@ -23,7 +23,7 @@ const ROLE_CHARS: usize = 20_000;
 const PREF_CHARS: usize = 60_000;
 const COMMAND_CHARS: usize = 500;
 const CHECK_CHARS: usize = 300;
-const PROVIDERS: [&str; 7] = [
+const PROVIDERS: [&str; 8] = [
     "claude",
     "codex",
     "antigravity",
@@ -31,6 +31,7 @@ const PROVIDERS: [&str; 7] = [
     "local",
     "command",
     "shell",
+    "bot",
 ];
 const PRESETS: [&str; 4] = ["llamacpp", "strata", "basalt", "ollama"];
 const ASSIGN: [&str; 4] = ["any", "same", "below", "solo"];
@@ -162,6 +163,8 @@ impl Desk {
             "renameNote" => return Some(self.rename_note(args)),
             "removeNote" => return Some(self.remove_note(args)),
             "restoreNote" => return Some(self.restore_note(args)),
+            "createBot" => return Some(self.create_bot(args)),
+            "rotateBotToken" => return Some(self.rotate_bot_token(id)),
             "createRole" => {
                 let root = Path::new(self.setting("brainRoot"));
                 let made = agents::create_role(root, text(args, "name"));
@@ -332,7 +335,7 @@ impl Desk {
         Some(done.map(|()| Value::Null))
     }
 
-    fn edit_pane(&mut self, id: &str, edit: impl FnOnce(&mut Map<String, Value>)) {
+    pub(super) fn edit_pane(&mut self, id: &str, edit: impl FnOnce(&mut Map<String, Value>)) {
         if let Some(pane) = self.agent_mut(id) {
             edit(pane);
         }
@@ -462,7 +465,7 @@ impl Desk {
         Ok(())
     }
 
-    fn known_roles(&self, args: &Value) -> Outcome<Value> {
+    pub(super) fn known_roles(&self, args: &Value) -> Outcome<Value> {
         let root = Path::new(self.setting("brainRoot"));
         let mut roles: Vec<String> = Vec::new();
         for role in array(args, "roles") {
@@ -679,6 +682,27 @@ impl Desk {
                     .state
                     .insert(name.to_owned(), yes(args, name).into());
             }
+        }
+        if args.get("botApiEnabled").is_some()
+            || args.get("botApiHost").is_some()
+            || args.get("botApiPort").is_some()
+        {
+            if args.get("botApiEnabled").is_some() {
+                self.store
+                    .state
+                    .insert("botApiEnabled".into(), yes(args, "botApiEnabled").into());
+            }
+            if let Some(host) = args
+                .get("botApiHost")
+                .and_then(Value::as_str)
+                .and_then(super::bots::valid_host)
+            {
+                self.store.state.insert("botApiHost".into(), host.into());
+            }
+            if let Some(port) = super::bots::valid_port(args.get("botApiPort")) {
+                self.store.state.insert("botApiPort".into(), json!(port));
+            }
+            self.sync_bot_api();
         }
         if args.get("autoWake").is_some() {
             self.set_automatic(yes(args, "autoWake"));
