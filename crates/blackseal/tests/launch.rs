@@ -259,9 +259,27 @@ fn launches_like_the_recording() -> Outcome {
     assert_eq!(tools(theirs.ok_or("tools")?)?, tools(&saved)?);
 
     let pane = json!({"id":"a","name":"Ada","provider":"antigravity","enabled":["Private"]});
-    removes_private_servers(launcher.prepare(&request(&pane, false))?, &short.0)?;
-    put(
+    check_antigravity_shared_bridge(
+        &mut launcher,
+        &request(&pane, false),
+        &short.0,
         &shared,
+        &program,
+    )?;
+    launcher.stop();
+    Ok(())
+}
+
+fn check_antigravity_shared_bridge(
+    launcher: &mut Launcher,
+    req: &Request<'_>,
+    temp: &Path,
+    shared: &Path,
+    program: &str,
+) -> Outcome {
+    removes_private_servers(launcher.prepare(req)?, temp)?;
+    put(
+        shared,
         &json!({
             "mcpServers": {
                 "blackseal": { "command": program, "args": ["bridge"], "env": {} },
@@ -271,15 +289,14 @@ fn launches_like_the_recording() -> Outcome {
         .to_string(),
         0o600,
     )?;
-    let run = launcher.prepare(&request(&pane, false))?;
+    let run = launcher.prepare(req)?;
     let agent_text = fs::read_to_string(run.agent_file().ok_or("agent")?)?;
     assert!(agent_text.contains(r#""name":"blackseal""#), "{agent_text}");
     assert!(agent_text.contains(r#""args":["bridge","#), "{agent_text}");
-    let cleaned: Value = serde_json::from_str(&fs::read_to_string(&shared)?)?;
+    let cleaned: Value = serde_json::from_str(&fs::read_to_string(shared)?)?;
     assert!(cleaned.pointer("/mcpServers/blackseal").is_none(), "{cleaned}");
     assert!(cleaned.pointer("/mcpServers/other").is_some(), "{cleaned}");
     drop(run);
-    launcher.stop();
     Ok(())
 }
 
@@ -407,8 +424,10 @@ fn projects_folder_is_shared_and_trusted_for_subproject_cwd() -> Outcome {
     let added: Vec<&str> = run
         .args
         .windows(2)
-        .filter(|pair| pair[0] == "--add-dir")
-        .map(|pair| pair[1].as_str())
+        .filter_map(|pair| match pair {
+            [flag, value] if flag == "--add-dir" => Some(value.as_str()),
+            _ => None,
+        })
         .collect();
     assert_eq!(added, vec![brain_text.as_str(), projects_text.as_str()]);
     assert!(!added.contains(&source_text.as_str()));
@@ -417,7 +436,8 @@ fn projects_folder_is_shared_and_trusted_for_subproject_cwd() -> Outcome {
         .iter()
         .position(|arg| arg == "--settings")
         .ok_or("settings")?;
-    let settings: Value = serde_json::from_str(&run.args[settings_index + 1])?;
+    let raw_settings = run.args.get(settings_index + 1).ok_or("settings value")?;
+    let settings: Value = serde_json::from_str(raw_settings)?;
     assert_eq!(
         settings.get("trustedWorkspaces"),
         Some(&json!([game_text, brain_text, projects_text]))

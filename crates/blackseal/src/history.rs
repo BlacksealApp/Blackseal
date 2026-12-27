@@ -4,7 +4,7 @@ use std::{
     fmt,
     fs::{self, File},
     hash::{BuildHasherDefault, Hasher},
-    io,
+    io::{self, Read as _},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -748,7 +748,6 @@ pub(crate) fn heading(
         crate::chat::Provider::Codex => Provider::Codex,
         crate::chat::Provider::Antigravity => Provider::Antigravity,
     };
-    use std::io::Read as _;
     let mut head = Vec::new();
     let file = File::open(file).ok()?;
     file.take(HEAD).read_to_end(&mut head).ok()?;

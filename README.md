@@ -28,10 +28,10 @@ Connect MCP servers in **Settings → Tools and Servers**, choose which agents c
 
 ## Run from source
 
-You need macOS, Node.js and npm, Xcode command line tools, Rust, and a supported provider CLI installed and signed in. Windows Tauri builds (`blackseal.exe` and `blackseal-app.exe`) are verified on `windows-latest` CI; full Windows runtime daemon/ConPTY support is in progress.
+You need macOS, Node.js and npm, Xcode command line tools, Rust, and a supported provider CLI installed and signed in. Windows Tauri builds and installers (`.exe`, `.msi`) build and pass unit tests on `windows-latest` CI; run-time verification on a physical Windows PC is next.
 
 ```sh
-git clone https://github.com/oMustang/Blackseal.git
+git clone https://github.com/BlacksealApp/Blackseal.git
 cd Blackseal
 npm ci
 npm run package -- --preview --out build/preview

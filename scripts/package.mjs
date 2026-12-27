@@ -79,4 +79,9 @@ run("codesign", ["--force", "--sign", identity, bundle]);
 run("codesign", ["--verify", "--strict", "--deep", bundle]);
 if (process.argv.includes("--zip"))
   run("ditto", ["-c", "-k", "--keepParent", bundle, path.join(out, NAME.replace(" ", "-") + "-" + process.arch + ".zip")]);
+if (process.argv.includes("--dmg")) {
+  const dmg = path.join(out, NAME.replace(" ", "-") + "-" + process.arch + ".dmg");
+  fs.rmSync(dmg, { force: true });
+  run("hdiutil", ["create", "-volname", NAME, "-srcfolder", bundle, "-ov", "-format", "UDZO", dmg]);
+}
 console.log(bundle);

@@ -451,7 +451,36 @@ mod tests {
 
     #[test]
     fn stopping_a_terminal_ends_it_and_never_loses_what_it_printed_last() -> Outcome {
-        let (terminal, seen) = shell(&["-c".into(), "echo up; exec sleep 60".into()])?;
+        let (terminal, seen) = if Path::new("/usr/bin/python3").exists() {
+            let (send, receive) = mpsc::channel();
+            let out = send.clone();
+            let env = Env::from([
+                ("PATH".into(), "/usr/bin:/bin".into()),
+                ("TERM".into(), "xterm-256color".into()),
+            ]);
+            let terminal = Terminal::start(
+                Program {
+                    exe: Path::new("/usr/bin/python3"),
+                    args: &[
+                        "-c".into(),
+                        "import os, signal; signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execvp('sh', ['sh', '-c', 'echo up; exec sleep 60'])".into(),
+                    ],
+                    cwd: Path::new("/"),
+                    env: &env,
+                },
+                90,
+                20,
+                move |text| {
+                    out.send(Seen::Output(text)).ok();
+                },
+                move |code| {
+                    send.send(Seen::Exit(code)).ok();
+                },
+            )?;
+            (terminal, receive)
+        } else {
+            shell(&["-c".into(), "echo up; exec sleep 60".into()])?
+        };
         until(&seen, "up")?;
         assert!(terminal.life.hang_up());
         while !matches!(seen.recv_timeout(Duration::from_secs(10))?, Seen::Exit(1)) {}

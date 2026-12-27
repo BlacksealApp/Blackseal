@@ -1,4 +1,5 @@
 use std::{
+    fmt::Write as _,
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -677,9 +678,7 @@ fn subagent_entry(args: &Value, existing_id: Option<&str>) -> io::Result<Value> 
             .and_then(Value::as_str)
             .unwrap_or_default(),
     );
-    let id = existing_id
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("sa-{:08x}", random()));
+    let id = existing_id.map_or_else(|| format!("sa-{:08x}", random()), str::to_owned);
     Ok(json!({
         "id": id,
         "name": name,
@@ -758,13 +757,13 @@ fn subagents_note(pane: &Value) -> Option<String> {
             );
             let mut head = format!("- {name}");
             if !role.is_empty() {
-                head.push_str(&format!(" ({role})"));
+                let _ = write!(head, " ({role})");
             }
             if !model.is_empty() {
-                head.push_str(&format!(" [model: {model}]"));
+                let _ = write!(head, " [model: {model}]");
             }
             if !instructions.is_empty() {
-                head.push_str(&format!(": {instructions}"));
+                let _ = write!(head, ": {instructions}");
             }
             Some(head)
         })
