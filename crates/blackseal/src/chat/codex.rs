@@ -724,7 +724,11 @@ impl Codex {
             }
             "webSearch" => about("WebSearch", words("query"), over),
             "imageView" => about("View image", place.rel(field(item, "path")), over),
-            "collabAgentToolCall" => {
+            "subAgentActivity" | "SubAgentActivity" => {
+                Self::subagent_activity(base, item, now);
+                return;
+            }
+            "collabAgentToolCall" | "CollabAgentToolCall" => {
                 Self::collab(base, item, &id, status, done, now);
                 let prompt = set(item, "prompt").map_or("tool", |_| "prompt");
                 about("Agent", words(prompt), status)
@@ -732,6 +736,41 @@ impl Codex {
             _ => return,
         };
         base.emit(Event::Tool(Box::new(tool)));
+    }
+
+    fn subagent_activity(base: &mut Base, item: &Value, now: i64) {
+        let tid = [
+            field(item, "agentThreadId"),
+            field(item, "agent_thread_id"),
+            field(item, "id"),
+        ]
+        .into_iter()
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+        if tid.is_empty() {
+            return;
+        }
+        let path = [field(item, "agentPath"), field(item, "agent_path")]
+            .into_iter()
+            .find(|value| !value.is_empty())
+            .unwrap_or_default();
+        let name = path
+            .rsplit('/')
+            .find(|segment| !segment.is_empty())
+            .unwrap_or("Subagent");
+        let model = set(item, "model")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        let kind = field(item, "kind");
+        base.children.start(tid, "codex", name, "", model, now);
+        match kind {
+            "completed" | "done" => base.children.finish(tid, Status::Done, None),
+            "failed" | "errored" | "error" | "shutdown" => {
+                base.children.finish(tid, Status::Error, Some(kind));
+            }
+            _ => {}
+        }
     }
 
     fn collab(
@@ -745,28 +784,46 @@ impl Codex {
         let tool = field(item, "tool");
         let task = one_line(&plain(item.get("prompt")), 120);
         let fallback_name = [
+            field(item, "taskName"),
+            field(item, "task_name"),
             field(item, "nickname"),
             field(item, "agentRole"),
             field(item, "role"),
         ]
         .into_iter()
         .find(|value| !value.is_empty())
-        .unwrap_or("Subagent");
+        .unwrap_or_else(|| {
+            [field(item, "agentPath"), field(item, "agent_path")]
+                .into_iter()
+                .find(|value| !value.is_empty())
+                .and_then(|path| path.rsplit('/').find(|seg| !seg.is_empty()))
+                .unwrap_or("Subagent")
+        });
         let model = set(item, "model")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let agent_map = item.get("agentsStates").and_then(Value::as_object);
-        let receivers: Vec<&str> = list(item, "receiverThreadIds")
-            .iter()
+        let agent_map = item
+            .get("agentsStates")
+            .or_else(|| item.get("agents_states"))
+            .and_then(Value::as_object);
+        let receivers: Vec<&str> = item
+            .get("receiverThreadIds")
+            .or_else(|| item.get("receiver_thread_ids"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
             .filter_map(Value::as_str)
             .filter(|tid| !tid.is_empty())
             .collect();
         if agent_map.is_none_or(serde_json::Map::is_empty) && receivers.is_empty() {
+            if matches!(tool, "wait" | "closeAgent" | "wait_agent" | "") && task.is_empty() {
+                return;
+            }
             base.children
                 .start(id, "codex", fallback_name, &task, model, now);
             if done {
                 base.children.finish(id, status, None);
-            } else if !tool.is_empty() {
+            } else if !tool.is_empty() && tool != "wait" {
                 base.children.step(id, "codex", tool, now);
             }
             return;
@@ -784,7 +841,7 @@ impl Codex {
             let name = state
                 .and_then(Value::as_object)
                 .and_then(|obj| {
-                    ["nickname", "agentRole", "role", "name"]
+                    ["taskName", "task_name", "nickname", "agentRole", "role", "name"]
                         .into_iter()
                         .find_map(|key| obj.get(key).and_then(Value::as_str))
                         .filter(|value| !value.is_empty())
@@ -803,7 +860,7 @@ impl Codex {
                 base.children.step(tid, "codex", &note, now);
             } else if !raw_state.is_empty() && raw_state != "completed" && raw_state != "done" {
                 base.children.step(tid, "codex", raw_state, now);
-            } else if !done && !tool.is_empty() {
+            } else if !done && !tool.is_empty() && tool != "wait" {
                 base.children.step(tid, "codex", tool, now);
             }
             let finished = match raw_state {

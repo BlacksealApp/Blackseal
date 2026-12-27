@@ -785,6 +785,67 @@ fn codex_native_subagents_track_agents_states() {
 }
 
 #[test]
+fn codex_subagent_activity_tracks_all_children_and_ignores_empty_wait() {
+    let mut chat = Chat::open(Provider::Codex, Setup::default());
+    let _ = chat.send(Message {
+        text: "pick colors".into(),
+        images: Vec::new(),
+    });
+    let _ = chat.take();
+    let _ = chat.take_children();
+    for (tid, path) in [
+        ("01a2b925-4816-7092-9b85-fb6ff4c824f8", "/root/astra_1"),
+        ("01a2b925-518f-78a1-a200-7ff76a24224f", "/root/astra_2"),
+        ("01a2b925-5b13-7ab3-b196-e34a89bffc65", "/root/astra_3"),
+    ] {
+        chat.item(
+            &json!({
+                "type": "SubAgentActivity",
+                "model": "gpt-6.3-astra",
+                "id": tid,
+                "kind": "started",
+                "agent_thread_id": tid,
+                "agent_path": path
+            }),
+            100,
+        );
+    }
+    chat.item(
+        &json!({
+            "type": "CollabAgentToolCall",
+            "id": "call_wait_1",
+            "tool": "wait",
+            "status": "completed",
+            "receiver_thread_ids": [],
+            "agents_states": {}
+        }),
+        120,
+    );
+    chat.item(
+        &json!({
+            "type": "SubAgentActivity",
+            "id": "subagent-completed-1",
+            "kind": "completed",
+            "agent_thread_id": "01a2b925-4816-7092-9b85-fb6ff4c824f8",
+            "agent_path": "/root/astra_1"
+        }),
+        150,
+    );
+    assert!(chat.take_children().is_some());
+    assert_eq!(chat.native_children().len(), 3);
+    let names: Vec<&str> = chat.native_children().iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["astra_1", "astra_2", "astra_3"]);
+    assert_eq!(
+        chat.native_children().first().map(|c| c.status),
+        Some(Status::Done)
+    );
+    assert_eq!(
+        chat.native_children().get(1).map(|c| c.status),
+        Some(Status::Running)
+    );
+}
+
+#[test]
 fn gemini_native_subagents_isolate_child_steps_and_alias_conversation_id() {
     let mut chat = Chat::open(Provider::Antigravity, Setup::default());
     let _ = chat.send(Message {

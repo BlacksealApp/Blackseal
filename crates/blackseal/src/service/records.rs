@@ -47,8 +47,43 @@ fn claude_handoff_requires_a_long_window() {
     );
 }
 
+fn strip_user_preamble(title: &str) -> &str {
+    let lower = title.to_ascii_lowercase();
+    for prefix in [
+        "user (dash)",
+        "user's latest request",
+        "user's request",
+        "user request",
+    ] {
+        if lower.starts_with(prefix) {
+            let rest = title.get(prefix.len()..).unwrap_or(title);
+            if let Some(after_quote) = rest.split_once('"').map(|(_, tail)| tail) {
+                let cleaned = trim(after_quote.trim_end_matches('"'));
+                if !cleaned.is_empty() {
+                    return cleaned;
+                }
+            }
+            if let Some((_, tail)) = rest.split_once(':') {
+                let cleaned = trim(tail);
+                if !cleaned.is_empty() {
+                    return cleaned;
+                }
+            }
+            if let Some((_, tail)) = rest.split_once('.') {
+                let cleaned = trim(tail);
+                if !cleaned.is_empty() {
+                    return cleaned;
+                }
+            }
+        }
+    }
+    title
+}
+
 pub(super) fn plain_title(title: &str) -> String {
-    cut(trim(&collapse(title)), TITLE).to_owned()
+    let collapsed = collapse(title);
+    let trimmed = trim(&collapsed);
+    cut(strip_user_preamble(trimmed), TITLE).to_owned()
 }
 
 fn number(value: Option<&Value>) -> f64 {

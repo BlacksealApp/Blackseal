@@ -70,7 +70,9 @@ function subagentTree(a: Agent) {
           ? `<details class="sa-child-log"><summary>${icon("chevron-right", "sa-child-chev")}<span>${c.log.length} step${c.log.length === 1 ? "" : "s"}</span></summary><ol>${c.log.map((line) => `<li>${esc(line)}</li>`).join("")}</ol></details>`
           : "";
       const actions = native
-        ? ""
+        ? c.source === "codex"
+          ? `<span class="sa-child-acts"><button type="button" class="ib" data-act="inspectChild" data-source="${esc(c.source!)}" data-child="${esc(c.id)}" data-name="${esc(c.name)}" data-model="${esc(c.model || "")}" data-tip="View output" aria-label="View ${esc(c.name)}">${icon("arrow-up-right")}</button></span>`
+          : ""
         : `<span class="sa-child-acts">
           <button type="button" class="ib" data-act="openChildAgent" data-id="${esc(c.id)}" data-tip="Open" aria-label="Open ${esc(c.name)}">${icon("arrow-up-right")}</button>
           ${c.status === "working" ? `<button type="button" class="ib" data-act="stopChildAgent" data-id="${esc(c.id)}" data-tip="Stop" aria-label="Stop ${esc(c.name)}">${icon("square")}</button>` : ""}
@@ -251,6 +253,22 @@ act({
   openChildAgent: (t) => {
     ui.agent = t.dataset.id!;
     go("agent");
+  },
+  inspectChild: async (t) => {
+    const name = t.dataset.name || "Subagent";
+    const model = t.dataset.model || "";
+    const detail = await call<{ available?: boolean; lastAnswer?: string; tools?: string[]; messages?: string[]; status?: string }>("subagentDetail", {
+      source: t.dataset.source || "",
+      childId: t.dataset.child || "",
+    });
+    if (!detail?.available) return toast("Subagent transcript isn't available yet.");
+    const steps = (detail.tools || []).map((line) => `<li>${esc(line)}</li>`).join("");
+    const answer = detail.lastAnswer || (detail.messages || []).at(-1) || "";
+    sheet(`<div class="sheet-body scroll bot-sheet">
+      <div class="bot-head"><div><h2>${esc(name)}</h2><span class="bot-meta">${esc([detail.status, model].filter(Boolean).join(" · "))}</span></div><button type="button" class="btn btn--pill" data-close>Done</button></div>
+      ${answer ? `<div class="bot-snippet"><b>Final answer</b><pre><code>${esc(answer)}</code></pre></div>` : `<p class="bot-empty">Still running or no final answer recorded yet.</p>`}
+      ${steps ? `<div class="bot-snippet"><b>Steps</b><ol>${steps}</ol></div>` : ""}
+    </div>`);
   },
   toggleSubagentTree: (t, e) => {
     e?.preventDefault();

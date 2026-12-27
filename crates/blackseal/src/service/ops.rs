@@ -30,6 +30,93 @@ const GET_GH: &str = if cfg!(windows) {
     "Install the GitHub CLI first: brew install gh, then gh auth login."
 };
 
+fn find_codex_rollout(dir: &Path, suffix: &str, depth: u8) -> Option<std::path::PathBuf> {
+    if depth > 4 {
+        return None;
+    }
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_codex_rollout(&path, suffix, depth + 1) {
+                return Some(found);
+            }
+        } else if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(suffix))
+        {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn read_codex_child(sessions: &Path, child_id: &str) -> Value {
+    let suffix = format!("-{child_id}.jsonl");
+    let Some(file) = find_codex_rollout(sessions, &suffix, 0) else {
+        return json!({ "available": false });
+    };
+    let Ok(raw) = fs::read_to_string(file) else {
+        return json!({ "available": false });
+    };
+    let mut last_answer = String::new();
+    let mut messages = Vec::new();
+    let mut tools = Vec::new();
+    let mut status = "running";
+    for line in raw.lines() {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let payload = entry.get("payload").unwrap_or(&Value::Null);
+        let ptype = text(payload, "type");
+        if ptype == "task_complete" {
+            status = "completed";
+            let msg = trim(text(payload, "last_agent_message"));
+            if !msg.is_empty() {
+                msg.clone_into(&mut last_answer);
+            }
+        } else if ptype == "function_call" {
+            let name = text(payload, "name");
+            if !name.is_empty() {
+                if tools.len() >= 30 {
+                    tools.remove(0);
+                }
+                tools.push(name.to_owned());
+            }
+        } else if ptype == "item_completed" {
+            let item = payload.get("item").unwrap_or(&Value::Null);
+            if text(item, "type") == "AgentMessage"
+                && let Some(parts) = item.get("content").and_then(Value::as_array)
+            {
+                let text_out: String = parts
+                    .iter()
+                    .filter(|p| text(p, "type") == "Text")
+                    .map(|p| text(p, "text"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let cleaned = trim(&text_out);
+                if !cleaned.is_empty() {
+                    if messages.len() >= 12 {
+                        messages.remove(0);
+                    }
+                    messages.push(cleaned.to_owned());
+                    if text(item, "phase") == "final_answer" {
+                        cleaned.clone_into(&mut last_answer);
+                    }
+                }
+            }
+        }
+    }
+    json!({
+        "available": true,
+        "status": status,
+        "lastAnswer": last_answer,
+        "messages": messages,
+        "tools": tools,
+    })
+}
+
 pub(super) struct Sending {
     pub chat: String,
     pub text: String,
@@ -200,6 +287,7 @@ impl Desk {
             "gitPush" => self.git_push(id, text(args, "repo"), answer),
             "switchBranch" => self.switch_branch(id, text(args, "repo"), text(args, "branch"), yes(args, "create"), answer),
             "openPr" => self.open_pr(id, text(args, "repo"), text(args, "title"), text(args, "body"), answer),
+            "subagentDetail" => self.subagent_detail(text(args, "source"), text(args, "childId"), answer),
             "repos" => self.repos(answer),
             "askHandoff" => self.ask_handoff(id, answer),
             "send" => match self.sending(args) {
@@ -328,6 +416,24 @@ impl Desk {
             Ok(None) => answer(self, Ok(Value::Null)),
             Err(fault) => answer(self, Err(fault)),
         }
+    }
+
+    fn subagent_detail(&mut self, source: &str, child_id: &str, answer: Answer) {
+        if source != "codex"
+            || child_id.len() < 8
+            || child_id.len() > 80
+            || !child_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+        {
+            return answer(self, Ok(json!({ "available": false })));
+        }
+        let sessions = self.codex_home().join("sessions");
+        let child_id = child_id.to_owned();
+        self.work(
+            move || Ok::<_, std::io::Error>(read_codex_child(&sessions, &child_id)),
+            |desk, detail| answer(desk, detail.map_err(Into::into)),
+        );
     }
 
     fn repos(&mut self, answer: Answer) {
