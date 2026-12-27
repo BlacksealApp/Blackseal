@@ -44,7 +44,7 @@ const SOURCE_LABEL: Record<string, string> = {
   gemini: "Gemini",
 };
 function subagentTree(a: Agent) {
-  const children = Array.isArray(a.activeChildren) ? a.activeChildren : [];
+  const children = (Array.isArray(a.activeChildren) ? a.activeChildren : []).filter((c) => !!c.source && c.source !== "blackseal");
   if (!children.length) return "";
   const working = children.filter((c) => c.status === "working").length;
   const rows = children
