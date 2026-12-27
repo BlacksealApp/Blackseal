@@ -172,6 +172,17 @@ test("modelDisplayName and modelSummary show full model names and effort levels"
   assert.equal(grouped[1].selected, true);
 });
 
+test("renderDiff numbers hunks and emits line-level comment buttons in review mode", async () => {
+  const { renderDiff } = await import("../ui/js/convo.js");
+  const patch = "diff --git a/a.ts b/a.ts\n@@ -10,2 +10,3 @@\n keep\n-old\n+new\n+extra";
+  const html = renderDiff(patch, { id: "a1", file: "a.ts" });
+  assert.ok(html.includes('data-act="rvLineComment" data-id="a1" data-file="a.ts" data-line="10"'));
+  assert.ok(html.includes('data-act="rvLineComment" data-id="a1" data-file="a.ts" data-line="11"'));
+  assert.ok(html.includes('data-act="rvLineComment" data-id="a1" data-file="a.ts" data-line="12"'));
+  const plain = renderDiff(patch);
+  assert.equal(plain.includes("rvLineComment"), false);
+});
+
 test("grow keeps an empty textarea at single-line height even when placeholder wraps", async () => {
   const { grow } = await import("../ui/js/app.js");
   const area = { value: "", dataset: { grow: "220" }, scrollHeight: 92, style: { height: "92px" } };

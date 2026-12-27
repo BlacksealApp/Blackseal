@@ -123,7 +123,13 @@
 .diff-plus { font-style: normal; color: var(--ok); }
 .diff-minus { font-style: normal; color: var(--danger); }
 .diff-view { margin: 4px 0 6px; border-radius: 8px; overflow-x: auto; background: var(--code-bg, var(--fill-4)); font: var(--t-mono); font-size: calc(11.5px * var(--ts)); line-height: 1.5; padding: 4px 0; }
-.diff-view > div { padding: 0 10px; white-space: pre; }
+.diff-view > div { padding: 0 10px 0 0; white-space: pre; }
+.diff-line { display: flex; align-items: stretch; min-width: max-content; }
+.diff-ln { flex: none; width: 38px; padding: 0 8px 0 6px; text-align: right; color: var(--label-3); user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; opacity: 0.72; }
+.diff-ln-btn { border: 0; background: transparent; font: inherit; cursor: pointer; }
+.diff-ln-btn:hover { opacity: 1; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.diff-code { flex: 1; white-space: pre; padding-left: 6px; }
+.rv-line-form { width: 280px; margin: 0; }
 .diff-add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--label); }
 .diff-del { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--label); }
 .diff-hunk { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 8%, transparent); }

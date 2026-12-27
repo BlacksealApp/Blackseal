@@ -65,19 +65,38 @@ function userHtml(it: Item) {
   const how = it.pending ? "sending" : it.steered ? "added while working" : "";
   return `<div class="m m-user m-directive"><div class="dir-head"><span class="dir-mark"></span><b>You</b>${how ? `<span>${how}</span>` : ""}${time}</div>${files}${it.text ? `<div class="dir-body selectable">${esc(it.text)}</div>` : ""}</div>`;
 }
-export function renderDiff(patch: string) {
+export function renderDiff(patch: string, review?: { id: string; file: string }) {
+  let newLine = 0;
+  let oldLine = 0;
   const lines = patch.split("\n").map((line) => {
-    const cls =
-      line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ")
-        ? "diff-meta"
-        : line.startsWith("@@")
-          ? "diff-hunk"
-          : line.startsWith("+")
-            ? "diff-add"
-            : line.startsWith("-")
-              ? "diff-del"
-              : "diff-ctx";
-    return `<div class="${cls}">${esc(line || " ")}</div>`;
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+      return `<div class="diff-hunk diff-line"><span class="diff-ln"></span><span class="diff-code">${esc(line)}</span></div>`;
+    }
+    const isMeta = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ");
+    const isAdd = !isMeta && line.startsWith("+");
+    const isDel = !isMeta && line.startsWith("-");
+    const cls = isMeta ? "diff-meta" : isAdd ? "diff-add" : isDel ? "diff-del" : "diff-ctx";
+    let num = "";
+    if (!isMeta) {
+      if (isAdd) {
+        num = String(newLine);
+        newLine += 1;
+      } else if (isDel) {
+        num = String(oldLine);
+        oldLine += 1;
+      } else {
+        num = String(newLine);
+        oldLine += 1;
+        newLine += 1;
+      }
+    }
+    if (review && !isMeta && num) {
+      return `<div class="${cls} diff-line"><button type="button" class="diff-ln diff-ln-btn" data-act="rvLineComment" data-id="${esc(review.id)}" data-file="${esc(review.file)}" data-line="${num}" title="Comment on line ${num}" aria-label="Comment on ${esc(review.file)} line ${num}">${num}</button><span class="diff-code">${esc(line || " ")}</span></div>`;
+    }
+    return `<div class="${cls} diff-line"><span class="diff-ln">${num}</span><span class="diff-code">${esc(line || " ")}</span></div>`;
   });
   return `<div class="diff-view selectable">${lines.join("")}</div>`;
 }

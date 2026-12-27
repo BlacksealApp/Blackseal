@@ -3,7 +3,7 @@ import { act, go } from "../app.js";
 import { avatar, stateWord } from "../avatar.js";
 import { dots } from "../format.js";
 import { kbd } from "../keys.js";
-import { attempt, closeLayers, confirm, sheet, toast } from "../overlay.js";
+import { attempt, closeLayers, confirm, popover, sheet, toast } from "../overlay.js";
 import { agents, agent, call, desk, on } from "../store.js";
 import { renderDiff } from "../convo.js";
 import { attach } from "./compose.js";
@@ -160,7 +160,7 @@ function reviewHtml(id: string, review: Review) {
         : f.binary
           ? `<p class="rv-note">Binary file</p>`
           : chunk
-            ? renderDiff(chunk)
+            ? renderDiff(chunk, { id, file: f.file })
             : "";
       return `<section class="rv-sec" id="rv-${index}"><div class="rv-sec-head"><span>${esc(f.file)}</span></div>${body}</section>`;
     })
@@ -198,6 +198,29 @@ async function rvComment(t: HTMLElement) {
   attach(id, [{ kind: "quote", text: `Please review/update ${file}: ` }]);
   closeLayers();
   toast(`Added ${file} to reply`, { icon: "message-circle" });
+}
+function rvLineComment(t: HTMLElement) {
+  const id = t.dataset.id!;
+  const file = t.dataset.file || "";
+  const line = t.dataset.line || "";
+  const p = popover(
+    t,
+    `<form class="field rv-line-form" data-form="rvLineSend" data-id="${esc(id)}" data-file="${esc(file)}" data-line="${esc(line)}"><input name="note" placeholder="Comment on ${esc(file)}:${esc(line)}" aria-label="Line comment" autocomplete="off"></form>`,
+    "start",
+    "pop-name",
+  );
+  if (!p) return;
+  $<HTMLInputElement>("input", p)?.focus({ preventScroll: true });
+}
+function rvLineSend(t: HTMLElement) {
+  const note = String(new FormData(t as HTMLFormElement).get("note") || "").trim();
+  if (!note) return closeLayers();
+  const id = t.dataset.id!;
+  const file = t.dataset.file || "";
+  const line = t.dataset.line || "";
+  attach(id, [{ kind: "quote", text: `${file}:${line} — ${note}` }]);
+  closeLayers();
+  toast(`Added comment for ${file}:${line}`, { icon: "message-circle" });
 }
 function rvRevert(t: HTMLElement) {
   const id = t.dataset.id!;
@@ -248,4 +271,4 @@ async function rvCreatePr(t: HTMLElement) {
   closeLayers();
   toast(res.url ? `Opened PR: ${res.url}` : "Opened pull request", { icon: "git-pull-request" });
 }
-act({ palette, "key:commands": palette, changes, rvComment, rvRevert, rvCommit, rvOpenPr, rvCreatePr });
+act({ palette, "key:commands": palette, changes, rvComment, rvLineComment, rvLineSend, rvRevert, rvCommit, rvOpenPr, rvCreatePr });
