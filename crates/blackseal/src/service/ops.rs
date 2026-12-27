@@ -197,6 +197,8 @@ impl Desk {
             "changes" => self.review_changes(id, answer),
             "revertFile" => self.revert_file(id, args, answer),
             "gitCommit" => self.git_commit(id, text(args, "message"), answer),
+            "gitPush" => self.git_push(id, answer),
+            "switchBranch" => self.switch_branch(id, text(args, "branch"), yes(args, "create"), answer),
             "openPr" => self.open_pr(id, text(args, "title"), text(args, "body"), answer),
             "repos" => self.repos(answer),
             "askHandoff" => self.ask_handoff(id, answer),
@@ -472,6 +474,43 @@ impl Desk {
                     desk,
                     committed
                         .map(|commit| json!({ "commit": commit }))
+                        .map_err(Into::into),
+                );
+            },
+        );
+    }
+
+    fn git_push(&mut self, id: &str, answer: Answer) {
+        let (dir, _) = match self.review_target(id) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        self.work(
+            move || worktree::push(&dir),
+            |desk, pushed| {
+                answer(
+                    desk,
+                    pushed
+                        .map(|branch| json!({ "branch": branch }))
+                        .map_err(Into::into),
+                );
+            },
+        );
+    }
+
+    fn switch_branch(&mut self, id: &str, branch: &str, create: bool, answer: Answer) {
+        let (dir, _) = match self.review_target(id) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let branch = branch.to_owned();
+        self.work(
+            move || worktree::switch_branch(&dir, &branch, create),
+            |desk, switched| {
+                answer(
+                    desk,
+                    switched
+                        .map(|branch| json!({ "branch": branch }))
                         .map_err(Into::into),
                 );
             },

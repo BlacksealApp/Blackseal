@@ -8,7 +8,7 @@ import { emptyState } from "../convo.js";
 import { ago, baseName } from "../format.js";
 import { hint, kbd } from "../keys.js";
 import { confirm, menu, sheet, toast } from "../overlay.js";
-import { PROVIDERS, agent, call, current, desk, ui } from "../store.js";
+import { PROVIDERS, agent, call, current, desk, remember, ui } from "../store.js";
 import { canContinue, composer, continueItem, showDraft } from "./compose.js";
 import { modelSummary } from "../models.js";
 import { mountTerminal } from "./terminal.js";
@@ -87,8 +87,9 @@ function subagentTree(a: Agent) {
     .join("");
   const label = `${children.length} subagent${children.length === 1 ? "" : "s"}`;
   const count = working ? `<em>${working} running</em>` : "";
-  return `<details class="sa-tree" open>
-    <summary class="sa-tree-head">${working ? spinner() : icon("git-branch")}<span>${label}</span>${count}</summary>
+  const isOpen = !ui.subagentsClosed[a.id];
+  return `<details class="sa-tree"${isOpen ? " open" : ""}>
+    <summary class="sa-tree-head" data-act="toggleSubagentTree" data-id="${esc(a.id)}">${working ? spinner() : icon("git-branch")}<span>${label}</span>${count}</summary>
     <div class="sa-tree-list">${rows}</div>
   </details>`;
 }
@@ -224,6 +225,14 @@ act({
   openChildAgent: (t) => {
     ui.agent = t.dataset.id!;
     go("agent");
+  },
+  toggleSubagentTree: (t, e) => {
+    e?.preventDefault();
+    const id = t.dataset.id!;
+    if (ui.subagentsClosed[id]) delete ui.subagentsClosed[id];
+    else ui.subagentsClosed[id] = true;
+    remember();
+    draw();
   },
   stopChildAgent: (t) => call("stop", { id: t.dataset.id }),
   starter: (t) => {

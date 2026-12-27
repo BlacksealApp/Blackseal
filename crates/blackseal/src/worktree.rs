@@ -439,8 +439,14 @@ pub fn diff(worktree: &Worktree) -> io::Result<Diff> {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Review {
+    pub folder: String,
     pub branch: String,
+    pub branches: Vec<String>,
+    pub ahead: Option<i64>,
+    pub behind: Option<i64>,
+    pub has_remote: bool,
     pub base: Option<String>,
     pub worktree: bool,
     pub files: Vec<Change>,
@@ -448,22 +454,85 @@ pub struct Review {
     pub cut: bool,
 }
 
+fn ahead_behind(target: &str) -> (Option<i64>, Option<i64>) {
+    let Ok(counts) = git(target, &["rev-list", "--left-right", "--count", "@{u}...HEAD"]) else {
+        return (None, None);
+    };
+    let mut parts = counts.split_whitespace();
+    let behind = parts
+        .next()
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(0);
+    let ahead = parts
+        .next()
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(0);
+    (Some(ahead), Some(behind))
+}
+
+fn local_branches(target: &str) -> Vec<String> {
+    let Ok(out) = git(target, &["branch", "--format=%(refname:short)"]) else {
+        return Vec::new();
+    };
+    let mut list: Vec<String> = out
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    list.sort();
+    list.dedup();
+    list
+}
+
 pub fn folder_review(dir: &str, worktree: Option<&Worktree>) -> io::Result<Review> {
     let target = worktree.map_or(dir, |copy| copy.path.as_str());
     let branch = git(target, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let branches = local_branches(target);
+    let has_remote = git(target, &["remote", "get-url", "origin"]).is_ok();
+    let (ahead, behind) = ahead_behind(target);
     let (base, diff) = if let Some(copy) = worktree {
         (Some(copy.base.clone()), diff(copy)?)
     } else {
         (None, diff_against(target, "HEAD")?)
     };
     Ok(Review {
+        folder: target.to_owned(),
         branch,
+        branches,
+        ahead,
+        behind,
+        has_remote,
         base,
         worktree: worktree.is_some(),
         files: diff.files,
         patch: diff.patch,
         cut: diff.cut,
     })
+}
+
+pub fn switch_branch(dir: &str, name: &str, create: bool) -> io::Result<String> {
+    let name = name.trim();
+    if name.is_empty() || name.starts_with('-') {
+        return Err(io::Error::other("Enter a valid branch name."));
+    }
+    git(dir, &["check-ref-format", "--branch", name])
+        .map_err(|_| io::Error::other("Enter a valid branch name (no spaces or special characters)."))?;
+    if create {
+        git(dir, &["checkout", "-b", name])?;
+    } else {
+        git(dir, &["checkout", name])?;
+    }
+    git(dir, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+pub fn push(dir: &str) -> io::Result<String> {
+    let branch = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if branch == "HEAD" {
+        return Err(io::Error::other("Switch to a branch before pushing."));
+    }
+    git(dir, &["push", "-u", "origin", "HEAD"])?;
+    Ok(branch)
 }
 
 fn safe_rel(dir: &str, file: &str) -> io::Result<PathBuf> {
@@ -898,6 +967,13 @@ mod tests {
         let sha = commit_all(&root, "update a")?;
         assert!(!sha.is_empty());
         assert!(folder_review(&root, None)?.files.is_empty());
+        assert!(switch_branch(&root, "-bad", true).is_err());
+        assert_eq!(switch_branch(&root, "feature-x", true)?, "feature-x");
+        let after = folder_review(&root, None)?;
+        assert_eq!(after.branch, "feature-x");
+        assert!(after.branches.contains(&"main".to_owned()));
+        assert!(after.branches.contains(&"feature-x".to_owned()));
+        assert_eq!(switch_branch(&root, "main", false)?, "main");
         Ok(())
     }
 }

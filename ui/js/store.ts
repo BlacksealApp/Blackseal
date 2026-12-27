@@ -50,6 +50,7 @@ interface Ui {
   replying: Record<string, boolean>;
   dictating: { id: string; key: string; text: string; state: string } | null;
   todosOpen: boolean;
+  subagentsClosed: Record<string, boolean>;
   fast: Record<string, boolean>;
   taskModes: Record<string, string>;
 }
@@ -98,6 +99,7 @@ export const ui: Ui = {
   replying: {},
   dictating: null,
   todosOpen: false,
+  subagentsClosed: view.subagentsClosed && typeof view.subagentsClosed === "object" ? view.subagentsClosed : {},
   fast: {},
   taskModes: {},
 };
@@ -126,8 +128,8 @@ function cleanFolders(raw: unknown, known: Set<string>): AgentFolder[] {
 }
 function rememberLocal() {
   if (typeof localStorage === "undefined") return;
-  const { agent, panels, used, view: views, sidebarHidden, docket, agentOrder, agentFolders, closedOpen } = ui;
-  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden, docket, agentOrder, agentFolders, closedOpen }));
+  const { agent, panels, used, view: views, sidebarHidden, docket, agentOrder, agentFolders, closedOpen, subagentsClosed } = ui;
+  localStorage.setItem("view", JSON.stringify({ agent, panels, used, view: views, sidebarHidden, docket, agentOrder, agentFolders, closedOpen, subagentsClosed }));
 }
 function savePref(key: string, value: unknown) {
   if (!desk.connected) return;
