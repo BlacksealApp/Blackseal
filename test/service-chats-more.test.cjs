@@ -129,7 +129,7 @@ test("coding tools change the next launch and roll back while terminals keep the
     assert.ok(args.includes("--mcp-config"));
     runs.push(args.find(a => a.startsWith("--tools=")));
   }
-  assert.deepEqual(runs, [undefined, "--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch", undefined]);
+  assert.deepEqual(runs, [undefined, "--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch,Agent", undefined]);
   await c.must("setting", { claudeCodingTools: true });
   await c.must("startTerminal", { id, cols: 80, rows: 24 });
   await until(() => starts(s.home).length === 4);

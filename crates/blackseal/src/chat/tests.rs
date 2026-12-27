@@ -721,6 +721,12 @@ fn claude_native_subagents_track_steps_and_finish() {
         chat.native_children().first().map(|c| c.status),
         Some(Status::Done)
     );
+    assert_eq!(
+        chat.native_children()
+            .first()
+            .and_then(|c| c.output.as_deref()),
+        Some("all clear")
+    );
 }
 
 #[test]

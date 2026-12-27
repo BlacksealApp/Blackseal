@@ -529,8 +529,10 @@ impl Claude {
             }
             if matches!(name, "Task" | "Agent") {
                 let state = if failed { Status::Error } else { Status::Done };
-                let note = failed.then(|| one_line(&out, 120));
-                base.children.finish(id, state, note.as_deref());
+                let note = one_line(&out, 120);
+                base.children.set_output(id, &out);
+                base.children
+                    .finish(id, state, (!note.is_empty()).then_some(note.as_str()));
             }
             let patch = list(outcome, "structuredPatch");
             let diff = if patch.is_empty() {

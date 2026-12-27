@@ -370,6 +370,9 @@ impl Desk {
                     if let Some(model) = &child.model {
                         map.insert("model".into(), json!(model));
                     }
+                    if let Some(output) = &child.output {
+                        map.insert("output".into(), json!(output));
+                    }
                     if !child.log.is_empty() {
                         map.insert("log".into(), json!(child.log));
                     }

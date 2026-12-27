@@ -18,6 +18,8 @@ pub struct NativeChild {
     pub started_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<String>,
 }
@@ -94,6 +96,7 @@ impl Children {
             status: Status::Running,
             started_at: now,
             model,
+            output: None,
             log: Vec::new(),
         });
         self.dirty = true;
@@ -156,6 +159,20 @@ impl Children {
         }
         if let Some(child) = self.items.iter_mut().find(|child| child.id == old_id) {
             new_id.clone_into(&mut child.id);
+            self.dirty = true;
+        }
+    }
+
+    pub(super) fn set_output(&mut self, id: &str, text: &str) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let clipped: String = trimmed.chars().take(4000).collect();
+        if let Some(child) = self.items.iter_mut().find(|child| child.id == id)
+            && child.output.as_deref() != Some(clipped.as_str())
+        {
+            child.output = Some(clipped);
             self.dirty = true;
         }
     }

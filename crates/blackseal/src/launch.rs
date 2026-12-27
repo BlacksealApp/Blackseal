@@ -891,7 +891,7 @@ impl Launcher {
         if kind == Kind::Claude && chat {
             args.extend([PROMPT_FLAG.to_owned(), "For source reads, use Blackseal code inspect or search then read when available. Otherwise use rg -n and Read with offset and limit. Start with at most 80 lines total per batch. Reuse excerpts. Avoid cat, whole-file dumps and parallel reads of entire modules. Expand only for a named dependency or missing context. Save build and test logs to a file and show only failures.".to_owned()]);
             if request.state.get("claudeCodingTools") == Some(&Value::Bool(true)) {
-                args.push("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch".to_owned());
+                args.push("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch,Agent".to_owned());
             }
         }
         let mut extra = request.endpoint_env()?;

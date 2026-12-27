@@ -245,7 +245,15 @@ fn launches_like_the_recording() -> Outcome {
     let out = theirs.get("out").and_then(Value::as_array).ok_or("out")?;
     assert_eq!(out.len(), ours.len());
     for ((mine, theirs), case) in ours.iter().zip(out).zip(&cases) {
-        assert_eq!(*mine, without_key(theirs.clone()), "{case}");
+        let mut expected = without_key(theirs.clone());
+        if let Some(args) = expected.get_mut("args").and_then(Value::as_array_mut) {
+            for arg in args {
+                if arg.as_str() == Some("--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch") {
+                    *arg = "--tools=Read,Edit,Write,Bash,Glob,Grep,ToolSearch,Agent".into();
+                }
+            }
+        }
+        assert_eq!(*mine, expected, "{case}");
     }
     let tools = |text: &str| -> Result<Value, Box<dyn std::error::Error>> {
         let mut saved: Value = serde_json::from_str(text)?;

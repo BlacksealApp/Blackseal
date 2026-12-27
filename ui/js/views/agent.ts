@@ -70,8 +70,8 @@ function subagentTree(a: Agent) {
           ? `<details class="sa-child-log"><summary>${icon("chevron-right", "sa-child-chev")}<span>${c.log.length} step${c.log.length === 1 ? "" : "s"}</span></summary><ol>${c.log.map((line) => `<li>${esc(line)}</li>`).join("")}</ol></details>`
           : "";
       const actions = native
-        ? c.source === "codex"
-          ? `<span class="sa-child-acts"><button type="button" class="ib" data-act="inspectChild" data-source="${esc(c.source!)}" data-child="${esc(c.id)}" data-name="${esc(c.name)}" data-model="${esc(c.model || "")}" data-tip="View output" aria-label="View ${esc(c.name)}">${icon("arrow-up-right")}</button></span>`
+        ? c.source === "codex" || c.output || (Array.isArray(c.log) && c.log.length > 0)
+          ? `<span class="sa-child-acts"><button type="button" class="ib" data-act="inspectChild" data-agent="${esc(a.id)}" data-source="${esc(c.source!)}" data-child="${esc(c.id)}" data-name="${esc(c.name)}" data-model="${esc(c.model || "")}" data-tip="View output" aria-label="View ${esc(c.name)}">${icon("arrow-up-right")}</button></span>`
           : ""
         : `<span class="sa-child-acts">
           <button type="button" class="ib" data-act="openChildAgent" data-id="${esc(c.id)}" data-tip="Open" aria-label="Open ${esc(c.name)}">${icon("arrow-up-right")}</button>
@@ -257,15 +257,23 @@ act({
   inspectChild: async (t) => {
     const name = t.dataset.name || "Subagent";
     const model = t.dataset.model || "";
-    const detail = await call<{ available?: boolean; lastAnswer?: string; tools?: string[]; messages?: string[]; status?: string }>("subagentDetail", {
-      source: t.dataset.source || "",
-      childId: t.dataset.child || "",
-    });
-    if (!detail?.available) return toast("Subagent transcript isn't available yet.");
-    const steps = (detail.tools || []).map((line) => `<li>${esc(line)}</li>`).join("");
-    const answer = detail.lastAnswer || (detail.messages || []).at(-1) || "";
+    const source = t.dataset.source || "";
+    const childId = t.dataset.child || "";
+    const parent = agent(t.dataset.agent || "");
+    const local = parent?.activeChildren?.find((c) => c.id === childId && c.source === source);
+    let answer = local?.output || "";
+    let tools = Array.isArray(local?.log) ? local.log : [];
+    let status = local?.status === "working" ? "running" : local?.status === "error" ? "error" : "completed";
+    if (!answer && source === "codex") {
+      const detail = await call<{ available?: boolean; lastAnswer?: string; tools?: string[]; messages?: string[]; status?: string }>("subagentDetail", { source, childId });
+      if (!detail?.available && !tools.length) return toast("Subagent transcript isn't available yet.");
+      answer = detail?.lastAnswer || (detail?.messages || []).at(-1) || "";
+      if (detail?.tools?.length) tools = detail.tools;
+      if (detail?.status) status = detail.status;
+    }
+    const steps = tools.map((line) => `<li>${esc(line)}</li>`).join("");
     sheet(`<div class="sheet-body scroll bot-sheet">
-      <div class="bot-head"><div><h2>${esc(name)}</h2><span class="bot-meta">${esc([detail.status, model].filter(Boolean).join(" · "))}</span></div><button type="button" class="btn btn--pill" data-close>Done</button></div>
+      <div class="bot-head"><div><h2>${esc(name)}</h2><span class="bot-meta">${esc([status, model].filter(Boolean).join(" · "))}</span></div><button type="button" class="btn btn--pill" data-close>Done</button></div>
       ${answer ? `<div class="bot-snippet"><b>Final answer</b><pre><code>${esc(answer)}</code></pre></div>` : `<p class="bot-empty">Still running or no final answer recorded yet.</p>`}
       ${steps ? `<div class="bot-snippet"><b>Steps</b><ol>${steps}</ol></div>` : ""}
     </div>`);

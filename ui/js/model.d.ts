@@ -38,6 +38,7 @@ export interface ChildRun {
   task: string;
   step?: string;
   model?: string;
+  output?: string;
   log?: string[];
   status: "working" | "needs-you" | "queued" | "done" | "error";
   startedAt: number;
