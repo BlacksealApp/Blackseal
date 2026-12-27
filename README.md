@@ -1,20 +1,20 @@
 # Blackseal
 
-A local-first desktop workspace for a team of AI agents. Work with Claude, Codex and Gemini in one app, organize agents into folders, give them tasks, and follow their conversations, handoffs and finished work.
+A local-first desktop workspace for a team of AI agents. Run **Claude Code**, **Codex CLI**, **Gemini (Antigravity)**, and external bots together in one Rust + Tauri v2 app — with native subagent viewing, auto-isolated Git worktrees, inline diff & PR review, shared notes, and a background daemon.
 
 ![Blackseal Workspace with three agent conversations open together](docs/screenshots/workspace.png)
 
 *The current interface with fictional demo conversations. Lyra coordinates a release, Orion implements the changes, and Halley reviews them.*
 
-## Work with your team
+## Why Blackseal
 
-Start on **Home**: describe a task and choose an agent, or let Blackseal assign it. Open an agent from the sidebar for a focused conversation, or bring several into **Workspace** to follow them together.
-
-- **Conversations with context.** Streaming replies, expandable tool calls, attachments, conversation history, model and effort controls, and an interactive terminal when you need it.
-- **Agents that collaborate.** Teammates message, delegate and request second opinions by name, role or sidebar folder (e.g. picking an idle agent from a Review folder). **Activity** shows task handoffs and results; the shared **Docket** in Workspace tracks what needs doing.
-- **Chat replies and file review.** Agents report their work in chat and send finished files to Inbox for review. Answer questions there or browse messages between agents in the Team tab.
-- **Shared notes.** **Notes** opens a local Markdown Brain for briefs, roles and project knowledge, with linked notes and a vault map.
-- **Background work you can manage.** A daemon keeps agents running when you close or quit the window client. Team settings control automatic work, usage reserves and delegation. **Usage** shows recorded tokens and available provider limits.
+- **Multi-provider team in one app.** Work with Claude, Codex, Gemini, OpenRouter, local model servers, shell agents, and custom external bots side by side. Organize agents into collapsible sidebar folders and keep your open/closed layout saved across restarts.
+- **Native subagent viewer.** Watch subagents spawned directly by Claude (`Agent`), Codex (`SubAgentActivity`), and Gemini (`invoke_subagent`) with live status, steps, and inline output inspection — separate from teammate delegations.
+- **Auto-isolated Git worktrees.** Parallel write delegations automatically get their own local Git worktree so teammates never stomp on the same checkout, while read-only reviews stay in place.
+- **Repo-first diff, commit, push & PR review.** Review colored inline diffs across a repository, click line numbers to send feedback straight to an agent, undo individual files, switch or create branches, commit, push to GitHub, and open pull requests in one live-updating drawer.
+- **External Bot & Daemon Bridge.** Connect existing headless bots (Grok bots, Python scripts, n8n, Zapier, Slack/Discord bots) as teammates using the local `blackseal bot` CLI or the optional, off-by-default token-protected HTTP API — keeping all their existing automations and integrations intact.
+- **Shared Docket & Markdown Brain.** Organize tasks into movable **Docket** folders that both you and agents can manage. Keep briefs, roles, and project knowledge in local Markdown **Notes** with linked views.
+- **Background daemon.** Keeps agents running when you close or quit the window client. Team settings control automatic wakes, concurrency (up to uncapped), usage reserves, and handoffs.
 
 | Focused conversation | Finished work |
 | --- | --- |
@@ -22,13 +22,15 @@ Start on **Home**: describe a task and choose an agent, or let Blackseal assign 
 
 ## Providers and tools
 
-Use Claude Code, Codex CLI or Antigravity for Gemini. OpenRouter and local model servers run through a supported Claude Code or Codex harness. You can also add command and shell agents. Provider access, authentication and billing remain with your chosen services.
+Use **Claude Code**, **Codex CLI**, or **Antigravity** (for Gemini). OpenRouter and local model servers run through a supported Claude Code or Codex harness. You can also connect **command**, **shell**, and **External Bot** agents. Provider access, authentication, and billing stay with your chosen services.
 
-Connect MCP servers in **Settings → Tools and Servers**, choose which agents can use them, and give agents a shared project folder or their own working folders. Optional git worktrees let agents work in separate copies.
+Connect MCP servers in **Settings → Tools and Servers**, choose which agents can use them, and assign shared or per-agent project folders.
 
 ## Run from source
 
-You need macOS, Node.js and npm, Xcode command line tools, Rust, and a supported provider CLI installed and signed in. Windows Tauri builds and installers (`.exe`, `.msi`) build and pass unit tests on `windows-latest` CI; run-time verification on a physical Windows PC is next.
+**Requirements:** macOS or Windows, Node.js 22+ and npm, Rust (`rust-toolchain.toml`), and a supported provider CLI installed and signed in. On macOS, install Xcode command line tools (`xcode-select --install`).
+
+### macOS
 
 ```sh
 git clone https://github.com/BlacksealApp/Blackseal.git
@@ -38,24 +40,43 @@ npm run package -- --preview --out build/preview
 BLACKSEAL_DATA="$PWD/build/preview-data" "build/preview/Blackseal Preview.app/Contents/MacOS/Blackseal"
 ```
 
-On first launch, open **Settings → Connections**, then add an agent with **+** beside Team. Choose its provider, model and working folder. Describe a task on Home or open the agent to chat.
+### Windows
 
-For setup, shortcuts, privacy, packaging and updates, read the [guide](docs/GUIDE.md). For contributions and validation, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Windows Tauri builds, Clippy checks, unit tests, and installers (`.exe`, `.msi`) are built and verified in [Windows Tauri CI](.github/workflows/windows-tauri.yml). You can download the `Blackseal-windows-x64` artifact from Actions or build from source:
 
-## Local workspace, connected models
+```powershell
+git clone https://github.com/BlacksealApp/Blackseal.git
+cd Blackseal
+npm ci
+cargo build --release --locked -p blackseal --target-dir target
+New-Item -ItemType Directory -Force build | Out-Null
+Copy-Item target/release/blackseal.exe build/blackseal-x86_64-pc-windows-msvc.exe -Force
+Copy-Item target/release/blackseal.exe build/blackseal.exe -Force
+cargo build --release --locked -p blackseal-app --features tauri/custom-protocol --target-dir target
+Set-Location crates/app
+npx --yes @tauri-apps/cli@2 build --config tauri.windows.conf.json --no-sign --bundles nsis,msi
+```
 
-Settings, chat records and the Brain live on your Mac. Blackseal has no account or hosted relay. Your provider and connected tools can send prompts, files and tool output to external services under their own settings. Local-first does not mean offline.
+On first launch, open **Settings → Connections**, then add an agent with **+** beside Team. For setup, shortcuts, privacy, packaging, and updates, read the [user guide](docs/GUIDE.md). For contributions and validation, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Mac Control uses macOS Accessibility and requires an explicit, temporary grant. Review the [privacy and Mac Control details](docs/GUIDE.md#mac-control) before enabling it.
+## Security and privacy
+
+Settings, chat records, and the Brain live on your computer. Blackseal has no account or hosted relay; your chosen providers and MCP tools receive prompts and tool output under their own terms. External Bot tokens (`bsb_...`) are stored only as SHA-256 hashes, and the optional HTTP API is off by default and binds to loopback (`127.0.0.1`).
+
+Mac Control uses macOS Accessibility and requires an explicit, temporary grant. See [SECURITY.md](SECURITY.md) and the [privacy and Mac Control details](docs/GUIDE.md#mac-control).
 
 ## Inside the app
 
-A Tauri window shows the interface; a separate Rust service owns agents, chats and background work. Small Swift helpers provide Mac integration. The interface is TypeScript with xterm.js and Lucide.
+A Tauri v2 window renders the interface; a separate Rust service (`crates/blackseal`) owns agents, chats, git worktrees, and background work. Small Swift helpers handle macOS integration. The UI is strict TypeScript with xterm.js and Lucide.
 
 - [User guide](docs/GUIDE.md)
 - [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Trademark policy](TRADEMARK.md)
 - [Screenshot workflow](docs/screenshots/README.md)
 
-Designed and maintained by Dashiell Spencer, with AI agents working inside Blackseal contributing much of the implementation.
+## License
 
-All rights reserved. Repository access does not grant permission to use or redistribute the code; see [LICENSE](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE). The **Blackseal** name, logo, and icons remain reserved; see [TRADEMARK.md](TRADEMARK.md).
+
+Designed and maintained by Dashiell Spencer, with AI agents working inside Blackseal contributing much of the implementation.
