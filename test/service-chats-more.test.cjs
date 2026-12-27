@@ -173,14 +173,15 @@ test("Claude launch bounds context and source reads while honoring custom limits
 test("inline delegation returns once without mail and uses a clean single-turn provider", TIMEOUT, async t => {
   const { s, c, id } = await setup(t);
   await add(c, "Lyra", "haiku");
-  await c.must("send", { id, text: "slow parent" });
+  await c.must("send", { id, text: "stay busy parent" });
   await until(() => got(s.home).length);
-  const auth = ticket(s.home, "slow parent"), args = { action: "delegate", inline: true, to: "haiku", message: "Write a poem." };
+  const auth = ticket(s.home, "stay busy parent"), args = { action: "delegate", inline: true, to: "haiku", message: "Write a poem." };
   assert.equal(auth.delegate, true);
   await c.must("setting", { autoWake: false });
   await assert.rejects(tool(auth, "team", args), /Automatic turns are off/);
   await c.must("setting", { autoWake: true });
   assert.deepEqual(await tool(auth, "team", args), { from: "Lyra", answer: "echo: Write a poem." });
+  await c.must("stop", { id });
   await idle(c, id);
   assert.deepEqual((await c.must("snapshot")).mail, []);
   const run = starts(s.home).find(r => r.start.includes("haiku")).start;

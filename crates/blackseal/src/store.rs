@@ -45,7 +45,7 @@ pub(crate) fn restrict(file: &Path) -> io::Result<()> {
     #[cfg(unix)]
     fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
     #[cfg(not(unix))]
-    let _ = file;
+    let _ = fs::metadata(file)?;
     Ok(())
 }
 
