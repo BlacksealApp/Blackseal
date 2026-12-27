@@ -158,6 +158,18 @@ test("modelDisplayName and modelSummary show full model names and effort levels"
   assert.equal(modelSummary(gemini), "Gemini Helium · High");
   assert.equal(formatModelId("claude-opus-5-6[1m]", "claude"), "Opus 5.6 · 1M context");
   assert.equal(formatModelId("gemini-pro-orchestrator-neon", "gemini"), "Orchestrator Neon");
+  const { modelChoices } = await import("../ui/js/models.js");
+  const grouped = modelChoices([
+    { id: "gemini-helium-low", label: "Gemini Helium (Low)", levels: ["low", "medium", "high"] },
+    { id: "gemini-helium-medium", label: "Gemini Helium (Medium)", levels: ["low", "medium", "high"] },
+    { id: "gemini-helium-high", label: "Gemini Helium (High)", levels: ["low", "medium", "high"] },
+    { id: "gemini-4-neon-medium", label: "Gemini Neon (Medium)", levels: ["medium", "high"] },
+    { id: "gemini-4-neon-high", label: "Gemini Neon (High)", levels: ["medium", "high"] },
+  ], "gemini", "gemini-4-neon-medium", "medium");
+  assert.deepEqual(grouped.map((m) => m.label), ["Gemini Helium", "Gemini Neon"]);
+  assert.equal(grouped[0].id, "gemini-helium-medium");
+  assert.equal(grouped[0].selected, false);
+  assert.equal(grouped[1].selected, true);
 });
 
 test("grow keeps an empty textarea at single-line height even when placeholder wraps", async () => {

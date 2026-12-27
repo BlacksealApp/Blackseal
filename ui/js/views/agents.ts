@@ -35,7 +35,7 @@ import { kbd } from "../keys.js";
 import { at, attempt, complain, confirm, menu, sheet, toast } from "../overlay.js";
 import { ENGINE, PROVIDERS, agent, agents, call, createAgentFolder, desk, folderOfAgent, moveAgentToFolder, questions, remember, ui } from "../store.js";
 import { effortName, effortOf, levelsOf, modelLevel, setEffort } from "./compose.js";
-import { formatModelId, modelSummary } from "../models.js";
+import { cleanModelLabel, formatModelId, modelChoices, modelSummary } from "../models.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
 import { promptFolder } from "./sidebar.js";
 
@@ -107,7 +107,12 @@ function iconRow(title: string, choices: Record<string, string>, sigil: string) 
       <div class="na-icon-grid" role="group" aria-label="${title}">${Object.entries(choices).map(([name, art]) => iconButton(name, name, art, sigil)).join("")}</div></div>`;
 }
 const modelList = (d: { kind: string }) => desk.models[(ENGINE[d.kind] || d.kind) as keyof Models] || [];
-const modelLabel = (d: Form) => (d.custom ? "Custom" : modelList(d).find((m) => m.id === d.model)?.label || (d.model ? formatModelId(d.model, d.kind) : "Default"));
+const modelLabel = (d: Form) => {
+  if (d.custom) return "Custom";
+  const found = modelList(d).find((m) => m.id === d.model);
+  if (found) return d.kind === "gemini" ? cleanModelLabel(found.label) || formatModelId(d.model, d.kind) : found.label;
+  return d.model ? formatModelId(d.model, d.kind) : "Default";
+};
 function providerRows(d: Form) {
   const rows = [li("Provider", popup("kind", PROVIDERS[d.kind].name), connected(d.kind) ? "" : "Not connected yet. Open Settings, Accounts.")];
   if (["claude", "codex", "gemini"].includes(d.kind)) {
@@ -153,7 +158,15 @@ function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (for
   const set = (patch: Partial<Form>) => (Object.assign(d, patch), draw());
   const choose = {
     kind: (t: HTMLElement) => menu(t, ORDER.map((k) => ({ icon: PROVIDERS[k].icon, label: PROVIDERS[k].name, sub: connected(k) ? PROVIDERS[k].via : "Not connected", check: d.kind === k, run: () => set({ kind: k, provider: ENGINE[k] || k, model: "", custom: false, effort: "", preset: d.preset || "ollama", url: d.url || PRESETS[0]![2], harness: desk.tools.installed.claude ? "claude" : "codex" }) })), "end"),
-    model: (t: HTMLElement) => menu(t, [{ label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false, ...(d.kind === "gemini" ? { effort: "" } : {}) }) }, ...modelList(d).map((m) => ({ label: m.label, check: !d.custom && d.model === m.id, run: () => set({ model: m.id, custom: false, ...(d.kind === "gemini" ? { effort: modelLevel(m.id) } : !d.effort || !m.levels.length || m.levels.includes(d.effort) ? {} : { effort: "" }) }) })), "-", { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s)!.focus()) }], "end"),
+    model: (t: HTMLElement) => {
+      const choices = modelChoices(modelList(d), d.kind, d.model, formEffort(d));
+      menu(t, [
+        { label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false, ...(d.kind === "gemini" ? { effort: "" } : {}) }) },
+        ...choices.map((m) => ({ label: m.label, check: !d.custom && m.selected, run: () => set({ model: m.id, custom: false, ...(d.kind === "gemini" ? { effort: modelLevel(m.id) } : !d.effort || !m.levels.length || m.levels.includes(d.effort) ? {} : { effort: "" }) }) })),
+        "-",
+        { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s)!.focus()) },
+      ], "end");
+    },
     preset: (t: HTMLElement) => menu(t, PRESETS.map(([id, name, url]) => ({ label: name, sub: url, check: d.preset === id, run: () => set({ preset: id, url }) })), "end"),
     harness: (t: HTMLElement) => menu(t, [["claude", "Claude Code"], ["codex", "Codex"]].map(([id, name]) => ({ label: name, check: d.harness === id, disabled: !desk.tools.installed[id as "claude" | "codex"], run: () => set({ harness: id }) })), "end"),
     role: (t: HTMLElement) => rolesMenu(t, () => d.roles, (roles) => set({ roles })),

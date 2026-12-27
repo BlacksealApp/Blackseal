@@ -63,6 +63,61 @@ export function formatModelId(raw: string, kind?: string) {
   return id;
 }
 
+export interface ModelChoice {
+  id: string;
+  label: string;
+  selected: boolean;
+  levels: string[];
+}
+
+export function modelChoices(
+  list: { id: string; label: string; levels: string[] }[],
+  kind: string,
+  currentModel: string,
+  currentEffort: string,
+): ModelChoice[] {
+  if (kind !== "gemini") {
+    return list.map((m) => ({
+      id: m.id,
+      label: m.label,
+      selected: currentModel === m.id,
+      levels: m.levels,
+    }));
+  }
+  const currentBase = currentModel ? currentModel.replace(LEVEL_SUFFIX, "") : "";
+  const wantedLevel = currentEffort || modelLevel(currentModel);
+  const groups = new Map<string, { id: string; label: string; levels: string[]; byLevel: Map<string, string> }>();
+  for (const m of list) {
+    const base = m.id.replace(LEVEL_SUFFIX, "");
+    const lvl = modelLevel(m.id);
+    let group = groups.get(base);
+    if (!group) {
+      group = { id: m.id, label: cleanModelLabel(m.label) || formatModelId(m.id, kind), levels: [], byLevel: new Map() };
+      groups.set(base, group);
+    }
+    if (lvl) {
+      group.byLevel.set(lvl, m.id);
+      if (!group.levels.includes(lvl)) group.levels.push(lvl);
+    }
+  }
+  const out: ModelChoice[] = [];
+  for (const [base, group] of groups) {
+    const pickedId =
+      (wantedLevel && group.byLevel.get(wantedLevel)) ||
+      group.byLevel.get("high") ||
+      group.byLevel.get("medium") ||
+      group.byLevel.values().next().value ||
+      group.id;
+    out.push({
+      id: pickedId,
+      label: group.label,
+      selected: Boolean(currentBase && currentBase === base),
+      levels: group.levels,
+    });
+  }
+  return out;
+}
+
 export function modelDisplayName(a: Agent) {
   if (!a.chatty) return a.label;
   const id = effectiveModelId(a);

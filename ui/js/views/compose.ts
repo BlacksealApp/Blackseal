@@ -19,7 +19,7 @@ interface PickedFile {
   size?: number;
 }
 
-import { effortName, effortOf, effectiveModelId, formatModelId, LEVEL_SUFFIX, levelsOf, modelDisplayName, modelLevel, modelOf, modelsFor } from "../models.js";
+import { effortName, effortOf, effectiveModelId, formatModelId, LEVEL_SUFFIX, levelsOf, modelChoices, modelDisplayName, modelLevel, modelOf, modelsFor } from "../models.js";
 export { effortName, effortOf, levelsOf, modelDisplayName, modelLevel, modelOf, modelsFor };
 const LONG_PASTE = 1500;
 const LONG_LINES = 25;
@@ -179,10 +179,11 @@ export function modelMenu(t: HTMLElement, a: Agent, align: Align = "end") {
     return call("model", { id: a.id, model, ...(keepEffort ? {} : { effort: "" }) });
   };
   const fallback = a.runs?.model ? formatModelId(a.runs.model, a.kind) : "";
+  const choices = modelChoices(list, a.kind, a.model, effortOf(a));
   menu(t, [
     { header: "Model" },
     { label: "Default", sub: fallback ? `Uses ${fallback}` : "Whatever " + (a.kind === "gemini" ? "Antigravity" : "the provider") + " uses", check: !a.model, run: () => pick("") },
-    ...list.map((m) => ({ label: m.label, check: a.model === m.id, run: () => pick(m.id) })),
+    ...choices.map((m) => ({ label: m.label, check: m.selected, run: () => pick(m.id) })),
   ], align);
 }
 const taskModes: Record<string, string> = { quick: "Quick Fix", standard: "Standard", deep: "Deep Work" };
