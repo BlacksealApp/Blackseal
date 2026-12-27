@@ -11,13 +11,28 @@ use crate::{
     store::truthy,
     team::{check_delegation, level, may_delegate},
     text::{cut, trim, units},
-    workspace::folder,
+    workspace::{self, folder},
+    worktree,
 };
 
 const REMINDERS: usize = 5;
 const SHOWN: usize = 30;
 const OPTIONS: usize = 6;
 const GONE: &str = "This agent was deleted.";
+
+fn looks_read_only(body: &str) -> bool {
+    let lower = body.to_lowercase();
+    let reads = [
+        "review", "audit", "inspect", "read-only", "read only", "summarize", "explain", "research",
+        "search", "check", "analyze",
+    ];
+    let writes = [
+        "edit", "fix", "implement", "refactor", "write", "create", "add ", "remove", "delete",
+        "update", "patch", "modify", "build", "port", "commit",
+    ];
+    reads.iter().any(|word| lower.contains(word))
+        && !writes.iter().any(|word| lower.contains(word))
+}
 
 fn put(map: &mut Value, name: &str, value: impl Into<Value>) {
     if let Some(map) = map.as_object_mut() {
@@ -258,7 +273,7 @@ impl Desk {
         if !matches!(action, "send" | "delegate") || !args.get("to").is_some_and(Value::is_string) {
             return fail(WRONG);
         }
-        let body = message(args, 12_000, WRONG)?;
+        let mut body = message(args, 12_000, WRONG)?.to_owned();
         let sender = text(me, "id");
         let busy = |id: &str| self.job(id).is_some();
         let to = agents::resolve(&self.store.state, busy, text(args, "to"), sender, false)?;
@@ -267,6 +282,13 @@ impl Desk {
         let depth = self.depth(sender) + i64::from(task);
         if task {
             self.check_delegation(sender, &to, depth)?;
+            if let Some((wt_path, wt_branch)) =
+                self.maybe_auto_worktree(sender, &to, &name, &body, args)
+            {
+                body = format!(
+                    "[Isolated worktree] Edit ONLY inside {wt_path} on branch {wt_branch}. Use relative paths and do not modify the main checkout.\n\n{body}"
+                );
+            }
         }
         let reply = args.get("reply_to").and_then(Value::as_str).and_then(|id| {
             let mut mail = self.store.mail.iter();
@@ -334,6 +356,67 @@ impl Desk {
             put(&mut letter, field, value);
         }
         Ok(self.team_post(&letter, task, notice))
+    }
+
+    fn maybe_auto_worktree(
+        &mut self,
+        sender: &str,
+        to: &str,
+        name: &str,
+        body: &str,
+        args: &Value,
+    ) -> Option<(String, String)> {
+        if !self.not_off("autoWorktree") || self.job(to).is_some() {
+            return None;
+        }
+        if args.get("read_only") == Some(&Value::Bool(true)) || looks_read_only(body) {
+            return None;
+        }
+        let target_pane = self.found(to)?;
+        if truthy(target_pane.get("worktree")) {
+            return None;
+        }
+        let target_dir = workspace::working_directory(&self.store.state, target_pane).ok()?;
+        let target_repo = worktree::root(&target_dir)?;
+        let shares_repo = self
+            .store
+            .state
+            .get("panes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .any(|pane| {
+                let id = text(pane, "id");
+                if id == to || truthy(pane.get("worktree")) {
+                    return false;
+                }
+                if id != sender && self.job(id).is_none() {
+                    return false;
+                }
+                workspace::working_directory(&self.store.state, pane)
+                    .ok()
+                    .and_then(|dir| worktree::root(&dir))
+                    .is_some_and(|repo| repo == target_repo)
+            });
+        if !shares_repo {
+            return None;
+        }
+        let data = self.data.to_string_lossy().into_owned();
+        let tag = format!("auto-{name}");
+        let created = worktree::create(&data, &target_dir, &tag, to).ok()?;
+        let (path, branch) = (created.path.clone(), created.branch.clone());
+        if let Ok(mut saved) = serde_json::to_value(created) {
+            if let Some(map) = saved.as_object_mut() {
+                map.insert("auto".into(), Value::Bool(true));
+            }
+            if let Some(pane) = self.agent_mut(to) {
+                pane.insert("worktree".into(), saved);
+            }
+            self.close_chat(to);
+            self.leave_chat(to);
+            self.save();
+        }
+        Some((path, branch))
     }
 
     fn team_post(&mut self, letter: &Value, task: bool, notice: bool) -> Value {

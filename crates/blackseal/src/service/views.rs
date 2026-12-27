@@ -250,6 +250,7 @@ impl Desk {
             "assign": or_null(pane.get("assign")),
             "maxSubagents": or_null(pane.get("maxSubagents")),
             "subagents": pane.get("subagents").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
+            "activeChildren": self.active_children(id),
             "resumes": self.resumes(Some(pane)),
             "enabled": pane.get("enabled"),
             "ownFolder": or_null(pane.get("cwd")),
@@ -264,6 +265,62 @@ impl Desk {
             "plan": self.planning(id),
             "context": usage.map(|usage| json!({ "used": usage.get("used"), "window": usage.get("window") })),
         })
+    }
+
+    fn active_children(&self, parent: &str) -> Vec<Value> {
+        self.store
+            .mail
+            .iter()
+            .filter(|letter| {
+                text(letter, "kind") == "task"
+                    && text(letter, "fromId") == parent
+                    && !truthy(letter.get("answered"))
+            })
+            .filter_map(|letter| {
+                let child_id = text(letter, "toId");
+                if child_id.is_empty() {
+                    return None;
+                }
+                let child_pane = self.found(child_id)?;
+                let running = self.job(child_id).is_some();
+                let ask_in_chat = self
+                    .transcript_of(child_id)
+                    .is_some_and(|transcript| !transcript.asks.is_empty());
+                let needs = ask_in_chat || self.terminal_asking(child_id);
+                let status = if needs {
+                    "needs-you"
+                } else if running {
+                    "working"
+                } else {
+                    "queued"
+                };
+                let body = text(letter, "body");
+                let snippet: String = body.lines().next().unwrap_or_default().chars().take(100).collect();
+                let worktree = child_pane.get("worktree").filter(|wt| truthy(Some(wt)));
+                let branch = worktree
+                    .and_then(|wt| wt.get("branch"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let auto_wt = worktree
+                    .and_then(|wt| wt.get("auto"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let started_at = letter
+                    .get("at")
+                    .and_then(Value::as_f64)
+                    .unwrap_or_default();
+                Some(json!({
+                    "id": child_id,
+                    "mailId": text(letter, "id"),
+                    "name": text(child_pane, "name"),
+                    "task": snippet,
+                    "status": status,
+                    "startedAt": started_at,
+                    "branch": branch,
+                    "autoWorktree": auto_wt,
+                }))
+            })
+            .collect()
     }
 
     fn locations(&self) -> Vec<Value> {
@@ -400,6 +457,7 @@ impl Desk {
             "handoffPercent": self.handoff_percent(),
             "handoffTokens": tokens,
             "escStops": self.on("escStops"),
+            "autoWorktree": self.not_off("autoWorktree"),
             "consults": self.not_off("consults"),
             "delegateSame": self.on("delegateSame"),
             "delegateUp": self.on("delegateUp"),

@@ -30,6 +30,17 @@ export interface Subagent {
   instructions: string;
 }
 
+export interface ChildRun {
+  id: string;
+  mailId: string;
+  name: string;
+  task: string;
+  status: "working" | "needs-you" | "queued";
+  startedAt: number;
+  branch: string;
+  autoWorktree: boolean;
+}
+
 export interface AgentView {
   id: string;
   name: string;
@@ -46,6 +57,7 @@ export interface AgentView {
   assign: string | null;
   maxSubagents?: number | "max" | null;
   subagents?: Subagent[];
+  activeChildren?: ChildRun[];
   resumes: boolean;
   enabled: string[];
   ownFolder: string | null;
@@ -169,6 +181,7 @@ export interface Settings {
   handoffPercent: number;
   handoffTokens?: number | null;
   escStops: boolean;
+  autoWorktree: boolean;
   consults: boolean;
   delegateSame: boolean;
   delegateUp: boolean;

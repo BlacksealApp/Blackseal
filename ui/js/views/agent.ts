@@ -1,8 +1,8 @@
 import type { Agent, ChatRecord } from "../model.js";
 import type { Kind } from "../store.js";
 import type { ConvoHost } from "../convo.js";
-import { $, esc, icon } from "../dom.js";
-import { act, draw, page, run } from "../app.js";
+import { $, esc, icon, spinner } from "../dom.js";
+import { act, draw, go, page, run } from "../app.js";
 import { chatOf, draftOf, mount, newChat, openChat, send } from "../chats.js";
 import { emptyState } from "../convo.js";
 import { ago, baseName } from "../format.js";
@@ -38,6 +38,36 @@ function strip(a: Agent) {
     ${share === null ? "" : `<button class="us-ctx" data-act="modes" data-id="${a.id}" aria-label="Context ${share}% full"><span>Context</span><span class="us-bar"><i style="width:${share}%"></i></span><b>${share}%</b></button>`}
   </div>`;
 }
+function subagentTree(a: Agent) {
+  const children = Array.isArray(a.activeChildren) ? a.activeChildren : [];
+  if (!children.length) return "";
+  const working = children.filter((c) => c.status === "working").length;
+  const rows = children
+    .map((c) => {
+      const mark = c.status === "working" ? spinner() : c.status === "needs-you" ? icon("circle-alert") : icon("clock");
+      const branch = c.branch
+        ? `<button type="button" class="sa-child-branch" data-act="changes" data-id="${esc(c.id)}" title="${c.autoWorktree ? "Auto-isolated worktree" : "Separate copy"}">${icon("git-branch")}<span>${esc(c.branch)}</span></button>`
+        : "";
+      const when = c.startedAt ? `<time>${ago(c.startedAt)}</time>` : "";
+      return `<div class="sa-child sa-child--${c.status}">
+        <span class="sa-child-mark">${mark}</span>
+        <div class="sa-child-main">
+          <div class="sa-child-top"><b>${esc(c.name)}</b>${branch}${when}</div>
+          ${c.task ? `<span class="sa-child-task">${esc(c.task)}</span>` : ""}
+        </div>
+        <span class="sa-child-acts">
+          <button type="button" class="ib" data-act="openChildAgent" data-id="${esc(c.id)}" data-tip="Open" aria-label="Open ${esc(c.name)}">${icon("arrow-up-right")}</button>
+          ${c.status === "working" ? `<button type="button" class="ib" data-act="stopChildAgent" data-id="${esc(c.id)}" data-tip="Stop" aria-label="Stop ${esc(c.name)}">${icon("square")}</button>` : ""}
+        </span>
+      </div>`;
+    })
+    .join("");
+  return `<details class="sa-tree" open>
+    <summary class="sa-tree-head">${working ? spinner() : icon("git-branch")}<span>${children.length} active subagent${children.length === 1 ? "" : "s"}</span>${working ? `<em>${working} running</em>` : ""}</summary>
+    <div class="sa-tree-list">${rows}</div>
+  </details>`;
+}
+
 const pastBar = (a: Agent, chat: ChatRecord) =>
   `<div class="past-bar glass"><span>${icon("clock")}${esc(chat.title)} · ${ago(chat.at)}, with ${esc(PROVIDERS[(chat.provider === "antigravity" ? "gemini" : chat.provider) as Kind]?.name || chat.provider)}</span><button class="btn btn--pill btn--primary" data-act="newChat" data-id="${a.id}">New Conversation</button></div>`;
 
@@ -47,7 +77,7 @@ page("agent", {
     if (!a) return "";
     if (viewOf(a) === "terminal") return `<div class="term-host" data-key="term-${a.id}" data-live></div>`;
     const chat = chatOf(a.id)?.chat;
-    return `<div class="convo-wrap" data-key="chat-${a.id}" data-own="style">${strip(a)}
+    return `<div class="convo-wrap" data-key="chat-${a.id}" data-own="style">${strip(a)}${subagentTree(a)}
       <div class="convo scroll" data-live></div>
       <button class="jump" data-own="class style" data-act="jump" data-id="${a.id}" aria-label="Jump to Latest" data-tip="Jump to Latest"${hint("jump")}>${icon("arrow-down")}</button>
       ${chat?.readOnly ? pastBar(a, chat) : composer(a)}
@@ -166,6 +196,11 @@ act({
   history,
   removeConversation: (t) => removeChat(t.dataset.id!, chatOf(t.dataset.id!)!.chat),
   "key:chats": () => $(".conv-title")?.click(),
+  openChildAgent: (t) => {
+    ui.agent = t.dataset.id!;
+    go("agent");
+  },
+  stopChildAgent: (t) => call("stop", { id: t.dataset.id }),
   starter: (t) => {
     draftOf(t.dataset.id!).text = t.dataset.text!;
     showDraft(t.dataset.id!);

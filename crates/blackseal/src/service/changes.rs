@@ -35,12 +35,13 @@ const PROVIDERS: [&str; 7] = [
 const PRESETS: [&str; 4] = ["llamacpp", "strata", "basalt", "ollama"];
 const ASSIGN: [&str; 4] = ["any", "same", "below", "solo"];
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-const FLAGS: [&str; 5] = [
+const FLAGS: [&str; 6] = [
     "usagePilot",
     "claudeCodingTools",
     "delegateSame",
     "delegateUp",
     "escStops",
+    "autoWorktree",
 ];
 const LOCKED: &str = if cfg!(windows) {
     "Windows couldn't open its secure storage. Sign in again."

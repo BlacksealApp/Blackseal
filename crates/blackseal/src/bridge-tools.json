@@ -62,6 +62,10 @@
           "type": "boolean",
           "description": "Prefer true for short self-contained Claude writing, judging or classification. Returns the answer directly. No roles, history, files, tools or further delegation. Max 4000 input and 3200 output characters. Chat only."
         },
+        "read_only": {
+          "type": "boolean",
+          "description": "delegate: true for pure reading, searching, or review tasks so Blackseal skips creating an isolated Git worktree."
+        },
         "message": {
           "type": "string"
         },

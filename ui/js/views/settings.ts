@@ -129,7 +129,8 @@ const PAGES = {
     ) +
       group(toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset", "Work stopped by a usage limit starts again when the limit resets. Agents you set differently below keep their own setting.") +
         agents().filter((a) => a.chatty).map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("")) +
-      group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.")) +
+      group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
+        toggle("Auto-Isolate Parallel Writers", s.autoWorktree !== false, "autoWorktree", "Give delegated write tasks their own Git worktree when teammates share the same repo. Read-only reviews stay in place.")) +
       group(
         desk.roles!.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
           (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add Role</button></div>`),
