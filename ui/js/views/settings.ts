@@ -119,7 +119,7 @@ const PAGES = {
         toggle("HTTP API for Cloud Bots", !!s.botApiEnabled, "botApiEnabled", "Optional token-protected endpoint so remote bots (Grok Cloud, n8n, webhooks, Python) can collaborate headlessly alongside your team.") +
           (s.botApiEnabled
             ? li("Listen Address", `<span class="value">${esc(s.botApiRunning ? "http://" + s.botApiRunning : "Not running")}</span>`, s.botApiHost && s.botApiHost !== "127.0.0.1" ? "Exposed beyond loopback — keep behind TLS or Tailscale." : "Loopback only. Use Tailscale or a reverse proxy for cloud bots.") +
-              `<div class="li set-form"><form data-save="botApi"><input class="field" name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"><input class="field" name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"><button class="btn btn--primary">Apply</button></form></div>`
+              `<div class="li set-form"><form class="bot-api-fields" data-save="botApi"><label class="field"><input name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
             : "") +
           (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
         "External Bots & Daemon API",
@@ -488,9 +488,9 @@ export function showBotToken(info: { name: string; token: string; apiUrl: string
   sheet(`<div class="sheet-body bot-sheet">
       <h2>Connect ${esc(info.name)}</h2>
       <p class="lead">Copy this token now — Blackseal only stores its secure hash and will not show it again.</p>
-      <div class="bot-secret"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">Copy Token</button></div>
-      <div class="bot-snippet"><b>Cloud / Remote HTTP (Grok Cloud, n8n, Python)</b><pre><code>${esc(curl)}</code></pre><span class="bot-note">${info.apiEnabled ? "HTTP API is running." : "Turn on HTTP API for Cloud Bots in Settings → Connections to use this URL."}</span></div>
-      <div class="bot-snippet"><b>Local Daemon CLI (same computer)</b><pre><code>${esc(cli)}</code></pre></div>
+      <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Cloud / Remote HTTP (Grok Cloud, n8n, Python)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(curl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(curl)}</code></pre><span class="bot-note">${info.apiEnabled ? "HTTP API is running." : "Turn on HTTP API for Cloud Bots in Settings → Connections to use this URL."}</span></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Local Daemon CLI (same computer)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(cli)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(cli)}</code></pre></div>
       <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
     </div>`);
 }

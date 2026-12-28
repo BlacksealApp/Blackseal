@@ -286,7 +286,7 @@ function reviewHtml(id: string, review: Review, draft = "") {
           <span class="rv-step-meta">${fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"} will be saved` : "Nothing to save"}</span>
         </div>
         <form class="rv-commit" data-form="rvCommit" data-id="${esc(id)}">
-          <input class="field" name="message" value="${esc(draft)}" placeholder="${fileCount ? "Short summary of what changed" : "No changes to commit right now"}" aria-label="Commit message" autocomplete="off"${fileCount ? "" : " disabled"}>
+          <label class="field"><input name="message" value="${esc(draft)}" placeholder="${fileCount ? "Short summary of what changed" : "No changes to commit right now"}" aria-label="Commit message" autocomplete="off"${fileCount ? "" : " disabled"}></label>
           <button type="submit" class="btn btn--pill btn--primary"${fileCount ? "" : " disabled"}>Save commit</button>
         </form>
       </div>

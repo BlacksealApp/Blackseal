@@ -114,7 +114,7 @@ function botView(a: Agent) {
       <button type="button" class="btn btn--pill" data-act="rotateBotToken" data-id="${esc(a.id)}">New Token…</button>
     </div>
     <form class="bot-send" data-form="sendBotTask" data-id="${esc(a.id)}">
-      <input class="field" name="text" placeholder="Send a task or message to ${esc(a.name)}…" aria-label="Message for bot" autocomplete="off">
+      <label class="field"><input name="text" placeholder="Send a task or message to ${esc(a.name)}…" aria-label="Message for bot" autocomplete="off"></label>
       <button type="submit" class="btn btn--pill btn--primary">Send</button>
     </form>
     <div class="bot-list"><h3>Inbox (${desk.mail.filter((m) => m.toId === a.id).length})</h3>${mail || `<p class="bot-empty">No messages queued yet. Send a task above or delegate to ${esc(a.name)} from another agent.</p>`}</div>
@@ -274,8 +274,8 @@ act({
     const steps = tools.map((line) => `<li>${esc(line)}</li>`).join("");
     sheet(`<div class="sheet-body scroll bot-sheet">
       <div class="bot-head"><div><h2>${esc(name)}</h2><span class="bot-meta">${esc([status, model].filter(Boolean).join(" · "))}</span></div><button type="button" class="btn btn--pill" data-close>Done</button></div>
-      ${answer ? `<div class="bot-snippet"><b>Final answer</b><pre><code>${esc(answer)}</code></pre></div>` : `<p class="bot-empty">Still running or no final answer recorded yet.</p>`}
-      ${steps ? `<div class="bot-snippet"><b>Steps</b><ol>${steps}</ol></div>` : ""}
+      ${answer ? `<div class="bot-snippet"><div class="bot-snippet-head"><b>Final answer</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(answer)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(answer)}</code></pre></div>` : `<p class="bot-empty">Still running or no final answer recorded yet.</p>`}
+      ${steps ? `<div class="bot-snippet"><b>Steps</b><ol class="selectable">${steps}</ol></div>` : ""}
     </div>`);
   },
   toggleSubagentTree: (t, e) => {

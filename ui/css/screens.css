@@ -98,14 +98,18 @@
   padding: 0 2px;
 }
 .inb-list-head .seg {
+  display: flex;
+  align-items: stretch;
   width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.inb-list-head .seg { overflow-x: auto; scrollbar-width: none; }
 .inb-list-head .seg button {
-  flex: 1 0 auto;
-  padding: 0 4px;
-  font-size: calc(11.5px * var(--ts));
-  gap: 4px;
+  flex: 1 1 auto;
+  min-width: max-content;
+  padding: 0 10px;
+  font-size: calc(12px * var(--ts));
+  gap: 5px;
 }
 .inb-tab-cnt {
   display: inline-flex;
