@@ -399,6 +399,12 @@ document.addEventListener("pointerdown", (e) => {
   const head = (e.target as Element).closest?.(".tile-head");
   if (head && !(e.target as Element).closest("button, a, input")) startDrag(e, head);
 });
+document.addEventListener("dblclick", (e) => {
+  const head = (e.target as Element).closest?.<HTMLElement>(".tile-head");
+  if (!head || (e.target as Element).closest("button, a, input")) return;
+  const id = head.closest<HTMLElement>(".tile")?.dataset.tile;
+  if (id) go("agent", id);
+});
 document.addEventListener("click", (e) => {
   if (Date.now() >= quietUntil || !(e.target as Element).closest?.(".tile-head")) return;
   e.preventDefault();

@@ -36,7 +36,10 @@
   height: calc(var(--h) * 100% - 10px);
 }
 
-.tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; animation: none; }
+.tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; animation: none; transition: box-shadow var(--dur-fade); }
+.tile:focus-within { box-shadow: 0 0 0 1px var(--accent-border), var(--lift-2); }
+.tile:not(:focus-within) .tile-head { opacity: 0.84; }
+.tile:hover .tile-head { opacity: 1; }
 .tile .m { animation: none; }
 .tile-head { flex: none; cursor: grab; }
 .tile-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -156,6 +159,7 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;

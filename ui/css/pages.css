@@ -38,7 +38,7 @@
 .hm-row:hover { background: var(--fill-4); }
 .hm-row:hover::before, .hm-row:hover + .hm-row::before { opacity: 0; }
 .hm-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 10px; text-align: left; cursor: pointer; }
-.hm-main time { flex: none; font: var(--t-sub); color: var(--label-3); white-space: nowrap; }
+.hm-main time { flex: none; font: var(--t-sub); font-variant-numeric: tabular-nums; color: var(--label-3); white-space: nowrap; transition: opacity var(--dur-fade); }
 .hm-ic { flex: none; width: 22px; height: 22px; border-radius: 7px; background: var(--fill-3); color: var(--label-2); display: grid; place-items: center; }
 .hm-ic .lucide { width: 13px; height: 13px; }
 .hm-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -49,9 +49,10 @@
 .hm-dot--ok { background: var(--ok); }
 .hm-spin { flex: none; display: inline-flex; width: 10px; height: 10px; }
 .hm-spin .spin { width: 10px; height: 10px; }
-.hm-dismiss { flex: none; width: 24px; height: 24px; margin-right: 6px; opacity: 0; transition: opacity var(--dur-fade); }
+.hm-dismiss { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; opacity: 0; transition: opacity var(--dur-fade); }
 .hm-dismiss .lucide { width: 13px; height: 13px; }
 .hm-row:hover .hm-dismiss, .hm-dismiss:focus-visible { opacity: 1; }
+.hm-row:has(.hm-dismiss):hover .hm-main time, .hm-row:has(.hm-dismiss):focus-within .hm-main time { opacity: 0; }
 .hm-roster { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .hm-chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border-radius: var(--r-pill); background: var(--fill-4); color: var(--label-2); font: var(--t-callout); cursor: pointer; transition: background var(--dur-fade), color var(--dur-fade); }
 .hm-chip:hover { background: var(--fill-3); color: var(--label); }
