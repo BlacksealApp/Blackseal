@@ -31,7 +31,6 @@
 .send.stop .lucide { width: 11px; height: 11px; fill: currentColor; }
 .hm-sec { display: flex; flex-direction: column; gap: 4px; }
 .hm-sec-head { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 4px; font: var(--t-sub); font-weight: 500; color: var(--label-3); }
-.hm-all { font: var(--t-sub); color: var(--label-2); }
 .hm-list { display: flex; flex-direction: column; }
 .hm-row { position: relative; display: flex; align-items: center; border-radius: 12px; transition: background var(--dur-fade); }
 .hm-row + .hm-row::before { content: ""; position: absolute; left: 44px; right: 10px; top: 0; height: 0.5px; background: var(--separator); pointer-events: none; }

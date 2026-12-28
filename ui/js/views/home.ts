@@ -59,8 +59,8 @@ function doneRow(m: Mail) {
     <button type="button" class="ib hm-dismiss" data-act="readHomeMail" data-id="${esc(m.id)}" data-tip="Mark read" aria-label="Mark read">${icon("x")}</button>
   </div>`;
 }
-function section(label: string, body: string, extra = "") {
-  return body ? `<section class="hm-sec"><header class="hm-sec-head"><span>${label}</span>${extra}</header><div class="hm-list">${body}</div></section>` : "";
+function section(label: string, body: string) {
+  return body ? `<section class="hm-sec"><header class="hm-sec-head"><span>${label}</span></header><div class="hm-list">${body}</div></section>` : "";
 }
 page("home", {
   html() {
@@ -75,7 +75,7 @@ page("home", {
     const feed = hasFeed
       ? section("Needs you", asked.map(waitingRow).join("")) +
         section("Working now", working.map(workingRow).join("")) +
-        section("Ready to review", unreadDone.map(doneRow).join(""), `<button type="button" class="btn btn--plain hm-all" data-go="inbox">Inbox</button>`)
+        section("Ready to review", unreadDone.map(doneRow).join(""))
       : roster;
     return `<div class="home scroll">
       <div class="home-inner${hasFeed ? "" : " home-inner--calm"}">
