@@ -203,7 +203,6 @@ region(".docket-dock", () => {
 });
 
 act({
-  homeStartDocket: (t) => call("docketMark", { id: Number(t.dataset.id), to: "doing" }),
   docketToggle: () => {
     ui.docket = !ui.docket;
     if (ui.docket) ui.inspector = false;
