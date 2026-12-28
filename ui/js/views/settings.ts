@@ -22,6 +22,7 @@ interface Form {
   update?: string;
   role?: boolean;
   bot?: boolean;
+  resumeOpen?: boolean;
   access?: string | null;
 }
 
@@ -104,6 +105,7 @@ const PAGES = {
       ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
       : "";
     const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this ${DEVICE}</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
+    const s = desk.settings;
     return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
       (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
       group((["claude", "codex", "gemini"] as Kind[]).map(row).join("")) +
@@ -112,11 +114,22 @@ const PAGES = {
           (key ? li("Spending Limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget"), "Automatic turns pause when it’s reached.") + li("Remove Key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
           server,
         "Other Models",
+      ) +
+      group(
+        toggle("HTTP API for Cloud Bots", !!s.botApiEnabled, "botApiEnabled", "Optional token-protected endpoint so remote bots (Grok Cloud, n8n, webhooks, Python) can collaborate headlessly alongside your team.") +
+          (s.botApiEnabled
+            ? li("Listen Address", `<span class="value">${esc(s.botApiRunning ? "http://" + s.botApiRunning : "Not running")}</span>`, s.botApiHost && s.botApiHost !== "127.0.0.1" ? "Exposed beyond loopback — keep behind TLS or Tailscale." : "Loopback only. Use Tailscale or a reverse proxy for cloud bots.") +
+              `<div class="li set-form"><form data-save="botApi"><input class="field" name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"><input class="field" name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"><button class="btn btn--primary">Apply</button></form></div>`
+            : "") +
+          (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
+        "External Bots & Daemon API",
       );
   },
   team() {
     const s = desk.settings,
       { concurrent, plan } = s.wakeLimits;
+    const chatty = agents().filter((a) => a.chatty);
+    const resuming = chatty.filter((a) => a.resumes).length;
     const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
     return group(
       toggle("Task Modes Pilot", s.usagePilot, "usagePilot", "Choose a read target for the next request in Model and Modes. Switch off to restore the original workflow.") +
@@ -128,19 +141,15 @@ const PAGES = {
             li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Currently fixed at ${Math.round(s.handoffTokens / 1000)}K tokens. Change this percentage to switch to model-based limits.` : "Automatic work continues in a new chat at this share of the model’s context. If the size is unknown, we assume 200K tokens.")
           : ""),
     ) +
-      group(toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset", "Work stopped by a usage limit starts again when the limit resets. Agents you set differently below keep their own setting.") +
-        agents().filter((a) => a.chatty).map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("")) +
+      group(
+        toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset", "Work stopped by a usage limit starts again when the limit resets. Agents you set differently below keep their own setting.") +
+          (chatty.length
+            ? `<button type="button" class="li link" data-set="toggleResumeList" aria-expanded="${!!form.resumeOpen}"><span class="label"><b>Per-Agent Overrides</b><small>${resuming} of ${chatty.length} enabled</small></span>${icon(form.resumeOpen ? "chevron-down" : "chevron-right", "chev")}</button>` +
+              (form.resumeOpen ? chatty.map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("") : "")
+            : ""),
+      ) +
       group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
         toggle("Auto-Isolate Parallel Writers", s.autoWorktree !== false, "autoWorktree", "Give delegated write tasks their own Git worktree when teammates share the same repo. Read-only reviews stay in place.")) +
-      group(
-        toggle("HTTP API for Cloud Bots", !!s.botApiEnabled, "botApiEnabled", "Optional token-protected endpoint so remote bots (Grok Cloud, n8n, webhooks, Python) can collaborate headlessly alongside your team.") +
-          (s.botApiEnabled
-            ? li("Listen Address", `<span class="value">${esc(s.botApiRunning ? "http://" + s.botApiRunning : "Not running")}</span>`, s.botApiHost && s.botApiHost !== "127.0.0.1" ? "Exposed beyond loopback — keep behind TLS or Tailscale." : "Loopback only. Use Tailscale or a reverse proxy for cloud bots.") +
-              `<div class="li set-form"><form data-save="botApi"><input class="field" name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"><input class="field" name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"><button class="btn btn--primary">Apply</button></form></div>`
-            : "") +
-          (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
-        "External Bots & Daemon API",
-      ) +
       group(
         desk.roles!.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
           (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add Role</button></div>`),
@@ -406,6 +415,10 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   escStops: () => setting("escStops"),
   autoWake: () => setting("autoWake"),
   resumeAfterReset: () => setting("resumeAfterReset"),
+  toggleResumeList: () => {
+    form.resumeOpen = !form.resumeOpen;
+    show();
+  },
   resumeFor: (t) => call("resumeRule", { id: t.dataset.v, on: !agent(t.dataset.v)!.resumes }),
   consults: () => setting("consults"),
   autoWorktree: () => call("setting", { autoWorktree: desk.settings.autoWorktree === false }),
@@ -476,7 +489,7 @@ export function showBotToken(info: { name: string; token: string; apiUrl: string
       <h2>Connect ${esc(info.name)}</h2>
       <p class="lead">Copy this token now — Blackseal only stores its secure hash and will not show it again.</p>
       <div class="bot-secret"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">Copy Token</button></div>
-      <div class="bot-snippet"><b>Cloud / Remote HTTP (Grok Cloud, n8n, Python)</b><pre><code>${esc(curl)}</code></pre><span class="bot-note">${info.apiEnabled ? "HTTP API is running." : "Turn on HTTP API for Cloud Bots in Settings → Team to use this URL."}</span></div>
+      <div class="bot-snippet"><b>Cloud / Remote HTTP (Grok Cloud, n8n, Python)</b><pre><code>${esc(curl)}</code></pre><span class="bot-note">${info.apiEnabled ? "HTTP API is running." : "Turn on HTTP API for Cloud Bots in Settings → Connections to use this URL."}</span></div>
       <div class="bot-snippet"><b>Local Daemon CLI (same computer)</b><pre><code>${esc(cli)}</code></pre></div>
       <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
     </div>`);
