@@ -365,7 +365,7 @@
 .sa-child-acts { flex: none; display: flex; align-items: center; gap: 2px; }
 .sa-child-acts .ib { width: 22px; height: 22px; }
 .sa-child-acts .ib .lucide { width: 12px; height: 12px; }
-.bot-panel { height: 100%; padding: 24px 28px; display: flex; flex-direction: column; gap: 18px; max-width: 760px; margin: 0 auto; width: 100%; }
+.bot-panel { height: 100%; padding: calc(var(--toolbar-h) + 16px) 28px 24px; display: flex; flex-direction: column; gap: 18px; max-width: 760px; margin: 0 auto; width: 100%; }
 .bot-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .bot-head h2 { margin: 0; font: var(--t-title); }
 .bot-meta { font: var(--t-sub); color: var(--label-3); }

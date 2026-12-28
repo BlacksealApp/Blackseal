@@ -45,6 +45,21 @@
   cursor: not-allowed;
 }
 
+.set-form form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.set-form .field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.set-form .btn {
+  flex: none;
+}
+
 .accent-swatches {
   display: inline-flex;
   align-items: center;

@@ -1,7 +1,7 @@
 import type { DocketFolder, DocketItem } from "../model.js";
 import { taskUsage } from "../task-usage.js";
 import { $, esc, icon } from "../dom.js";
-import { act, draw } from "../app.js";
+import { act, draw, region } from "../app.js";
 import { avatar } from "../avatar.js";
 import { ago } from "../format.js";
 import { closeLayers, menu, popover } from "../overlay.js";
@@ -197,9 +197,16 @@ document.addEventListener("dragend", () => {
   clearMarks();
 });
 
+region(".docket-dock", () => {
+  $(".window")?.classList.toggle("docket-open", !!ui.docket);
+  return ui.docket ? docketPanel() : "";
+});
+
 act({
+  homeStartDocket: (t) => call("docketMark", { id: Number(t.dataset.id), to: "doing" }),
   docketToggle: () => {
     ui.docket = !ui.docket;
+    if (ui.docket) ui.inspector = false;
     remember();
     draw(() => draw());
   },

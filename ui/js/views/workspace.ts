@@ -10,13 +10,11 @@ import { copyOf, corners, crowd, dropped, edgeOf, edges, endOf, fit, fresh, guid
 import { at, closeLayers, menu, popover, toast } from "../overlay.js";
 import { agent, agents, openAgents, remember, ui } from "../store.js";
 import { composer } from "./compose.js";
-import { docketButton, docketPanel } from "./docket.js";
 import { mountTerminal } from "./terminal.js";
 import { toolbarFor, viewOf } from "./toolbar.js";
 
 const KEY = "workspace";
 const GAP = 10;
-const DOCKET = 284;
 const SIDE = 0.16;
 const MAX_SAVED = 5;
 const MOVES: Record<string, string> = { replace: "Replace", split: "Split", left: "Place Left", right: "Place Right" };
@@ -55,7 +53,7 @@ function canvasSize() {
   const c = $(".ws-canvas");
   if (c) return { w: c.offsetWidth || 1000, h: c.offsetHeight || 700 };
   const { offsetWidth: w = 0, offsetHeight: h = 0 } = $(".page") || ({} as Partial<HTMLElement>);
-  return { w: w - (ui.docket ? DOCKET : 0) || 1000, h: h || 700 };
+  return { w: w || 1000, h: h || 700 };
 }
 
 const names = (list: Box[]) => list.map((b) => agent(b.id)?.name).filter(Boolean).join(" and ");
@@ -96,7 +94,7 @@ function canvas() {
 }
 
 page("workspace", {
-  html: () => `<div class="ws-row"><div class="ws-main" data-key="canvas">${canvas()}</div>${docketPanel()}</div>`,
+  html: () => `<div class="ws-host" data-key="canvas">${canvas()}</div>`,
   update(host) {
     const present = new Set();
     for (const body of $$(".tile-body", host)) {
@@ -226,7 +224,7 @@ document.addEventListener("contextmenu", (e) => {
 });
 toolbarFor("workspace", () => {
   const tabs: [string, string, string?][] = [["auto", "<span>Auto</span>", 'data-tip="Fits everyone on screen. Click again to reset."'], ["split", "<span>Split</span>", 'data-tip="Two by two. Scroll for more."'], ...ws.saved.map((l): [string, string, string?] => [l.id, `<span>${esc(l.name)}</span>`, 'data-ctx="layout" data-tip="Click again to restore. Right-click for more."'])];
-  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button>${docketButton()}</div>`;
+  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button></div>`;
 });
 act({ layout: (t) => setLayout(t.dataset.v!), saveLayout, openAgent: (t) => go("agent", t.dataset.id!) });
 

@@ -21,7 +21,7 @@ export const region = (selector: string, html: () => string) => regions.push({ s
 let frame = 0,
   route = "",
   after: (() => unknown)[] = [];
-const FILL = new Set(["agent", "inbox", "notes", "workspace"]);
+const FILL = new Set(["home", "agent", "inbox", "notes", "workspace"]);
 const routeOf = () => ui.page + ":" + (ui.page === "agent" ? ui.agent : "");
 
 export function settle(root: ParentNode = document) {
