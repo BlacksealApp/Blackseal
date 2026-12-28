@@ -985,6 +985,10 @@ impl Desk {
                 .open_at_login(truthy(&x, "on"))
                 .map(|on| on.to_string()),
             "checkForUpdates" => self.update().map(done),
+            "latestRelease" => {
+                let version = self.app.package_info().version.to_string();
+                Ok(update::check_latest_release(&version).to_string())
+            }
             "remoteStatus" => Ok(self.remote_status().to_string()),
             "remoteTest" => test_remote(string(&x, "addr"), string(&x, "token"))
                 .map(|protocol| json!({ "ok": true, "protocol": protocol }).to_string()),

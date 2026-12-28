@@ -376,6 +376,45 @@ const RECEIVE = {
   },
 };
 let listening = false, pending: Promise<void> | null | undefined, duringHello: boolean | undefined;
+export interface ReleaseInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  url: string;
+  assetName: string;
+  assetUrl: string;
+  prerelease: boolean;
+  checked?: boolean;
+  error?: string;
+}
+export let releaseInfo: ReleaseInfo | null = null;
+let releaseCheck: Promise<ReleaseInfo> | null = null;
+export function checkLatestRelease(force = false): Promise<ReleaseInfo> {
+  if (!force && releaseCheck) return releaseCheck;
+  releaseCheck = call<ReleaseInfo>("latestRelease")
+    .then((info) => {
+      releaseInfo = info;
+      emit("change", { release: true });
+      return info;
+    })
+    .catch(() => {
+      releaseCheck = null;
+      const fallback: ReleaseInfo = {
+        current: desk.version || "",
+        latest: "",
+        available: false,
+        url: "https://github.com/BlacksealApp/Blackseal/releases",
+        assetName: "",
+        assetUrl: "",
+        prerelease: false,
+        checked: true,
+        error: "Could not check GitHub releases right now.",
+      };
+      releaseInfo = fallback;
+      return fallback;
+    });
+  return releaseCheck;
+}
 export function connect() {
   if (pending) return pending;
   if (desk.connected) return Promise.resolve();
@@ -398,6 +437,7 @@ export function connect() {
   pending = call<Hello>("hello").then(({ state, control, ...about }) => {
     Object.assign(desk, about, { allowed: control });
     if (duringHello !== false) RECEIVE.connection({ connected: true, state: duringHello ? null : state });
+    void checkLatestRelease();
   }).finally(() => { pending = null; });
   return pending;
 }

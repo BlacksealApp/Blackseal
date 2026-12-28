@@ -17,6 +17,56 @@ use crate::client::lock;
 
 const LONGEST: Duration = Duration::from_secs(90);
 const UNAVAILABLE: &str = "Dictation unavailable. Check microphone and speech permissions.";
+#[cfg(target_os = "windows")]
+const WINDOWS_DICTATION: &str = r#"
+$ErrorActionPreference = 'Stop'
+function Say($k, $t) {
+  $o = @{ kind = $k; text = [string]$t } | ConvertTo-Json -Compress
+  [Console]::Out.WriteLine($o)
+  [Console]::Out.Flush()
+}
+try {
+  Add-Type -AssemblyName System.Speech
+  $rec = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+  $rec.SetInputToDefaultAudioDevice()
+  $rec.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+  $script:parts = New-Object System.Collections.Generic.List[string]
+  $script:done = $false
+  $rec.add_SpeechHypothesized({
+    param($s, $e)
+    $all = (@($script:parts) + $e.Result.Text) -join ' '
+    Say 'partial' $all.Trim()
+  })
+  $rec.add_SpeechRecognized({
+    param($s, $e)
+    if ($e.Result -and $e.Result.Text) {
+      $script:parts.Add($e.Result.Text) | Out-Null
+      Say 'partial' (($script:parts -join ' ').Trim())
+    }
+  })
+  $rec.add_RecognizeCompleted({
+    param($s, $e)
+    $script:done = $true
+  })
+  Say 'listening' ''
+  $rec.RecognizeAsync([System.Speech.Recognition.RecognizeMode]::Multiple)
+  while (-not $script:done) {
+    if ([Console]::In.Peek() -ge 0) {
+      $line = [Console]::In.ReadLine()
+      if ($line -eq 'stop') {
+        $rec.RecognizeAsyncStop()
+        Start-Sleep -Milliseconds 350
+        break
+      }
+    }
+    Start-Sleep -Milliseconds 60
+  }
+  $rec.Dispose()
+  Say 'final' (($script:parts -join ' ').Trim())
+} catch {
+  Say 'error' $_.Exception.Message
+}
+"#;
 
 struct Live {
     id: String,
@@ -73,7 +123,20 @@ impl Voice {
             return Err("Choose an agent.".into());
         }
         self.cancel(None);
-        let started = Command::new(&self.helper)
+        let mut command = {
+            #[cfg(target_os = "windows")]
+            {
+                let mut cmd = Command::new("powershell.exe");
+                cmd.args(["-NoProfile", "-NonInteractive", "-Command", WINDOWS_DICTATION]);
+                std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+                cmd
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                Command::new(&self.helper)
+            }
+        };
+        let started = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

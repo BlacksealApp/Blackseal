@@ -7,7 +7,7 @@ import { avatar } from "../avatar.js";
 import { ago, baseName, count } from "../format.js";
 import { hint } from "../keys.js";
 import { at, menu, sheet, toast } from "../overlay.js";
-import { agents, call, createAgentFolder, deleteAgentFolder, desk, moveAgentToFolder, openAgents, remember, renameAgentFolder, reorderAgent, reorderFolder, toggleAgentFolder, ui, unread } from "../store.js";
+import { agents, call, createAgentFolder, deleteAgentFolder, desk, moveAgentToFolder, openAgents, releaseInfo, remember, renameAgentFolder, reorderAgent, reorderFolder, toggleAgentFolder, ui, unread } from "../store.js";
 
 const DRAG_TYPE = "application/x-blackseal-agent";
 const FOLDER_DRAG_TYPE = "application/x-blackseal-folder";
@@ -76,7 +76,7 @@ region(".sidebar", () => {
     <div class="sidebar-foot arc-foot">
       <button class="arc-space-label" data-act="folderMenu" data-tip="Switch Working Folder">${icon("folder")}<span class="name">${esc(folder)}</span>${icon("chevrons-up-down", "chev-ud")}</button>
       <button class="ib foot-awake${desk.prefs.keepAwake ? " on" : ""}" data-act="toggleAwake" data-tip="Keep Awake: ${desk.prefs.keepAwake ? "On" : "Off"}" aria-label="Keep This ${DEVICE} Awake" aria-pressed="${!!desk.prefs.keepAwake}">${icon("coffee")}</button>
-      <button class="ib foot-gear" data-act="settings" data-tip="Settings" aria-label="Settings"${hint("settings")}>${icon("settings")}</button>
+      <button class="ib foot-gear${releaseInfo?.available ? " has-update" : ""}" data-act="settings" data-tip="${releaseInfo?.available ? esc("Update Available: " + releaseInfo.latest) : "Settings"}" aria-label="${releaseInfo?.available ? "Settings, update available" : "Settings"}"${hint("settings")}>${icon("settings")}${releaseInfo?.available ? `<span class="upd-dot" aria-hidden="true"></span>` : ""}</button>
     </div>`;
 });
 export function promptFolder(title: string, initial: string, onSave: (name: string) => void) {

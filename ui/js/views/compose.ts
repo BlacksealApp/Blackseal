@@ -69,7 +69,7 @@ export function dictation(id: string) {
   return `<div class="dict-bar glass" role="status"><span class="dict-dot" aria-hidden="true"></span><span class="dict-text">${esc(d!.text || (d.state === "working" ? "Finishing…" : "Listening…"))}</span><button type="button" class="btn btn--pill btn--primary" data-act="dictate" data-id="${id}">Insert</button><button type="button" class="btn btn--pill" data-act="dictateCancel">Discard</button></div>`;
 }
 const micButton = (id: string) =>
-  WINDOWS ? "" : `<button type="button" class="ib${ui.dictating?.id === id ? " on" : ""}" data-act="dictate" data-id="${id}" data-tip="Dictate" aria-label="Dictate" aria-pressed="${ui.dictating?.id === id}"${hint("dictate")}>${icon("mic")}</button>`;
+  `<button type="button" class="ib${ui.dictating?.id === id ? " on" : ""}" data-act="dictate" data-id="${id}" data-tip="Dictate" aria-label="Dictate" aria-pressed="${ui.dictating?.id === id}"${hint("dictate")}>${icon("mic")}</button>`;
 export { micButton };
 
 const contextShare = (a: Agent) => {

@@ -528,6 +528,9 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .sec-acts { display: inline-flex; gap: 2px; }
 .sidebar-foot { display: flex; align-items: center; gap: 2px; }
 .sidebar-foot .row { flex: 1; min-width: 0; }
-.foot-gear { flex: none; }
+.foot-gear { flex: none; position: relative; }
+.upd-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; box-shadow: 0 0 0 1.5px var(--bg-2); }
+.foot-gear .upd-dot { position: absolute; top: 4px; right: 4px; }
+.has-update { color: var(--label); }
 .row--agent .status.needs { color: var(--label); }
 .row--agent .status.needs::before { width: 6px; height: 6px; }

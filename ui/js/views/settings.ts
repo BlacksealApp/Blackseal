@@ -8,7 +8,7 @@ import { applyAccent, openAccentPicker, ownAccent } from "../color.js";
 import { baseName, count, dots } from "../format.js";
 import { comboOf, symbols } from "../keys.js";
 import { attempt, confirm, menu, sheet, toast } from "../overlay.js";
-import { PROVIDERS, agent, agents, call, desk, on, type Kind } from "../store.js";
+import { PROVIDERS, agent, agents, call, checkLatestRelease, desk, on, releaseInfo, type Kind } from "../store.js";
 import { connected, roleName } from "./agents.js";
 import { short } from "./folders.js";
 
@@ -39,7 +39,7 @@ export const SECTIONS = ([
   ["keyboard", "Keyboard", "keyboard", "gray"],
   ["dictation", "Dictation", "mic", "red"],
   ["updates", "Software Update", "refresh-cw", "gray"],
-] as [string, string, string, string][]).filter(([id]) => !WINDOWS || !["control", "dictation", "updates"].includes(id));
+] as [string, string, string, string][]).filter(([id]) => !WINDOWS || id !== "control");
 const ACCENTS: [string, string, string][] = [["cobalt", "Cobalt", "#007AFF"], ["indigo", "Steel Indigo", "#5856D6"], ["teal", "Glacial Teal", "#00A3A3"], ["sage", "Forest Sage", "#22A858"], ["copper", "Amber Copper", "#E8711A"], ["obsidian", "Obsidian", "#3A4352"]];
 const BUDGETS = [5, 10, 25, 50, 100];
 const PERIODS: Record<string, string> = { daily: "day", weekly: "week", monthly: "month", total: "total" };
@@ -230,9 +230,30 @@ const PAGES = {
     group(
       li("Shortcut", `<kbd class="shortcut-key">${esc(symbols(desk.settings.keybinds?.dictate) || "Not set")}</kbd>`, "Change it in Keyboard.") +
         toggle("Send After Speaking", desk.prefs.sendAfterDictation, "pref:sendAfterDictation", "When off, your words go in the message box so you can check them first."),
-    ) + `<p class="set-note">Speech is turned into text by macOS. The first time, macOS asks for the microphone and speech recognition.</p>`,
-  updates: () =>
-    `<div class="group"><div class="upd card"><span class="app-icon-sm"></span><div><b>Blackseal ${esc(desk.version || "")}</b><p>${esc(form.update || "Updates build in the background. If a build fails, this version stays as it is.")}</p></div><button class="btn" data-set="update">Check Now</button></div></div>`,
+    ) + `<p class="set-note">${WINDOWS ? "Speech is turned into text by Windows Speech Recognition on this PC." : "Speech is turned into text by macOS. The first time, macOS asks for the microphone and speech recognition."}</p>`,
+  updates() {
+    const r = releaseInfo;
+    const status = form.update
+      ? form.update
+      : r?.available
+        ? `Update available: ${r.latest}${r.prerelease ? " (beta)" : ""}. Download the installer below or open the release notes.`
+        : r?.error
+          ? r.error
+          : r?.checked
+            ? `You're up to date${r.latest ? " (" + r.latest + ")" : ""}.`
+            : "Check GitHub for the latest macOS and Windows release.";
+    const download = r?.available && r.assetUrl
+      ? `<button type="button" class="btn btn--pill btn--primary" data-link="${esc(r.assetUrl)}">Download ${esc(r.assetName || "Installer")}</button>`
+      : "";
+    const notes = r?.url
+      ? `<button type="button" class="btn btn--pill" data-link="${esc(r.url)}">Release Notes</button>`
+      : "";
+    const sourceBtn = !WINDOWS
+      ? `<button type="button" class="btn btn--pill" data-set="update">Build from Source</button>`
+      : "";
+    return `<div class="group"><div class="upd card"><span class="app-icon-sm"></span><div><b>Blackseal ${esc(desk.version || "")}</b><p>${esc(status)}</p></div><button type="button" class="btn btn--pill" data-set="checkGithub">Check Now</button></div></div>` +
+      `<div class="set-actions">${download}${notes}${sourceBtn}</div>`;
+  },
 };
 const steps = () => group(`<div class="li set-guide set-steps"><ol>
   <li><b>Open PowerShell.</b> Press the Windows key, type PowerShell and press Enter.</li>
@@ -251,7 +272,7 @@ const guide = (kind: string) => {
 
 function show() {
   if (!win) return;
-  paint($(".sw-nav", win), SECTIONS.filter(matches).map(([id, label, art, color]) => `<button class="row${id === section ? " sel" : ""}" data-set="section" data-v="${id}"${id === section ? ' aria-current="page"' : ""}><span class="sq-icon" style="--c:var(--${color})">${icon(art)}</span><span class="name">${label}</span></button>`).join(""));
+  paint($(".sw-nav", win), SECTIONS.filter(matches).map(([id, label, art, color]) => `<button class="row${id === section ? " sel" : ""}" data-set="section" data-v="${id}"${id === section ? ' aria-current="page"' : ""}><span class="sq-icon" style="--c:var(--${color})">${icon(art)}</span><span class="name">${label}</span>${id === "updates" && releaseInfo?.available ? `<span class="upd-dot" aria-label="Update available"></span>` : ""}</button>`).join(""));
   $(".sw-head h1", win!)!.textContent = SECTIONS.find(([id]) => id === section)![1];
   paint($(".sw-body", win), `<div data-key="${section}">${PAGES[section as keyof typeof PAGES]()}</div>`);
   $$(".seg", win).forEach(placeThumb);
@@ -511,6 +532,13 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   clearKey: (t) => call("setKeybind", { id: t.dataset.v, combo: "" }),
   resetKeys: () => call("resetKeybinds", {}),
   update: () => call("checkForUpdates"),
+  checkGithub: async () => {
+    form.update = "Checking GitHub…";
+    show();
+    await checkLatestRelease(true);
+    form.update = undefined;
+    show();
+  },
 };
 function clicked(e: Event): Promise<unknown> | void {
   const t = (e.target as Element).closest<HTMLElement>("[data-set]");
