@@ -21,10 +21,11 @@ const identifier = live ? "dev.blackseal.workspace" : preview;
 const NAME = live ? "Blackseal" : "Blackseal Preview";
 const HELPERS = ["blackseal", "desk", "control", "dictation", "search"];
 
+const targetDir = process.env.CARGO_TARGET_DIR || "target";
 run(process.execPath, ["scripts/prepare.cjs"]);
 run(
   "cargo",
-  ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol,tauri/macos-private-api", "--target-dir", "target"],
+  ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol,tauri/macos-private-api", "--target-dir", targetDir],
   {
     PATH: path.join(os.homedir(), ".cargo/bin") + ":" + process.env.PATH,
     TAURI_CONFIG: JSON.stringify({ identifier }),
@@ -39,7 +40,7 @@ const resources = path.join(contents, "Resources");
 fs.rmSync(bundle, { recursive: true, force: true });
 fs.mkdirSync(path.join(contents, "MacOS"), { recursive: true });
 fs.mkdirSync(path.join(resources, "build"), { recursive: true });
-fs.copyFileSync("target/release/blackseal-app", path.join(contents, "MacOS/Blackseal"));
+fs.copyFileSync(path.join(targetDir, "release/blackseal-app"), path.join(contents, "MacOS/Blackseal"));
 for (const name of HELPERS) fs.copyFileSync(path.join("build", name), path.join(resources, "build", name));
 fs.copyFileSync("build/Blackseal.icns", path.join(resources, "Blackseal.icns"));
 

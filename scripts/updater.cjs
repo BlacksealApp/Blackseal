@@ -221,17 +221,23 @@ async function build(info, { step = () => {}, log, installed } = {}) {
     step("Installing dependencies…");
     await run(
       "npm",
-      ["install", "--no-audit", "--no-fund", "--prefer-offline"],
+      ["install", "--no-audit", "--no-fund", "--prefer-offline", "--ignore-scripts"],
       {
         cwd: src,
         log,
       },
     );
-    step("Running tests…");
-    await run("npm", ["test"], { cwd: src, log });
+    step("Running checks…");
+    await run(process.execPath, ["scripts/icons.mjs"], { cwd: src, log });
+    await run(process.execPath, ["scripts/strip.cjs"], { cwd: src, log });
+    await run(
+      process.execPath,
+      ["--test", "test/types.test.cjs", "test/renderer.test.cjs", "test/styles.test.cjs"],
+      { cwd: src, log },
+    );
     step("Building app…");
     await run(
-      "node",
+      process.execPath,
       [
         "scripts/package.mjs",
         "--out",
@@ -243,7 +249,7 @@ async function build(info, { step = () => {}, log, installed } = {}) {
         "--branch",
         info.branch,
       ],
-      { cwd: src, log },
+      { cwd: src, log, env: { CARGO_TARGET_DIR: path.join(source, "target") } },
     );
     const app = path.join(
       out,

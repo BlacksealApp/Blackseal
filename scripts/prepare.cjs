@@ -17,9 +17,10 @@ const exe = process.platform === "win32" ? "cargo.exe" : "cargo";
 const bin = process.platform === "win32" ? "blackseal.exe" : "blackseal";
 const folder = [...(process.env.PATH || "").split(path.delimiter), path.join(os.homedir(), ".cargo/bin")].find((dir) => fs.existsSync(path.join(dir, exe)));
 if (!folder) throw Error("Install Rust from https://rustup.rs to build Blackseal.");
-run(path.join(folder, exe), ["build", "--release", "--locked", "-p", "blackseal", "--target-dir", "target"], {
+const targetDir = process.env.CARGO_TARGET_DIR || "target";
+run(path.join(folder, exe), ["build", "--release", "--locked", "-p", "blackseal", "--target-dir", targetDir], {
   ...process.env,
   PATH: folder + path.delimiter + (process.env.PATH || ""),
 });
 fs.rmSync(path.join("build", bin), { force: true });
-fs.copyFileSync(path.join("target/release", bin), path.join("build", bin));
+fs.copyFileSync(path.join(targetDir, "release", bin), path.join("build", bin));
