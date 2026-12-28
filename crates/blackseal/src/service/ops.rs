@@ -207,12 +207,17 @@ impl Desk {
             "terminal" => Ok(self.attach_terminal(id)),
             "role" => self.role(text(args, "name")),
             "mailFile" => Ok(self.mail_file(id, args.get("n"))),
+            "mailFileBytes" => Self::file_bytes_json(&self.mail_file(id, args.get("n"))),
             "previewFile" => {
                 let file = self.previews.resolve(id, text(args, "path"));
                 Ok(file.map_or(
                     Value::Null,
                     |file| json!({ "path": file, "opens": files::opens_directly(&file) }),
                 ))
+            }
+            "previewFileBytes" => {
+                let file = self.previews.resolve(id, text(args, "path"));
+                Self::file_bytes_json(&file.map_or(Value::Null, |path| json!({ "path": path })))
             }
             "updateFolder" => Ok(self
                 .launcher
@@ -330,6 +335,45 @@ impl Desk {
         let file = agents::role_path(Path::new(self.setting("brainRoot")), &name);
         let bytes = fs::read(file)?;
         Ok(json!({ "name": name, "text": String::from_utf8_lossy(&bytes) }))
+    }
+
+    fn file_bytes_json(found: &Value) -> Outcome {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let path_str = text(found, "path");
+        if path_str.is_empty() {
+            return Ok(Value::Null);
+        }
+        let path = Path::new(path_str);
+        let meta = fs::metadata(path)?;
+        if !meta.is_file() || meta.len() > 20 * 1024 * 1024 {
+            return Ok(Value::Null);
+        }
+        let bytes = fs::read(path)?;
+        let ext = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let mime = match ext.as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            "pdf" => "application/pdf",
+            "txt" | "md" | "log" | "json" => "text/plain; charset=utf-8",
+            "html" | "htm" => "text/html; charset=utf-8",
+            _ => "application/octet-stream",
+        };
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        Ok(json!({
+            "name": name,
+            "mime": mime,
+            "data": STANDARD.encode(bytes),
+        }))
     }
 
     fn mail_file(&self, id: &str, n: Option<&Value>) -> Value {

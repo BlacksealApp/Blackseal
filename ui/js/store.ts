@@ -316,7 +316,7 @@ export const agent = (id: string | null | undefined) => agents().find((a) => a.i
 export const current = () => (ui.page === "agent" ? agent(ui.agent) : null);
 
 export const questions = (id?: string) =>
-  desk.mail.filter((m) => m.kind === "question" && !m.answer && !m.archived && (!id || m.fromId === id) && agent(m.fromId));
+  desk.mail.filter((m) => (m.kind === "question" || m.kind === "access") && !m.answer && !m.archived && (!id || m.fromId === id) && agent(m.fromId));
 export const deliveries = () => desk.mail.filter((m) => m.kind === "delivery" && !m.archived);
 export const unread = () => questions().length + deliveries().filter((m) => !m.read).length;
 

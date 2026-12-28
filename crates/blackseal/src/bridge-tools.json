@@ -47,8 +47,29 @@
             "inbox",
             "consult",
             "remind",
-            "handoff"
+            "handoff",
+            "request_access"
           ]
+        },
+        "target": {
+          "type": "string",
+          "description": "request_access: folder, app, or resource name (e.g. Unreal Engine)"
+        },
+        "why": {
+          "type": "string",
+          "description": "request_access: plain-English reason you need access"
+        },
+        "how": {
+          "type": "string",
+          "description": "request_access: optional short tip telling the user how to find the path"
+        },
+        "suggested_mode": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write"
+          ],
+          "description": "request_access: recommend read for large folders or installed apps"
         },
         "minutes": {
           "type": "number",

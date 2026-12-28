@@ -88,6 +88,14 @@
 .q-body p { margin: 3px 0 10px; font: var(--t-body); font-size: calc(14px * var(--ts)); line-height: calc(20px * var(--ts)); }
 .q-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .q-actions .btn { height: 28px; }
+.ac-title { margin: 2px 0 6px; font: var(--t-callout); color: var(--label); }
+.ac-how { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font: var(--t-sub); color: var(--label-2); }
+.ac-how .lucide { width: 13px; height: 13px; flex: none; margin-top: 1px; color: var(--label-3); }
+.ac-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.ac-path { width: 100%; margin: 0; }
+.ac-warn { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 7px 10px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); font: var(--t-sub); }
+.ac-warn .lucide { width: 13px; height: 13px; flex: none; margin-top: 1px; }
+.ac-warn[hidden] { display: none; }
 
 .convo-wrap { position: relative; flex: 1; min-height: 0; }
 .convo { flex: 1; overflow-y: auto; padding: calc(var(--toolbar-h) + 12px) var(--s8) 120px; }

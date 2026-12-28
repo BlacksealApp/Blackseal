@@ -166,6 +166,11 @@ impl Desk {
             "createBot" => return Some(self.create_bot(args)),
             "rotateBotToken" => return Some(self.rotate_bot_token(id)),
             "rotateRemoteToken" => return Some(Ok(self.rotate_remote_token())),
+            "respondAccess" => return Some(self.respond_access(args)),
+            "revokeAccess" => {
+                self.revoke_access(id, text(args, "grantId")).ok()?;
+                Ok(())
+            }
             "createRole" => {
                 let root = Path::new(self.setting("brainRoot"));
                 let made = agents::create_role(root, text(args, "name"));

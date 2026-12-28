@@ -11,7 +11,42 @@ const LONG = 34;
 const button = (q: Mail, option: string, i: number) =>
   `<button class="btn btn--pill${i === 0 ? " btn--primary" : ""}" data-act="answer" data-id="${esc(q.id)}" data-option="${esc(option)}"${option.length > LONG ? ` title="${esc(option)}"` : ""}>${esc(option.length > LONG ? option.slice(0, LONG - 1).trimEnd() + "…" : option)}</button>`;
 
+function isBroadPath(raw: string) {
+  const cleaned = raw.trim().replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+  if (!cleaned || cleaned === "~" || cleaned === "/" || (cleaned.length === 2 && cleaned.endsWith(":"))) return true;
+  if (["/users", "/home", "/applications", "/library", "/system", "/var", "/etc", "/opt", "c:/users", "c:/windows", "c:/program files", "c:/program files (x86)"].includes(cleaned)) return true;
+  const parts = cleaned.split("/").filter(Boolean);
+  if (parts.length === 2 && (parts[0] === "users" || parts[0] === "home")) return true;
+  if (parts.length === 3 && (parts[0] === "users" || parts[0] === "home") && ["desktop", "documents", "downloads", "pictures", "movies", "music"].includes(parts[2]!)) return true;
+  if (parts.length === 3 && parts[0]?.endsWith(":") && parts[1] === "users") return true;
+  return parts.length === 4 && !!parts[0]?.endsWith(":") && parts[1] === "users" && ["desktop", "documents", "downloads", "pictures", "videos", "music"].includes(parts[3]!);
+}
+
+function accessCard(q: Mail, compact = false) {
+  const a = agent(q.fromId),
+    val = q.pathHint || "",
+    broad = !!val && isBroadPath(val);
+  const tip = q.how ? `<p class="ac-how">${icon("info")}<span>${esc(q.how)}</span></p>` : "";
+  const warn = `<p class="ac-warn"${broad ? "" : " hidden"} data-ac-warn>${icon("triangle-alert")}<span>This folder is broad. Choose a single project subfolder or grant <b>Read-only</b>.</span></p>`;
+  return `<div class="q-card card ac-card${compact ? " q-card--compact" : ""}" data-key="q-${esc(q.id)}">${avatar(a, compact ? "avatar--sm" : "avatar--md")}<div class="q-body">
+    <div class="q-head"><b>${esc(a?.name || q.from)}</b><span class="q-wait">needs access</span><time>${ago(q.at)}</time></div>
+    <p class="ac-title">Needs access to <b>${esc(q.target || "a folder")}</b></p>
+    ${q.body ? `<div class="q-text md selectable">${markdown(q.body)}</div>` : ""}
+    ${tip}
+    <form class="ac-form" data-form="accessRespond" data-id="${esc(q.id)}">
+      <label class="field ac-path"><input name="path" value="${esc(val)}" data-input="acPathCheck" placeholder="Paste folder path here…" aria-label="Folder path" autocomplete="off" spellcheck="false"></label>
+      ${warn}
+      <div class="q-actions">
+        <button type="submit" class="btn btn--pill btn--primary" name="mode" value="read">Allow Read-only</button>
+        <button type="submit" class="btn btn--pill" name="mode" value="write">Allow Read &amp; Write</button>
+        <button type="button" class="btn btn--pill btn--danger" data-act="denyAccess" data-id="${esc(q.id)}">Deny</button>
+      </div>
+    </form>
+  </div></div>`;
+}
+
 export function questionCard(q: Mail, { compact = false, full = false } = {}) {
+  if (q.kind === "access") return accessCard(q, compact);
   const a = agent(q.fromId),
     options = q.options || [],
     shown = full ? options : options.slice(0, 2),
@@ -38,6 +73,28 @@ act({
   answerText: (form): Promise<void> | void => {
     const text = ((form as HTMLFormElement).elements as unknown as { text: HTMLInputElement }).text.value.trim();
     if (text) return answer(form.dataset.id!, text);
+  },
+  acPathCheck: (field) => {
+    const value = (field as HTMLInputElement).value;
+    const warn = field.closest(".ac-form")?.querySelector<HTMLElement>("[data-ac-warn]");
+    if (warn) warn.hidden = !value.trim() || !isBroadPath(value);
+  },
+  accessRespond: async (form, event) => {
+    const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;
+    const mode = submitter?.value === "write" ? "write" : "read";
+    const input = $<HTMLInputElement>('input[name="path"]', form);
+    const path = input?.value.trim() || "";
+    if (!path) {
+      input?.focus();
+      toast("Paste a folder path first.");
+      return;
+    }
+    await call("respondAccess", { id: form.dataset.id, mode, path });
+    toast(mode === "read" ? "Allowed (read-only)" : "Allowed (read & write)");
+  },
+  denyAccess: async (t) => {
+    await call("respondAccess", { id: t.dataset.id, mode: "deny", path: "" });
+    toast("Access denied");
   },
   questionMore: (t) => {
     const q = desk.mail.find((m) => m.id === t.dataset.id);

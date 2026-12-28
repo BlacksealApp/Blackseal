@@ -85,13 +85,19 @@ function subagentForm(anchor: Element, a: Agent, existing?: Subagent) {
   const input = $<HTMLInputElement>("input[name='name']", p);
   input!.focus({ preventScroll: true });
 }
+function accessList(a: Agent, id: string) {
+  const grants = Array.isArray(a.accessGrants) ? a.accessGrants : [];
+  if (!grants.length) return "";
+  const rows = grants.map((g) => `<div class="li sa-row"><span class="label"><b>${esc(g.target)}</b><small class="selectable">${esc(g.mode === "read" ? "Read-only" : "Read & Write")} · ${esc(g.path)}</small></span><button type="button" class="ib" data-act="revokeAccess" data-id="${id}" data-grant="${esc(g.id)}" aria-label="Revoke ${esc(g.target)}">${icon("x")}</button></div>`).join("");
+  return `<div class="list">${rows}</div>`;
+}
 function setup(a: Agent, id: string) {
   const level = LEVELS.find(([n]) => n === a.tier)?.[1];
   return `${a.chatty ? `<div class="list">
       ${li("Work on a separate copy", `<button class="switch" role="switch" data-act="separateCopy" data-id="${id}" aria-checked="${!!a.worktree}" aria-label="Work on a separate copy"></button>`, "Needs a Git project")}
       ${li("Can assign to", popup(ruleName(a.assign), "assignMenu", id))}
       ${li("Continue after usage resets", `<button class="switch" role="switch" data-act="resumeRule" data-id="${id}" aria-checked="${!!a.resumes}" aria-label="Continue after usage resets"></button>`, a.resumes ? "Starts again when the limit resets" : "Waits for you")}
-      ${level ? li("Team level", `<span class="value">${level}</span>`) : ""}</div>${subagentList(a, id)}` : ""}
+      ${level ? li("Team level", `<span class="value">${level}</span>`) : ""}</div>${subagentList(a, id)}` : ""}${accessList(a, id)}
     <div class="list">${link("pencil", "Name, Icon and Color", "editAgent", id)}</div>
     <button class="btn btn--pill btn--danger insp-delete" data-act="deleteAgent" data-id="${id}">Delete Agent…</button>`;
 }
@@ -194,6 +200,7 @@ act({
     closeLayers();
   },
   removeSubagent: (t) => call("removeSubagent", { id: t.dataset.id, subagentId: t.dataset.sub }),
+  revokeAccess: (t) => call("revokeAccess", { id: t.dataset.id, grantId: t.dataset.grant }),
   mergeCopy: (t) => {
     const a = agent(t.dataset.id)!;
     confirm({

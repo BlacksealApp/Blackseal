@@ -22,6 +22,15 @@ export interface Endpoint {
   serve?: string;
 }
 
+export interface AccessGrant {
+  id: string;
+  target: string;
+  path: string;
+  mode: "read" | "write";
+  broad?: boolean;
+  at: number;
+}
+
 export interface Subagent {
   id: string;
   name: string;
@@ -62,6 +71,7 @@ export interface AgentView {
   assign: string | null;
   maxSubagents?: number | "max" | null;
   subagents?: Subagent[];
+  accessGrants?: AccessGrant[];
   activeChildren?: ChildRun[];
   resumes: boolean;
   enabled: string[];
@@ -130,6 +140,13 @@ export interface Mail {
   state?: string;
   reassigned?: string | boolean;
   reason?: string;
+  target?: string;
+  why?: string;
+  how?: string;
+  pathHint?: string;
+  suggestedMode?: "read" | "write";
+  accessMode?: "read" | "write" | "deny";
+  accessPath?: string;
 }
 
 export interface Workspace {

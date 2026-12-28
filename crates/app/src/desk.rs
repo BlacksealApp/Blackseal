@@ -473,6 +473,25 @@ impl Desk {
 
     fn thumbnail(&self, args: &Value) -> Answer {
         let at = |name| args.get(name).cloned().unwrap_or_default();
+        if self.load_remote().is_some() {
+            let remote = if string(args, "mail").is_empty() {
+                self.fetch(
+                    "previewFileBytes",
+                    &json!({ "id": at("agent"), "path": at("path") }),
+                )?
+            } else {
+                self.fetch(
+                    "mailFileBytes",
+                    &json!({ "id": at("mail"), "n": at("n") }),
+                )?
+            };
+            let mime = string(&remote, "mime");
+            let data = string(&remote, "data");
+            if data.is_empty() || !mime.starts_with("image/") {
+                return Ok("null".into());
+            }
+            return Ok(quoted(&format!("data:{mime};base64,{data}")));
+        }
         let found = if string(args, "mail").is_empty() {
             self.fetch(
                 "previewFile",

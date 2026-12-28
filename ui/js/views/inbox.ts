@@ -15,15 +15,15 @@ const ROWS = 150;
 const FILTERS: [string, string][] = [["all", "All"], ["files", "Files"], ["questions", "Questions"], ["archived", "Archived"], ["team", "Team"]];
 const teamMail = (m: Mail) => m.fromId && m.toId && !m.user && ["task", "message", "result"].includes(m.kind);
 const route = (m: Mail) => m.from + " → " + (m.toName || agent(m.toId)?.name || "Former agent");
-const shows = (m: Mail) => m.kind === "delivery" || m.kind === "question";
-const waiting = (m: Mail) => m.kind === "question" && !m.answer && !!agent(m.fromId);
+const shows = (m: Mail) => m.kind === "delivery" || m.kind === "question" || m.kind === "access";
+const waiting = (m: Mail) => (m.kind === "question" || m.kind === "access") && !m.answer && !!agent(m.fromId);
 
 function listed() {
   const { filter, search } = ui.mail,
     q = search.trim().toLowerCase();
   return desk.mail.filter((m) => {
     if (filter === "team" ? !teamMail(m) : !shows(m) || !!m.archived !== (filter === "archived")) return false;
-    if (filter === "questions" && m.kind !== "question") return false;
+    if (filter === "questions" && m.kind !== "question" && m.kind !== "access") return false;
     if (filter === "files" && m.kind !== "delivery") return false;
     return !q || [m.title, m.body, m.from, m.toName, ...(m.files || []).map(nameOf)].join(" ").toLowerCase().includes(q);
   });
@@ -97,7 +97,7 @@ page("inbox", {
       <div class="split-list scroll"><div class="inb-list-head">${seg("inbox", "mailFilter", tabs, filter, "", "Show")}</div>
         <div class="inb-search"><div class="field">${icon("search")}<input type="search" data-input="mailSearch" value="${esc(search)}" placeholder="Search" aria-label="Search Inbox"></div></div>
         <div class="inb-list-items">${list(items, chosen)}</div></div>
-      <div class="split-detail scroll">${chosen ? (teamMail(chosen) ? teamReader(chosen) : chosen.kind === "question" ? question(chosen) : delivery(chosen)) : `<div class="empty"><div class="e-icon">${icon("mail-open")}</div><h3>Choose an item</h3><p>${filter === "team" ? "Select a team message to read it." : "Read it here, then swipe to archive."}</p></div>`}</div>
+      <div class="split-detail scroll">${chosen ? (teamMail(chosen) ? teamReader(chosen) : chosen.kind === "question" || chosen.kind === "access" ? question(chosen) : delivery(chosen)) : `<div class="empty"><div class="e-icon">${icon("mail-open")}</div><h3>Choose an item</h3><p>${filter === "team" ? "Select a team message to read it." : "Read it here, then swipe to archive."}</p></div>`}</div>
     </div></div>`;
   },
   enter: () => {

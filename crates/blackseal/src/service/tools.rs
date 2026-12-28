@@ -308,6 +308,10 @@ impl Desk {
         if action == "consult" || inline {
             return self.consult(id, args, inline, answer);
         }
+        if action == "request_access" {
+            let result = self.request_access(id, args);
+            return answer(self, result);
+        }
         if action == "handoff" {
             return self.handoff(id, args, answer);
         }

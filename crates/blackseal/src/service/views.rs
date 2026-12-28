@@ -270,6 +270,7 @@ impl Desk {
             "assign": or_null(pane.get("assign")),
             "maxSubagents": or_null(pane.get("maxSubagents")),
             "subagents": pane.get("subagents").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
+            "accessGrants": pane.get("accessGrants").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
             "activeChildren": self.active_children(id),
             "resumes": self.resumes(Some(pane)),
             "enabled": pane.get("enabled"),
