@@ -66,7 +66,7 @@ You can choose another notes folder, including a mounted or synced folder. Synch
 
 ## Connections and tools
 
-**Settings → Connections** shows provider setup and the OpenRouter key. Local model servers are configured when adding an agent and need a compatible harness. OpenRouter keys and custom server definitions use Electron’s encrypted storage on macOS.
+**Settings → Connections** shows provider setup, the OpenRouter key, and **External Bots & Daemon API** (connect local or cloud bots via the `blackseal bot` CLI or optional token-protected HTTP API). Local model servers are configured when adding an agent and need a compatible harness. Provider secrets use macOS Keychain or Windows Credential Manager; bot tokens are stored only as SHA-256 hashes.
 
 **Settings → Tools and Servers** connects MCP servers. Import a discovered local configuration or add a command or HTTP server, then enable it for the intended agents. Restart affected sessions so launch-time configuration takes effect. Provider-managed plugins and project configuration can also apply; inspect the provider’s actual tool list when diagnosing a connection.
 
