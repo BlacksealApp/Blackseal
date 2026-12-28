@@ -192,7 +192,13 @@ export interface Settings {
   botApiHost?: string;
   botApiPort?: number;
   botApiRunning?: string | null;
+  remoteEnabled?: boolean;
+  remoteHost?: string;
+  remotePort?: number;
+  remoteRunning?: string | null;
+  remoteHasToken?: boolean;
   consults: boolean;
+  defaultMaxSubagents?: number | "max" | null;
   delegateSame: boolean;
   delegateUp: boolean;
   keys: Record<string, true>;

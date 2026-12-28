@@ -91,8 +91,9 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 .window.sidebar-hidden .sidebar { transform: translateX(calc(-100% - 16px)); opacity: 0; pointer-events: none; visibility: hidden; transition-delay: 0s, 0s, var(--spring-smooth-ms); }
 .sidebar > * { -webkit-app-region: no-drag; }
 .sidebar-top { height: var(--toolbar-h); flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 var(--s2); }
-.sidebar-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--s1) var(--s2) var(--s3); scrollbar-width: none; }
-.sidebar-scroll::-webkit-scrollbar { display: none; }
+.sidebar-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--s1) var(--s2) 0; }
+.side-team-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: var(--s3); scrollbar-width: none; }
+.side-team-scroll::-webkit-scrollbar { display: none; }
 .sidebar-foot { flex: none; padding: var(--s2); }
 
 .content {

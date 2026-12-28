@@ -58,7 +58,7 @@ function subagentList(a: Agent, id: string) {
     const meta = dots(s.role, s.model);
     return `<div class="li sa-row"><span class="label"><b>${esc(s.name)}</b>${meta ? `<small>${esc(meta)}</small>` : ""}</span><span class="sa-acts"><button type="button" class="ib" data-act="editSubagent" data-id="${id}" data-sub="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">${icon("pencil")}</button><button type="button" class="ib" data-act="removeSubagent" data-id="${id}" data-sub="${esc(s.id)}" aria-label="Remove ${esc(s.name)}">${icon("x")}</button></span></div>`;
   }).join("");
-  return `<div class="list">${li("Max subagents", popup(subagentCapLabel(a.maxSubagents), "subagentLimitMenu", id), "Default, custom count, or Uncapped")}${liveRows}${rows}<button type="button" class="li link" data-act="addSubagent" data-id="${id}">${icon("plus", "li-ic")}<span class="label"><b>Add Subagent…</b></span></button></div>`;
+  return `<div class="list">${li("Subagent cap", popup(subagentCapLabel(a.maxSubagents), "subagentLimitMenu", id), "Subagents = temporary workers inside this chat. Delegate = sidebar teammate. Consult = quick second opinion.")}${liveRows}${rows}<button type="button" class="li link" data-act="addSubagent" data-id="${id}">${icon("plus", "li-ic")}<span class="label"><b>Add Subagent…</b></span></button></div>`;
 }
 function customLimitPrompt(anchor: Element, a: Agent) {
   const current = typeof a.maxSubagents === "number" ? String(a.maxSubagents) : "";

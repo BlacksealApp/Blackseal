@@ -13,6 +13,7 @@ mod pipes;
 mod previews;
 mod recall;
 mod records;
+mod remote;
 mod runs;
 mod team;
 mod terminals;
@@ -177,6 +178,7 @@ pub(crate) struct Desk {
     launcher: Launcher,
     hub: hub::Hub,
     bot_api: bots::BotApi,
+    remote_api: remote::RemoteApi,
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> &'a str {
@@ -289,6 +291,7 @@ impl Desk {
             wakes: wakes::Wakes::default(),
             chats: chats::Chats::default(),
             bot_api: bots::BotApi::default(),
+            remote_api: remote::RemoteApi::default(),
             data,
         };
         desk.prepare(&organization)?;
@@ -304,6 +307,7 @@ impl Desk {
         self.resume_waiting();
         self.watch_idle();
         self.sync_bot_api();
+        self.sync_remote_api();
     }
 
     fn close(&mut self) {
@@ -315,6 +319,7 @@ impl Desk {
         self.stop_wakes();
         self.close_previews();
         self.bot_api.stop();
+        self.remote_api.stop();
         self.revoke();
         self.close_chats();
         for job in &self.jobs {

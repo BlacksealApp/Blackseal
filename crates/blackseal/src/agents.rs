@@ -633,6 +633,21 @@ pub fn subagent_cli_limit(pane: &Value) -> Option<u32> {
 }
 
 #[must_use]
+pub fn effective_subagent_cli_limit(pane: &Value, state: &Map<String, Value>) -> Option<u32> {
+    subagent_cli_limit(pane).or_else(|| {
+        let fallback = state.get("defaultMaxSubagents")?;
+        if fallback.as_str() == Some("max") {
+            return Some(MAX_SUBAGENT_CAP);
+        }
+        fallback
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|value| *value > 0)
+            .map(|value| value.min(MAX_SUBAGENT_CAP))
+    })
+}
+
+#[must_use]
 pub fn normalize_subagent_limit(value: Option<&Value>) -> Option<Value> {
     let value = value?;
     if value.is_null() {

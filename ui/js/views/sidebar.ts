@@ -71,8 +71,7 @@ region(".sidebar", () => {
       <button class="row arc-activity${ui.page === "workspace" ? " sel" : ""}" data-go="workspace"${hint("grid")}${ui.page === "workspace" ? ' aria-current="page"' : ""}>${icon("layout-grid")}<span class="name">Workspace</span></button>
       <button class="row arc-activity${ui.page === "activity" ? " sel" : ""}" data-go="activity">${icon("arrow-left-right")}<span class="name">Activity</span>${live ? `<span class="arc-live" aria-label="${count(live, "agent")} working">${live}</span>` : ""}</button>
       <div class="side-section" data-drop="ungrouped"><span>Team</span><span class="sec-acts"><button class="ib" data-act="newAgentFolder" data-tip="New Folder" aria-label="New Folder">${icon("folder-plus")}</button><button class="ib" data-act="newAgent" data-tip="New Agent" aria-label="New Agent"${hint("newAgent")}>${icon("plus")}</button></span></div>
-      ${list}
-      ${closedBlock}
+      <div class="side-team-scroll scroll">${list}${closedBlock}</div>
     </div>
     <div class="sidebar-foot arc-foot">
       <button class="arc-space-label" data-act="folderMenu" data-tip="Switch Working Folder">${icon("folder")}<span class="name">${esc(folder)}</span>${icon("chevrons-up-down", "chev-ud")}</button>

@@ -165,6 +165,7 @@ impl Desk {
             "restoreNote" => return Some(self.restore_note(args)),
             "createBot" => return Some(self.create_bot(args)),
             "rotateBotToken" => return Some(self.rotate_bot_token(id)),
+            "rotateRemoteToken" => return Some(Ok(self.rotate_remote_token())),
             "createRole" => {
                 let root = Path::new(self.setting("brainRoot"));
                 let made = agents::create_role(root, text(args, "name"));
@@ -704,6 +705,27 @@ impl Desk {
             }
             self.sync_bot_api();
         }
+        if args.get("remoteEnabled").is_some()
+            || args.get("remoteHost").is_some()
+            || args.get("remotePort").is_some()
+        {
+            if args.get("remoteEnabled").is_some() {
+                self.store
+                    .state
+                    .insert("remoteEnabled".into(), yes(args, "remoteEnabled").into());
+            }
+            if let Some(host) = args
+                .get("remoteHost")
+                .and_then(Value::as_str)
+                .and_then(super::bots::valid_host)
+            {
+                self.store.state.insert("remoteHost".into(), host.into());
+            }
+            if let Some(port) = super::bots::valid_port(args.get("remotePort")) {
+                self.store.state.insert("remotePort".into(), json!(port));
+            }
+            self.sync_remote_api();
+        }
         if args.get("autoWake").is_some() {
             self.set_automatic(yes(args, "autoWake"));
         }
@@ -724,6 +746,19 @@ impl Desk {
         if let Some(percent) = within(args.get("handoffPercent"), 40.0, 95.0) {
             self.store.state.insert("handoffPercent".into(), percent);
             self.store.state.shift_remove("handoffTokens");
+        }
+        if args.get("defaultMaxSubagents").is_some() {
+            let limit = agents::normalize_subagent_limit(args.get("defaultMaxSubagents"));
+            match limit {
+                Some(value) => {
+                    self.store
+                        .state
+                        .insert("defaultMaxSubagents".into(), value);
+                }
+                None => {
+                    self.store.state.shift_remove("defaultMaxSubagents");
+                }
+            }
         }
         if let Some(limits) = args.get("wakeLimits").filter(|one| truthy(Some(one))) {
             let now = self.wake_limits();

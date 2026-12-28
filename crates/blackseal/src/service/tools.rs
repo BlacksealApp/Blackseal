@@ -204,9 +204,22 @@ impl Desk {
     fn look(&mut self, caller: &Caller, name: &str, args: &Value, answer: Answer) {
         let code = name == "code";
         let request = if code {
-            let task = !lock(&caller.search).turn.task.is_empty();
-            if !truthy(self.store.state.get("usagePilot")) || !task {
-                return answer(self, fail("Code lookup requires an active pilot chat."));
+            let is_bot = self
+                .found(&caller.agent)
+                .is_some_and(|pane| text(pane, "provider") == "bot");
+            if is_bot {
+                if caller.cwd.is_empty() {
+                    return answer(self, fail("Assign a project folder to this bot before using code lookup."));
+                }
+                let mut search = lock(&caller.search);
+                if search.turn.task.is_empty() {
+                    search.turn.task.insert("mode".into(), "deep".into());
+                }
+            } else {
+                let task = !lock(&caller.search).turn.task.is_empty();
+                if !truthy(self.store.state.get("usagePilot")) || !task {
+                    return answer(self, fail("Code lookup requires an active pilot chat."));
+                }
             }
             Value::Null
         } else {

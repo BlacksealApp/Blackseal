@@ -33,7 +33,7 @@ use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass, clear_liquid_glass
 use window_vibrancy::{apply_mica, clear_mica};
 
 use crate::{
-    client::{Answer, Client, Hooks, Setup, lock, quoted},
+    client::{Answer, Client, Hooks, RemoteTarget, Setup, lock, quoted, test_remote},
     mac::Mac,
     media::Media,
     relay::{PACE, Relay},
@@ -360,11 +360,52 @@ impl Desk {
         serde_json::from_str(&self.call(op, &args.to_string())?).map_err(text)
     }
 
+    fn remote_file(&self) -> PathBuf {
+        self.data.join("remote.json")
+    }
+
+    fn load_remote(&self) -> Option<RemoteTarget> {
+        let raw = fs::read_to_string(self.remote_file()).ok()?;
+        let parsed: Value = serde_json::from_str(&raw).ok()?;
+        let addr = string(&parsed, "addr").trim().to_owned();
+        let token = string(&parsed, "token").trim().to_owned();
+        if addr.is_empty() || token.is_empty() {
+            return None;
+        }
+        Some(RemoteTarget { addr, token })
+    }
+
+    fn remote_status(&self) -> Value {
+        match self.load_remote() {
+            Some(target) => json!({ "connected": true, "addr": target.addr }),
+            None => json!({ "connected": false, "addr": "" }),
+        }
+    }
+
+    fn remote_connect(&self, args: &Value) -> Result<Value, String> {
+        let addr = string(args, "addr").trim().to_owned();
+        let token = string(args, "token").trim().to_owned();
+        if addr.is_empty() || token.is_empty() {
+            return Err("Enter both the host address (host:port) and token.".into());
+        }
+        test_remote(&addr, &token)?;
+        let body = json!({ "addr": addr, "token": token }).to_string();
+        write_atomic(&self.remote_file(), &body).map_err(text)?;
+        Ok(json!({ "connected": true, "addr": addr, "restartRequired": true }))
+    }
+
+    fn remote_disconnect(&self) -> Value {
+        fs::remove_file(self.remote_file()).ok();
+        json!({ "connected": false, "addr": "", "restartRequired": true })
+    }
+
     fn connect(&self) -> Result<(), String> {
+        let remote = self.load_remote();
         let setup = Setup {
             program: base().join("build/blackseal"),
             token: token(&self.data, self.installed().is_ok().then_some(&self.vault))?,
             data: self.data.clone(),
+            remote,
         };
         self.client
             .get_or_init(|| Client::start(setup, Arc::new(Events(self.app.clone()))));
@@ -944,6 +985,14 @@ impl Desk {
                 .open_at_login(truthy(&x, "on"))
                 .map(|on| on.to_string()),
             "checkForUpdates" => self.update().map(done),
+            "remoteStatus" => Ok(self.remote_status().to_string()),
+            "remoteTest" => test_remote(string(&x, "addr"), string(&x, "token"))
+                .map(|protocol| json!({ "ok": true, "protocol": protocol }).to_string()),
+            "remoteConnect" => self.remote_connect(&x).map(|v| v.to_string()),
+            "remoteDisconnect" => Ok(self.remote_disconnect().to_string()),
+            "restartApp" => {
+                self.app.restart();
+            }
             _ if PRIVATE.contains(&op) => Err(format!("Unknown operation: {op}")),
             _ => self.call(op, args),
         }

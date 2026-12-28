@@ -2,7 +2,7 @@ use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    net::Shutdown,
+    net::{Shutdown, TcpStream, ToSocketAddrs},
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
@@ -39,10 +39,97 @@ pub trait Hooks: Send + Sync {
     fn open(&self, sealed: &[String]) -> Value;
 }
 
+#[derive(Clone, Debug)]
+pub struct RemoteTarget {
+    pub addr: String,
+    pub token: String,
+}
+
 pub struct Setup {
     pub data: PathBuf,
     pub program: PathBuf,
     pub token: String,
+    pub remote: Option<RemoteTarget>,
+}
+
+enum LinkStream {
+    Local(LocalStream),
+    Tcp(TcpStream),
+}
+
+impl LinkStream {
+    fn try_clone(&self) -> io::Result<Self> {
+        match self {
+            Self::Local(stream) => stream.try_clone().map(Self::Local),
+            Self::Tcp(stream) => stream.try_clone().map(Self::Tcp),
+        }
+    }
+
+    fn shutdown(&self, how: Shutdown) -> io::Result<()> {
+        match self {
+            Self::Local(stream) => stream.shutdown(how),
+            Self::Tcp(stream) => stream.shutdown(how),
+        }
+    }
+}
+
+impl Read for LinkStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Local(stream) => stream.read(buf),
+            Self::Tcp(stream) => stream.read(buf),
+        }
+    }
+}
+
+impl Write for LinkStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Local(stream) => stream.write(buf),
+            Self::Tcp(stream) => stream.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Local(stream) => stream.flush(),
+            Self::Tcp(stream) => stream.flush(),
+        }
+    }
+}
+
+pub fn test_remote(addr: &str, token: &str) -> Result<u64, String> {
+    let trimmed = addr.trim();
+    let sock = trimmed
+        .to_socket_addrs()
+        .map_err(|error| format!("Invalid address: {error}"))?
+        .next()
+        .ok_or_else(|| "Could not resolve that address.".to_owned())?;
+    let mut stream = TcpStream::connect_timeout(&sock, Duration::from_secs(5))
+        .map_err(|error| format!("Couldn't reach {trimmed}: {error}"))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
+    stream.set_nodelay(true).ok();
+    let hello = format!("{}\n", json!({ "hello": { "token": token } }));
+    stream
+        .write_all(hello.as_bytes())
+        .map_err(|error| format!("Send failed: {error}"))?;
+    let mut reader = Reader::new(LinkStream::Tcp(stream));
+    let line = reader
+        .next()
+        .ok_or_else(|| "Remote daemon closed the connection.".to_owned())?;
+    let message: Message =
+        serde_json::from_str(&line).map_err(|error| format!("Bad response: {error}"))?;
+    if let Some(refused) = message.refused {
+        return Err(refused);
+    }
+    let welcome: Welcome = serde_json::from_str(raw(message.welcome))
+        .map_err(|_| "Unexpected response from remote daemon.".to_owned())?;
+    let proto = welcome.protocol.unwrap_or_default();
+    if proto != PROTOCOL {
+        return Err(format!("Protocol mismatch (host {proto}, app {PROTOCOL}). Update both apps."));
+    }
+    Ok(proto)
 }
 
 #[derive(Deserialize)]
@@ -102,7 +189,7 @@ impl Failure {
 
 struct Link {
     lines: Sender<String>,
-    stream: LocalStream,
+    stream: LinkStream,
 }
 
 pub struct Client {
@@ -166,7 +253,7 @@ fn launch(setup: &Setup) -> io::Result<()> {
 }
 
 struct Reader {
-    stream: LocalStream,
+    stream: LinkStream,
     frames: Frames,
     ready: std::collections::VecDeque<String>,
     chunk: Vec<u8>,
@@ -174,7 +261,7 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(stream: LocalStream) -> Self {
+    fn new(stream: LinkStream) -> Self {
         Self {
             stream,
             frames: Frames::new(MAX_FRAME),
@@ -328,13 +415,25 @@ impl Client {
         }
     }
 
-    fn reach(&self) -> Result<LocalStream, Failure> {
+    fn reach(&self) -> Result<LinkStream, Failure> {
+        if let Some(remote) = &self.setup.remote {
+            let trimmed = remote.addr.trim();
+            let sock = trimmed
+                .to_socket_addrs()
+                .map_err(|error| Failure::new(format!("Invalid remote address: {error}")))?
+                .next()
+                .ok_or_else(|| Failure::new("Could not resolve remote address."))?;
+            let stream = TcpStream::connect_timeout(&sock, Duration::from_secs(5))
+                .map_err(|error| Failure::new(format!("Couldn't reach {trimmed}: {error}")))?;
+            stream.set_nodelay(true).ok();
+            return Ok(LinkStream::Tcp(stream));
+        }
         let file = self.setup.data.join("daemon.sock");
         let until = Instant::now() + START;
         let mut started = false;
         loop {
             if let Ok(stream) = LocalStream::connect(&file) {
-                return Ok(stream);
+                return Ok(LinkStream::Local(stream));
             }
             if !started {
                 launch(&self.setup)?;
@@ -386,12 +485,24 @@ impl Client {
 
     fn converse(self: &Arc<Self>, reader: &mut Reader) -> Result<(), Failure> {
         let mut held = Vec::new();
-        self.send(json!({ "hello": { "token": self.setup.token } }).to_string());
+        let active_token = self
+            .setup
+            .remote
+            .as_ref()
+            .map_or(self.setup.token.as_str(), |remote| remote.token.as_str());
+        self.send(json!({ "hello": { "token": active_token } }).to_string());
         let line = self.until(reader, &mut held, |message| message.welcome.is_some())?;
         let message: Message = serde_json::from_str(&line).map_err(io::Error::from)?;
         let welcome: Welcome =
             serde_json::from_str(raw(message.welcome)).map_err(io::Error::from)?;
-        if welcome.build != Some(fingerprint(&self.setup.program)?) {
+        if self.setup.remote.is_some() {
+            if welcome.protocol != Some(PROTOCOL) {
+                return Err(Failure {
+                    message: "Remote daemon protocol mismatch. Update both apps.".into(),
+                    refused: true,
+                });
+            }
+        } else if welcome.build != Some(fingerprint(&self.setup.program)?) {
             let same = welcome.protocol == Some(PROTOCOL);
             let op = if same { "retire" } else { "shutdown" };
             let reply = self.exchange(reader, &mut held, op, "null")?;
@@ -563,6 +674,7 @@ mod tests {
                 data: folder.file("data"),
                 program: folder.file("blackseal"),
                 token: token.repeat(64),
+                remote: None,
             };
             let client = Client::start(setup, heard.clone());
             Self {
@@ -656,6 +768,7 @@ mod tests {
                 data: window.folder.file("data"),
                 program: program.clone(),
                 token: "a".repeat(64),
+                remote: None,
             };
             Client::start(setup, heard)
         };
@@ -686,6 +799,7 @@ mod tests {
             data: window.folder.file("data"),
             program: window.folder.file("blackseal"),
             token: "b".repeat(64),
+            remote: None,
         };
         let stranger = Client::start(setup, heard.clone());
         assert!(stranger.connected().is_err());

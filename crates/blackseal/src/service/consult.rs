@@ -53,22 +53,26 @@ struct Plan {
 pub(super) fn advisor_args(target: &Value, off: &[String], inline: bool) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     let mut add = |more: &[&str]| args.extend(more.iter().map(|&one| one.to_owned()));
-    if text(target, "provider") == "claude" {
-        add(&["--tools", "", "--strict-mcp-config"]);
-        add(&["--mcp-config", r#"{"mcpServers":{}}"#]);
-        add(&["--system-prompt", RULES]);
-        if !inline {
-            add(&["--no-session-persistence"]);
+    match text(target, "provider") {
+        "claude" => {
+            add(&["--tools", "", "--strict-mcp-config"]);
+            add(&["--mcp-config", r#"{"mcpServers":{}}"#]);
+            add(&["--system-prompt", RULES]);
+            if !inline {
+                add(&["--no-session-persistence"]);
+            }
+            add(&["--max-turns", "1"]);
         }
-        add(&["--max-turns", "1"]);
-    } else {
-        add(&["-c", r#"sandbox_mode="read-only""#]);
-        add(&["-c", r#"approval_policy="never""#]);
-        add(&["-c", r#"web_search="disabled""#]);
-        add(&["-c", "features.multi_agent=false"]);
-        for name in off {
-            add(&["-c", &format!("mcp_servers.{name}.enabled=false")]);
+        "codex" => {
+            add(&["-c", r#"sandbox_mode="read-only""#]);
+            add(&["-c", r#"approval_policy="never""#]);
+            add(&["-c", r#"web_search="disabled""#]);
+            add(&["-c", "features.multi_agent=false"]);
+            for name in off {
+                add(&["-c", &format!("mcp_servers.{name}.enabled=false")]);
+            }
         }
+        _ => {}
     }
     let model = text(target, "model");
     if !model.is_empty() {
@@ -100,14 +104,56 @@ impl Desk {
         self.pipes.get_mut(&serial).map(|pipe| &mut pipe.reader)
     }
 
+    fn consult_setup(
+        &self,
+        target: &Value,
+        provider: Provider,
+        inline: bool,
+        base_env: Env,
+    ) -> Outcome<(Vec<String>, Env)> {
+        let off: Vec<String> = if provider == Provider::Codex {
+            discover(&Places::new(&self.env.home, &self.env.cli()))
+                .into_iter()
+                .filter(|server| server.source == Source::Codex)
+                .map(|server| server.name)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut built_args = advisor_args(target, &off, inline);
+        let mut env = if inline { self.env.agent() } else { base_env };
+        if truthy(target.get("endpoint")) {
+            let (ep_args, ep_env) = self.launcher.endpoint_launch(
+                &self.store.state,
+                target,
+                &self.advisor_folder,
+                &self.secrets,
+            )?;
+            built_args.extend(ep_args);
+            env.extend(
+                ep_env
+                    .into_iter()
+                    .map(|(name, value)| (name.into(), value.into())),
+            );
+        }
+        Ok((built_args, env))
+    }
+
     fn plan_consult(&mut self, sender: &str, args: &Value, inline: bool) -> Outcome<Plan> {
         if !inline && !self.not_off("consults") {
             return fail("Second opinions are turned off in Settings → Team.");
         }
-        let Some(caller) = self.job(sender).filter(|job| job.chat()) else {
+        let caller = self.job(sender).filter(|job| job.chat());
+        let is_bot = self
+            .found(sender)
+            .is_some_and(|pane| text(pane, "provider") == "bot");
+        if caller.is_none() && !is_bot {
             return fail("Inline tasks and consultations require an active chat.");
+        }
+        let (serial, base_env) = match caller {
+            Some(job) => (Some(job.serial), job.env.clone()),
+            None => (None, self.env.agent()),
         };
-        let (serial, env) = (caller.serial, caller.env.clone());
         let to = text(args, "to");
         if trim(to).is_empty() {
             return fail("Name the agent to consult.");
@@ -115,18 +161,14 @@ impl Desk {
         let busy = |id: &str| self.job(id).is_some();
         let advisor = agents::resolve(&self.store.state, busy, to, sender, inline)?;
         let target = self.agent(&advisor)?.clone();
-        let provider = match text(&target, "provider") {
+        let provider_name = text(&target, "provider");
+        let provider = match provider_name {
             "claude" => Provider::Claude,
             "codex" => Provider::Codex,
-            _ => return fail("Consult an agent that runs on Claude or Codex."),
+            "antigravity" => Provider::Antigravity,
+            _ => return fail("Consult an agent that runs on Claude, Codex, or Gemini."),
         };
-        if truthy(target.get("endpoint")) {
-            return fail("Consult an agent that runs on Claude or Codex.");
-        }
         if inline {
-            if provider != Provider::Claude {
-                return fail("Inline delegation requires a Claude agent.");
-            }
             self.check_delegation(sender, &advisor, self.depth(sender) + 1)?;
             self.check_inline(&target)?;
         }
@@ -137,21 +179,16 @@ impl Desk {
         if trim(message).is_empty() || units(message) > QUESTION_CHARS {
             return fail("Give one self-contained question up to 4,000 characters.");
         }
-        let Some(exe) = self.env.binary(text(&target, "provider")) else {
+        let Some(exe) = self.env.binary(provider_name) else {
             return fail("Provider unavailable.");
         };
-        if !inline && !self.note_consulted(serial, &advisor) {
+        if !inline
+            && let Some(serial) = serial
+            && !self.note_consulted(serial, &advisor)
+        {
             return fail("One consultation per advisor per turn.");
         }
-        let off: Vec<String> = if provider == Provider::Codex {
-            discover(&Places::new(&self.env.home, &self.env.cli()))
-                .into_iter()
-                .filter(|server| server.source == Source::Codex)
-                .map(|server| server.name)
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let (built_args, env) = self.consult_setup(&target, provider, inline, base_env)?;
         let text = if inline {
             message.to_owned()
         } else {
@@ -163,14 +200,14 @@ impl Desk {
         Ok(Plan {
             exe,
             provider,
-            args: advisor_args(&target, &off, inline),
-            env: if inline { self.env.agent() } else { env },
+            args: built_args,
+            env,
             text,
             advice: Advice {
                 name: self::text(&target, "name").to_owned(),
                 advisor,
                 sender: sender.to_owned(),
-                caller: serial,
+                caller: serial.unwrap_or_default(),
                 inline,
                 texts: Said::default(),
                 failure: String::new(),
@@ -221,10 +258,10 @@ impl Desk {
             key: String::new(),
             cwd,
             env: plan.env,
-            provider: if plan.provider == Provider::Claude {
-                "claude".into()
-            } else {
-                "codex".into()
+            provider: match plan.provider {
+                Provider::Claude => "claude".into(),
+                Provider::Codex => "codex".into(),
+                Provider::Antigravity => "antigravity".into(),
             },
             started_at: self.now,
             life,

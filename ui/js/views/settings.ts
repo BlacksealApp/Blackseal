@@ -23,6 +23,9 @@ interface Form {
   role?: boolean;
   bot?: boolean;
   resumeOpen?: boolean;
+  remoteAddr?: string;
+  remoteConnected?: boolean;
+  remoteLoaded?: boolean;
   access?: string | null;
 }
 
@@ -106,6 +109,14 @@ const PAGES = {
       : "";
     const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this ${DEVICE}</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
     const s = desk.settings;
+    if (!form.remoteLoaded) {
+      form.remoteLoaded = true;
+      call<{ connected: boolean; addr: string }>("remoteStatus").then((info) => {
+        form.remoteConnected = !!info?.connected;
+        form.remoteAddr = info?.addr || "";
+        show();
+      }).catch(() => {});
+    }
     return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
       (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
       group((["claude", "codex", "gemini"] as Kind[]).map(row).join("")) +
@@ -123,6 +134,18 @@ const PAGES = {
             : "") +
           (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
         "External Bots & Daemon API",
+      ) +
+      group(
+        toggle("Allow Remote App Connections", !!s.remoteEnabled, "remoteEnabled", "Let Blackseal on your PC, laptop, or another device attach to this running daemon over Tailscale, WireGuard, or SSH. Same agents, Docket, Brain, and live chats.") +
+          (s.remoteEnabled
+            ? li("Listen Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Exposed beyond loopback — keep on Tailscale, WireGuard, or a private LAN." : "Loopback only. Forward over SSH or bind to your Tailscale IP.") +
+              `<div class="li set-form"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(s.remoteHost || "127.0.0.1")}" placeholder="127.0.0.1 or 100.x.y.z" aria-label="Remote daemon host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.remotePort || 48195)}" aria-label="Remote daemon port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
+            : "") +
+          li("Connection Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`, s.remoteHasToken ? "Token configured. Rotating signs out other devices." : "Generate a token before connecting another device.") +
+          (form.remoteConnected
+            ? li("Connected to Remote", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Use Local</button>`, "Restarting switches this window back to this computer's daemon.")
+            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="Host:port, e.g. 100.64.0.2:48195" aria-label="Remote host address"></label><label class="field"><input name="token" type="password" placeholder="bsr_…" aria-label="Remote token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div>`),
+        "Remote Daemon (Multi-Device)",
       );
   },
   team() {
@@ -149,6 +172,7 @@ const PAGES = {
             : ""),
       ) +
       group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
+        li("Default Subagent Cap", popup(s.defaultMaxSubagents === "max" ? "Uncapped" : s.defaultMaxSubagents ? String(s.defaultMaxSubagents) : "CLI Default", "defaultSubagentLimit"), "Applies to Claude & Codex native subagents unless overridden per agent in Agent Info. Subagents = temporary workers; Delegate = sidebar teammate; Consult = quick second opinion.") +
         toggle("Auto-Isolate Parallel Writers", s.autoWorktree !== false, "autoWorktree", "Give delegated write tasks their own Git worktree when teammates share the same repo. Read-only reviews stay in place.")) +
       group(
         desk.roles!.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
@@ -332,6 +356,24 @@ const SAVE: Record<string, (f: HTMLFormElement) => Promise<void>> = {
     await call("setting", { botApiHost: host, botApiPort: port });
     toast("Updated Bot API settings", { icon: "check" });
   },
+  async remoteApi(f) {
+    const host = $<HTMLInputElement>("input[name='host']", f)!.value.trim() || "127.0.0.1";
+    const port = Number($<HTMLInputElement>("input[name='port']", f)!.value || 48195);
+    await call("setting", { remoteHost: host, remotePort: port });
+    toast("Updated Remote Daemon settings", { icon: "check" });
+  },
+  async remoteJoin(f) {
+    const addr = $<HTMLInputElement>("input[name='addr']", f)!.value.trim();
+    const token = $<HTMLInputElement>("input[name='token']", f)!.value.trim();
+    await call("remoteConnect", { addr, token });
+    form.remoteConnected = true;
+    form.remoteAddr = addr;
+    confirm({
+      title: "Connected — restart to switch?",
+      text: `Blackseal will reconnect to ${addr} using your shared team, Docket, and Brain.`,
+      actions: [{ label: "Restart Now", style: "btn--primary", run: () => call("restartApp") }, { label: "Later" }],
+    });
+  },
   async bot(f) {
     const name = $<HTMLInputElement>("input", f)!.value.trim();
     if (!name) return;
@@ -421,8 +463,29 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   },
   resumeFor: (t) => call("resumeRule", { id: t.dataset.v, on: !agent(t.dataset.v)!.resumes }),
   consults: () => setting("consults"),
+  defaultSubagentLimit: (t) => {
+    const now = desk.settings.defaultMaxSubagents;
+    const pick = (value: number | "max" | null) => () => call("setting", { defaultMaxSubagents: value });
+    menu(t, [
+      { label: "CLI Default", check: !now, run: pick(null) },
+      "-",
+      ...[16, 32, 64, 128, 256].map((n) => ({ label: String(n), check: now === n, run: pick(n) })),
+      { label: "Uncapped", check: now === "max", run: pick("max") },
+    ], "end");
+  },
   autoWorktree: () => call("setting", { autoWorktree: desk.settings.autoWorktree === false }),
   botApiEnabled: () => call("setting", { botApiEnabled: !desk.settings.botApiEnabled }),
+  remoteEnabled: () => call("setting", { remoteEnabled: !desk.settings.remoteEnabled }),
+  remoteDisconnect: async () => {
+    await call("remoteDisconnect");
+    form.remoteConnected = false;
+    form.remoteAddr = "";
+    confirm({
+      title: "Switch back to local daemon?",
+      text: "Restart Blackseal to reconnect to this computer's local workspace.",
+      actions: [{ label: "Restart Now", style: "btn--primary", run: () => call("restartApp") }, { label: "Later" }],
+    });
+  },
   addBot: () => put({ bot: true }),
   addRole: () => put({ role: true }),
   editRole: (t) => editRole(t.dataset.v!),
@@ -494,11 +557,26 @@ export function showBotToken(info: { name: string; token: string; apiUrl: string
       <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
     </div>`);
 }
+export function showRemoteToken(info: { token: string; addr: string; enabled: boolean }) {
+  const ssh = `ssh -N -L 48195:127.0.0.1:48195 <user>@<this-machine>`;
+  sheet(`<div class="sheet-body bot-sheet">
+      <h2>Remote Daemon Token</h2>
+      <p class="lead">Copy this token now — Blackseal only stores its SHA-256 hash and will not show it again.</p>
+      <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Host Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre><span class="bot-note">${info.enabled ? "Remote listener is running. Paste this address and token into Settings → Connections on your other device." : "Turn on Allow Remote App Connections above to start listening."}</span></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Optional SSH Tunnel</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre><span class="bot-note">Or bind to your Tailscale IP (100.x.y.z) for encrypted access with no port forwarding.</span></div>
+      <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
+    </div>`);
+}
 act({
   copyRaw: (t) => navigator.clipboard.writeText(t.dataset.text || "").then(() => toast("Copied", { icon: "copy" })),
   rotateBotToken: async (t) => {
     const info = await call<{ name: string; token: string; apiUrl: string; apiEnabled: boolean }>("rotateBotToken", { id: t.dataset.id });
     showBotToken(info);
+  },
+  rotateRemoteToken: async () => {
+    const info = await call<{ token: string; addr: string; enabled: boolean }>("rotateRemoteToken");
+    showRemoteToken(info);
   },
 });
 async function editRole(name: string) {

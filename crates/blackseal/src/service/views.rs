@@ -509,6 +509,13 @@ impl Desk {
             given => given.clone(),
         };
         let (bot_on, bot_host, bot_port) = self.bot_api_addr();
+        let (remote_on, remote_host, remote_port) = self.remote_api_addr();
+        let remote_has_token = self
+            .store
+            .state
+            .get("remoteTokenHash")
+            .and_then(Value::as_str)
+            .is_some_and(|hash| !hash.is_empty());
         json!({
             "usagePilot": self.on("usagePilot"),
             "claudeCodingTools": self.on("claudeCodingTools"),
@@ -523,7 +530,13 @@ impl Desk {
             "botApiHost": bot_host,
             "botApiPort": bot_port,
             "botApiRunning": self.bot_api.running(),
+            "remoteEnabled": remote_on,
+            "remoteHost": remote_host,
+            "remotePort": remote_port,
+            "remoteRunning": self.remote_api.running(),
+            "remoteHasToken": remote_has_token,
             "consults": self.not_off("consults"),
+            "defaultMaxSubagents": or_null(self.store.state.get("defaultMaxSubagents")),
             "delegateSame": self.on("delegateSame"),
             "delegateUp": self.on("delegateUp"),
             "keys": keys,

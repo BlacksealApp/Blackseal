@@ -396,6 +396,8 @@ impl Drop for Run {
     }
 }
 
+pub type EndpointLaunch = (Vec<String>, Vec<(&'static str, String)>);
+
 #[derive(Clone, Copy)]
 pub struct Request<'a> {
     pub state: &'a Map<String, Value>,
@@ -935,15 +937,18 @@ impl Launcher {
             extra.push(("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "blackseal".to_owned()));
         }
         if kind == Kind::Codex
-            && let Some(limit) = agents::subagent_cli_limit(pane)
+            && let Some(limit) = agents::effective_subagent_cli_limit(pane, request.state)
         {
             args.extend([
                 "-c".to_owned(),
-                format!("agents.max_concurrent_threads_per_session={limit}"),
+                format!("agents.max_threads={limit}"),
             ]);
+            if limit >= 16 {
+                args.extend(["-c".to_owned(), "agents.max_depth=4".to_owned()]);
+            }
         }
         if kind == Kind::Claude
-            && let Some(limit) = agents::subagent_cli_limit(pane)
+            && let Some(limit) = agents::effective_subagent_cli_limit(pane, request.state)
         {
             extra.push(("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", limit.to_string()));
         }
@@ -958,6 +963,26 @@ impl Launcher {
             claude_limits(request.state, &mut run.env, &self.effective_model(pane));
         }
         Ok(run)
+    }
+
+    pub fn endpoint_launch(
+        &self,
+        state: &Map<String, Value>,
+        pane: &Value,
+        cwd: &Path,
+        secrets: &Secrets,
+    ) -> io::Result<EndpointLaunch> {
+        let request = Request {
+            state,
+            pane,
+            cwd,
+            terminal: false,
+            title: "",
+            tools: None,
+            models: &[],
+            secrets,
+        };
+        Ok((request.endpoint_args()?, request.endpoint_env()?))
     }
 
     #[must_use]
