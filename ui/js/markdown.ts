@@ -8,9 +8,13 @@ const BLOCK_START = /^(\s*([-*+]|\d{1,9}[.)])\s+|#{1,6}\s|>|```|~~~|\s*([-*_])(\
 const ALIGN = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
 
 function link(url: string, label: string) {
-  return /^(https?:|mailto:)/i.test(url)
-    ? `<a href="${esc(url)}" data-link="${esc(url)}">${label}</a>`
-    : `<span class="md-path" title="${esc(url)}">${label}</span>`;
+  if (/^(https?:|mailto:)/i.test(url)) {
+    return `<a href="${esc(url)}" data-link="${esc(url)}">${label}</a>`;
+  }
+  if (/^(file:\/\/|\/|[A-Za-z]:[\\/])/i.test(url)) {
+    return `<button type="button" class="md-path md-path--open" data-act="openLocalFile" data-path="${esc(url)}" title="${esc(url)}">${label}</button>`;
+  }
+  return `<span class="md-path" title="${esc(url)}">${label}</span>`;
 }
 function inline(source: unknown, wiki: boolean | undefined): string {
   const held: string[] = [];
@@ -22,7 +26,10 @@ function inline(source: unknown, wiki: boolean | undefined): string {
     s = s.replace(/\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/g, (_, name, shown) =>
       hold(`<button type="button" class="wikilink" data-act="openNoteNamed" data-name="${esc(name.trim())}">${esc((shown || name).trim())}</button>`),
     );
-  s = s.replace(/!?\[([^\]\n]*)\]\(<?([^)\s>]+)>?(?:\s+"[^"]*")?\)/g, (_, label, url) => hold(link(url, esc(label || url))));
+  s = s.replace(/!?\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s>]+))(?:\s+"[^"]*")?\)/g, (_, label, angled, plain) => {
+    const url = angled || plain || "";
+    return hold(link(url, esc(label || url)));
+  });
   s = s.replace(/\bhttps?:\/\/[^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*[^\s<>().,;:!?'"]/g, (url) => hold(link(url, esc(url))));
   s = esc(s)
     .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>")

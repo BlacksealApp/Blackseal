@@ -6,8 +6,8 @@ export interface Page {
   update?(host: HTMLElement): unknown;
 }
 import { $, $$, paint } from "./dom.js";
-import { attempt, closeLayers } from "./overlay.js";
-import { agent, call, desk, on, remember, ui } from "./store.js";
+import { attempt, closeLayers, toast } from "./overlay.js";
+import { agent, call, current, desk, on, remember, ui } from "./store.js";
 
 const actions = new Map();
 export function act(handlers: Record<string, Action>) {
@@ -117,6 +117,20 @@ document.addEventListener("click", (e) => {
   if (t.closest(".sheet, .settings-window, #layer")) return;
   if (t.dataset.go) return go(t.dataset.go);
   if (t.dataset.agent) go("agent", t.dataset.agent);
+});
+act({
+  openLocalFile: async (t) => {
+    const raw = t.dataset.path || "";
+    const path = raw.replace(/^file:\/\//i, "");
+    const id = current()?.id || "";
+    if (!path) return;
+    try {
+      await call("openPreviewFile", { id, path });
+    } catch {
+      await navigator.clipboard?.writeText(path).catch(() => {});
+      toast(`Copied path: ${path}`, { icon: "copy" });
+    }
+  },
 });
 document.addEventListener("keydown", (e) => {
   if (!["Enter", " "].includes(e.key) || (e.target as HTMLElement).getAttribute?.("role") !== "button" || (e.target as HTMLElement).tagName === "BUTTON") return;
