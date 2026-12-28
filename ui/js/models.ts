@@ -13,6 +13,7 @@ export const EFFORTS: Record<string, string> = {
 export const LEVEL_SUFFIX = /-(low|medium|high|xhigh|max)$/;
 const LABEL_SUFFIX = /\s*\((?:low|medium|high|xhigh|extra high|max)\)\s*$/i;
 const LATEST_SUFFIX = /\s*·\s*latest\s*$/i;
+const GEMINI_PREFIX = /^gemini\s+/i;
 
 const ALIAS_NAMES: Record<string, string> = {
   opus: "Opus 5.5",
@@ -37,7 +38,7 @@ export function levelsOf(a: Agent) {
 }
 
 export function cleanModelLabel(label: string) {
-  return label.replace(LATEST_SUFFIX, "").replace(LABEL_SUFFIX, "").trim();
+  return label.replace(LATEST_SUFFIX, "").replace(LABEL_SUFFIX, "").replace(GEMINI_PREFIX, "").trim();
 }
 
 export function formatModelId(raw: string, kind?: string) {
@@ -57,7 +58,7 @@ export function formatModelId(raw: string, kind?: string) {
     const orch = lower.match(/^gemini-pro-orchestrator-([a-z]+)$/);
     if (orch) return `Orchestrator ${cap(orch[1]!)}`;
     const gem = lower.match(/^gemini-(?:(\d+(?:\.\d+)?)-)?([a-z]+)(?:-(?:low|medium|high|xhigh|max))?$/);
-    if (gem) return `Gemini ${cap(gem[2]!)}`;
+    if (gem) return cap(gem[2]!);
   }
   if (lower.includes("/")) return id.split("/").pop() || id;
   return id;

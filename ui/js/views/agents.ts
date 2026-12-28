@@ -119,6 +119,9 @@ function providerRows(d: Form) {
     rows.push(li("Model", popup("model", modelLabel(d))));
     if (d.custom) rows.push(textRow("Model ID", "model", d.model, "Exact model ID"));
   }
+  if (isChat(d.kind) && formLevels(d).length) {
+    rows.push(li("Effort", popup("effort", effortName(formEffort(d)))));
+  }
   if (d.kind === "openrouter") rows.push(textRow("Model ID", "model", d.model, "maker/model-name", "Copy it from the model’s page on OpenRouter"));
   if (d.kind === "local")
     rows.push(
@@ -137,7 +140,6 @@ const form = (d: Form, fresh: boolean | undefined) => `<div class="na-top"><div 
   <div class="list">${li("Role", popup("role", d.roles.map(roleName).join(", ") || "None"), "Optional")}${fresh ? li("Folder", popup("folder", folderName(d.folder), icon("folder"))) : ""}</div>
   <details class="li-more"${fresh ? "" : " open"}><summary class="li link"><span class="label"><b>More Options</b></span>${icon("chevron-right", "chev")}</summary><div class="li-more-body">
     ${badgeRows(d)}
-    ${isChat(d.kind) && formLevels(d).length ? li("Effort", popup("effort", effortName(formEffort(d)))) : ""}
     ${isChat(d.kind) ? li("Team level", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the Model"), "Affects which tasks this agent can give and receive") + li("Can assign to", popup("assign", ruleName(d.assign)), "Choose which teammates can receive tasks from this agent") : ""}
     ${fresh && isChat(d.kind) ? li("Work on a separate copy", `<button type="button" class="switch" role="switch" data-field="copy" aria-checked="${!!d.copy}" aria-label="Work on a separate copy"></button>`, "Needs a Git project. You review and merge the changes.") : ""}
   </div></details>`;
