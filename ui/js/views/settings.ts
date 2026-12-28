@@ -65,10 +65,31 @@ const square = (kind: Kind) => `<span class="sq-icon" style="--c:${PROVIDERS[kin
 const PAGES = {
   general() {
     const { prefs, workspace } = desk;
+    const s = desk.settings;
+    if (!form.remoteLoaded) {
+      form.remoteLoaded = true;
+      call<{ connected: boolean; addr: string }>("remoteStatus").then((info) => {
+        form.remoteConnected = !!info?.connected;
+        form.remoteAddr = info?.addr || "";
+        show();
+      }).catch(() => {});
+    }
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
         toggle("Open at Login", desk.login, "login"),
     ) +
+      group(
+        toggle("Allow Remote App Connections", !!s.remoteEnabled, "remoteEnabled", "Let Blackseal on your PC, laptop, or another device attach to this running daemon over Tailscale, WireGuard, or SSH. Same agents, Docket, Brain, and live chats.") +
+          (s.remoteEnabled
+            ? li("Listen Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Exposed beyond loopback — keep on Tailscale, WireGuard, or a private LAN." : "Loopback only. Forward over SSH or bind to your Tailscale IP.") +
+              `<div class="li set-form"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(s.remoteHost || "127.0.0.1")}" placeholder="127.0.0.1 or 100.x.y.z" aria-label="Remote daemon host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.remotePort || 48195)}" aria-label="Remote daemon port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
+            : "") +
+          li("Connection Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`, s.remoteHasToken ? "Token configured. Rotating signs out other devices." : "Generate a token before connecting another device.") +
+          (form.remoteConnected
+            ? li("Connected to Remote", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Use Local</button>`, "Restarting switches this window back to this computer's daemon.")
+            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="Host:port, e.g. 100.64.0.2:48195" aria-label="Remote host address"></label><label class="field"><input name="token" type="password" placeholder="bsr_…" aria-label="Remote token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div>`),
+        "Remote Daemon (Multi-Device)",
+      ) +
       group(
         toggle("Notify Me", prefs.notify !== false, "pref:notify", "When an agent replies, asks a question or delivers something while Blackseal is in the background.") +
           toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
@@ -109,14 +130,6 @@ const PAGES = {
       : "";
     const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this ${DEVICE}</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
     const s = desk.settings;
-    if (!form.remoteLoaded) {
-      form.remoteLoaded = true;
-      call<{ connected: boolean; addr: string }>("remoteStatus").then((info) => {
-        form.remoteConnected = !!info?.connected;
-        form.remoteAddr = info?.addr || "";
-        show();
-      }).catch(() => {});
-    }
     return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
       (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
       group((["claude", "codex", "gemini"] as Kind[]).map(row).join("")) +
@@ -134,18 +147,6 @@ const PAGES = {
             : "") +
           (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
         "External Bots & Daemon API",
-      ) +
-      group(
-        toggle("Allow Remote App Connections", !!s.remoteEnabled, "remoteEnabled", "Let Blackseal on your PC, laptop, or another device attach to this running daemon over Tailscale, WireGuard, or SSH. Same agents, Docket, Brain, and live chats.") +
-          (s.remoteEnabled
-            ? li("Listen Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Exposed beyond loopback — keep on Tailscale, WireGuard, or a private LAN." : "Loopback only. Forward over SSH or bind to your Tailscale IP.") +
-              `<div class="li set-form"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(s.remoteHost || "127.0.0.1")}" placeholder="127.0.0.1 or 100.x.y.z" aria-label="Remote daemon host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.remotePort || 48195)}" aria-label="Remote daemon port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
-            : "") +
-          li("Connection Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`, s.remoteHasToken ? "Token configured. Rotating signs out other devices." : "Generate a token before connecting another device.") +
-          (form.remoteConnected
-            ? li("Connected to Remote", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Use Local</button>`, "Restarting switches this window back to this computer's daemon.")
-            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="Host:port, e.g. 100.64.0.2:48195" aria-label="Remote host address"></label><label class="field"><input name="token" type="password" placeholder="bsr_…" aria-label="Remote token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div>`),
-        "Remote Daemon (Multi-Device)",
       );
   },
   team() {
@@ -591,7 +592,7 @@ export function showRemoteToken(info: { token: string; addr: string; enabled: bo
       <h2>Remote Daemon Token</h2>
       <p class="lead">Copy this token now — Blackseal only stores its SHA-256 hash and will not show it again.</p>
       <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Host Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre><span class="bot-note">${info.enabled ? "Remote listener is running. Paste this address and token into Settings → Connections on your other device." : "Turn on Allow Remote App Connections above to start listening."}</span></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Host Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre><span class="bot-note">${info.enabled ? "Remote listener is running. Paste this address and token into Settings → General on your other device." : "Turn on Allow Remote App Connections above to start listening."}</span></div>
       <div class="bot-snippet"><div class="bot-snippet-head"><b>Optional SSH Tunnel</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre><span class="bot-note">Or bind to your Tailscale IP (100.x.y.z) for encrypted access with no port forwarding.</span></div>
       <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
     </div>`);
