@@ -97,7 +97,7 @@ function split(range: string, only: string | null, total: number) {
   if (!trend!.reread || !total) return "";
   const from = trend!.days * 24 - RANGES[range]![1] * 24;
   const again = PLANS.reduce((n, k) => n + (only && only !== k ? 0 : trend!.reread![k]!.slice(from).reduce((a, b) => a + b, 0)), 0);
-  return `<p class="u-split"><b>${compact(Math.max(0, total - again))}</b> new · <b>${compact(again)}</b> reread from cache. Each request resends the conversation so far, so this grows faster than what you type. Includes Claude, Codex and Gemini used outside Blackseal.</p>`;
+  return `<p class="u-split"><b>${compact(Math.max(0, total - again))}</b> new · <b>${compact(again)}</b> reread from cache (approximate where separate cache counters are absent). Each request resends the conversation so far, so this grows faster than what you type. Includes Claude, Codex and Gemini transcripts on this ${DEVICE}.</p>`;
 }
 function chart() {
   const { range, provider: only } = ui.usage,
@@ -115,7 +115,7 @@ function chart() {
     return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}</small></button>`;
   }).join("");
   const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2]!)}${bar(bars[d * 2 + 1]!)}</div>`).join("") : bars.map(bar).join("");
-  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range]![0]}</span><b>${compact(total)}</b><span class="u-unit">tokens processed</span><span class="u-delta">${compare(range, only)}</span></div>${split(range, only, total)}</div>
+  return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range]![0]}</span><b>${compact(total)}</b><span class="u-unit">Recorded tokens processed</span><span class="u-delta">${compare(range, only)}</span></div>${split(range, only, total)}</div>
     <div class="u-chart" role="img" aria-label="${RANGES[range]![0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div>${claudeBreakdown(range, only)}</div>`;
 }
 document.addEventListener("pointerover", e => {
@@ -146,14 +146,35 @@ function accountCard(kind: Kind, body: string, badge: string) {
     ${filter ? `<button type="button" class="ua-filter" data-act="usageOnly" data-v="${kind}" aria-pressed="${selected}" aria-label="Filter by ${name}"></button>` : ""}
     <div class="ua-top"><span class="sq-icon" style="--c:${color}">${icon(art)}</span><b>${name}</b>${badge}</div>${body}</div>`;
 }
+function hasWindows(kind: Kind) {
+  const limits = desk.usage?.[kind as "claude"]?.limits as { primary?: LimitWindow; secondary?: LimitWindow } | undefined;
+  return !!(limits?.primary || limits?.secondary);
+}
 function account(kind: Kind) {
   const { color } = PROVIDERS[kind],
     limits = desk.usage?.[kind as "claude"]?.limits as { primary?: LimitWindow; secondary?: LimitWindow } | undefined,
     windows = [limits?.primary, limits?.secondary].filter(Boolean) as LimitWindow[];
   const body = windows.length
     ? `<div class="ua-meters">${windows.map((w) => meter(w.window_minutes <= 300 ? "5-hour" : "Weekly", w, color, kind)).join("")}</div>`
-    : `<p class="ua-none">Limits show after the first message.</p>`;
-  return accountCard(kind, body, windows.some(w => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : "");
+    : `<p class="ua-none">No quota snapshot yet. Limits show after the first message.</p>`;
+  const badge = windows.some(w => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : windows.length ? '<span class="ua-sub-pill">Quota API</span>' : "";
+  return accountCard(kind, body, badge);
+}
+function hasEstimatedCost() {
+  const days = new Set(Array.from({ length: RANGES[ui.usage.range]![1] }, (_, i) => dayKey(Date.now() - i * DAY_MS)));
+  return Object.entries(desk.spend || {}).some(([day, list]) => days.has(day) && Object.values(list).some((v) => (v.cost || 0) > 0));
+}
+function coverageNote() {
+  const recorded = ["Claude, Codex & Gemini transcripts"];
+  if (credit?.summary) recorded.push("OpenRouter API");
+  const gaps: string[] = [];
+  const missing = PLANS.filter((k) => !hasWindows(k)).map((k) => PROVIDERS[k].name);
+  if (missing.length) gaps.push("No quota snapshot yet for " + missing.join(", "));
+  if (!desk.settings.keys?.openrouter) gaps.push("OpenRouter key not set");
+  else if (credit?.error) gaps.push("OpenRouter balance unavailable");
+  if (agents().some((a) => a.endpoint?.kind === "local")) gaps.push("Local models lack quota windows");
+  if (hasEstimatedCost()) gaps.push("Dollar amounts are estimated");
+  return `<div class="u-claude-usage">${esc(dots("Coverage", "Recorded: " + recorded.join(", "), ...gaps))}</div>`;
 }
 function openrouter() {
   const { color } = PROVIDERS.openrouter,
@@ -165,7 +186,8 @@ function openrouter() {
     : s
       ? `<div class="ua-meters"><div class="ua-or-bal"><b>${money(s.cap ? Math.max(0, s.remaining) : s.spent)}</b><span>${s.cap ? "left of " + money(s.cap) : "spent this month"}</span></div>${s.cap ? `<div class="ua-meter"><div class="ua-m-row"><span class="ua-m-lbl">${esc(s.label)}</span><span class="ua-m-val"><b>${Math.round(left)}%</b> left</span></div><div class="bar bar--slim" role="progressbar" aria-label="OpenRouter budget left" aria-valuenow="${Math.round(left)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${left}%;--c:${left <= 10 ? "var(--warn)" : color}"></i></div></div>` : ""}</div>`
       : `<p class="ua-none">Checking…</p>`;
-  return accountCard("openrouter", body, s?.source === "credits" ? '<span class="ua-sub-pill">Credit</span>' : "");
+  const badge = s?.source === "credits" ? '<span class="ua-sub-pill">Credit</span>' : s ? '<span class="ua-sub-pill">Quota API</span>' : "";
+  return accountCard("openrouter", body, badge);
 }
 const dayKey = (at: number) => {
   const d = new Date(at);
@@ -182,7 +204,7 @@ function team() {
       }
   const rows = agents().map((a) => ({ a, s: spent.get(a.id) || { total: 0, calls: 0, cost: 0 } })).sort((x, y) => y.s.total - x.s.total);
   if (!rows.length) return "";
-  const row = ({ a, s }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, modelSummary(a)))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · " + money(s.cost) : ""}</small></span></button>`;
+  const row = ({ a, s }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, modelSummary(a)))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · est. " + money(s.cost) : ""}</small></span></button>`;
   return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
 }
 function elsewhere(counted: number) {
@@ -205,7 +227,7 @@ function background() {
 }
 page("usage", {
   html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading">${shimmer(`Reading usage on this ${DEVICE}…`)}</div>`}
-    <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${team()}${taskUsage()}${background()}</div>`,
+    <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${coverageNote()}${team()}${taskUsage()}${background()}</div>`,
   enter: () => refresh(true),
 });
 on("finished", () => ui.page === "usage" && refresh());

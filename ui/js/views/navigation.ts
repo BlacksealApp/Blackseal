@@ -1,7 +1,7 @@
 import { $, esc, icon } from "../dom.js";
-import { act, go } from "../app.js";
+import { act, go, seg, settle } from "../app.js";
 import { avatar, stateWord } from "../avatar.js";
-import { baseName, dots } from "../format.js";
+import { ago, baseName, dots } from "../format.js";
 import { kbd } from "../keys.js";
 import { attempt, closeLayers, confirm, menu, popover, sheet, toast, type Sheet } from "../overlay.js";
 import { agents, agent, call, desk, on } from "../store.js";
@@ -114,10 +114,22 @@ interface ReviewFile {
   binary?: boolean;
   fresh?: boolean;
 }
+interface CommitInfo {
+  hash: string;
+  short: string;
+  subject: string;
+  author: string;
+  at: number;
+  ahead?: boolean;
+}
 interface RepoSummary {
   name: string;
+  folder?: string;
   path: string;
   branch: string;
+  ahead?: number | null;
+  behind?: number | null;
+  dirty?: number;
 }
 interface Review {
   folder?: string;
@@ -136,24 +148,33 @@ interface Review {
   files: ReviewFile[];
   patch: string;
   cut: boolean;
+  commits?: CommitInfo[];
 }
 interface ReviewState {
   id: string;
   repo: string;
   agentPath: string;
   mode: "changes" | "pr";
+  tab: "changes" | "commits";
   sheet: Sheet;
   review: Review;
   fingerprint: string;
   draft: string;
+  excluded: Set<string>;
+  expanded: Set<string>;
+  openCommit: string;
+  loadingCommit: string;
+  commitDiffs: Map<string, string>;
   timer: number;
   busy: boolean;
 }
 let reviewState: ReviewState | null = null;
+function folderTitle(path: string, fallback = "Repository") {
+  return baseName(path) || fallback;
+}
 function repoLabel(review: Review) {
-  if (review.repoName) return review.repoName;
   const root = review.repoRoot || review.folder || "";
-  return root ? baseName(root) : "Repository";
+  return folderTitle(root, review.repoName || "Repository");
 }
 function splitPatch(patch: string) {
   const sections = new Map<string, string>();
@@ -166,173 +187,266 @@ function splitPatch(patch: string) {
   }
   return sections;
 }
-function syncStatus(review: Review) {
-  if (!review.hasRemote) return "Local only — no GitHub remote connected yet";
-  if (review.ahead == null) return `Branch “${review.branch}” hasn't been pushed yet`;
+function syncSelection(state: ReviewState) {
+  const present = new Set(state.review.files.map((f) => f.file));
+  for (const file of state.excluded) {
+    if (!present.has(file)) state.excluded.delete(file);
+  }
+  for (const file of state.expanded) {
+    if (!present.has(file)) state.expanded.delete(file);
+  }
+}
+function checkedFilesOf(review: Review, excluded: Set<string>) {
+  return review.files.filter((f) => !excluded.has(f.file)).map((f) => f.file);
+}
+function syncCounts(ahead?: number | null, behind?: number | null, dirty?: number) {
+  const parts: string[] = [];
+  if (dirty) parts.push(`${dirty} dirty`);
+  if (ahead) parts.push(`↑${ahead}`);
+  if (behind) parts.push(`↓${behind}`);
+  return parts;
+}
+function syncLine(review: Review) {
+  if (!review.hasRemote) return "Local only";
+  if (review.ahead == null) return `Not published yet`;
   const ahead = review.ahead || 0;
   const behind = review.behind || 0;
-  if (ahead && behind) return `${ahead} to push · ${behind} behind remote`;
-  if (ahead) return `${ahead} saved commit${ahead === 1 ? "" : "s"} ready to push`;
-  if (behind) return `${behind} update${behind === 1 ? "" : "s"} available on remote`;
-  return "Up to date with remote";
+  if (ahead && behind) return `${ahead} ahead · ${behind} behind`;
+  if (ahead) return `${ahead} commit${ahead === 1 ? "" : "s"} ready to push`;
+  if (behind) return `${behind} commit${behind === 1 ? "" : "s"} behind remote`;
+  return "Up to date";
 }
-function reviewHtml(id: string, review: Review, draft = "") {
+function reviewHtml(state: ReviewState) {
+  const { id, review, draft, tab, excluded, expanded, openCommit, loadingCommit, commitDiffs } = state;
   const a = agent(id);
   const rootPath = review.repoRoot || review.folder || a?.folder.path || "";
   const title = repoLabel(review);
   const agentFolder = review.agentFolder || "";
+  const cleanRoot = rootPath.replace(/\/+$/, "");
   const isSubfolder =
-    !!rootPath &&
+    !!cleanRoot &&
     !!agentFolder &&
     !review.worktree &&
-    agentFolder.replace(/\/+$/, "") !== rootPath.replace(/\/+$/, "") &&
-    agentFolder.startsWith(rootPath.replace(/\/+$/, "") + "/");
-  const subLabel = isSubfolder ? agentFolder.slice(rootPath.replace(/\/+$/, "").length + 1) : "";
+    agentFolder.replace(/\/+$/, "") !== cleanRoot &&
+    agentFolder.startsWith(cleanRoot + "/");
+  const subLabel = isSubfolder ? agentFolder.slice(cleanRoot.length + 1) : "";
+  const commits = review.commits || [];
   const fileCount = review.files.length;
+  const checked = checkedFilesOf(review, excluded);
+  const checkedCount = checked.length;
+  const allChecked = fileCount > 0 && checkedCount === fileCount;
   const totalAdd = review.files.reduce((n, f) => n + f.added, 0);
   const totalDel = review.files.reduce((n, f) => n + f.removed, 0);
+  const ahead = review.ahead || 0;
+  const behind = review.behind || 0;
+  const canPush = !!review.hasRemote;
   const sections = splitPatch(review.patch);
-  const files = review.files
-    .map((f, index) => {
-      const badge = f.fresh
-        ? `<span class="rv-badge">New</span>`
-        : f.binary
-          ? `<span class="rv-badge">Binary</span>`
-          : `<span class="diff-stat">${f.added ? `<i class="diff-plus">+${f.added}</i>` : ""}${f.removed ? `<i class="diff-minus">−${f.removed}</i>` : ""}</span>`;
-      return `<div class="rv-file-row">
-        <a class="rv-file-link" href="#rv-${index}">${esc(f.file)}</a>
-        ${badge}
-        <button type="button" class="btn btn--pill rv-mini" data-act="rvComment" data-id="${esc(id)}" data-file="${esc(f.file)}">Ask</button>
-        <button type="button" class="btn btn--pill rv-mini" data-act="rvRevert" data-id="${esc(id)}" data-file="${esc(f.file)}" data-fresh="${f.fresh ? "1" : ""}">Undo</button>
-      </div>`;
-    })
-    .join("");
-  const diffs = review.files
-    .map((f, index) => {
-      const chunk = sections.get(f.file) || "";
-      const body = f.fresh
-        ? `<p class="rv-note">Brand-new file (not saved to Git yet).</p>`
-        : f.binary
-          ? `<p class="rv-note">Binary file (preview unavailable).</p>`
-          : chunk
-            ? renderDiff(chunk, { id, file: f.file })
-            : "";
-      return `<section class="rv-sec" id="rv-${index}"><div class="rv-sec-head"><span>${esc(f.file)}</span></div>${body}</section>`;
-    })
-    .join("");
-  const copyNotice = review.worktree
-    ? `<div class="rv-banner">
-        <div>
-          <b>Separate copy</b>
-          <span>This agent is editing a copy on <code>${esc(review.branch)}</code>. Your main repo isn't touched until you merge into <code>${esc(review.base || "main")}</code>.</span>
-        </div>
-        <button type="button" class="btn btn--pill" data-act="rvLeaveCopy" data-id="${esc(id)}">Stop using copy</button>
+
+  const headBadges = [
+    fileCount ? `<span class="rv-badge rv-badge--dirty">${fileCount} changed</span>` : "",
+    ahead ? `<span class="rv-badge rv-badge--ahead">↑${ahead}</span>` : "",
+    behind ? `<span class="rv-badge rv-badge--behind">↓${behind}</span>` : "",
+  ].join("");
+
+  const pullBar = behind > 0
+    ? `<div class="rv-syncbar">
+        <span>${behind} commit${behind === 1 ? "" : "s"} behind remote</span>
+        <button type="button" class="btn btn--pill rv-mini" data-act="rvPull" data-id="${esc(id)}">${icon("arrow-down")}<span>Pull</span></button>
       </div>`
     : "";
-  const subNotice = isSubfolder
-    ? `<p class="rv-hint">Git tracks the whole <b>${esc(title)}</b> repo together. This agent's folder is <code>${esc(subLabel)}/</code>, so changes from other folders inside the same repo also appear here.</p>`
+
+  const copyNotice = review.worktree
+    ? `<div class="rv-banner">
+        <span>Separate copy on <code>${esc(review.branch)}</code> · base <code>${esc(review.base || "main")}</code></span>
+        <button type="button" class="btn btn--pill rv-mini" data-act="rvLeaveCopy" data-id="${esc(id)}">Leave copy</button>
+      </div>`
     : "";
-  const canPush = !!review.hasRemote;
+
+  const subNotice = isSubfolder
+    ? `<div class="rv-subnote">Repo root for <code>${esc(subLabel)}/</code></div>`
+    : "";
+
+  const tabs = seg(
+    "rvTab",
+    "rvTab",
+    [
+      ["changes", `Changes (${fileCount})`],
+      ["commits", `Commits (${commits.length})`],
+    ],
+    tab,
+    "rv-seg",
+    "Review view",
+  );
+
+  let bodyHtml = "";
+  if (tab === "changes") {
+    if (!fileCount) {
+      bodyHtml = `<div class="rv-empty"><b>Working tree clean</b><span>No uncommitted changes in ${esc(title)} on ${esc(review.branch)}.</span></div>`;
+    } else {
+      const listHeader = `<div class="rv-list-head">
+        <label class="rv-selall">
+          <input type="checkbox" class="rv-check" data-act="rvToggleAll"${allChecked ? " checked" : ""}>
+          <span>${checkedCount === fileCount ? `All ${fileCount}` : `${checkedCount} of ${fileCount}`} selected</span>
+        </label>
+        ${totalAdd || totalDel ? `<span class="diff-stat">${totalAdd ? `<i class="diff-plus">+${totalAdd}</i>` : ""}${totalDel ? `<i class="diff-minus">−${totalDel}</i>` : ""}</span>` : ""}
+      </div>`;
+      const rows = review.files
+        .map((f) => {
+          const isChecked = !excluded.has(f.file);
+          const isOpen = expanded.has(f.file);
+          const badge = f.fresh
+            ? `<span class="rv-badge">New</span>`
+            : f.binary
+              ? `<span class="rv-badge">Binary</span>`
+              : `<span class="diff-stat">${f.added ? `<i class="diff-plus">+${f.added}</i>` : ""}${f.removed ? `<i class="diff-minus">−${f.removed}</i>` : ""}</span>`;
+          const chunk = isOpen ? sections.get(f.file) || "" : "";
+          const diffBody = isOpen
+            ? `<div class="rv-file-diff">${
+                f.fresh
+                  ? `<p class="rv-note">New untracked file.</p>`
+                  : f.binary
+                    ? `<p class="rv-note">Binary file.</p>`
+                    : chunk
+                      ? renderDiff(chunk, { id, file: f.file })
+                      : `<p class="rv-note">No diff preview available.</p>`
+              }</div>`
+            : "";
+          return `<div class="rv-file-item">
+            <div class="rv-file-row${isOpen ? " open" : ""}">
+              <input type="checkbox" class="rv-check" data-act="rvToggleFile" data-file="${esc(f.file)}" aria-label="Select ${esc(f.file)}"${isChecked ? " checked" : ""}>
+              <button type="button" class="rv-file-toggle" data-act="rvToggleDiff" data-file="${esc(f.file)}" aria-expanded="${isOpen}">
+                ${icon(isOpen ? "chevron-down" : "chevron-right")}
+                <span class="rv-file-name">${esc(f.file)}</span>
+                ${badge}
+              </button>
+              <span class="rv-file-acts">
+                <button type="button" class="btn btn--pill rv-mini" data-act="rvComment" data-id="${esc(id)}" data-file="${esc(f.file)}">Ask</button>
+                <button type="button" class="btn btn--pill rv-mini" data-act="rvRevert" data-id="${esc(id)}" data-file="${esc(f.file)}" data-fresh="${f.fresh ? "1" : ""}">Undo</button>
+              </span>
+            </div>
+            ${diffBody}
+          </div>`;
+        })
+        .join("");
+      bodyHtml = `${listHeader}<div class="rv-files">${rows}</div>${review.cut ? `<p class="rv-note">Large diff trimmed for speed.</p>` : ""}`;
+    }
+  } else if (!commits.length) {
+    bodyHtml = `<div class="rv-empty"><b>No commits yet</b><span>Commits on ${esc(review.branch)} will appear here.</span></div>`;
+  } else {
+    const rows = commits
+      .map((c) => {
+        const isOpen = openCommit === c.hash;
+        const cached = commitDiffs.get(c.hash);
+        const diffHtml = isOpen
+          ? loadingCommit === c.hash
+            ? `<div class="rv-commit-diff"><p class="rv-note">Loading diff…</p></div>`
+            : `<div class="rv-commit-diff">${cached ? renderDiff(cached) : `<p class="rv-note">No diff available.</p>`}</div>`
+          : "";
+        return `<div class="rv-commit-item${isOpen ? " open" : ""}">
+          <button type="button" class="rv-commit-row" data-act="rvToggleCommit" data-hash="${esc(c.hash)}" aria-expanded="${isOpen}">
+            ${icon(isOpen ? "chevron-down" : "chevron-right")}
+            <code class="rv-hash">${esc(c.short)}</code>
+            <span class="rv-commit-subj">${esc(c.subject)}</span>
+            ${c.ahead ? `<span class="rv-pill">Ready to push</span>` : ""}
+            <span class="rv-commit-meta">${esc(dots(c.author, c.at ? ago(c.at * 1000) : ""))}</span>
+          </button>
+          ${diffHtml}
+        </div>`;
+      })
+      .join("");
+    bodyHtml = `<div class="rv-commits">${rows}</div>`;
+  }
+
+  const pushPrimary = canPush && ahead > 0 && checkedCount === 0;
+  const mergePrimary = review.worktree && checkedCount === 0 && !pushPrimary;
+  const commitLabel = checkedCount === 1 ? "Commit 1 file" : checkedCount > 1 ? `Commit ${checkedCount} files` : "Commit";
+  const pushLabel = ahead > 0 ? `Push ↑${ahead}` : "Push";
   const pushBtn = canPush
-    ? `<button type="button" class="btn btn--pill" data-act="rvPush" data-id="${esc(id)}">${icon("upload")}<span>Push to GitHub</span></button>`
+    ? `<button type="button" class="btn btn--pill${pushPrimary ? " btn--primary" : ""}" data-act="rvPush" data-id="${esc(id)}">${icon("upload")}<span>${esc(pushLabel)}</span></button>`
     : "";
   const prBtn = review.gh && canPush
-    ? `<button type="button" class="btn btn--pill" data-act="rvOpenPr" data-id="${esc(id)}">${icon("git-pull-request")}<span>Open Pull Request…</span></button>`
+    ? `<button type="button" class="btn btn--pill" data-act="rvOpenPr" data-id="${esc(id)}">${icon("git-pull-request")}<span>Open PR</span></button>`
     : "";
   const mergeBtn = review.worktree
-    ? `<button type="button" class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${esc(id)}">Merge into ${esc(review.base || "main")}…</button>`
+    ? `<button type="button" class="btn btn--pill${mergePrimary ? " btn--primary" : ""}" data-act="mergeCopy" data-id="${esc(id)}">Merge…</button>`
     : "";
-  return `<div class="sheet-body scroll rv-sheet">
-      <div class="rv-head">
-        <h2>Changes</h2>
-        <button type="button" class="btn btn--pill" data-close>Done</button>
-      </div>
-      <div class="rv-where">
-        <div class="rv-where-row">
-          <div class="rv-where-item">
-            <span class="rv-kicker">Git repository</span>
-            <button type="button" class="popup rv-branch-btn" data-act="rvRepoMenu" data-id="${esc(id)}" aria-haspopup="menu">
-              ${icon("folder")}<span>${esc(title)}</span>${icon("chevrons-up-down")}
-            </button>
-            ${rootPath ? `<span class="rv-path">${esc(short(rootPath))}</span>` : ""}
-          </div>
-          <button type="button" class="btn btn--pill" data-act="agentFolder" data-id="${esc(id)}">Change folder…</button>
-        </div>
-        <div class="rv-where-row">
-          <div class="rv-where-item">
-            <span class="rv-kicker">Branch</span>
-            <button type="button" class="popup rv-branch-btn" data-act="rvBranchMenu" data-id="${esc(id)}" aria-haspopup="menu">
-              ${icon("git-branch")}<span>${esc(review.branch)}</span>${icon("chevrons-up-down")}
-            </button>
-          </div>
-          <span class="rv-sync">${esc(syncStatus(review))}</span>
-        </div>
-      </div>
-      ${subNotice}
-      ${copyNotice}
-      <div class="rv-step">
-        <div class="rv-step-head">
-          <h3>1. Review changes</h3>
-          <span class="rv-step-meta">${fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"} changed` : "All caught up"} ${totalAdd || totalDel ? `<span class="diff-stat">${totalAdd ? `<i class="diff-plus">+${totalAdd}</i>` : ""}${totalDel ? `<i class="diff-minus">−${totalDel}</i>` : ""}</span>` : ""}</span>
-        </div>
-        ${fileCount ? `<p class="rv-hint">Click any line number below to leave feedback for the agent, or use <b>Undo</b> to discard a file's changes.</p><div class="rv-files">${files}</div>${diffs}` : `<p class="rv-empty">No unsaved changes in <b>${esc(title)}</b> on branch <b>${esc(review.branch)}</b>.</p>`}
-        ${review.cut ? `<p class="rv-note">Diff preview was trimmed because the changes are large.</p>` : ""}
-      </div>
-    </div>
-    <div class="sheet-foot rv-foot">
-      <div class="rv-step">
-        <div class="rv-step-head">
-          <h3>2. Save changes to ${esc(review.branch)}</h3>
-          <span class="rv-step-meta">${fileCount ? `${fileCount} file${fileCount === 1 ? "" : "s"} will be saved` : "Nothing to save"}</span>
-        </div>
+
+  const footHtml = tab === "changes" && fileCount > 0
+    ? `<div class="sheet-foot rv-foot">
         <form class="rv-commit" data-form="rvCommit" data-id="${esc(id)}">
-          <label class="field"><input name="message" value="${esc(draft)}" placeholder="${fileCount ? "Short summary of what changed" : "No changes to commit right now"}" aria-label="Commit message" autocomplete="off"${fileCount ? "" : " disabled"}></label>
-          <button type="submit" class="btn btn--pill btn--primary"${fileCount ? "" : " disabled"}>Save commit</button>
+          <label class="field"><input name="message" value="${esc(draft)}" placeholder="${checkedCount ? "Commit summary" : "Select files to commit"}" aria-label="Commit message" autocomplete="off"${checkedCount ? "" : " disabled"}></label>
+          <button type="submit" class="btn btn--pill btn--primary"${checkedCount ? "" : " disabled"}>${esc(commitLabel)}</button>
         </form>
-      </div>
-      <div class="rv-step">
-        <div class="rv-step-head">
-          <h3>3. Share or merge</h3>
-          <span class="rv-step-meta">${esc(review.worktree ? "Bring this copy into your main branch" : review.hasRemote ? "Upload saved commits to GitHub" : "Connect a GitHub remote to push")}</span>
+        <div class="rv-actions">${mergeBtn}${pushBtn}${prBtn}</div>
+      </div>`
+    : `<div class="sheet-foot rv-foot">
+        <span class="rv-sync">${esc(syncLine(review))}</span>
+        <div class="rv-actions">${mergeBtn}${pushBtn}${prBtn}</div>
+      </div>`;
+
+  return `<div class="rv-top">
+      <div class="rv-head">
+        <div class="rv-title">
+          <button type="button" class="popup rv-repo-btn" data-act="rvRepoMenu" data-id="${esc(id)}" aria-haspopup="menu">
+            ${icon("folder")}<span>${esc(title)}</span>${icon("chevrons-up-down")}
+          </button>
+          <button type="button" class="popup rv-branch-btn" data-act="rvBranchMenu" data-id="${esc(id)}" aria-haspopup="menu">
+            ${icon("git-branch")}<span>${esc(review.branch)}</span>${icon("chevrons-up-down")}
+          </button>
+          ${headBadges}
         </div>
-        <div class="rv-actions">
-          ${mergeBtn}${pushBtn}${prBtn}
-          ${!review.gh && canPush ? `<span class="rv-hint">Install GitHub CLI (<code>gh</code>) to open pull requests from here.</span>` : ""}
+        <div class="rv-head-acts">
+          <button type="button" class="btn btn--pill rv-mini" data-act="agentFolder" data-id="${esc(id)}">Change folder…</button>
+          <button type="button" class="ib" data-close aria-label="Close">${icon("x")}</button>
         </div>
       </div>
-    </div>`;
+      ${rootPath ? `<div class="rv-path-row"><span class="rv-path">${esc(short(rootPath))}</span>${subNotice}</div>` : ""}
+      ${pullBar}
+      ${copyNotice}
+      <div class="rv-tabs">${tabs}</div>
+    </div>
+    <div class="rv-body scroll">${bodyHtml}</div>
+    ${footHtml}`;
 }
 function prHtml(id: string, review: Review) {
   const title = repoLabel(review);
   return `<form class="sheet-body rv-pr" data-form="rvCreatePr" data-id="${esc(id)}">
       <div class="rv-head">
-        <h2>Open a Pull Request</h2>
+        <h2>Open Pull Request</h2>
         <button type="button" class="btn btn--pill" data-act="rvBack">Back</button>
       </div>
-      <p class="rv-note">Uploads branch <b>${esc(review.branch)}</b> in <b>${esc(title)}</b> to GitHub${review.base ? ` and asks to merge it into <b>${esc(review.base)}</b>` : ""}. Remember to save a commit first if you have unsaved changes.</p>
-      <label class="field"><input name="title" placeholder="Short title for your change" aria-label="Pull request title" required autocomplete="off"></label>
-      <textarea class="rv-pr-body" name="body" rows="4" placeholder="What changed and why? (optional)" aria-label="Pull request body"></textarea>
+      <p class="rv-note">Push <b>${esc(review.branch)}</b> in <b>${esc(title)}</b>${review.base ? ` into <b>${esc(review.base)}</b>` : ""}.</p>
+      <label class="field"><input name="title" placeholder="Title" aria-label="Pull request title" required autocomplete="off"></label>
+      <textarea class="rv-pr-body" name="body" rows="4" placeholder="Description (optional)" aria-label="Pull request body"></textarea>
       <div class="sheet-foot"><button type="button" class="btn btn--pill" data-act="rvBack">Cancel</button><button type="submit" class="btn btn--pill btn--primary">Push &amp; create PR</button></div>
     </form>`;
 }
 function renderReviewSheet() {
   const state = reviewState;
   if (!state || !state.sheet.isConnected) return;
-  const scroller = $<HTMLElement>(".rv-sheet", state.sheet);
+  syncSelection(state);
+  const scroller = $<HTMLElement>(".rv-body", state.sheet);
   const top = scroller?.scrollTop || 0;
   const input = $<HTMLInputElement>(".rv-commit input[name='message']", state.sheet);
   if (input) state.draft = input.value;
   state.sheet.innerHTML =
     state.mode === "pr"
       ? prHtml(state.id, state.review)
-      : reviewHtml(state.id, state.review, state.draft);
+      : reviewHtml(state);
   if (state.mode === "changes") {
-    const nextScroller = $<HTMLElement>(".rv-sheet", state.sheet);
+    const nextScroller = $<HTMLElement>(".rv-body", state.sheet);
     if (nextScroller) nextScroller.scrollTop = top;
+    const selectAll = $<HTMLInputElement>(".rv-selall input[type='checkbox']", state.sheet);
+    if (selectAll) {
+      const total = state.review.files.length;
+      const checkedCount = checkedFilesOf(state.review, state.excluded).length;
+      selectAll.indeterminate = checkedCount > 0 && checkedCount < total;
+    }
     const nextInput = $<HTMLInputElement>(".rv-commit input[name='message']", state.sheet);
     nextInput?.addEventListener("input", () => {
       if (reviewState === state) state.draft = nextInput.value;
     });
+    settle(state.sheet);
   }
 }
 function stopReviewTimer() {
@@ -349,7 +463,7 @@ async function refreshReview(silent = false) {
     const next = JSON.stringify(review);
     if (silent && next === state.fingerprint) return;
     const active = document.activeElement;
-    if (silent && active && state.sheet.contains(active) && active.matches("input, textarea")) {
+    if (silent && active && state.sheet.contains(active) && active.matches("input[name='message'], textarea")) {
       state.review = review;
       state.fingerprint = next;
       return;
@@ -365,17 +479,37 @@ async function openChanges(id: string, repo = "") {
   const review = await call<Review | null>("changes", { id, ...(repo ? { repo } : {}) });
   if (!review) return toast("No Git repository found in this agent's folder. Click the folder name to pick one.");
   const fingerprint = JSON.stringify(review);
+  const nextRoot = review.repoRoot || review.folder || repo;
   if (reviewState?.sheet.isConnected) {
+    const prevRoot = reviewState.review.repoRoot || reviewState.review.folder || reviewState.repo;
     reviewState.id = id;
     reviewState.repo = repo;
     reviewState.mode = "changes";
     reviewState.review = review;
     reviewState.fingerprint = fingerprint;
+    if (prevRoot !== nextRoot) {
+      reviewState.tab = "changes";
+      reviewState.draft = "";
+      reviewState.excluded.clear();
+      reviewState.expanded.clear();
+      reviewState.openCommit = "";
+      reviewState.loadingCommit = "";
+      reviewState.commitDiffs.clear();
+      if (review.files.length === 1) reviewState.expanded.add(review.files[0]!.file);
+    }
     renderReviewSheet();
     return;
   }
   stopReviewTimer();
-  const s = sheet(reviewHtml(id, review), {
+  const expanded = new Set<string>();
+  if (review.files.length === 1) expanded.add(review.files[0]!.file);
+  const timer = window.setInterval(() => {
+    void refreshReview(true);
+  }, 3000);
+  const agentPath = agent(id)?.folder.path || "";
+  const s = sheet("", {
+    cls: "rv-drawer",
+    label: "Changes",
     onClose: () => {
       if (reviewState?.sheet === s) {
         stopReviewTimer();
@@ -383,15 +517,25 @@ async function openChanges(id: string, repo = "") {
       }
     },
   });
-  const timer = window.setInterval(() => {
-    void refreshReview(true);
-  }, 3000);
-  const agentPath = agent(id)?.folder.path || "";
-  reviewState = { id, repo, agentPath, mode: "changes", sheet: s, review, fingerprint, draft: "", timer, busy: false };
-  const input = $<HTMLInputElement>(".rv-commit input[name='message']", s);
-  input?.addEventListener("input", () => {
-    if (reviewState?.sheet === s) reviewState.draft = input.value;
-  });
+  reviewState = {
+    id,
+    repo,
+    agentPath,
+    mode: "changes",
+    tab: "changes",
+    sheet: s,
+    review,
+    fingerprint,
+    draft: "",
+    excluded: new Set(),
+    expanded,
+    openCommit: "",
+    loadingCommit: "",
+    commitDiffs: new Map(),
+    timer,
+    busy: false,
+  };
+  renderReviewSheet();
 }
 on("change", () => {
   if (!reviewState?.sheet.isConnected || reviewState.mode !== "changes") return;
@@ -408,6 +552,77 @@ async function changes(t: HTMLElement) {
 function activeRepo() {
   return reviewState?.repo ? { repo: reviewState.repo } : {};
 }
+function rvTab(t: HTMLElement) {
+  const state = reviewState;
+  if (!state) return;
+  const next = t.dataset.v === "commits" ? "commits" : "changes";
+  if (state.tab === next) return;
+  state.tab = next;
+  renderReviewSheet();
+}
+function rvToggleFile(t: HTMLElement) {
+  const state = reviewState;
+  if (!state) return;
+  const file = t.dataset.file || "";
+  if (!file) return;
+  if (state.excluded.has(file)) state.excluded.delete(file);
+  else state.excluded.add(file);
+  renderReviewSheet();
+}
+function rvToggleAll() {
+  const state = reviewState;
+  if (!state) return;
+  const all = state.review.files;
+  const checkedCount = checkedFilesOf(state.review, state.excluded).length;
+  if (checkedCount === all.length) {
+    for (const f of all) state.excluded.add(f.file);
+  } else {
+    state.excluded.clear();
+  }
+  renderReviewSheet();
+}
+function rvToggleDiff(t: HTMLElement) {
+  const state = reviewState;
+  if (!state) return;
+  const file = t.dataset.file || "";
+  if (!file) return;
+  if (state.expanded.has(file)) state.expanded.delete(file);
+  else state.expanded.add(file);
+  renderReviewSheet();
+}
+async function rvToggleCommit(t: HTMLElement) {
+  const state = reviewState;
+  if (!state) return;
+  const hash = t.dataset.hash || "";
+  if (!hash) return;
+  if (state.openCommit === hash) {
+    state.openCommit = "";
+    renderReviewSheet();
+    return;
+  }
+  state.openCommit = hash;
+  if (state.commitDiffs.has(hash)) {
+    renderReviewSheet();
+    return;
+  }
+  state.loadingCommit = hash;
+  renderReviewSheet();
+  try {
+    const res = await call<string | { diff?: string; patch?: string }>("commitDiff", { id: state.id, hash, ...activeRepo() });
+    if (reviewState !== state) return;
+    const text = typeof res === "string" ? res : res?.patch ?? res?.diff ?? "";
+    state.commitDiffs.set(hash, text);
+  } catch (error) {
+    if (reviewState !== state) return;
+    state.commitDiffs.set(hash, "");
+    throw error;
+  } finally {
+    if (reviewState === state && state.loadingCommit === hash) {
+      state.loadingCommit = "";
+      renderReviewSheet();
+    }
+  }
+}
 function rvRepoMenu(t: HTMLElement) {
   const state = reviewState;
   if (!state) return;
@@ -415,8 +630,8 @@ function rvRepoMenu(t: HTMLElement) {
   const currentRoot = state.review.repoRoot || state.review.folder || "";
   menu(t, [
     ...known.map((repo) => ({
-      label: repo.name,
-      sub: repo.branch,
+      label: repo.folder || folderTitle(repo.path, repo.name),
+      sub: dots(repo.branch, ...syncCounts(repo.ahead, repo.behind, repo.dirty)),
       check: repo.path === currentRoot,
       run: async () => {
         await openChanges(state.id, repo.path);
@@ -548,19 +763,36 @@ function rvRevert(t: HTMLElement) {
   });
 }
 async function rvCommit(t: HTMLElement) {
+  const state = reviewState;
   const id = t.dataset.id!;
   const form = new FormData(t as HTMLFormElement);
   const message = String(form.get("message") || "").trim();
   if (!message) return toast("Write a short summary of what changed first.");
-  const res = await call<{ commit: string }>("gitCommit", { id, message, ...activeRepo() });
+  const files = state ? checkedFilesOf(state.review, state.excluded) : [];
+  if (state && state.review.files.length > 0 && !files.length) {
+    return toast("Select at least one file to commit.");
+  }
+  const partial = state ? files.length < state.review.files.length : false;
+  const res = await call<{ commit: string }>("gitCommit", {
+    id,
+    message,
+    ...(partial ? { files } : {}),
+    ...activeRepo(),
+  });
   if (reviewState) reviewState.draft = "";
-  toast(`Saved commit ${res.commit}`, { icon: "check" });
+  toast(`Committed ${res.commit}`, { icon: "check" });
+  await refreshReview(false);
+}
+async function rvPull(t: HTMLElement) {
+  const id = t.dataset.id!;
+  await call("pull", { id, ...activeRepo() });
+  toast("Pulled latest changes", { icon: "arrow-down" });
   await refreshReview(false);
 }
 async function rvPush(t: HTMLElement) {
   const id = t.dataset.id!;
   const res = await call<{ branch: string }>("gitPush", { id, ...activeRepo() });
-  toast(`Pushed ${res.branch} to GitHub`, { icon: "upload" });
+  toast(`Pushed ${res.branch}`, { icon: "upload" });
   await refreshReview(false);
 }
 function rvOpenPr() {
@@ -586,4 +818,27 @@ async function rvCreatePr(t: HTMLElement) {
   }
   toast(res.url ? `Opened PR: ${res.url}` : "Opened pull request", { icon: "git-pull-request" });
 }
-act({ palette, "key:commands": palette, changes, rvRepoMenu, rvBranchMenu, rvNewBranch, rvLeaveCopy, rvComment, rvLineComment, rvLineSend, rvRevert, rvCommit, rvPush, rvOpenPr, rvBack, rvCreatePr });
+act({
+  palette,
+  "key:commands": palette,
+  changes,
+  rvTab,
+  rvToggleFile,
+  rvToggleAll,
+  rvToggleDiff,
+  rvToggleCommit,
+  rvRepoMenu,
+  rvBranchMenu,
+  rvNewBranch,
+  rvLeaveCopy,
+  rvComment,
+  rvLineComment,
+  rvLineSend,
+  rvRevert,
+  rvCommit,
+  rvPull,
+  rvPush,
+  rvOpenPr,
+  rvBack,
+  rvCreatePr,
+});

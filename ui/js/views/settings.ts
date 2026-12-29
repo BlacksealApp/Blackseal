@@ -27,6 +27,14 @@ interface Form {
   remoteConnected?: boolean;
   remoteLoaded?: boolean;
   access?: string | null;
+  health?: {
+    providers: { id: string; name: string; installed: boolean; status: string; detail: string; configPath?: string | null }[];
+    servers: { provider: string; name: string; transport: string; status: string; detail: string }[];
+    checkedAt: number;
+  } | null;
+  checkingHealth?: boolean;
+  refreshingCatalog?: boolean;
+  catalogNote?: string;
 }
 
 export const SECTIONS = ([
@@ -95,6 +103,16 @@ const PAGES = {
           toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
         "Notifications",
       ) +
+      group(
+        toggle("Mobile Web View", !!s.mobile?.enabled, "mobileEnabled", "Optional token-protected phone/browser view for answering questions, checking results, and stopping agents.") +
+          (s.mobile?.enabled
+            ? li("Mobile Address", `<span class="value">${esc(s.mobile.running ? "http://" + s.mobile.running : "Not running")}</span>`, "Keep behind Tailscale Serve or your private tailnet.") +
+              li("Mobile Token", `<button type="button" class="btn btn--pill" data-set="mobileToken">${s.mobile.hasToken ? "New Token…" : "Create Token…"}</button>`, s.mobile.hasToken ? "SHA-256 hash stored only. Rotating signs out phones." : "Create a token before signing in from your phone.") +
+              li("Private Preview Link", `<button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop Sharing" : "Share via Tailscale"}</button>`, s.tailscaleServeUrl ? esc(s.tailscaleServeUrl) : "Publishes your local port over HTTPS on your tailnet (Tailscale Serve).")
+            : "") +
+          li("Archived Mail Retention", popup(s.retentionDays === 30 ? "30 days" : s.retentionDays === 90 ? "90 days" : "Forever", "retentionMenu"), "Only removes archived items older than the limit."),
+        "Mobile & Retention",
+      ) +
       group(toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "Only while an agent is working. The display can still sleep."), "Long Runs") +
       `<p class="set-note">Agents keep working when you close the window or quit Blackseal. To stop them all, choose Quit and Stop All Agents from the Blackseal menu.</p>`;
   },
@@ -147,6 +165,14 @@ const PAGES = {
             : "") +
           (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
         "External Bots & Daemon API",
+      ) +
+      group(
+        `<div class="li"><span class="label"><b>Health &amp; Model Catalog</b><small>${esc(form.catalogNote || "Checks CLI sign-in, separate Claude/Codex MCP configs, and live model lists.")}</small></span><button class="btn" data-set="checkHealth"${form.checkingHealth ? " disabled" : ""}>${form.checkingHealth ? "Checking…" : "Check Connections"}</button><button class="btn" data-set="refreshCatalog"${form.refreshingCatalog ? " disabled" : ""}>${form.refreshingCatalog ? "Refreshing…" : "Refresh Models"}</button></div>` +
+          (form.health
+            ? form.health.providers.map((p) => li(esc(p.name), `<span class="chip ${p.status === "connected" ? "chip--ok" : p.status === "configured" ? "" : "chip--warn"}">${esc(p.status)}</span>`, esc(p.detail))).join("") +
+              form.health.servers.map((sv) => li(esc(`${sv.name} (${sv.provider} · ${sv.transport})`), `<span class="chip ${sv.status === "connected" ? "chip--ok" : sv.status === "configured" ? "" : "chip--warn"}">${esc(sv.status)}</span>`, esc(sv.detail))).join("")
+            : ""),
+        "Diagnostics",
       );
   },
   team() {
@@ -498,6 +524,56 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   autoWorktree: () => call("setting", { autoWorktree: desk.settings.autoWorktree === false }),
   botApiEnabled: () => call("setting", { botApiEnabled: !desk.settings.botApiEnabled }),
   remoteEnabled: () => call("setting", { remoteEnabled: !desk.settings.remoteEnabled }),
+  mobileEnabled: () => call("mobileSet", { enabled: !desk.settings.mobile?.enabled, bind: desk.settings.mobile?.bind || "127.0.0.1", port: desk.settings.mobile?.port || 48196 }),
+  mobileToken: async () => {
+    const info = await call<{ token: string; bind: string; port: number }>("mobileRotateToken");
+    const addr = `${info.bind}:${info.port}`;
+    sheet(
+      `<div class="sheet-body bot-token-sheet">
+        <p class="lead">Copy this mobile token now — Blackseal only stores its SHA-256 hash.</p>
+        <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
+        <div class="bot-snippet"><div class="bot-snippet-head"><b>Local URL</b></div><pre class="selectable"><code>http://${esc(addr)}</code></pre></div>
+      </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`,
+      { cls: "glass", label: "Mobile Web View Token" },
+    );
+  },
+  serveStart: async () => {
+    const port = desk.settings.mobile?.port || 48196;
+    const res = await call<{ url: string; port: number }>("tailscaleServeStart", { port });
+    toast("Sharing privately at " + res.url, { icon: "globe" });
+  },
+  serveStop: async () => {
+    await call("tailscaleServeStop");
+    toast("Stopped Tailscale preview link", { icon: "check" });
+  },
+  retentionMenu: (t) => {
+    const now = desk.settings.retentionDays || 0;
+    const pick = (days: number) => () => call("setting", { retentionDays: days });
+    menu(t, [
+      { label: "30 days", check: now === 30, run: pick(30) },
+      { label: "90 days", check: now === 90, run: pick(90) },
+      { label: "Forever", check: !now, run: pick(0) },
+    ], "end");
+  },
+  checkHealth: () => {
+    form.checkingHealth = true;
+    show();
+    call<NonNullable<Form["health"]>>("checkConnections")
+      .then((res) => { form.health = res; })
+      .catch((err) => { toast(String(err)); })
+      .finally(() => { form.checkingHealth = false; show(); });
+  },
+  refreshCatalog: () => {
+    form.refreshingCatalog = true;
+    show();
+    call<{ codex: unknown[]; claude: unknown[]; antigravity: unknown[]; errors: { provider: string; message: string }[] }>("refreshCatalog")
+      .then((res) => {
+        const counts = `${res.claude.length} Claude · ${res.codex.length} Codex · ${res.antigravity.length} Gemini`;
+        form.catalogNote = res.errors.length ? `${counts} (${res.errors.map((e) => e.provider).join(", ")} issues)` : counts;
+      })
+      .catch((err) => { toast(String(err)); })
+      .finally(() => { form.refreshingCatalog = false; show(); });
+  },
   remoteDisconnect: async () => {
     await call("remoteDisconnect");
     form.remoteConnected = false;

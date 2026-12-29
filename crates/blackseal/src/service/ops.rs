@@ -196,6 +196,7 @@ impl Desk {
                 Ok(json!({ "installed": installed }))
             }
             "snapshot" => Ok(self.snapshot()),
+            "mobileStatus" => Ok(self.mobile_status()),
             "brief" => self.own_brief(id),
             "notes" => Ok(self.notes()),
             "noteFile" => self.note_file(text(args, "name")),
@@ -289,10 +290,27 @@ impl Desk {
             }),
             "changes" => self.review_changes(id, text(args, "repo"), answer),
             "revertFile" => self.revert_file(id, args, answer),
-            "gitCommit" => self.git_commit(id, text(args, "repo"), text(args, "message"), answer),
+            "gitCommit" => self.git_commit(id, args, answer),
             "gitPush" => self.git_push(id, text(args, "repo"), answer),
+            "pull" => self.git_pull(id, text(args, "repo"), answer),
+            "commitDiff" => self.commit_diff(id, text(args, "repo"), text(args, "hash"), answer),
             "switchBranch" => self.switch_branch(id, text(args, "repo"), text(args, "branch"), yes(args, "create"), answer),
             "openPr" => self.open_pr(id, text(args, "repo"), text(args, "title"), text(args, "body"), answer),
+            "checkConnections" => self.check_connections(answer),
+            "refreshCatalog" => self.refresh_catalog(answer),
+            "tailscaleStatus" => self.tailscale_status(answer),
+            "tailscaleSend" => {
+                self.tailscale_send_file(text(args, "file"), text(args, "device"), answer);
+            }
+            "tailscaleServeStart" => {
+                let port = args
+                    .get("port")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u16::try_from(value).ok())
+                    .unwrap_or(0);
+                self.tailscale_serve_start(port, answer);
+            }
+            "tailscaleServeStop" => self.tailscale_serve_stop(answer),
             "subagentDetail" => self.subagent_detail(text(args, "source"), text(args, "childId"), answer),
             "repos" => self.repos(answer),
             "askHandoff" => self.ask_handoff(id, answer),
@@ -615,13 +633,19 @@ impl Desk {
                 let mut seen = std::collections::BTreeSet::new();
                 let mut known = Vec::new();
                 for candidate in candidates.into_iter().chain(std::iter::once(dir)) {
-                    if let Some(summary) = worktree::repo_summary(&candidate)
-                        && seen.insert(summary.path.clone())
-                    {
-                        known.push(summary);
+                    let mut expanded = worktree::worktree_paths(&candidate);
+                    if expanded.is_empty() {
+                        expanded.push(candidate);
+                    }
+                    for path in expanded {
+                        if let Some(summary) = worktree::repo_summary(&path)
+                            && seen.insert(summary.path.clone())
+                        {
+                            known.push(summary);
+                        }
                     }
                 }
-                known.sort_by_key(|a| a.name.to_lowercase());
+                known.sort_by_key(|a| (a.folder.to_lowercase(), a.branch.to_lowercase()));
                 Ok::<_, std::io::Error>((review, known))
             },
             move |desk, review| {
@@ -653,19 +677,66 @@ impl Desk {
         );
     }
 
-    fn git_commit(&mut self, id: &str, repo: &str, message: &str, answer: Answer) {
-        let (dir, _) = match self.review_target(id, repo) {
+    fn git_commit(&mut self, id: &str, args: &Value, answer: Answer) {
+        let (dir, _) = match self.review_target(id, text(args, "repo")) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };
-        let message = message.to_owned();
+        let message = text(args, "message").to_owned();
+        let files: Vec<String> = args
+            .get("files")
+            .and_then(Value::as_array)
+            .map_or_default(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            });
         self.work(
-            move || worktree::commit_all(&dir, &message),
+            move || worktree::commit_files(&dir, &message, &files),
             |desk, committed| {
                 answer(
                     desk,
                     committed
                         .map(|commit| json!({ "commit": commit }))
+                        .map_err(Into::into),
+                );
+            },
+        );
+    }
+
+    fn git_pull(&mut self, id: &str, repo: &str, answer: Answer) {
+        let (dir, _) = match self.review_target(id, repo) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        self.work(
+            move || worktree::pull(&dir),
+            |desk, pulled| {
+                answer(
+                    desk,
+                    pulled
+                        .map(|output| json!({ "output": output }))
+                        .map_err(Into::into),
+                );
+            },
+        );
+    }
+
+    fn commit_diff(&mut self, id: &str, repo: &str, hash: &str, answer: Answer) {
+        let (dir, _) = match self.review_target(id, repo) {
+            Ok(target) => target,
+            Err(fault) => return answer(self, Err(fault)),
+        };
+        let hash = hash.to_owned();
+        self.work(
+            move || worktree::commit_diff(&dir, &hash),
+            |desk, patch| {
+                answer(
+                    desk,
+                    patch
+                        .map(|patch| json!({ "patch": patch }))
                         .map_err(Into::into),
                 );
             },

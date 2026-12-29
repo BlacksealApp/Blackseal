@@ -417,6 +417,11 @@ impl Desk {
         names::defaults(&self.codex_home(), &self.claude_home())
     }
 
+    pub(super) fn reload_models(&mut self, home: &Path) {
+        self.views.models = Models::new(home);
+        self.views.models_asked = None;
+    }
+
     pub(super) fn antigravity_models(&mut self) -> Vec<String> {
         let (codex, claude) = (self.codex_home(), self.claude_home());
         let listed = self.views.models.list(&codex, &claude).antigravity;
@@ -538,6 +543,10 @@ impl Desk {
             "remotePort": remote_port,
             "remoteRunning": self.remote_api.running(),
             "remoteHasToken": remote_has_token,
+            "mobile": self.mobile_status(),
+            "tailscaleServeUrl": self.setting("tailscaleServeUrl"),
+            "tailscaleServePort": or_null(self.store.state.get("tailscaleServePort")),
+            "retentionDays": self.store.state.get("retentionDays").and_then(Value::as_i64).unwrap_or(0),
             "consults": self.not_off("consults"),
             "defaultMaxSubagents": or_null(self.store.state.get("defaultMaxSubagents")),
             "delegateSame": self.on("delegateSame"),

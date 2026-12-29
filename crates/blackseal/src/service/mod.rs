@@ -7,7 +7,9 @@ mod consult;
 mod control;
 pub mod daemon;
 mod follows;
+mod health;
 mod hub;
+mod mobile;
 mod notes;
 mod ops;
 mod pipes;
@@ -16,6 +18,7 @@ mod recall;
 mod records;
 mod remote;
 mod runs;
+mod tailscale;
 mod team;
 mod terminals;
 mod tools;
@@ -180,6 +183,7 @@ pub(crate) struct Desk {
     hub: hub::Hub,
     bot_api: bots::BotApi,
     remote_api: remote::RemoteApi,
+    mobile: mobile::Mobile,
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> &'a str {
@@ -293,6 +297,7 @@ impl Desk {
             chats: chats::Chats::default(),
             bot_api: bots::BotApi::default(),
             remote_api: remote::RemoteApi::default(),
+            mobile: mobile::Mobile::default(),
             data,
         };
         desk.prepare(&organization)?;
@@ -309,6 +314,7 @@ impl Desk {
         self.watch_idle();
         self.sync_bot_api();
         self.sync_remote_api();
+        self.start_mobile_if_enabled();
     }
 
     fn close(&mut self) {
@@ -321,6 +327,7 @@ impl Desk {
         self.close_previews();
         self.bot_api.stop();
         self.remote_api.stop();
+        self.stop_mobile();
         self.revoke();
         self.close_chats();
         for job in &self.jobs {

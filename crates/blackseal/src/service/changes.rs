@@ -166,6 +166,15 @@ impl Desk {
             "createBot" => return Some(self.create_bot(args)),
             "rotateBotToken" => return Some(self.rotate_bot_token(id)),
             "rotateRemoteToken" => return Some(Ok(self.rotate_remote_token())),
+            "mobileSet" => {
+                let bind = args.get("bind").and_then(Value::as_str);
+                let port = args
+                    .get("port")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u16::try_from(value).ok());
+                return Some(self.mobile_set(yes(args, "enabled"), bind, port));
+            }
+            "mobileRotateToken" => return Some(Ok(self.mobile_rotate_token())),
             "respondAccess" => return Some(self.respond_access(args)),
             "revokeAccess" => {
                 self.revoke_access(id, text(args, "grantId")).ok()?;
@@ -752,6 +761,9 @@ impl Desk {
             self.store.state.insert("handoffPercent".into(), percent);
             self.store.state.shift_remove("handoffTokens");
         }
+        if let Some(raw) = args.get("retentionDays") {
+            self.set_retention(raw);
+        }
         if args.get("defaultMaxSubagents").is_some() {
             let limit = agents::normalize_subagent_limit(args.get("defaultMaxSubagents"));
             match limit {
@@ -776,6 +788,20 @@ impl Desk {
             });
             self.store.state.insert("wakeLimits".into(), limits);
             self.pump();
+        }
+    }
+
+    fn set_retention(&mut self, raw: &Value) {
+        let days = raw.as_i64().unwrap_or(0);
+        if days == 0 {
+            self.store.state.insert("retentionDays".into(), 0.into());
+        } else if (7..=3650).contains(&days) {
+            self.store.state.insert("retentionDays".into(), days.into());
+            let cutoff = self.now - days.saturating_mul(86_400_000);
+            self.store.mail.retain(|letter| {
+                !truthy(letter.get("archived"))
+                    || letter.get("at").and_then(Value::as_i64).unwrap_or(self.now) >= cutoff
+            });
         }
     }
 

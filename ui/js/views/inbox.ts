@@ -5,7 +5,7 @@ import { act, draw, go, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { agoPhrase, ago, clock, count, dots, extension } from "../format.js";
 import { markdown, plain } from "../markdown.js";
-import { confirm, copy, toast } from "../overlay.js";
+import { confirm, copy, menu, toast } from "../overlay.js";
 import { agent, call, desk, questions, ui } from "../store.js";
 import { onSwipe, swipeRow } from "../swipe.js";
 import { fileColor, isPicture, nameOf, tile } from "./files.js";
@@ -69,7 +69,7 @@ function question(m: Mail) {
 function fileRow(m: Mail, file: string, n: number) {
   const kind = extension(file),
     id = esc(m.id);
-  const buttons = `<div class="ql-actions"><button class="btn btn--pill${n ? "" : " btn--primary"}" data-act="openFile" data-id="${id}" data-n="${n}">${icon("external-link")}<span>Open</span></button>${WINDOWS ? "" : `<button class="btn btn--pill" data-act="lookFile" data-id="${id}" data-n="${n}" data-tip="Quick Look"${n ? "" : ' data-kbd="Space"'}>${icon("eye")}<span>Quick Look</span></button>`}<button class="ib" data-act="revealFile" data-id="${id}" data-n="${n}" data-tip="${REVEAL}" aria-label="${REVEAL}: ${esc(nameOf(file))}">${icon("folder-search")}</button></div>`;
+  const buttons = `<div class="ql-actions"><button class="btn btn--pill${n ? "" : " btn--primary"}" data-act="openFile" data-id="${id}" data-n="${n}">${icon("external-link")}<span>Open</span></button>${WINDOWS ? "" : `<button class="btn btn--pill" data-act="lookFile" data-id="${id}" data-n="${n}" data-tip="Quick Look"${n ? "" : ' data-kbd="Space"'}>${icon("eye")}<span>Quick Look</span></button>`}<button class="ib" data-act="sendToDevice" data-file="${esc(file)}" data-tip="Send to device (Taildrop alpha)" aria-label="Send ${esc(nameOf(file))} to another device" aria-haspopup="menu">${icon("send")}</button><button class="ib" data-act="revealFile" data-id="${id}" data-n="${n}" data-tip="${REVEAL}" aria-label="${REVEAL}: ${esc(nameOf(file))}">${icon("folder-search")}</button></div>`;
   const picture = isPicture(file) ? `<button class="art-picture" data-act="openFile" data-id="${id}" data-n="${n}" aria-label="Open ${esc(nameOf(file))}"><span data-live data-thumb data-mail="${id}" data-n="${n}" data-size="900"></span></button>` : "";
   return `<div class="art-card art-card--hero card" data-key="${id}-${n}"><div class="art-bar art-bar--hero"><div class="art-fname"><span class="file-ic" style="--c:${fileColor(kind)}">${esc(kind)}</span><div class="art-fname-stack"><b>${esc(nameOf(file))}</b></div></div>${buttons}</div>${picture}</div>`;
 }
@@ -164,6 +164,26 @@ act({
   restoreMail: (t) => put(t.dataset.id!, false),
   deleteMail: (t) => erase(t.dataset.id!),
   copyMail: (t) => copy(desk.mail.find((m) => m.id === t.dataset.id)!.body),
+  sendToDevice: async (t) => {
+    const file = t.dataset.file || "";
+    const status = await call<{ installed?: boolean; connected?: boolean; devices?: { name: string; dns?: string; os?: string; online?: boolean }[]; error?: string }>("tailscaleStatus");
+    if (!status?.installed) return toast("Install Tailscale to send files to another device (alpha).", { icon: "send" });
+    if (!status.connected) return toast(status.error || "Sign in to Tailscale to see your devices.", { icon: "send" });
+    const devices = (status.devices || []).filter((d) => d.online !== false);
+    if (!devices.length) return toast("No online Tailscale devices found.", { icon: "send" });
+    menu(t, [
+      { header: "Send via Taildrop (Alpha)" },
+      ...devices.map((d) => ({
+        icon: "laptop",
+        label: d.name,
+        sub: d.os || d.dns || "",
+        run: async () => {
+          await call("tailscaleSend", { file, device: d.dns || d.name });
+          toast(`Sent ${nameOf(file)} to ${d.name}`, { icon: "send" });
+        },
+      })),
+    ], "end");
+  },
 });
 document.addEventListener("keydown", (e) => {
   if (ui.page !== "inbox" || e.key !== " " || e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector("#layer")?.childElementCount) return;

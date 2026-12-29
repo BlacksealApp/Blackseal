@@ -10,7 +10,7 @@ import { chatOf, draftKey, draftOf, hasDraft, newChat, openChat, resume, send, s
 import { convoAt } from "../convo.js";
 import { compact, extension, money, size, when } from "../format.js";
 import { hint, kbd } from "../keys.js";
-import { attempt, copy, menu, popover, toast } from "../overlay.js";
+import { attempt, copy, menu, popover, sheet, toast } from "../overlay.js";
 import { agent, agents, call, current, desk, on, pathFor, rememberDrafts, ui } from "../store.js";
 
 interface PickedFile {
@@ -148,6 +148,7 @@ async function attachMenu(t: HTMLElement) {
   menu(t, [
     { icon: "paperclip", label: "Add Files…", kbd: kbd("attach"), run: () => pickFiles(id) },
     { icon: "notebook", label: "Add a Note…", run: () => noteMenu(t, id) },
+    { icon: "layers", label: "Context Bundle…", run: () => bundleSheet(id) },
     !WINDOWS && id !== TASK && "-",
     !WINDOWS && id !== TASK && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => run("allowControlFor", t) },
   ]);
@@ -156,6 +157,58 @@ async function noteMenu(t: HTMLElement, id: string) {
   const notes = await call<{ name: string }[]>("notes");
   const recent = notes.filter((n) => !/^(AGENTS|Roles\/)/.test(n.name)).slice(0, 12);
   menu(t, [{ header: "Notes" }, ...recent.map((n) => ({ icon: "file-text", label: n.name.split("/").pop(), sub: n.name.includes("/") ? n.name.split("/").slice(0, -1).join("/") : "", run: () => attach(id, [{ kind: "note", name: n.name, meta: "Note" }]) }))]);
+}
+const estTokens = (text: string) => Math.max(1, Math.round((text || "").length / 4));
+async function bundleSheet(id: string) {
+  const raw = await call<{ name: string; text: string }[]>("notes");
+  const all = raw.filter((n) => !/^(AGENTS|Roles\/)/.test(n.name));
+  const picked = new Set<string>();
+  let query = "";
+  const s = sheet(
+    `<div class="sheet-body">${`<div class="field">${icon("search")}<input type="search" data-bundle-q placeholder="Filter Brain notes" aria-label="Filter Brain notes"></div>`}<div data-bundle-list class="list" style="margin-top:12px;max-height:280px;overflow-y:auto"></div><div data-bundle-preview style="margin-top:12px;font:var(--t-callout);color:var(--label-2)"></div></div><div class="sheet-foot"><span data-bundle-sum style="margin-right:auto;font:var(--t-callout);color:var(--label-2)">0 selected</span><button type="button" class="btn btn--pill" data-close>Cancel</button><button type="button" class="btn btn--pill btn--primary" data-bundle-go disabled>Attach Bundle</button></div>`,
+    { cls: "glass", label: "Context Bundle" },
+  );
+  const listEl = $("[data-bundle-list]", s)!;
+  const sumEl = $("[data-bundle-sum]", s)!;
+  const prevEl = $("[data-bundle-preview]", s)!;
+  const goBtn = $<HTMLButtonElement>("[data-bundle-go]", s)!;
+  const render = () => {
+    const q = query.trim().toLowerCase();
+    const shown = all.filter((n) => !q || n.name.toLowerCase().includes(q) || n.text.toLowerCase().includes(q));
+    listEl.innerHTML = shown.length
+      ? shown.map((n) => {
+          const on = picked.has(n.name);
+          const tok = compact(estTokens(n.text));
+          const title = n.name.split("/").pop() || n.name;
+          const folder = n.name.includes("/") ? n.name.split("/").slice(0, -1).join("/") : "";
+          return `<label class="li" style="cursor:pointer"><input type="checkbox" data-bundle-name="${esc(n.name)}"${on ? " checked" : ""}><span class="label"><b>${esc(title)}</b>${folder ? `<small>${esc(folder)}</small>` : ""}</span><span class="value">~${tok} tok</span></label>`;
+        }).join("")
+      : `<div class="li"><span class="label"><small>No matching notes.</small></span></div>`;
+    const chosen = all.filter((n) => picked.has(n.name));
+    const total = chosen.reduce((n, x) => n + estTokens(x.text), 0);
+    sumEl.textContent = chosen.length ? `${chosen.length} note${chosen.length === 1 ? "" : "s"} · ~${compact(total)} tokens` : "0 selected";
+    prevEl.textContent = chosen.length
+      ? "Preview: " + chosen.map((n) => n.name.split("/").pop()).join(", ")
+      : "Pick only the Brain notes you want to attach to this message.";
+    goBtn.disabled = !chosen.length;
+  };
+  listEl.addEventListener("change", (e) => {
+    const box = (e.target as HTMLInputElement).closest<HTMLInputElement>("[data-bundle-name]");
+    if (!box) return;
+    if (box.checked) picked.add(box.dataset.bundleName!);
+    else picked.delete(box.dataset.bundleName!);
+    render();
+  });
+  $<HTMLInputElement>("[data-bundle-q]", s)?.addEventListener("input", (e) => {
+    query = (e.target as HTMLInputElement).value;
+    render();
+  });
+  goBtn.addEventListener("click", () => {
+    const chosen = all.filter((n) => picked.has(n.name));
+    attach(id, chosen.map((n) => ({ kind: "note", name: n.name, meta: `~${compact(estTokens(n.text))} tok` })));
+    s.close();
+  });
+  render();
 }
 
 export function setEffort(a: Agent, level: string) {

@@ -216,6 +216,10 @@ export interface Settings {
   remotePort?: number;
   remoteRunning?: string | null;
   remoteHasToken?: boolean;
+  mobile?: { enabled: boolean; bind: string; port: number; running?: string | null; hasToken: boolean };
+  tailscaleServeUrl?: string;
+  tailscaleServePort?: number | null;
+  retentionDays?: number;
   consults: boolean;
   defaultMaxSubagents?: number | "max" | null;
   delegateSame: boolean;

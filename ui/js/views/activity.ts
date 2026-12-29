@@ -43,6 +43,7 @@ function detail({ m, results, state }: Entry) {
   const held = state === "waiting" && m.held;
   return `<div class="act-drawer"><div class="act-detail-text md selectable">${markdown(m.body)}</div>
     ${m.reason ? `<p class="act-why">${icon("sparkle")}<span><b>Why ${esc(to?.name || m.toName)}</b>${esc(m.reason)}</span></p>` : ""}
+    ${m.kind === "continue" ? `<p class="act-meta">Interrupted turn — check its outcome above before repeating any action.</p>` : ""}
     ${results.map((result: Mail) => `<div class="act-result card"><div class="act-handoff">${avatar(agent(result.fromId), "avatar--xs", { still: true })}<b>${esc(result.from)} finished</b><span class="act-metric">${duration(result.at - m.at)}</span></div><div class="act-detail-text md selectable">${markdown(result.body)}</div></div>`).join("")}
     <div class="act-drawer-foot">${held ? `<span class="act-metric">${esc(m.held)}</span>` : ""}${held ? `<button class="btn btn--pill" data-act="releaseMessage" data-id="${esc(m.id)}">Send Now</button>` : ""}${m.kind === "task" && m.user && !results.length && !m.reassigned ? `<button class="btn btn--pill" data-act="reassign" data-id="${esc(m.id)}" aria-haspopup="menu">Move to…</button>` : ""}${to ? `<button class="btn btn--pill btn--primary" data-agent="${to.id}">Open ${esc(to.name)}</button>` : ""}</div></div>`;
 }
