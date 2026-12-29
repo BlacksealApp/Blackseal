@@ -11,7 +11,7 @@ import { avatar } from "../avatar.js";
 import { ago, count, duration, dots, when } from "../format.js";
 import { modelSummary } from "../models.js";
 import { markdown, plain } from "../markdown.js";
-import { menu, toast } from "../overlay.js";
+import { confirm, menu, toast } from "../overlay.js";
 import { agent, agents, call, desk, ui } from "../store.js";
 
 const ROWS = 120;
@@ -26,8 +26,8 @@ function build() {
   return desk.mail.flatMap((m) => {
     if (!KINDS[m.kind] || (m.kind === "result" && replies.has(m.replyTo!))) return [];
     const results = replies.get(m.id) || [];
-    const tracked = ["task", "remind", "continue", "handoff", "wrapup"].includes(m.kind);
-    const state = m.held ? "waiting" : !tracked || results.length ? "done" : m.reassigned ? "moved" :
+    const isTask = m.kind === "task";
+    const state = m.held ? "waiting" : !isTask || results.length ? "done" : m.reassigned ? "moved" :
       !m.agentRead ? "waiting" : agent(m.toId)?.status === "working" ? "working" : "done";
     return [{ m, results, state, at: results.reduce((at: number, r: Mail) => Math.max(at, r.at || 0), m.at || 0) }];
   }).sort((a, b) => b.at - a.at);
@@ -65,13 +65,16 @@ page("activity", {
       midnight = new Date().setHours(0, 0, 0, 0),
       today = found.filter(({ at }) => at >= midnight),
       earlier = found.slice(today.length);
-    const group = (entries: Entry[], offset: number) => {
+    const group = (entries: Entry[], isPast: boolean, offset: number) => {
       const rows = entries.slice(0, Math.max(0, ROWS - offset));
       if (!rows.length) return "";
       const counts: Record<string, number> = { working: 0, done: 0, waiting: 0, moved: 0 };
       for (const { state } of entries) counts[state]!++;
       const summary = dots(count(entries.length, "event"), counts.done + " completed", counts.working && counts.working + " in progress", counts.waiting && counts.waiting + " waiting", counts.moved && counts.moved + " moved");
-      return `${offset ? '<h2 class="list-h">Earlier</h2>' : ""}<p class="act-meta">${summary}</p><div class="list">${rows.map(item).join("")}</div>`;
+      const heading = isPast
+        ? `<div class="act-head" style="margin-top:28px"><h2 class="list-h">Past</h2><button type="button" class="btn btn--pill" data-act="clearPastActivity" data-before="${midnight}">Clear…</button></div>`
+        : `<h2 class="list-h" style="margin-top:${remindersHtml ? "28px" : "0"}">Today</h2>`;
+      return `${heading}<p class="act-meta">${summary}</p><div class="list">${rows.map(item).join("")}</div>`;
     };
     const scope = (desk.taskUsage || []).filter(t => t.reason && (!q || t.reason.includes(q))).slice(0, 20)
       .map(t => `<p class="act-meta">${esc(agent(t.agent)?.name || "Agent")} expanded scope for ${esc(t.reason)} · ${t.readFiles} files · ${t.readLines} lines · ${ago(t.expandedAt)}</p>`).join("");
@@ -79,15 +82,15 @@ page("activity", {
       .filter((t) => t.kind === "remind" && (!q || [t.body, agent(t.toId)?.name].join(" ").toLowerCase().includes(q)))
       .sort((a, b) => a.at - b.at);
     const remindersHtml = reminders.length
-      ? `<h2 class="list-h">Scheduled Reminders</h2><div class="list">${reminders.map((t) => {
+      ? `<h2 class="list-h">Scheduled Reminders</h2><div class="list" style="margin-bottom:8px">${reminders.map((t) => {
           const to = agent(t.toId);
           return `<div class="li sa-row">${avatar(to, "avatar--sm", { still: true })}<span class="label"><b>${esc(plain(t.body || "Reminder", 110))}</b><small>${esc(dots(to?.name || "Agent", when(t.at)))}</small></span><button type="button" class="ib" data-act="cancelReminder" data-id="${esc(t.id)}" data-tip="Delete reminder" aria-label="Delete reminder">${icon("x")}</button></div>`;
         }).join("")}</div>`
       : "";
     const body = found.length
-      ? group(today, 0) + group(earlier, today.length)
+      ? group(today, false, 0) + group(earlier, true, today.length)
       : scope || remindersHtml ? "" : `<div class="empty"><div class="e-icon">${icon("arrow-left-right")}</div><h3>${q ? "No matches" : "No activity yet"}</h3><p>${q ? "Try another search." : "Tasks, results and messages between agents show up here."}</p></div>`;
-    return `<div class="narrow"><div class="act-head"><h2 class="list-h">${today.length ? "Today" : earlier.length ? "Earlier" : "Activity"}</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${remindersHtml}${scope}${body}</div>`;
+    return `<div class="narrow"><div class="act-head"><h2 class="list-h">Activity</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${remindersHtml}${scope}${body}</div>`;
   },
 });
 act({
@@ -103,6 +106,25 @@ act({
   cancelReminder: async (t) => {
     await call("cancelReminder", { id: t.dataset.id });
     toast("Reminder deleted", { icon: "x" });
+  },
+  clearPastActivity: (t) => {
+    const before = Number(t.dataset.before || 0);
+    if (!before) return;
+    confirm({
+      title: "Clear past activity?",
+      text: "Removes completed activity events from before today. Inbox deliveries, questions, scheduled reminders, and active tasks stay safe.",
+      actions: [
+        {
+          label: "Clear Past",
+          style: "btn--danger btn--filled",
+          run: async () => {
+            const res = await call<{ cleared?: number }>("clearActivity", { before });
+            toast(`Cleared ${count(res?.cleared || 0, "event")}`, { icon: "check" });
+          },
+        },
+        { label: "Cancel" },
+      ],
+    });
   },
   reassign: (t) =>
     menu(t, [{ header: "Move to" }, ...agents().filter((a) => a.chatty && a.id !== desk.mail.find((m) => m.id === t.dataset.id)?.toId).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || modelSummary(a), run: async () => {

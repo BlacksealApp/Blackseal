@@ -175,6 +175,7 @@ impl Desk {
                 return Some(self.mobile_set(yes(args, "enabled"), bind, port));
             }
             "mobileRotateToken" => return Some(Ok(self.mobile_rotate_token())),
+            "clearActivity" => return Some(Ok(self.clear_activity(args))),
             "respondAccess" => return Some(self.respond_access(args)),
             "revokeAccess" => {
                 self.revoke_access(id, text(args, "grantId")).ok()?;
@@ -803,6 +804,47 @@ impl Desk {
                     || letter.get("at").and_then(Value::as_i64).unwrap_or(self.now) >= cutoff
             });
         }
+    }
+
+    fn clear_activity(&mut self, args: &Value) -> Value {
+        let before = args
+            .get("before")
+            .and_then(Value::as_i64)
+            .unwrap_or(self.now);
+        let answered: std::collections::BTreeSet<String> = self
+            .store
+            .mail
+            .iter()
+            .filter(|letter| text(letter, "kind") == "result")
+            .map(|letter| text(letter, "replyTo").to_owned())
+            .filter(|id| !id.is_empty())
+            .collect();
+        let kept_before = self.store.mail.len();
+        self.store.mail.retain(|letter| {
+            let kind = text(letter, "kind");
+            let log_kind = matches!(
+                kind,
+                "task" | "result" | "message" | "answer" | "remind" | "continue" | "handoff" | "wrapup"
+            );
+            if !log_kind {
+                return true;
+            }
+            if truthy(letter.get("held")) {
+                return true;
+            }
+            if kind == "task"
+                && !truthy(letter.get("reassigned"))
+                && !answered.contains(text(letter, "id"))
+                && !truthy(letter.get("answered"))
+            {
+                return true;
+            }
+            letter.get("at").and_then(Value::as_i64).unwrap_or(self.now) >= before
+        });
+        let cleared = kept_before.saturating_sub(self.store.mail.len());
+        self.save();
+        self.sync();
+        json!({ "cleared": cleared })
     }
 
     fn keep_keybinds(&mut self, made: std::io::Result<Map<String, Value>>) -> Outcome<()> {
