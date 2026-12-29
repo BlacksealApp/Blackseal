@@ -320,6 +320,9 @@ done
 old="$work/previous.app"
 if [ -e "$target" ]; then mv "$target" "$old" || { rm -rf "$work"; exit 1; }; fi
 if mv "$new" "$target"; then
+  touch "$target" 2>/dev/null || true
+  lsreg="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  [ -x "$lsreg" ] && "$lsreg" -f "$target" 2>/dev/null || true
   if [ "$reopen" = 1 ]; then
     open "$target"
     if [ -e "$old" ] && [ "$grace" -gt 0 ]; then
