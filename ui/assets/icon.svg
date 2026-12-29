@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Blackseal">
 <rect x="15" y="15" width="994" height="994" rx="228" fill="#14171d" stroke="#ffffff24" stroke-width="4"/>
-<g fill="none" stroke="#f5f7fb" stroke-width="98">
-<g transform="translate(362 512) rotate(-32)"><rect x="-250" y="-155" width="500" height="310" rx="155"/></g>
-<g transform="translate(662 512) rotate(-32)"><rect x="-250" y="-155" width="500" height="310" rx="155"/></g>
+<g fill="none" stroke="#f5f7fb" stroke-width="96">
+<g transform="translate(368 512) rotate(-32)"><rect x="-237.5" y="-148" width="475" height="296" rx="148"/></g>
+<g transform="translate(656 512) rotate(-32)"><rect x="-237.5" y="-148" width="475" height="296" rx="148"/></g>
 </g>
 </svg>
