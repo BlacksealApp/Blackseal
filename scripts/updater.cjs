@@ -212,21 +212,31 @@ async function build(info, { step = () => {}, log, installed } = {}) {
     await git(source, ["archive", "--format=tar", "-o", tar, commit], { log });
     await run("tar", ["-xf", tar, "-C", src], { log });
     fs.rmSync(tar);
-    if (fs.existsSync(path.join(source, "node_modules")))
+    const srcLock = path.join(src, "package-lock.json"),
+      oldLock = path.join(source, "package-lock.json"),
+      hasModules = fs.existsSync(path.join(source, "node_modules"));
+    if (hasModules)
       await run("cp", ["-cR", path.join(source, "node_modules"), src], {
         log,
       }).catch(() =>
         run("cp", ["-R", path.join(source, "node_modules"), src], { log }),
       );
-    step("Installing dependencies…");
-    await run(
-      "npm",
-      ["install", "--no-audit", "--no-fund", "--prefer-offline", "--ignore-scripts"],
-      {
-        cwd: src,
-        log,
-      },
-    );
+    const sameLock =
+      hasModules &&
+      fs.existsSync(srcLock) &&
+      fs.existsSync(oldLock) &&
+      fs.readFileSync(srcLock).equals(fs.readFileSync(oldLock));
+    if (!sameLock) {
+      step("Installing dependencies…");
+      await run(
+        "npm",
+        ["install", "--no-audit", "--no-fund", "--prefer-offline", "--ignore-scripts"],
+        {
+          cwd: src,
+          log,
+        },
+      );
+    }
     step("Running checks…");
     await run(process.execPath, ["scripts/icons.mjs"], { cwd: src, log });
     await run(process.execPath, ["scripts/strip.cjs"], { cwd: src, log });
@@ -249,7 +259,11 @@ async function build(info, { step = () => {}, log, installed } = {}) {
         "--branch",
         info.branch,
       ],
-      { cwd: src, log, env: { CARGO_TARGET_DIR: path.join(source, "target") } },
+      {
+        cwd: src,
+        log,
+        env: { CARGO_TARGET_DIR: path.join(source, "target"), SKIP_ICONS: "1" },
+      },
     );
     const app = path.join(
       out,

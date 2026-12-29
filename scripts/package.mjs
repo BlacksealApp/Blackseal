@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { ensureIdentity } from "./signing.mjs";
 
@@ -22,17 +23,35 @@ const NAME = live ? "Blackseal" : "Blackseal Preview";
 const HELPERS = ["blackseal", "desk", "control", "dictation", "search"];
 
 const targetDir = process.env.CARGO_TARGET_DIR || "target";
-run(process.execPath, ["scripts/prepare.cjs"]);
+const cacheDir = path.join(targetDir, "helpers-cache");
+run(process.execPath, ["scripts/prepare.cjs"], { SKIP_CARGO: "1" });
 run(
   "cargo",
-  ["build", "--release", "--locked", "-p", "blackseal-app", "--features", "tauri/custom-protocol,tauri/macos-private-api", "--target-dir", targetDir],
+  ["build", "--release", "--locked", "-p", "blackseal", "-p", "blackseal-app", "--features", "tauri/custom-protocol,tauri/macos-private-api", "--target-dir", targetDir],
   {
     PATH: path.join(os.homedir(), ".cargo/bin") + ":" + process.env.PATH,
     TAURI_CONFIG: JSON.stringify({ identifier }),
   },
 );
-run("swift", ["native/Icon.swift"]);
-run("iconutil", ["-c", "icns", "build/Blackseal.iconset"]);
+fs.rmSync(path.join("build", "blackseal"), { force: true });
+fs.copyFileSync(path.join(targetDir, "release", "blackseal"), path.join("build", "blackseal"));
+const iconHash = crypto.createHash("sha256");
+for (const file of ["ui/assets/icon.png", "native/Icon.swift"]) {
+  iconHash.update(file);
+  iconHash.update(fs.readFileSync(file));
+}
+const iconKey = iconHash.digest("hex");
+const cachedIcns = path.join(cacheDir, "Blackseal.icns");
+const iconStamp = path.join(cacheDir, "Blackseal.icns.sha256");
+if (fs.existsSync(cachedIcns) && fs.existsSync(iconStamp) && fs.readFileSync(iconStamp, "utf8").trim() === iconKey) {
+  fs.copyFileSync(cachedIcns, "build/Blackseal.icns");
+} else {
+  run("swift", ["native/Icon.swift"]);
+  run("iconutil", ["-c", "icns", "build/Blackseal.iconset"]);
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.copyFileSync("build/Blackseal.icns", cachedIcns);
+  fs.writeFileSync(iconStamp, iconKey);
+}
 
 const bundle = path.join(out, live ? "Blackseal-darwin-" + process.arch : "", NAME + ".app");
 const contents = path.join(bundle, "Contents");
