@@ -26,7 +26,7 @@ const row = (a: Agent) => {
   return `<div class="row row--agent${chosen ? " sel" : ""}" data-key="${a.id}" role="button" tabindex="0" draggable="true" data-agent="${a.id}" data-ctx="agent" aria-label="${esc(a.name)}"${chosen ? ' aria-current="page"' : ""}>${avatar(a, "avatar--md")}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span><span class="arc-acts"><button class="ib arc-split" data-act="openBeside" data-id="${a.id}" data-tip="Open in Workspace" aria-label="Open ${esc(a.name)} in Workspace">${icon("columns-2")}</button><button class="ib arc-close" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></span></div>`;
 };
 const closedRow = (a: Agent) =>
-  `<div class="row row--agent row--closed" data-key="closed-${a.id}" role="button" tabindex="0" draggable="true" data-agent="${a.id}" data-ctx="agent" aria-label="Reopen ${esc(a.name)}">${avatar(a, "avatar--md", { still: true })}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span></div>`;
+  `<div class="row row--agent row--closed" data-key="closed-${a.id}" role="button" tabindex="0" draggable="true" data-act="reopenAgent" data-id="${a.id}" data-agent="${a.id}" data-ctx="agent" aria-label="Reopen ${esc(a.name)}">${avatar(a, "avatar--md", { still: true })}<span class="meta"><span class="name">${esc(a.name)}</span>${statusLine(a)}</span></div>`;
 const folderBlock = (f: AgentFolder, members: Agent[]) => {
   const open = f.open !== false;
   const needs = members.filter((a) => a.status === "needs-you").length;
