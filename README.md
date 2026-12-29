@@ -4,7 +4,7 @@ A local-first desktop workspace for a team of AI agents. Run **Claude Code**, **
 
 ![Blackseal Workspace with three agent conversations open together](docs/screenshots/workspace.png)
 
-*The current interface with fictional demo conversations. Lyra coordinates a release, Orion implements the changes, and Halley reviews them.*
+*The current interface with fictional demo conversations on a sample Rust project (`Helios`). Lyra coordinates parallel worktrees, Orion implements a lock-free ring buffer with subagents, and Halley audits the diff.*
 
 ## Why Blackseal
 
@@ -16,9 +16,13 @@ A local-first desktop workspace for a team of AI agents. Run **Claude Code**, **
 - **Shared Docket & Markdown Brain.** Organize tasks into movable **Docket** folders that both you and agents can manage. Keep briefs, roles, and project knowledge in local Markdown **Notes** with linked views.
 - **Background daemon.** Keeps agents running when you close or quit the window client. Team settings control automatic wakes, concurrency (up to uncapped), usage reserves, and handoffs.
 
-| Focused conversation | Finished work |
+| Focused conversation & subagents | Git diff, commit & PR review |
 | --- | --- |
-| ![Agent conversation with model controls and a message composer](docs/screenshots/chat.png) | ![Inbox with a completed release summary](docs/screenshots/inbox.png) |
+| ![Agent conversation with active native subagents and benchmark output](docs/screenshots/chat.png) | ![Git Changes drawer showing inline colored diff, worktree banner, commit and PR controls](docs/screenshots/review.png) |
+
+| Home overview | Finished work & Inbox |
+| --- | --- |
+| ![Home showing agents needing approval, working now, and ready to review](docs/screenshots/home.png) | ![Inbox with a completed benchmark summary and file cards](docs/screenshots/inbox.png) |
 
 ## Providers and tools
 
