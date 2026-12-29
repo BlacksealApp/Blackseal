@@ -52,7 +52,7 @@
 .hm-dismiss .lucide { width: 14px; height: 14px; }
 .hm-row:hover .hm-dismiss, .hm-dismiss:focus-visible { opacity: 1; }
 .hm-row:has(.hm-dismiss):hover .hm-main time, .hm-row:has(.hm-dismiss):focus-within .hm-main time { opacity: 0; }
-.hm-roster { display: flex; flex-wrap: nowrap; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; padding: 2px 4px; scrollbar-width: none; }
+.hm-roster { display: flex; flex-wrap: nowrap; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; padding: 2px 32px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .hm-roster::-webkit-scrollbar { display: none; }
 .hm-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border-radius: var(--r-pill); background: var(--fill-4); color: var(--label-2); font: var(--t-callout); white-space: nowrap; cursor: pointer; transition: background var(--dur-fade), color var(--dur-fade); }
 .hm-chip:hover { background: var(--fill-3); color: var(--label); }
