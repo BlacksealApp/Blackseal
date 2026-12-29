@@ -29,7 +29,7 @@ function waitingRow(m: Mail) {
   const sub = a ? dots(a.name, a.role) : m.from;
   return `<div class="hm-row">
     <button type="button" class="hm-main" data-act="openMail" data-id="${esc(m.id)}">
-      ${a ? avatar(a, "avatar--sm", { still: true }) : `<span class="hm-ic">${icon("circle-alert")}</span>`}
+      ${a ? avatar(a, "avatar--md", { still: true }) : `<span class="hm-ic">${icon("circle-alert")}</span>`}
       <span class="hm-text"><b>${esc(title)}</b>${sub ? `<span><i class="hm-dot hm-dot--warn"></i>${esc(sub)}</span>` : ""}</span>
       <time>${esc(agoPhrase(m.at))}</time>
     </button>
@@ -40,7 +40,7 @@ function workingRow(a: Agent) {
   const sub = dots(a.name, a.role, modelSummary(a));
   return `<div class="hm-row">
     <button type="button" class="hm-main" data-agent="${esc(a.id)}">
-      ${avatar(a, "avatar--sm", { still: true })}
+      ${avatar(a, "avatar--md", { still: true })}
       <span class="hm-text"><b>${esc(a.activity || "Working…")}</b><span><span class="hm-spin">${spinner()}</span>${esc(sub)}</span></span>
       <time>${a.since ? esc(ago(a.since)) : "Now"}</time>
     </button>
@@ -52,7 +52,7 @@ function doneRow(m: Mail) {
   const files = m.files?.length ? ` · ${m.files.length} file${m.files.length === 1 ? "" : "s"}` : "";
   return `<div class="hm-row">
     <button type="button" class="hm-main" data-act="openMail" data-id="${esc(m.id)}">
-      ${a ? avatar(a, "avatar--sm", { still: true }) : `<span class="hm-ic">${icon("file-text")}</span>`}
+      ${a ? avatar(a, "avatar--md", { still: true }) : `<span class="hm-ic">${icon("file-text")}</span>`}
       <span class="hm-text"><b>${esc(m.title)}</b><span><i class="hm-dot hm-dot--ok"></i>${esc(sub + files)}</span></span>
       <time>${esc(agoPhrase(m.at))}</time>
     </button>
