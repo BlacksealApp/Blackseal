@@ -22,6 +22,7 @@ const ADOPT_TRIES: usize = 6;
 const TITLE: usize = 80;
 const CONTEXT_KEPT: f64 = 30.0 * 86_400_000.0;
 const GONE: &str = "That conversation is gone.";
+pub(super) const GEMINI_WINDOW: f64 = 512_000.0;
 
 fn claude_handoff_limit(window: Option<f64>) -> f64 {
     if window.is_some_and(|size| size >= 1_000_000.0) {
@@ -635,8 +636,13 @@ impl Desk {
             return tokens;
         }
         let window = Some(number(record.get("contextWindow"))).filter(|size| *size != 0.0);
+        let fallback = if text(record, "provider") == "antigravity" {
+            GEMINI_WINDOW
+        } else {
+            200_000.0
+        };
         let percent = number(Some(&self.handoff_percent()));
-        let size = rounded(window.unwrap_or(200_000.0) * percent / 100.0);
+        let size = rounded(window.unwrap_or(fallback) * percent / 100.0);
         if text(record, "provider") == "claude" && !truthy(Some(self.state("handoffPercent"))) {
             size.min(claude_handoff_limit(window))
         } else {

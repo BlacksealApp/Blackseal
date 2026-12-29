@@ -289,6 +289,8 @@ impl Desk {
                 "seenAt": pane.get("botSeenAt").cloned().unwrap_or(Value::Null),
             })),
             "plan": self.planning(id),
+            "handoffs": pane.get("handoffs").and_then(Value::as_u64).unwrap_or_default(),
+            "lastHandoffAt": or_null(pane.get("lastHandoffAt")),
             "context": usage.map(|usage| json!({ "used": usage.get("used"), "window": usage.get("window") })),
         })
     }

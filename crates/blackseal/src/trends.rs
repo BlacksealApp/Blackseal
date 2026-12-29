@@ -94,6 +94,13 @@ pub fn tokens(provider: Provider, line: &Value, seen: &mut Seen) -> Option<f64> 
             )
         }
         Provider::Gemini => {
+            if line
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(usage::is_gemini_summary)
+            {
+                return None;
+            }
             let id = line
                 .get("id")
                 .filter(|v| truthy(Some(v)))

@@ -247,10 +247,17 @@ impl Meter {
     }
 
     fn gemini(&mut self, line: &Value) {
-        let key = line
+        let raw_id = line
             .get("id")
             .filter(|id| truthy(Some(id)))
-            .map(|id| Value::from(format!("g:{}", plain_id(id))).to_string());
+            .map(plain_id);
+        if raw_id
+            .as_deref()
+            .is_some_and(crate::usage::is_gemini_summary)
+        {
+            return;
+        }
+        let key = raw_id.map(|id| Value::from(format!("g:{id}")).to_string());
         if key.as_ref().is_some_and(|key| self.ids.known.contains(key)) {
             return;
         }

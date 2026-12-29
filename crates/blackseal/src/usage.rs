@@ -13,6 +13,16 @@ use crate::logs::{Digest, Draft, Found, Kind, Saved, hash, refresh};
 const DEPTH: u8 = 4;
 pub(crate) const QUARTER: u64 = 900_000;
 
+pub(crate) fn is_gemini_summary(id: &str) -> bool {
+    let Some((_, tail)) = id.strip_prefix("agy:").and_then(|rest| rest.rsplit_once(':')) else {
+        return false;
+    };
+    let Some(digits) = tail.strip_prefix('r') else {
+        return false;
+    };
+    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 #[derive(Deserialize)]
 pub struct Request {
     pub start: u64,
@@ -210,6 +220,9 @@ impl Provider {
             }
             Self::Gemini => {
                 let line: GeminiLine = serde_json::from_slice(line).ok()?;
+                if line.id.as_deref().is_some_and(is_gemini_summary) {
+                    return None;
+                }
                 let ours = line.provider.as_deref() == Some("gemini")
                     || line.kind.as_deref() == Some("gemini_usage");
                 let (input, cached, output) = match line.tokens {
@@ -383,5 +396,25 @@ pub fn run() -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Provider, is_gemini_summary};
+
+    #[test]
+    fn gemini_summary_ids_are_detected_and_skipped() {
+        assert!(is_gemini_summary("agy:fa7708b6-5bf6:r1"));
+        assert!(is_gemini_summary("agy:conv:r12"));
+        assert!(!is_gemini_summary("agy:fa7708b6-5bf6:2617"));
+        assert!(!is_gemini_summary("agy:r1"));
+        assert!(!is_gemini_summary("agy:conv:r"));
+        assert!(!is_gemini_summary("agy:conv:rx1"));
+        let mut last = None;
+        let summary = br#"{"timestamp":"2026-12-29T02:06:13.951Z","kind":"gemini_usage","provider":"gemini","id":"agy:c1:r1","input":268027133,"cached":259419521,"output":1068466}"#;
+        let step = br#"{"timestamp":"2026-12-29T02:06:14.000Z","kind":"gemini_usage","provider":"gemini","id":"agy:c1:2617","input":510933,"cached":508550,"output":167}"#;
+        assert!(Provider::Gemini.row(summary, &mut last).is_none());
+        assert!(Provider::Gemini.row(step, &mut last).is_some());
     }
 }

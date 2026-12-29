@@ -86,6 +86,8 @@ export interface AgentView {
   chatty: boolean;
   bot?: { status: string; note: string; seenAt: number | null } | null;
   plan: boolean;
+  handoffs?: number;
+  lastHandoffAt?: number | null;
   context: { used: number; window: number } | null;
 }
 

@@ -4,7 +4,7 @@ import { $, esc, icon, settingRow as li } from "../dom.js";
 import { act, draw, region, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { chatOf } from "../chats.js";
-import { compact, dots } from "../format.js";
+import { ago, compact, dots } from "../format.js";
 import { closeLayers, confirm, menu, popover, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, ui } from "../store.js";
 import { LEVELS, ruleName } from "./agents.js";
@@ -25,6 +25,7 @@ function facts(a: Agent, id: string) {
       <div class="li"><span class="label"><b>Folder</b></span><button class="popup popup--plain" data-act="agentFolder" data-id="${id}" title="${esc(short(a.folder.path))}" aria-haspopup="menu">${icon("folder")}<span>${esc(folderName(a.ownFolder))}</span></button></div></div>
     ${copy ? `<div class="list">${li("Separate Copy", `<span class="insp-pair"><button class="btn btn--pill" data-act="changes" data-id="${id}">Changes</button><button class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${id}">Merge…</button></span>`, esc(copy.branch || ""))}</div>` : ""}
     <div class="list">${a.chatty ? link("notebook", "Brief", "openBrief", id) : ""}${link("image", "Recent Files", "recentFiles", id)}
+      ${a.handoffs ? li("Handoffs", `<span class="value">${a.handoffs}</span>`, a.lastHandoffAt ? "Latest " + ago(a.lastHandoffAt) : "") : ""}
       ${li("Account", `<span class="value">${esc(PROVIDERS[a.kind]?.via || "This " + DEVICE)}</span>`)}</div>`;
 }
 function subagentCapLabel(value: Agent["maxSubagents"]) {

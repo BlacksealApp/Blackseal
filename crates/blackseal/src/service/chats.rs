@@ -439,10 +439,21 @@ impl Desk {
     fn fresh_for(&mut self, pane: &Value, before: &str, kind: &str, body: &str) -> String {
         let agent = text(pane, "id");
         let old = self.record(agent, before).cloned().unwrap_or_default();
+        let handoff = kind == "handoff";
+        let chain = old
+            .get("handoffCount")
+            .and_then(Value::as_u64)
+            .unwrap_or_default();
         let mut fields = json!({
             "title": plain_title(goal(body)),
-            "fromHandoff": kind == "handoff",
+            "fromHandoff": handoff,
         });
+        if handoff
+            && let Some(fields) = fields.as_object_mut()
+        {
+            fields.insert("handoffFrom".into(), before.into());
+            fields.insert("handoffCount".into(), (chain + 1).into());
+        }
         if let Some(fields) = fields.as_object_mut()
             && let Some(task) = old.get("delegatedTask").filter(|task| truthy(Some(task)))
         {
@@ -453,6 +464,17 @@ impl Desk {
         }
         let current = self.current(agent);
         let next = self.add_record(pane, fields);
+        if handoff {
+            let at = self.now;
+            self.edit_pane(agent, |pane| {
+                let total = pane
+                    .get("handoffs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or_default();
+                pane.insert("handoffs".into(), (total + 1).into());
+                pane.insert("lastHandoffAt".into(), at.into());
+            });
+        }
         if current.as_deref() == Some(before) {
             self.select(agent, &next);
         }
@@ -997,6 +1019,10 @@ impl Desk {
             self.keep_rows();
         }
         if provider == "antigravity" {
+            let id = usage.get("id").and_then(Value::as_str).unwrap_or_default();
+            if crate::usage::is_gemini_summary(id) {
+                return;
+            }
             if !truthy(usage.get("repeat")) || count("fresh") > 0.0 {
                 self.record_gemini(usage);
             }
@@ -1005,17 +1031,22 @@ impl Desk {
             let session = session.to_owned();
             self.note_context(&session, count("input"));
         }
-        let window = count("window");
+        let raw_window = count("window");
+        let window = if raw_window == 0.0 && provider == "antigravity" {
+            super::records::GEMINI_WINDOW
+        } else {
+            raw_window
+        };
         let shown = (window > 0.0).then(|| json_number(window));
         if count("used") > 0.0 {
             self.mark(agent, chat, "context", json_number(count("used")));
-            self.mark(agent, chat, "contextWindow", shown);
+            self.mark(agent, chat, "contextWindow", shown.clone());
         } else if provider == "claude" && window > 0.0 {
-            self.mark(agent, chat, "contextWindow", shown);
+            self.mark(agent, chat, "contextWindow", shown.clone());
         }
         self.spend(agent, usage);
         self.spend_wake(agent, usage);
-        let mut told = json!({ "used": usage.get("used"), "window": usage.get("window") });
+        let mut told = json!({ "used": usage.get("used"), "window": shown });
         if let (Some(told), Some(cost)) = (told.as_object_mut(), usage.get("cost")) {
             told.insert("cost".into(), cost.clone());
         }
@@ -1299,7 +1330,11 @@ impl Desk {
             return;
         }
         let large = size >= self.size_limit(&record);
-        if waking.is_some() && !truthy(record.get("asked")) && large {
+        let monitored = self
+            .found(agent)
+            .is_some_and(|pane| matches!(text(pane, "provider"), "claude" | "codex" | "antigravity"));
+        let auto = waking.is_some() || (monitored && self.not_off("autoWake"));
+        if auto && !truthy(record.get("asked")) && large {
             self.mark(agent, chat, "asked", true);
             let body = format!("This conversation is {}K tokens.", thousands(size));
             let about = ToSelf {
@@ -1313,7 +1348,9 @@ impl Desk {
     }
 
     fn ask_during_turn(&mut self, agent: &str, chat: &str) {
-        let claude = |pane: &Value| text(pane, "provider") == "claude";
+        let monitored = |pane: &Value| {
+            matches!(text(pane, "provider"), "claude" | "codex" | "antigravity")
+        };
         let session = self.chats.sessions.get(agent);
         let active = session.is_some_and(|session| session.turn.is_some() && !session.user_stopped);
         let Some(record) = self.record(agent, chat).filter(|_| active) else {
@@ -1321,7 +1358,8 @@ impl Desk {
         };
         let size = self.context_of(record);
         let settled = ["asked", "handoff", "delegatedTask"];
-        if !self.found(agent).is_some_and(claude)
+        if !self.not_off("autoWake")
+            || !self.found(agent).is_some_and(monitored)
             || settled.iter().any(|name| truthy(record.get(name)))
             || size < self.size_limit(record)
         {

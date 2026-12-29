@@ -218,6 +218,13 @@ impl Desk {
     }
 
     pub(super) fn record_gemini(&self, usage: &Value) {
+        if usage
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(crate::usage::is_gemini_summary)
+        {
+            return;
+        }
         let count = |name| {
             coerced(usage.get(name))
                 .filter(|count| count.is_finite())
