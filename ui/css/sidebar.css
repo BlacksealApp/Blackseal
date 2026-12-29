@@ -138,8 +138,7 @@
 }
 
 .arc-split,
-.arc-close,
-.arc-reopen {
+.arc-close {
   width: 24px;
   height: 24px;
   border-radius: var(--r-small);
@@ -151,29 +150,14 @@
     color var(--spring-quick-ms) var(--spring-quick);
 }
 
-.arc-reopen {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  opacity: 0.72;
-}
-
-.row--closed:hover .arc-reopen,
-.row--closed:focus-within .arc-reopen {
-  opacity: 1;
-}
-
 .arc-split:hover,
-.arc-close:hover,
-.arc-reopen:hover {
+.arc-close:hover {
   background: var(--fill-2);
   color: var(--label);
 }
 
 .arc-split .lucide,
-.arc-close .lucide,
-.arc-reopen .lucide {
+.arc-close .lucide {
   width: 13px;
   height: 13px;
 }
@@ -206,7 +190,7 @@
 }
 
 .row--closed .meta {
-  padding-right: 32px;
+  padding-right: 4px;
 }
 
 .row--closed:hover {
@@ -430,7 +414,6 @@
 .arc-acts,
 .arc-split,
 .arc-close,
-.arc-reopen,
 .side-closed-toggle,
 .side-folder-head,
 .arc-space-label,
@@ -443,7 +426,6 @@
 :root[data-motion="reduce"] .arc-acts,
 :root[data-motion="reduce"] .arc-split,
 :root[data-motion="reduce"] .arc-close,
-:root[data-motion="reduce"] .arc-reopen,
 :root[data-motion="reduce"] .side-closed-toggle,
 :root[data-motion="reduce"] .arc-space-label,
 :root[data-motion="reduce"] .row--agent {
