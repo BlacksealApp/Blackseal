@@ -52,8 +52,9 @@
 .hm-dismiss .lucide { width: 13px; height: 13px; }
 .hm-row:hover .hm-dismiss, .hm-dismiss:focus-visible { opacity: 1; }
 .hm-row:has(.hm-dismiss):hover .hm-main time, .hm-row:has(.hm-dismiss):focus-within .hm-main time { opacity: 0; }
-.hm-roster { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.hm-chip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border-radius: var(--r-pill); background: var(--fill-4); color: var(--label-2); font: var(--t-callout); cursor: pointer; transition: background var(--dur-fade), color var(--dur-fade); }
+.hm-roster { display: flex; flex-wrap: nowrap; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; padding: 2px 4px; scrollbar-width: none; }
+.hm-roster::-webkit-scrollbar { display: none; }
+.hm-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border-radius: var(--r-pill); background: var(--fill-4); color: var(--label-2); font: var(--t-callout); white-space: nowrap; cursor: pointer; transition: background var(--dur-fade), color var(--dur-fade); }
 .hm-chip:hover { background: var(--fill-3); color: var(--label); }
 .file-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; min-width: 0; width: 100%; }
 .fc-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }

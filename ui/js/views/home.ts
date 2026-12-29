@@ -70,7 +70,7 @@ page("home", {
       unreadDone = deliveries().filter((m) => !m.read);
     const hasFeed = !!(asked.length || working.length || unreadDone.length);
     const roster = !hasFeed && team.length
-      ? `<div class="hm-roster">${team.slice(0, 8).map((a) => `<button type="button" class="hm-chip" data-agent="${esc(a.id)}">${avatar(a, "avatar--xs", { still: true })}<span>${esc(a.name)}</span></button>`).join("")}</div>`
+      ? `<div class="hm-roster">${team.map((a) => `<button type="button" class="hm-chip" data-agent="${esc(a.id)}">${avatar(a, "avatar--xs", { still: true })}<span>${esc(a.name)}</span></button>`).join("")}</div>`
       : "";
     const feed = hasFeed
       ? section("Needs you", asked.map(waitingRow).join("")) +
