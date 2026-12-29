@@ -76,6 +76,7 @@ struct Live {
 }
 
 pub struct Voice {
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     helper: PathBuf,
     say: Box<dyn Fn(&Value) + Send + Sync>,
     live: Mutex<Option<Live>>,
