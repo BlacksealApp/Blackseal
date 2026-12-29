@@ -68,14 +68,25 @@ function userHtml(it: Item) {
 export function renderDiff(patch: string, review?: { id: string; file: string }) {
   let newLine = 0;
   let oldLine = 0;
-  const lines = patch.split("\n").map((line) => {
+  const raw = patch.endsWith("\n") ? patch.slice(0, -1).split("\n") : patch.split("\n");
+  const lines = raw.flatMap((line) => {
     const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
     if (hunk) {
       oldLine = Number(hunk[1]);
       newLine = Number(hunk[2]);
-      return `<div class="diff-hunk diff-line"><span class="diff-ln"></span><span class="diff-code">${esc(line)}</span></div>`;
+      return [`<div class="diff-hunk diff-line"><span class="diff-ln"></span><span class="diff-code">${esc(line)}</span></div>`];
     }
-    const isMeta = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ");
+    const isHeader = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ");
+    if (review && isHeader) return [];
+    const isMeta =
+      isHeader ||
+      line.startsWith("new file mode ") ||
+      line.startsWith("deleted file mode ") ||
+      line.startsWith("old mode ") ||
+      line.startsWith("new mode ") ||
+      line.startsWith("similarity index ") ||
+      line.startsWith("rename from ") ||
+      line.startsWith("rename to ");
     const isAdd = !isMeta && line.startsWith("+");
     const isDel = !isMeta && line.startsWith("-");
     const cls = isMeta ? "diff-meta" : isAdd ? "diff-add" : isDel ? "diff-del" : "diff-ctx";
@@ -94,9 +105,9 @@ export function renderDiff(patch: string, review?: { id: string; file: string })
       }
     }
     if (review && !isMeta && num) {
-      return `<div class="${cls} diff-line"><button type="button" class="diff-ln diff-ln-btn" data-act="rvLineComment" data-id="${esc(review.id)}" data-file="${esc(review.file)}" data-line="${num}" title="Comment on line ${num}" aria-label="Comment on ${esc(review.file)} line ${num}">${num}</button><span class="diff-code">${esc(line || " ")}</span></div>`;
+      return [`<div class="${cls} diff-line"><button type="button" class="diff-ln diff-ln-btn" data-act="rvLineComment" data-id="${esc(review.id)}" data-file="${esc(review.file)}" data-line="${num}" title="Comment on line ${num}" aria-label="Comment on ${esc(review.file)} line ${num}">${num}</button><span class="diff-code">${esc(line || " ")}</span></div>`];
     }
-    return `<div class="${cls} diff-line"><span class="diff-ln">${num}</span><span class="diff-code">${esc(line || " ")}</span></div>`;
+    return [`<div class="${cls} diff-line"><span class="diff-ln">${num}</span><span class="diff-code">${esc(line || " ")}</span></div>`];
   });
   return `<div class="diff-view selectable">${lines.join("")}</div>`;
 }

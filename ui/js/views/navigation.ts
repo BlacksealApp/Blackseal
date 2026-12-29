@@ -170,6 +170,39 @@ interface ReviewState {
   seq: number;
 }
 let reviewState: ReviewState | null = null;
+const REVIEW_REPOS_KEY = "reviewRepos";
+interface SavedReviewRepo {
+  repo: string;
+  agentPath: string;
+}
+function readReviewRepos(): Record<string, SavedReviewRepo> {
+  if (typeof localStorage === "undefined") return {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(REVIEW_REPOS_KEY) || "{}");
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return {};
+  }
+}
+function rememberReviewRepo(id: string, repo: string) {
+  if (typeof localStorage === "undefined") return;
+  const all = readReviewRepos();
+  if (repo) all[id] = { repo, agentPath: agent(id)?.folder.path || "" };
+  else delete all[id];
+  try {
+    localStorage.setItem(REVIEW_REPOS_KEY, JSON.stringify(all));
+  } catch {}
+}
+function savedReviewRepo(id: string): string {
+  const entry = readReviewRepos()[id];
+  if (!entry || typeof entry.repo !== "string" || !entry.repo) return "";
+  const currentPath = agent(id)?.folder.path || "";
+  if (currentPath && entry.agentPath && currentPath !== entry.agentPath) {
+    rememberReviewRepo(id, "");
+    return "";
+  }
+  return entry.repo;
+}
 function folderTitle(path: string, fallback = "Repository") {
   return baseName(path) || fallback;
 }
@@ -484,16 +517,32 @@ async function refreshReview(silent = false) {
     if (reviewState === state && mySeq === state.seq) state.busy = false;
   }
 }
-async function openChanges(id: string, repo = "") {
-  const review = await call<Review | null>("changes", { id, quick: true, ...(repo ? { repo } : {}) });
+async function openChanges(id: string, repo?: string) {
+  const fromSaved = repo === undefined;
+  let selected = fromSaved ? savedReviewRepo(id) : repo;
+  let review: Review | null = null;
+  try {
+    review = await call<Review | null>("changes", { id, quick: true, ...(selected ? { repo: selected } : {}) });
+  } catch (error) {
+    if (!fromSaved || !selected) throw error;
+    rememberReviewRepo(id, "");
+    selected = "";
+    review = await call<Review | null>("changes", { id, quick: true });
+  }
+  if (!review && fromSaved && selected) {
+    rememberReviewRepo(id, "");
+    selected = "";
+    review = await call<Review | null>("changes", { id, quick: true });
+  }
   if (!review) return toast("No Git repository found in this agent's folder. Click the folder name to pick one.");
+  rememberReviewRepo(id, selected);
   const fingerprint = JSON.stringify(review);
-  const nextRoot = review.repoRoot || review.folder || repo;
+  const nextRoot = review.repoRoot || review.folder || selected;
   if (reviewState?.sheet.isConnected) {
     const prevKnown = reviewState.review.knownRepos;
     const prevRoot = reviewState.review.repoRoot || reviewState.review.folder || reviewState.repo;
     reviewState.id = id;
-    reviewState.repo = repo;
+    reviewState.repo = selected;
     reviewState.mode = "changes";
     if (!review.knownRepos && prevKnown) review.knownRepos = prevKnown;
     reviewState.review = review;
@@ -531,7 +580,7 @@ async function openChanges(id: string, repo = "") {
   });
   reviewState = {
     id,
-    repo,
+    repo: selected,
     agentPath,
     mode: "changes",
     tab: "changes",
@@ -557,6 +606,7 @@ on("change", () => {
   if (nextPath && nextPath !== reviewState.agentPath) {
     reviewState.agentPath = nextPath;
     reviewState.repo = "";
+    rememberReviewRepo(reviewState.id, "");
   }
   void refreshReview(true);
 });
@@ -682,6 +732,7 @@ function rvBranchMenu(t: HTMLElement) {
           if (branch === review.branch) return;
           if (other) {
             state.repo = other.path;
+            rememberReviewRepo(id, other.path);
             state.excluded.clear();
             state.expanded.clear();
             state.openCommit = "";
