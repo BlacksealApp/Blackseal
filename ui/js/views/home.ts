@@ -7,8 +7,6 @@ import { plain } from "../markdown.js";
 import { agent, agents, call, deliveries, questions } from "../store.js";
 import { modelSummary } from "../models.js";
 
-const NUMBERS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-
 function greeting() {
   const hour = new Date().getHours();
   if (hour < 5 || hour >= 18) return "Good evening.";
@@ -18,7 +16,7 @@ function pulseLine(working: number, asked: number, done: number) {
   const team = agents();
   if (!team.length) return "Add your first agent to get going.";
   const bits: string[] = [];
-  if (working) bits.push(`${NUMBERS[working] || working} working`);
+  if (working) bits.push(working === 1 ? "1 agent is working" : `${working} agents are working`);
   if (asked) bits.push(`${asked} waiting on you`);
   if (done) bits.push(`${done} ready to review`);
   return bits.length ? bits.join(" · ") : "All quiet. Your team is ready.";
@@ -60,7 +58,9 @@ function doneRow(m: Mail) {
   </div>`;
 }
 function section(label: string, body: string) {
-  return body ? `<section class="hm-sec"><header class="hm-sec-head"><span>${label}</span></header><div class="hm-list">${body}</div></section>` : "";
+  if (!body) return "";
+  const head = label ? `<header class="hm-sec-head"><span>${label}</span></header>` : "";
+  return `<section class="hm-sec">${head}<div class="hm-list">${body}</div></section>`;
 }
 page("home", {
   html() {
@@ -74,7 +74,7 @@ page("home", {
       : "";
     const feed = hasFeed
       ? section("Needs you", asked.map(waitingRow).join("")) +
-        section("Working now", working.map(workingRow).join("")) +
+        section(asked.length ? "Working now" : "", working.map(workingRow).join("")) +
         section("Ready to review", unreadDone.map(doneRow).join(""))
       : roster;
     return `<div class="home scroll">

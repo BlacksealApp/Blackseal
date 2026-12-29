@@ -253,6 +253,7 @@ impl Desk {
                 Ok(Value::Null)
             }
             "releaseMessage" => self.release_message(id),
+            "cancelReminder" => self.cancel_reminder(id),
             "cancelResume" => match self.agent(id) {
                 Ok(_) => {
                     self.drop_resumes(id);

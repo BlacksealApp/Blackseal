@@ -119,6 +119,8 @@ impl Desk {
             "list" => Ok(self.team_list(&me)),
             "inbox" => Ok(self.team_inbox(sender)),
             "remind" => self.team_remind(sender, args),
+            "reminders" => Ok(self.team_reminders(sender)),
+            "cancel_reminder" => self.team_cancel_reminder(sender, args),
             "ask" => self.team_ask(&me, args),
             action => self.team_send(&me, args, action),
         }
@@ -205,11 +207,15 @@ impl Desk {
             .filter(|timer| text(timer, "kind") == "remind" && text(timer, "toId") == sender)
             .count();
         if waiting >= REMINDERS {
-            return fail("You already have 5 reminders waiting. Let one fire first.");
+            return fail(
+                "You already have 5 reminders waiting. Cancel one with cancel_reminder or let one fire first.",
+            );
         }
         let wait = Duration::from_secs_f64(minutes * 60.0 + 0.000_5).as_millis();
         let at = self.now + i64::try_from(wait).unwrap_or_default();
+        let id = uuid();
         self.schedule(json!({
+            "id": id,
             "kind": "remind",
             "toId": sender,
             "at": at,
@@ -218,10 +224,77 @@ impl Desk {
         }))?;
         let when = Timestamp::from_millisecond(at).unwrap_or_default();
         Ok(json!({
+            "id": id,
             "scheduled": true,
             "at": when.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
-            "delivery": format!("Blackseal will wake you with this message in {} min, even if this chat has closed. End your turn now if there is nothing else to do.", rounded(minutes)),
+            "delivery": format!("Blackseal will wake you with this message in {} min, even if this chat has closed. Cancel it later with cancel_reminder if it is no longer needed. End your turn now if there is nothing else to do.", rounded(minutes)),
         }))
+    }
+
+    fn team_reminders(&self, sender: &str) -> Value {
+        let mut rows: Vec<(i64, Value)> = self
+            .list("timers")
+            .iter()
+            .filter(|timer| text(timer, "kind") == "remind" && text(timer, "toId") == sender)
+            .map(|timer| {
+                let at = timer.get("at").and_then(Value::as_i64).unwrap_or_default();
+                let when = Timestamp::from_millisecond(at).unwrap_or_default();
+                let mins = crate::limits::float((at - self.now).max(0)) / 60_000.0;
+                (
+                    at,
+                    json!({
+                        "id": text(timer, "id"),
+                        "at": when.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
+                        "inMinutes": rounded(mins),
+                        "message": text(timer, "body"),
+                    }),
+                )
+            })
+            .collect();
+        rows.sort_by_key(|(at, _)| *at);
+        let items: Vec<Value> = rows.into_iter().map(|(_, row)| row).collect();
+        json!({ "reminders": items })
+    }
+
+    fn team_cancel_reminder(&mut self, sender: &str, args: &Value) -> Outcome {
+        let all = truthy(args.get("all"));
+        let target = trim(text(args, "id"));
+        if !all && target.is_empty() {
+            return fail("Pass the reminder id to cancel, or set all to true.");
+        }
+        let mut removed = 0_usize;
+        self.edit_list("timers", |timers| {
+            let before = timers.len();
+            timers.retain(|timer| {
+                let mine = text(timer, "kind") == "remind" && text(timer, "toId") == sender;
+                if !mine {
+                    return true;
+                }
+                !(all || text(timer, "id") == target)
+            });
+            removed = before.saturating_sub(timers.len());
+        });
+        if removed == 0 && !all {
+            return fail("No waiting reminder matched that id.");
+        }
+        self.save();
+        self.sync();
+        Ok(json!({ "cancelled": removed }))
+    }
+
+    pub(super) fn cancel_reminder(&mut self, id: &str) -> Outcome {
+        let mut removed = false;
+        self.edit_list("timers", |timers| {
+            let before = timers.len();
+            timers.retain(|timer| !(text(timer, "kind") == "remind" && text(timer, "id") == id));
+            removed = timers.len() < before;
+        });
+        if !removed {
+            return fail("That reminder is already gone.");
+        }
+        self.save();
+        self.sync();
+        Ok(Value::Null)
     }
 
     fn team_ask(&mut self, me: &Value, args: &Value) -> Outcome {

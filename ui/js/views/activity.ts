@@ -8,7 +8,7 @@ interface Entry {
 import { esc, icon } from "../dom.js";
 import { act, draw, page } from "../app.js";
 import { avatar } from "../avatar.js";
-import { ago, count, duration, dots } from "../format.js";
+import { ago, count, duration, dots, when } from "../format.js";
 import { modelSummary } from "../models.js";
 import { markdown, plain } from "../markdown.js";
 import { menu, toast } from "../overlay.js";
@@ -74,10 +74,19 @@ page("activity", {
     };
     const scope = (desk.taskUsage || []).filter(t => t.reason && (!q || t.reason.includes(q))).slice(0, 20)
       .map(t => `<p class="act-meta">${esc(agent(t.agent)?.name || "Agent")} expanded scope for ${esc(t.reason)} · ${t.readFiles} files · ${t.readLines} lines · ${ago(t.expandedAt)}</p>`).join("");
+    const reminders = (desk.timers || [])
+      .filter((t) => t.kind === "remind" && (!q || [t.body, agent(t.toId)?.name].join(" ").toLowerCase().includes(q)))
+      .sort((a, b) => a.at - b.at);
+    const remindersHtml = reminders.length
+      ? `<h2 class="list-h">Scheduled Reminders</h2><div class="list">${reminders.map((t) => {
+          const to = agent(t.toId);
+          return `<div class="li sa-row">${avatar(to, "avatar--sm", { still: true })}<span class="label"><b>${esc(plain(t.body || "Reminder", 110))}</b><small>${esc(dots(to?.name || "Agent", when(t.at)))}</small></span><button type="button" class="ib" data-act="cancelReminder" data-id="${esc(t.id)}" data-tip="Delete reminder" aria-label="Delete reminder">${icon("x")}</button></div>`;
+        }).join("")}</div>`
+      : "";
     const body = found.length
       ? group(today, 0) + group(earlier, today.length)
-      : scope ? "" : `<div class="empty"><div class="e-icon">${icon("arrow-left-right")}</div><h3>${q ? "No matches" : "No activity yet"}</h3><p>${q ? "Try another search." : "Tasks, results and messages between agents show up here."}</p></div>`;
-    return `<div class="narrow"><div class="act-head"><h2 class="list-h">${today.length ? "Today" : earlier.length ? "Earlier" : "Activity"}</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${scope}${body}</div>`;
+      : scope || remindersHtml ? "" : `<div class="empty"><div class="e-icon">${icon("arrow-left-right")}</div><h3>${q ? "No matches" : "No activity yet"}</h3><p>${q ? "Try another search." : "Tasks, results and messages between agents show up here."}</p></div>`;
+    return `<div class="narrow"><div class="act-head"><h2 class="list-h">${today.length ? "Today" : earlier.length ? "Earlier" : "Activity"}</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${remindersHtml}${scope}${body}</div>`;
   },
 });
 act({
@@ -90,6 +99,10 @@ act({
     draw();
   },
   releaseMessage: (t) => call("releaseMessage", { id: t.dataset.id }),
+  cancelReminder: async (t) => {
+    await call("cancelReminder", { id: t.dataset.id });
+    toast("Reminder deleted", { icon: "x" });
+  },
   reassign: (t) =>
     menu(t, [{ header: "Move to" }, ...agents().filter((a) => a.chatty && a.id !== desk.mail.find((m) => m.id === t.dataset.id)?.toId).map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || modelSummary(a), run: async () => {
       await call("reassign", { id: t.dataset.id, to: a.id });

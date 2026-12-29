@@ -4,9 +4,9 @@ import { $, esc, icon, settingRow as li } from "../dom.js";
 import { act, draw, region, seg } from "../app.js";
 import { avatar } from "../avatar.js";
 import { chatOf } from "../chats.js";
-import { ago, compact, dots } from "../format.js";
+import { ago, compact, dots, when } from "../format.js";
 import { closeLayers, confirm, menu, popover, toast } from "../overlay.js";
-import { PROVIDERS, agent, call, current, ui } from "../store.js";
+import { PROVIDERS, agent, call, current, desk, ui } from "../store.js";
 import { LEVELS, ruleName } from "./agents.js";
 import { effortName, effortOf, levelsOf, modelDisplayName, modelSummary } from "../models.js";
 import { folderName, short } from "./folders.js";
@@ -26,7 +26,7 @@ function facts(a: Agent, id: string) {
     ${copy ? `<div class="list">${li("Separate Copy", `<span class="insp-pair"><button class="btn btn--pill" data-act="changes" data-id="${id}">Changes</button><button class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${id}">Merge…</button></span>`, esc(copy.branch || ""))}</div>` : ""}
     <div class="list">${a.chatty ? link("notebook", "Brief", "openBrief", id) : ""}${link("image", "Recent Files", "recentFiles", id)}
       ${a.handoffs ? li("Handoffs", `<span class="value">${a.handoffs}</span>`, a.lastHandoffAt ? "Latest " + ago(a.lastHandoffAt) : "") : ""}
-      ${li("Account", `<span class="value">${esc(PROVIDERS[a.kind]?.via || "This " + DEVICE)}</span>`)}</div>`;
+      ${li("Account", `<span class="value">${esc(PROVIDERS[a.kind]?.via || "This " + DEVICE)}</span>`)}</div>${reminderList(id)}`;
 }
 function subagentCapLabel(value: Agent["maxSubagents"]) {
   if (value === "max") return "Uncapped";
@@ -85,6 +85,14 @@ function subagentForm(anchor: Element, a: Agent, existing?: Subagent) {
   if (!p) return;
   const input = $<HTMLInputElement>("input[name='name']", p);
   input!.focus({ preventScroll: true });
+}
+function reminderList(id: string) {
+  const rows = (desk.timers || [])
+    .filter((t) => t.kind === "remind" && t.toId === id)
+    .sort((a, b) => a.at - b.at)
+    .map((t) => `<div class="li sa-row"><span class="label"><b>${esc(t.body || "Reminder")}</b><small>${esc(when(t.at))}</small></span><button type="button" class="ib" data-act="cancelReminder" data-id="${esc(t.id)}" data-tip="Delete reminder" aria-label="Delete reminder">${icon("x")}</button></div>`)
+    .join("");
+  return rows ? `<div class="list">${rows}</div>` : "";
 }
 function accessList(a: Agent, id: string) {
   const grants = Array.isArray(a.accessGrants) ? a.accessGrants : [];
