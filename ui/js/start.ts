@@ -1,6 +1,6 @@
 import { toast } from "./overlay.js";
 import { $, icon } from "./dom.js";
-import { connect, desk, on } from "./store.js";
+import { checkLatestRelease, connect, desk, on } from "./store.js";
 import "./glass.js";
 import "./backdrop.js";
 import "./caption.js";
@@ -36,7 +36,12 @@ retry.onclick = start;
 on("change", ({ connection }: { connection?: boolean }) => {
   if (connection) status(desk.connected ? "" : desk.error || "Reconnecting to Blackseal…", !!desk.error);
 });
+let checkedUpdates = false;
 on("ready", () => {
+  if (!checkedUpdates) {
+    checkedUpdates = true;
+    void checkLatestRelease();
+  }
   const alerts = [];
   if (desk.mailDamage === null) alerts.push("The mail file was missing. Check recovered messages in Activity before resending.");
   if (desk.mailDamage) alerts.push("Mail was damaged. The original was saved as " + desk.mailDamage + ". Check Activity before resending.");

@@ -437,7 +437,6 @@ export function connect() {
   pending = call<Hello>("hello").then(({ state, control, ...about }) => {
     Object.assign(desk, about, { allowed: control });
     if (duringHello !== false) RECEIVE.connection({ connected: true, state: duringHello ? null : state });
-    void checkLatestRelease();
   }).finally(() => { pending = null; });
   return pending;
 }
