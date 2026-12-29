@@ -665,8 +665,20 @@ pub fn switch_branch(dir: &str, name: &str, create: bool) -> io::Result<String> 
         .map_err(|_| io::Error::other("Enter a valid branch name (no spaces or special characters)."))?;
     if create {
         git(dir, &["checkout", "-b", name])?;
-    } else {
-        git(dir, &["checkout", name])?;
+    } else if let Err(error) = git(dir, &["checkout", name]) {
+        let message = error.to_string();
+        if let Some((_, tail)) = message.split_once("already used by worktree at ") {
+            let other = tail.trim().trim_matches('\'').trim_matches('"');
+            let folder = Path::new(other)
+                .file_name()
+                .and_then(|part| part.to_str())
+                .filter(|part| !part.is_empty())
+                .unwrap_or(other);
+            return Err(io::Error::other(format!(
+                "Branch “{name}” is already open in {folder}. Switch to that folder from the repo menu instead."
+            )));
+        }
+        return Err(error);
     }
     git(dir, &["rev-parse", "--abbrev-ref", "HEAD"])
 }

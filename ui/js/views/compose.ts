@@ -256,7 +256,7 @@ function modesHtml(a: Agent) {
     ${effortRow}
     ${gemini ? "" : `<div class="li"><span class="label"><b>Plan First</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan First" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
     <div class="li"><span class="label"><b>Fast</b><small>Quicker replies that use your limit faster.</small></span>${kbd("fastMode") ? `<kbd>${kbd("fastMode")}</kbd>` : ""}<button class="switch" role="switch" data-act="fast" data-id="${a.id}" aria-label="Fast" aria-checked="${!!ui.fast[a.id]}"></button></div>`}
-    ${canContinue(a) ? `<button class="btn btn--plain" data-act="focusedHandoff" data-id="${a.id}">Continue with a handoff in a fresh chat</button>` : ""}
+    ${canContinue(a) ? `<div class="li"><span class="label"><b>Fresh Conversation</b><small>Saves a handoff summary and continues cleanly.</small></span><button type="button" class="btn btn--pill" data-act="focusedHandoff" data-id="${a.id}">Hand Off…</button></div>` : ""}
     <div class="ctx"><div class="ctx-head"><b>Context</b><span>${share === null ? "Not measured yet" : share + "% full"}</span></div>
       <div class="ctx-bar${share! >= 80 ? " full" : ""}"><i style="width:${share || 0}%"></i></div>
       ${use?.used ? `<div class="ctx-foot"><span>${compact(use.used)}${use.window ? " of " + compact(use.window) : ""} tokens${use.cost ? " · about " + money(use.cost) : ""}</span><button class="btn btn--plain" data-act="newChat" data-id="${a.id}">New Conversation</button></div>` : ""}</div>

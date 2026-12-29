@@ -654,17 +654,33 @@ function rvBranchMenu(t: HTMLElement) {
   const id = state.id;
   const review = state.review;
   const branches = review.branches || (review.branch ? [review.branch] : []);
+  const currentRoot = review.repoRoot || review.folder || "";
+  const openIn = (branch: string) =>
+    (review.knownRepos || []).find((r) => r.branch === branch && r.path !== currentRoot) || null;
   menu(t, [
-    ...branches.map((branch) => ({
-      label: branch,
-      check: branch === review.branch,
-      run: async () => {
-        if (branch === review.branch) return;
-        await call("switchBranch", { id, branch, create: false, ...activeRepo() });
-        toast(`Switched to ${branch}`, { icon: "git-branch" });
-        await refreshReview(false);
-      },
-    })),
+    ...branches.map((branch) => {
+      const other = branch === review.branch ? null : openIn(branch);
+      return {
+        label: branch,
+        sub: other ? `Open in ${other.folder || baseName(other.path)}` : "",
+        check: branch === review.branch,
+        run: async () => {
+          if (branch === review.branch) return;
+          if (other) {
+            state.repo = other.path;
+            state.excluded.clear();
+            state.expanded.clear();
+            state.openCommit = "";
+            toast(`Switched to ${other.folder || baseName(other.path)} (${branch})`, { icon: "folder" });
+            await refreshReview(false);
+            return;
+          }
+          await call("switchBranch", { id, branch, create: false, ...activeRepo() });
+          toast(`Switched to ${branch}`, { icon: "git-branch" });
+          await refreshReview(false);
+        },
+      };
+    }),
     "-",
     {
       label: "New branch…",
