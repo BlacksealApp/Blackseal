@@ -200,7 +200,7 @@
   --sheet-shadow:
     0 0 0 0.5px rgb(200 224 255 / 0.11),
     0 1px 2px rgb(0 0 0 / 0.45),
-    0 14px 36px -10px rgb(0 0 0 / 0.56);
+    0 10px 20px -14px rgb(0 0 0 / 0.45);
   --lift-1: 0 0.5px 1px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.35);
   --lift-2: 0 1px 2px rgb(0 0 0 / 0.45), 0 12px 30px -6px rgb(0 0 0 / 0.58);
   --lift-3: 0 2px 8px rgb(0 0 0 / 0.52), 0 28px 74px -12px rgb(0 0 0 / 0.72);
