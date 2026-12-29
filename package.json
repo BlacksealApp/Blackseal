@@ -9,7 +9,7 @@
   },
   "name": "blackseal",
   "productName": "Blackseal",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "A local-first desktop workspace for a team of AI agents",
   "author": "Blackseal",
