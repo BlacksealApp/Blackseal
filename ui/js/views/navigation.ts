@@ -167,6 +167,7 @@ interface ReviewState {
   commitDiffs: Map<string, string>;
   timer: number;
   busy: boolean;
+  seq: number;
 }
 let reviewState: ReviewState | null = null;
 function folderTitle(path: string, fallback = "Repository") {
@@ -454,12 +455,20 @@ function stopReviewTimer() {
 }
 async function refreshReview(silent = false) {
   const state = reviewState;
-  if (!state || !state.sheet.isConnected || state.busy) return;
+  if (!state || !state.sheet.isConnected) return;
+  if (silent && state.busy) return;
   if (state.mode === "pr" && silent) return;
+  const mySeq = ++state.seq;
   state.busy = true;
   try {
-    const review = await call<Review | null>("changes", { id: state.id, ...(state.repo ? { repo: state.repo } : {}) });
-    if (!review || reviewState !== state || !state.sheet.isConnected) return;
+    const prevKnown = state.review.knownRepos;
+    const review = await call<Review | null>("changes", {
+      id: state.id,
+      ...(silent ? { quick: true } : {}),
+      ...(state.repo ? { repo: state.repo } : {}),
+    });
+    if (!review || reviewState !== state || !state.sheet.isConnected || mySeq !== state.seq) return;
+    if (silent && !review.knownRepos && prevKnown) review.knownRepos = prevKnown;
     const next = JSON.stringify(review);
     if (silent && next === state.fingerprint) return;
     const active = document.activeElement;
@@ -472,19 +481,21 @@ async function refreshReview(silent = false) {
     state.fingerprint = next;
     renderReviewSheet();
   } finally {
-    if (reviewState === state) state.busy = false;
+    if (reviewState === state && mySeq === state.seq) state.busy = false;
   }
 }
 async function openChanges(id: string, repo = "") {
-  const review = await call<Review | null>("changes", { id, ...(repo ? { repo } : {}) });
+  const review = await call<Review | null>("changes", { id, quick: true, ...(repo ? { repo } : {}) });
   if (!review) return toast("No Git repository found in this agent's folder. Click the folder name to pick one.");
   const fingerprint = JSON.stringify(review);
   const nextRoot = review.repoRoot || review.folder || repo;
   if (reviewState?.sheet.isConnected) {
+    const prevKnown = reviewState.review.knownRepos;
     const prevRoot = reviewState.review.repoRoot || reviewState.review.folder || reviewState.repo;
     reviewState.id = id;
     reviewState.repo = repo;
     reviewState.mode = "changes";
+    if (!review.knownRepos && prevKnown) review.knownRepos = prevKnown;
     reviewState.review = review;
     reviewState.fingerprint = fingerprint;
     if (prevRoot !== nextRoot) {
@@ -498,6 +509,7 @@ async function openChanges(id: string, repo = "") {
       if (review.files.length === 1) reviewState.expanded.add(review.files[0]!.file);
     }
     renderReviewSheet();
+    void refreshReview(false);
     return;
   }
   stopReviewTimer();
@@ -534,8 +546,10 @@ async function openChanges(id: string, repo = "") {
     commitDiffs: new Map(),
     timer,
     busy: false,
+    seq: 0,
   };
   renderReviewSheet();
+  void refreshReview(false);
 }
 on("change", () => {
   if (!reviewState?.sheet.isConnected || reviewState.mode !== "changes") return;
@@ -671,13 +685,13 @@ function rvBranchMenu(t: HTMLElement) {
             state.excluded.clear();
             state.expanded.clear();
             state.openCommit = "";
-            toast(`Switched to ${other.folder || baseName(other.path)} (${branch})`, { icon: "folder" });
             await refreshReview(false);
+            toast(`Switched to ${other.folder || baseName(other.path)} (${branch})`, { icon: "folder" });
             return;
           }
           await call("switchBranch", { id, branch, create: false, ...activeRepo() });
-          toast(`Switched to ${branch}`, { icon: "git-branch" });
           await refreshReview(false);
+          toast(`Switched to ${branch}`, { icon: "git-branch" });
         },
       };
     }),

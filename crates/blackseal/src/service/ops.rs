@@ -288,7 +288,7 @@ impl Desk {
             "worktreeDiff" => self.look_at_copy(id, answer, |copy| {
                 Ok(serde_json::to_value(worktree::diff(copy)?).unwrap_or_default())
             }),
-            "changes" => self.review_changes(id, text(args, "repo"), answer),
+            "changes" => self.review_changes(id, text(args, "repo"), yes(args, "quick"), answer),
             "revertFile" => self.revert_file(id, args, answer),
             "gitCommit" => self.git_commit(id, args, answer),
             "gitPush" => self.git_push(id, text(args, "repo"), answer),
@@ -620,24 +620,41 @@ impl Desk {
         dirs
     }
 
-    fn review_changes(&mut self, id: &str, repo: &str, answer: Answer) {
+    fn review_changes(&mut self, id: &str, repo: &str, quick: bool, answer: Answer) {
         let (dir, copy) = match self.review_target(id, repo) {
             Ok(target) => target,
             Err(fault) => return answer(self, Err(fault)),
         };
         let has_gh = self.env.binary("gh").is_some();
-        let candidates = self.known_repo_candidates();
+        let candidates = if quick {
+            Vec::new()
+        } else {
+            self.known_repo_candidates()
+        };
         self.work(
             move || {
                 let review = worktree::folder_review(&dir, copy.as_ref())?;
+                if quick {
+                    return Ok::<_, std::io::Error>((review, None));
+                }
+                let mut visited = std::collections::BTreeSet::new();
                 let mut seen = std::collections::BTreeSet::new();
                 let mut known = Vec::new();
                 for candidate in candidates.into_iter().chain(std::iter::once(dir)) {
+                    let norm = crate::store::clean_path(std::path::PathBuf::from(&candidate))
+                        .to_string_lossy()
+                        .into_owned();
+                    if !visited.insert(norm) || seen.contains(&candidate) {
+                        continue;
+                    }
                     let mut expanded = worktree::worktree_paths(&candidate);
                     if expanded.is_empty() {
                         expanded.push(candidate);
                     }
                     for path in expanded {
+                        if seen.contains(&path) {
+                            continue;
+                        }
                         if let Some(summary) = worktree::repo_summary(&path)
                             && seen.insert(summary.path.clone())
                         {
@@ -646,7 +663,7 @@ impl Desk {
                     }
                 }
                 known.sort_by_key(|a| (a.folder.to_lowercase(), a.branch.to_lowercase()));
-                Ok::<_, std::io::Error>((review, known))
+                Ok::<_, std::io::Error>((review, Some(known)))
             },
             move |desk, review| {
                 let result = review
@@ -654,7 +671,9 @@ impl Desk {
                         let mut value = serde_json::to_value(review).unwrap_or_default();
                         if let Some(map) = value.as_object_mut() {
                             map.insert("gh".into(), json!(has_gh));
-                            map.insert("knownRepos".into(), json!(known));
+                            if let Some(known) = known {
+                                map.insert("knownRepos".into(), json!(known));
+                            }
                         }
                         value
                     })
