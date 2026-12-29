@@ -107,18 +107,17 @@ fn is_path_command(command: &str) -> bool {
 }
 
 fn executable_at(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        path.metadata()
-            .is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+        path.is_file()
+            && path
+                .metadata()
+                .is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
-        true
+        path.is_file()
     }
 }
 
