@@ -4,7 +4,7 @@ use std::{
     io::{self, Read, Write},
     net::{IpAddr, TcpListener, TcpStream, UdpSocket},
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Sender},
     },
@@ -26,11 +26,18 @@ const TOKEN_PREFIX: &str = "bsm_";
 const DEFAULT_BIND: &str = "127.0.0.1";
 const DEFAULT_PORT: u16 = 48196;
 const MAX_HEADER: usize = 16 * 1024;
-const MAX_BODY: usize = 256 * 1024;
-const IO_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_BODY: usize = 16 * 1024 * 1024;
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_WAIT: Duration = Duration::from_millis(100);
 const MAX_ITEMS: usize = 40;
 const MAX_CHAT_ITEMS: usize = 80;
+const MOBILE_GLYPHS: &str = include_str!("mobile_glyphs.json");
+
+fn mobile_html() -> &'static str {
+    static HTML: OnceLock<String> = OnceLock::new();
+    HTML.get_or_init(|| MOBILE_HTML.replace("__GLYPHS__", MOBILE_GLYPHS))
+        .as_str()
+}
 
 const MOBILE_ICON_SVG: &str = include_str!("../../../../ui/assets/icon.svg");
 const MOBILE_ICON_PNG: &[u8] = include_bytes!("../../../../crates/app/icons/icon.png");
@@ -47,7 +54,7 @@ const MOBILE_HTML: &str = r##"<!doctype html>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Blackseal</title>
 <style>
-:root{color-scheme:dark;--bg:#0e0f12;--bar:#121318;--card:#171920;--card2:#20232c;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--text:#f3f4f6;--muted:#9aa0ad;--faint:#6e7482;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,monospace;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+:root{color-scheme:dark;--bg:#0e0f12;--bar:#121318;--card:#171920;--card2:#20232c;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--text:#f3f4f6;--muted:#9aa0ad;--faint:#6e7482;--accent:#2f9bff;--ok:#34d164;--warn:#ffa31a;--bad:#ff5449;--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,monospace;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
 button,input,textarea{font:inherit;color:inherit}
@@ -120,25 +127,63 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .msg.note,.msg.error{align-self:center;max-width:96%;font-size:12.5px;padding:6px 11px;border-radius:10px;background:var(--card2);color:var(--muted)}
 .msg.error{color:#fca5a5;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.24)}
 .tool-line{align-self:flex-start;font-size:12px;color:var(--faint);padding:2px 8px;background:var(--card);border:1px solid var(--line);border-radius:999px;max-width:94%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.composer{flex:none;background:var(--bar);border-top:1px solid var(--line);padding:10px calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
-.composer-in{max-width:680px;margin:0 auto;display:flex;align-items:flex-end;gap:8px}
-.composer textarea{flex:1;min-width:0;max-height:130px;min-height:40px;height:40px;padding:9px 13px;border-radius:20px;background:var(--card2);border:1px solid var(--line);color:var(--text);font-size:15px;line-height:1.35;resize:none;outline:none}
+.composer{flex:none;background:var(--bar);border-top:1px solid var(--line);padding:8px calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
+.kb-open .composer{padding-bottom:8px}
+.attach-strip{display:flex;gap:8px;overflow-x:auto;padding:0 2px 8px;max-width:680px;margin:0 auto;-webkit-overflow-scrolling:touch}
+.attach-chip{position:relative;flex:none;display:inline-flex;align-items:center;gap:7px;background:var(--card2);border:1px solid var(--line2);border-radius:10px;padding:4px 8px 4px 5px;max-width:190px;font-size:12.5px;color:var(--text)}
+.attach-chip img{width:28px;height:28px;border-radius:6px;object-fit:cover;flex:none}
+.attach-chip .ac-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attach-chip .ac-x{flex:none;width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.12);color:var(--text);display:grid;place-items:center;font-size:12px;line-height:1}
+.composer-in{max-width:680px;margin:0 auto;display:flex;align-items:flex-end;gap:7px}
+.attach-btn{flex:none;width:38px;height:38px;border-radius:50%;background:var(--card2);border:1px solid var(--line);color:var(--muted);display:grid;place-items:center}
+.attach-btn:active{background:rgba(255,255,255,.12);color:var(--text)}
+.attach-btn svg{width:19px;height:19px}
+.composer textarea{flex:1;min-width:0;max-height:128px;min-height:38px;height:38px;padding:8px 13px;border-radius:19px;background:var(--card2);border:1px solid var(--line);color:var(--text);font-size:16px;line-height:1.35;resize:none;outline:none;-webkit-appearance:none}
 .composer textarea:focus{border-color:var(--accent)}
-.send-btn{height:40px;padding:0 16px;border-radius:20px;background:var(--accent);color:#fff;font-weight:600;font-size:14px;flex:none}
-.send-btn:disabled{opacity:.45}
+.send-btn{flex:none;width:38px;height:38px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center}
+.send-btn svg{width:18px;height:18px}
+.send-btn:disabled{opacity:.38}
 .reader{max-width:680px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 16px}
 .reader h2{margin:4px 0 8px;font-size:19px;font-weight:660;letter-spacing:-.02em;line-height:1.25}
 .reader-body{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:15px;line-height:1.58;color:#e5e7ed;word-break:break-word}
-.md p{margin:0 0 10px}
+.md p{margin:0 0 9px}
 .md p:last-child{margin-bottom:0}
-.md h1,.md h2,.md h3{margin:14px 0 6px;font-size:15.5px;font-weight:650;letter-spacing:-.01em;color:var(--text)}
+.md h1,.md h2,.md h3{margin:13px 0 6px;font-size:15.5px;font-weight:650;letter-spacing:-.01em;color:var(--text)}
 .md h1:first-child,.md h2:first-child,.md h3:first-child{margin-top:0}
-.md ul{margin:0 0 10px;padding-left:20px}
+.md ul,.md ol{margin:0 0 9px;padding-left:20px}
 .md li{margin:0 0 4px}
-.md code{font-family:var(--mono);font-size:.86em;background:rgba(255,255,255,.08);padding:1px 5px;border-radius:5px}
-.md pre{margin:10px 0;padding:11px 12px;border-radius:10px;background:#0b0c0f;border:1px solid var(--line);overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.5;color:#dbe0ea}
-.md pre code{background:none;padding:0;border-radius:0;font-size:inherit}
+.md blockquote{margin:8px 0;padding:4px 0 4px 11px;border-left:2.5px solid var(--line2);color:var(--muted)}
+.md hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.md code{font-family:var(--mono);font-size:.84em;background:rgba(255,255,255,.08);padding:1.5px 5px;border-radius:5px;overflow-wrap:anywhere}
+.md pre{margin:9px 0;padding:10px 12px;border-radius:10px;background:#0b0c0f;border:1px solid var(--line);overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.5;color:#dbe0ea;-webkit-overflow-scrolling:touch}
+.md pre code{background:none;padding:0;border-radius:0;font-size:inherit;overflow-wrap:normal}
+.md-code-wrap{position:relative;margin:9px 0}
+.md-code-wrap pre{margin:0;padding-top:28px}
+.md-copy{position:absolute;top:6px;right:6px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.1);color:#dfe3ec}
+.file-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;background:rgba(47,155,255,.15);border:1px solid rgba(47,155,255,.28);color:#8ec8ff;font-family:var(--mono);font-size:.84em;overflow-wrap:anywhere}
+.md-link{color:#6ec0ff;text-decoration:none;border-bottom:1px solid rgba(110,192,255,.35)}
+.tool-group{align-self:flex-start;max-width:96%}
+.tool-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550;color:var(--muted);padding:4px 10px;background:var(--card);border:1px solid var(--line);border-radius:999px}
+.tool-toggle svg{width:13px;height:13px;flex:none}
+.tool-group-body{display:flex;flex-direction:column;gap:4px;margin-top:5px;padding-left:6px}
+.msg-files{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.msg-file{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:7px;background:rgba(255,255,255,.12);font-size:12px;color:#e8f1ff}
 .chev{color:var(--faint);flex:none}
+.av{flex:none;width:34px;height:34px;border-radius:10px;background:var(--u-bg,#1e232c);color:var(--u-ink,#94a3b8);display:grid;place-items:center;border:1px solid rgba(255,255,255,.06)}
+.av svg{width:18px;height:18px;display:block}
+.av-sm{width:28px;height:28px;border-radius:8px}
+.av-sm svg{width:15px;height:15px}
+.av-claude{--u-bg:#2d1e19;--u-ink:#f2845c}
+.av-codex{--u-bg:#142922;--u-ink:#34d399}
+.av-gemini{--u-bg:#182438;--u-ink:#60a5fa}
+.av-openrouter{--u-bg:#241d38;--u-ink:#a78bfa}
+.av-teal{--u-bg:#122929;--u-ink:#2dd4bf}
+.av-amber{--u-bg:#2d2014;--u-ink:#fb923c}
+.av-rose{--u-bg:#2e1820;--u-ink:#fb7185}
+.av-sky{--u-bg:#142636;--u-ink:#38bdf8}
+.av-indigo{--u-bg:#1e1f38;--u-ink:#818cf8}
+.av-local{--u-bg:#20252f;--u-ink:#9fb0c8}
+.av-shell{--u-bg:#1e232c;--u-ink:#94a3b8}
 .agent-icon{width:34px;height:34px;border-radius:10px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;font-weight:650;font-size:13.5px;color:var(--text);flex:none}
 .agent-main{flex:1;min-width:0}
 .agent-top{display:flex;align-items:center;gap:7px}
@@ -167,9 +212,12 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
     <div id="pageBody"></div>
   </main>
   <form id="composer" class="composer hidden">
+    <div id="attachStrip" class="attach-strip hidden"></div>
+    <input id="fileInput" type="file" multiple hidden>
     <div class="composer-in">
+      <button id="attachBtn" class="attach-btn" type="button" aria-label="Attach files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
       <textarea id="msgInput" rows="1" placeholder="Message agent..."></textarea>
-      <button id="sendBtn" class="send-btn" type="submit">Send</button>
+      <button id="sendBtn" class="send-btn" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button>
     </div>
   </form>
   <nav id="tabBar" class="tabs"></nav>
@@ -213,14 +261,96 @@ let openMail = null;
 let sending = false;
 let online = true;
 let closedOpen = false;
+let pendingFiles = [];
+const openToolGroups = new Set();
+
+const GLYPHS_DATA = __GLYPHS__;
+const GLYPH_KEYS = Object.keys(GLYPHS_DATA.r).map((k) => "glyph-grid-" + k).filter((k) => k !== "glyph-grid-21");
+const SIGILS = {
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+  compass: '<circle cx="12" cy="12" r="8.25"/><polygon points="15.1 8.9 13.3 13.3 8.9 15.1 10.7 10.7 15.1 8.9"/>',
+  code: '<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  lines: '<line x1="5" y1="7" x2="19" y2="7"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="5" y1="17" x2="19" y2="17"/>',
+  flask: '<path d="M9.5 4h5"/><path d="M10.2 4v5.2L5.8 18.2a1.3 1.3 0 0 0 1.2 1.8h10a1.3 1.3 0 0 0 1.2-1.8l-4.4-9V4"/><path d="M7.6 15.2h8.8"/>',
+  globe: '<circle cx="12" cy="12" r="8.25"/><ellipse cx="12" cy="12" rx="3.7" ry="8.25"/><path d="M4.2 9.2h15.6M4.2 14.8h15.6"/>',
+  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  chip: '<rect width="14" height="14" x="5" y="5" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v3M15 19v3M2 15h3M2 9h3M19 15h3M19 9h3M9 2v3M9 19v3"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+};
+const KNOWN_COLORS = new Set(["gemini","claude","codex","openrouter","teal","amber","rose","indigo","local","sky","shell"]);
+function defaultGlyph(id) {
+  let h = 0;
+  const s = String(id || "");
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0;
+  return GLYPH_KEYS[h % GLYPH_KEYS.length] || "glyph-grid-1";
+}
+function glyphArt(key) {
+  let rec = null;
+  if (key.startsWith("glyph-grid-")) rec = GLYPHS_DATA.r[key.slice(11)];
+  else if (/^glyph-\d+(?:-\d+){0,2}$/.test(key)) {
+    const mapped = GLYPHS_DATA.o[key.slice(6)];
+    if (mapped) rec = GLYPHS_DATA.r[mapped];
+  }
+  if (!rec) return null;
+  return '<g transform="scale(' + (24 / 108) + ')" stroke="none" fill="currentColor">' + rec.map((i) => GLYPHS_DATA.p[i] || "").join("") + '</g>';
+}
+function findAgent(id) {
+  return (state.agents || []).find((x) => x.id === id) || null;
+}
+function avatarHtml(a, sm) {
+  if (!a) return "";
+  const rawIcon = (a.look && a.look.icon ? String(a.look.icon) : "").toLowerCase();
+  const art = SIGILS[rawIcon] || glyphArt(rawIcon) || glyphArt(defaultGlyph(a.id || "")) || SIGILS.sparkles;
+  const ownColor = a.look && a.look.color ? String(a.look.color) : "";
+  const isHex = /^#[0-9a-f]{6}$/i.test(ownColor);
+  const prov = KNOWN_COLORS.has(ownColor) ? ownColor : (KNOWN_COLORS.has(a.kind) ? a.kind : "shell");
+  const cls = "av" + (sm ? " av-sm" : "") + (isHex ? "" : " av-" + prov);
+  const style = isHex ? ' style="--u-bg:color-mix(in srgb,' + ownColor + ' 22%,#15171c);--u-ink:' + ownColor + '"' : "";
+  return '<span class="' + cls + '"' + style + ' aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + art + '</svg></span>';
+}
+
+function syncViewport() {
+  const shell = el("appView");
+  if (!shell) return;
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const kb = vv.height < window.innerHeight - 90;
+  shell.classList.toggle("kb-open", kb);
+  if (kb) {
+    shell.style.top = vv.offsetTop + "px";
+    shell.style.height = vv.height + "px";
+    if (openAgentId) {
+      const sc = el("scroller");
+      if (sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 260) {
+        requestAnimationFrame(() => { sc.scrollTop = sc.scrollHeight; });
+      }
+    }
+  } else {
+    shell.style.top = "";
+    shell.style.height = "";
+  }
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncViewport);
+  window.visualViewport.addEventListener("scroll", syncViewport);
+}
 
 const el = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function inlineMd(s) {
-  return esc(s)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  let out = esc(s);
+  out = out.replace(/\[([^\]]+)\]\((file:\/\/[^)\s]+)\)/g, (_, label) => '<span class="file-chip">' + label + '</span>');
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => '<a class="md-link" href="' + url + '" target="_blank" rel="noopener">' + label + '</a>');
+  out = out.replace(/`([^`]+)`/g, "<code>$1</code>");
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+  out = out.replace(/(file:\/\/\/[^\s<)]+)/g, (full) => {
+    const base = full.split("/").pop().split("#")[0] || full;
+    return '<span class="file-chip">' + base + '</span>';
+  });
+  return out;
 }
 
 function renderMd(raw) {
@@ -232,25 +362,31 @@ function renderMd(raw) {
     if (i % 2 === 1) {
       const nl = part.indexOf("\n");
       const code = nl >= 0 && /^[a-zA-Z0-9_+-]{0,20}$/.test(part.slice(0, nl).trim()) ? part.slice(nl + 1) : part;
-      out += "<pre><code>" + esc(code.replace(/\n$/, "")) + "</code></pre>";
+      const clean = code.replace(/\n$/, "");
+      out += '<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code="1">Copy</button><pre><code>' + esc(clean) + '</code></pre></div>';
       continue;
     }
     const lines = part.split("\n");
-    let inList = false;
+    let listTag = "";
     let para = [];
     const flushPara = () => {
       if (para.length) { out += "<p>" + para.map(inlineMd).join("<br>") + "</p>"; para = []; }
     };
     const closeList = () => {
-      if (inList) { out += "</ul>"; inList = false; }
+      if (listTag) { out += "</" + listTag + ">"; listTag = ""; }
     };
     for (const line of lines) {
       const trimmed = line.trim();
       if (!trimmed) { flushPara(); closeList(); continue; }
+      if (/^---+$/.test(trimmed)) { flushPara(); closeList(); out += "<hr>"; continue; }
       const h = trimmed.match(/^#{1,3}\s+(.+)$/);
       if (h) { flushPara(); closeList(); out += "<h3>" + inlineMd(h[1]) + "</h3>"; continue; }
-      const b = trimmed.match(/^[-*]\s+(.+)$/);
-      if (b) { flushPara(); if (!inList) { out += "<ul>"; inList = true; } out += "<li>" + inlineMd(b[1]) + "</li>"; continue; }
+      const q = trimmed.match(/^>\s?(.*)$/);
+      if (q) { flushPara(); closeList(); out += "<blockquote>" + inlineMd(q[1]) + "</blockquote>"; continue; }
+      const ul = trimmed.match(/^[-*]\s+(.+)$/);
+      if (ul) { flushPara(); if (listTag !== "ul") { closeList(); out += "<ul>"; listTag = "ul"; } out += "<li>" + inlineMd(ul[1]) + "</li>"; continue; }
+      const ol = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (ol) { flushPara(); if (listTag !== "ol") { closeList(); out += "<ol>"; listTag = "ol"; } out += "<li>" + inlineMd(ol[1]) + "</li>"; continue; }
       closeList();
       para.push(line);
     }
@@ -322,7 +458,7 @@ function renderTop() {
     bar.innerHTML =
       '<div class="top-left">' +
         '<button class="back" type="button" data-back="1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Back</span></button>' +
-        '<span class="dot ' + esc(a.busy ? "working" : (a.status || "idle")) + '"></span>' +
+        avatarHtml(a, true) +
         '<div style="min-width:0"><div class="top-title">' + esc(a.name || "Agent") + '</div><div class="top-sub">' + esc(a.activity || st) + '</div></div>' +
       '</div>' +
       '<div class="top-actions">' + stopBtn + '<button class="btn sm" type="button" data-refresh-chat="1">Refresh</button></div>';
@@ -390,15 +526,17 @@ function renderHome() {
   }).join("") : '<div class="empty">Nothing waiting on you.</div>';
 
   const work = Array.isArray(state.working) ? state.working : [];
-  const workHtml = work.length ? work.map((w) =>
-    '<div class="card"><div class="row">' +
-      '<button type="button" style="flex:1;min-width:0;text-align:left" data-open-agent="' + esc(w.id) + '">' +
-        '<div class="meta"><span class="dot working"></span><strong style="color:var(--text)">' + esc(w.name || "Agent") + '</strong><span>' + esc(ago(w.since)) + '</span></div>' +
-        '<p class="sub">' + esc(w.activity || "Working...") + '</p>' +
+  const workHtml = work.length ? work.map((w) => {
+    const ag = findAgent(w.id) || w;
+    return '<div class="card"><div class="row">' +
+      '<button type="button" style="flex:1;min-width:0;text-align:left;display:flex;align-items:center;gap:11px" data-open-agent="' + esc(w.id) + '">' +
+        avatarHtml(ag, false) +
+        '<div style="min-width:0;flex:1"><div class="meta" style="margin-bottom:2px"><span class="dot working"></span><strong style="color:var(--text)">' + esc(w.name || "Agent") + '</strong><span>' + esc(ago(w.since)) + '</span></div>' +
+        '<p class="sub">' + esc(w.activity || "Working...") + '</p></div>' +
       '</button>' +
       '<button class="btn sm bad" type="button" data-stop="' + esc(w.id) + '">Stop</button>' +
-    '</div></div>'
-  ).join("") : '<div class="empty">No agents working right now.</div>';
+    '</div></div>';
+  }).join("") : '<div class="empty">No agents working right now.</div>';
 
   return '<div class="container">' +
     '<section class="sec"><div class="sec-head"><span>Needs you</span><span class="count">' + qs.length + '</span></div>' + needHtml + '</section>' +
@@ -407,12 +545,11 @@ function renderHome() {
 }
 
 function renderAgentCard(a, closed) {
-  const initial = (a.name || "A").slice(0, 1).toUpperCase();
   const st = a.status === "working" ? (a.activity || "Working...") : a.status === "needs" ? "Needs your input" : "Ready";
   const meta = [a.model || "", a.role || ""].filter(Boolean).join(" · ");
   return '<button class="card tap' + (closed ? " closed" : "") + '" type="button" data-open-agent="' + esc(a.id) + '">' +
     '<div class="row">' +
-      '<div class="agent-icon">' + esc(initial) + '</div>' +
+      avatarHtml(a, false) +
       '<div class="agent-main">' +
         '<div class="agent-top"><span class="dot ' + esc(a.status || "idle") + '"></span><span class="title" style="margin:0">' + esc(a.name || "Agent") + '</span></div>' +
         '<p class="sub">' + esc(meta ? meta + " — " + st : st) + '</p>' +
@@ -443,30 +580,54 @@ function renderAgents() {
 function renderInbox() {
   const list = Array.isArray(state.deliveries) ? state.deliveries : [];
   if (!list.length) return '<div class="container"><div class="empty">Inbox is empty.</div></div>';
-  return '<div class="container">' + list.map((m) =>
-    '<button class="card tap' + (m.read ? "" : " unread") + '" type="button" data-open-mail="' + esc(m.id) + '">' +
-      '<div class="row-start">' +
+  return '<div class="container">' + list.map((m) => {
+    const ag = findAgent(m.fromId);
+    return '<button class="card tap' + (m.read ? "" : " unread") + '" type="button" data-open-mail="' + esc(m.id) + '">' +
+      '<div class="row-start" style="align-items:center">' +
+        (ag ? avatarHtml(ag, false) : "") +
         '<div style="flex:1;min-width:0">' +
           '<div class="meta"><span>' + esc(m.from || "Agent") + '</span><span>' + esc(ago(m.at)) + '</span></div>' +
           '<div class="title">' + esc(m.title || "Finished work") + '</div>' +
           '<p class="sub">' + esc(m.preview || "") + '</p>' +
         '</div>' +
         '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>' +
-      '</div></button>'
-  ).join("") + '</div>';
+      '</div></button>';
+  }).join("") + '</div>';
 }
 
 function renderChat() {
   if (!openChat) return '<div class="container"><div class="empty">Loading conversation...</div></div>';
   const items = Array.isArray(openChat.items) ? openChat.items : [];
   if (!items.length) return '<div class="container"><div class="empty">No messages yet. Send a prompt below to start.</div></div>';
-  return '<div class="chat-list">' + items.map((item) => {
-    if (item.role === "user") return '<div class="msg user">' + esc(item.text || "") + '</div>';
-    if (item.role === "assistant") return '<div class="msg assistant">' + renderMd(item.text || "") + '</div>';
-    if (item.role === "tool") return '<div class="tool-line">' + esc(item.label || item.name || "Tool") + '</div>';
-    if (item.role === "error") return '<div class="msg error">' + esc(item.text || "") + '</div>';
-    return '<div class="msg note">' + esc(item.text || "") + '</div>';
-  }).join("") + '</div>';
+  const out = [];
+  let i = 0;
+  while (i < items.length) {
+    const item = items[i];
+    if (item.role === "tool") {
+      const start = i;
+      const run = [];
+      while (i < items.length && items[i].role === "tool") { run.push(items[i]); i++; }
+      const key = openAgentId + ":" + start + ":" + run.length;
+      const isOpen = openToolGroups.has(key);
+      const label = run.length === 1 ? esc(run[0].label || run[0].name || "Tool") : run.length + " steps";
+      const chev = isOpen
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+      const body = isOpen ? '<div class="tool-group-body">' + run.map((t) => '<div class="tool-line">' + esc(t.label || t.name || "Tool") + '</div>').join("") + '</div>' : "";
+      out.push('<div class="tool-group"><button type="button" class="tool-toggle" data-tool-group="' + esc(key) + '">' + chev + '<span>' + label + '</span></button>' + body + '</div>');
+      continue;
+    }
+    i++;
+    if (item.role === "user") {
+      const files = Array.isArray(item.files) && item.files.length
+        ? '<div class="msg-files">' + item.files.map((f) => '<span class="msg-file">' + esc(f.name || "File") + '</span>').join("") + '</div>'
+        : "";
+      out.push('<div class="msg user">' + esc(item.text || "") + files + '</div>');
+    } else if (item.role === "assistant") out.push('<div class="msg assistant">' + renderMd(item.text || "") + '</div>');
+    else if (item.role === "error") out.push('<div class="msg error">' + esc(item.text || "") + '</div>');
+    else out.push('<div class="msg note">' + esc(item.text || "") + '</div>');
+  }
+  return '<div class="chat-list">' + out.join("") + '</div>';
 }
 
 function renderReader() {
@@ -546,23 +707,94 @@ async function loadMail(id) {
 
 function autoSize() {
   const box = el("msgInput");
-  box.style.height = "40px";
-  box.style.height = Math.min(130, box.scrollHeight) + "px";
+  box.style.height = "38px";
+  box.style.height = Math.min(128, box.scrollHeight) + "px";
 }
 
+function renderAttachments() {
+  const strip = el("attachStrip");
+  if (!pendingFiles.length) { strip.classList.add("hidden"); strip.innerHTML = ""; return; }
+  strip.classList.remove("hidden");
+  strip.innerHTML = pendingFiles.map((f, i) =>
+    '<div class="attach-chip">' +
+      (f.preview ? '<img src="' + f.preview + '" alt="">' : '') +
+      '<span class="ac-name">' + esc(f.name) + '</span>' +
+      '<button type="button" class="ac-x" data-rm-attach="' + i + '" aria-label="Remove">×</button>' +
+    '</div>'
+  ).join("");
+}
+
+function bufToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 32768) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  }
+  return btoa(bin);
+}
+
+async function readPickedFile(file) {
+  const name = file.name || "photo.jpg";
+  if (file.type && file.type.startsWith("image/") && file.size > 900 * 1024) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const maxDim = 2048;
+      const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(bmp.width * scale));
+      c.height = Math.max(1, Math.round(bmp.height * scale));
+      c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+      if (blob) {
+        const outName = name.replace(/\.[^.]+$/, "") + ".jpg";
+        const data = bufToBase64(await blob.arrayBuffer());
+        return { name: outName, data, preview: URL.createObjectURL(blob) };
+      }
+    } catch {}
+  }
+  const data = bufToBase64(await file.arrayBuffer());
+  const preview = file.type && file.type.startsWith("image/") ? URL.createObjectURL(file) : "";
+  return { name, data, preview };
+}
+
+el("attachBtn").addEventListener("click", () => el("fileInput").click());
+el("fileInput").addEventListener("change", async (e) => {
+  const list = Array.from(e.target.files || []);
+  e.target.value = "";
+  for (const file of list) {
+    if (pendingFiles.length >= 6) break;
+    if (file.size > 10 * 1024 * 1024 && !(file.type && file.type.startsWith("image/"))) {
+      showError(file.name + " is over 10 MB.");
+      continue;
+    }
+    try {
+      pendingFiles.push(await readPickedFile(file));
+    } catch {
+      showError("Could not read " + (file.name || "file") + ".");
+    }
+  }
+  renderAttachments();
+});
+
 el("msgInput").addEventListener("input", autoSize);
+el("msgInput").addEventListener("focus", () => setTimeout(syncViewport, 200));
+el("msgInput").addEventListener("blur", () => setTimeout(syncViewport, 120));
 
 el("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!openAgentId || sending) return;
   const box = el("msgInput");
   const text = box.value.trim();
-  if (!text) return;
+  if (!text && !pendingFiles.length) return;
   sending = true;
   el("sendBtn").disabled = true;
   try {
     const chatId = openChat && openChat.chat ? openChat.chat : "";
-    await api("/api/send", { method: "POST", body: JSON.stringify({ id: openAgentId, chat: chatId, text }) });
+    const blobs = pendingFiles.map((f) => ({ name: f.name, data: f.data }));
+    await api("/api/send", { method: "POST", body: JSON.stringify({ id: openAgentId, chat: chatId, text, blobs }) });
+    for (const f of pendingFiles) if (f.preview) URL.revokeObjectURL(f.preview);
+    pendingFiles = [];
+    renderAttachments();
     box.value = "";
     autoSize();
     await loadChat(openAgentId, true);
@@ -621,6 +853,29 @@ document.body.addEventListener("click", async (e) => {
       showError("");
       render();
       el("scroller").scrollTop = 0;
+      return;
+    }
+    if (btn.dataset.copyCode) {
+      const code = btn.parentElement.querySelector("code");
+      if (code && navigator.clipboard) {
+        await navigator.clipboard.writeText(code.textContent || "");
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+      }
+      return;
+    }
+    if (btn.dataset.rmAttach !== undefined) {
+      const idx = Number(btn.dataset.rmAttach);
+      const removed = pendingFiles.splice(idx, 1)[0];
+      if (removed && removed.preview) URL.revokeObjectURL(removed.preview);
+      renderAttachments();
+      return;
+    }
+    if (btn.dataset.toolGroup) {
+      const k = btn.dataset.toolGroup;
+      if (openToolGroups.has(k)) openToolGroups.delete(k);
+      else openToolGroups.add(k);
+      render();
       return;
     }
     if (btn.dataset.toggleClosed) {
@@ -797,7 +1052,24 @@ fn project_item(item: &serde_json::Map<String, Value>) -> Option<Value> {
             } else {
                 content
             };
-            (!trim(text).is_empty()).then(|| json!({ "role": "user", "text": text }))
+            let files: Vec<Value> = item
+                .get("files")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|f| {
+                    let name = f.get("name").and_then(Value::as_str)?;
+                    let fkind = f.get("kind").and_then(Value::as_str).unwrap_or("file");
+                    Some(json!({ "kind": fkind, "name": name }))
+                })
+                .collect();
+            (!trim(text).is_empty() || !files.is_empty()).then(|| {
+                if files.is_empty() {
+                    json!({ "role": "user", "text": text })
+                } else {
+                    json!({ "role": "user", "text": text, "files": files })
+                }
+            })
         }
         "text" => {
             let text = str_of("text");
@@ -1027,7 +1299,12 @@ enum MobileAction {
     State,
     Chat { id: String },
     Mail { id: String },
-    Send { id: String, chat: String, text: String },
+    Send {
+        id: String,
+        chat: String,
+        text: String,
+        blobs: Vec<Value>,
+    },
     Answer { id: String, text: String },
     Access { id: String, mode: String, path: String },
     Stop { id: String },
@@ -1045,10 +1322,16 @@ fn route(req: &HttpRequest) -> Result<MobileAction, (u16, &'static str)> {
         }),
         ("POST", "/api/send") => {
             let body = parse_body(&req.body)?;
+            let blobs = body
+                .get("blobs")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             Ok(MobileAction::Send {
                 id: text(&body, "id").to_owned(),
                 chat: text(&body, "chat").to_owned(),
                 text: text(&body, "text").to_owned(),
+                blobs,
             })
         }
         ("POST", "/api/answer") => {
@@ -1102,9 +1385,10 @@ fn handle_http(mut stream: TcpStream, inbox: &Sender<Step>) {
         return write_response(&mut stream, 200, "OK", "image/png", MOBILE_ICON_PNG);
     }
     if req.method == "HEAD" && !req.path.starts_with("/api/") {
+        let html = mobile_html();
         let header = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
-            MOBILE_HTML.len()
+            html.len()
         );
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.flush();
@@ -1116,7 +1400,7 @@ fn handle_http(mut stream: TcpStream, inbox: &Sender<Step>) {
             200,
             "OK",
             "text/html; charset=utf-8",
-            MOBILE_HTML.as_bytes(),
+            mobile_html().as_bytes(),
         );
     }
     if !req.path.starts_with("/api/") {
@@ -1389,6 +1673,8 @@ impl Desk {
                     json!({
                         "id": id,
                         "name": name,
+                        "kind": text(pane, "kind"),
+                        "look": pane.get("look").cloned().unwrap_or(Value::Null),
                         "role": role,
                         "model": text(pane, "model"),
                         "status": status,
@@ -1485,6 +1771,8 @@ impl Desk {
         Ok(json!({
             "id": id,
             "name": text(&pane, "name"),
+            "kind": text(&pane, "kind"),
+            "look": pane.get("look").cloned().unwrap_or(Value::Null),
             "model": text(&pane, "model"),
             "chat": chat,
             "status": status,
@@ -1519,18 +1807,70 @@ impl Desk {
         id: String,
         chat: String,
         message: String,
+        blobs: Vec<Value>,
         done: Sender<Result<Value, (u16, String)>>,
     ) {
-        if self.found(&id).is_none_or(|pane| !chatty(pane)) {
+        let Some(pane) = self.found(&id).filter(|pane| chatty(pane)).cloned() else {
             done.send(Err((404_u16, "Agent not found.".to_owned()))).ok();
             return;
-        }
-        if trim(&message).is_empty() {
-            done.send(Err((400_u16, "Write a message first.".to_owned())))
+        };
+        let trimmed = trim(&message).to_owned();
+        if trimmed.is_empty() && blobs.is_empty() {
+            done.send(Err((400_u16, "Write a message or attach a file.".to_owned())))
                 .ok();
             return;
         }
-        let args = json!({ "id": id, "chat": chat, "text": message });
+        let mut attached_files = Vec::new();
+        let mut attached_images = Vec::new();
+        let mut full_text = trimmed.clone();
+        if !blobs.is_empty() {
+            let root = match crate::workspace::working_directory(&self.store.state, &pane) {
+                Ok(root) => root,
+                Err(error) => {
+                    done.send(Err((400_u16, error.to_string()))).ok();
+                    return;
+                }
+            };
+            let adopted = match crate::files::adopt(&root, &[], &blobs) {
+                Ok(list) => list,
+                Err(error) => {
+                    done.send(Err((400_u16, error.to_string()))).ok();
+                    return;
+                }
+            };
+            let mut lines = Vec::new();
+            for file in adopted {
+                let is_img = std::path::Path::new(&file.path)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| {
+                        ["png", "jpg", "jpeg", "gif", "webp"]
+                            .iter()
+                            .any(|known| ext.eq_ignore_ascii_case(known))
+                    });
+                let kind = if is_img { "image" } else { "file" };
+                if is_img {
+                    attached_images.push(file.path.clone());
+                }
+                lines.push(format!("- {}", file.path));
+                attached_files.push(json!({ "kind": kind, "name": file.name, "path": file.path }));
+            }
+            let extra = format!("Attached files:\n{}", lines.join("\n"));
+            full_text = if trimmed.is_empty() {
+                extra
+            } else {
+                format!("{trimmed}\n\n{extra}")
+            };
+        }
+        let shown = if trimmed.is_empty() { " " } else { &trimmed };
+        let args = json!({
+            "id": id,
+            "chat": chat,
+            "text": full_text,
+            "shown": shown,
+            "files": attached_files,
+            "images": attached_images,
+        });
         self.operate(
             "send",
             &args,
@@ -1560,7 +1900,8 @@ impl Desk {
                 id,
                 chat,
                 text: message,
-            } => self.mobile_send(id, chat, message, done),
+                blobs,
+            } => self.mobile_send(id, chat, message, blobs, done),
             MobileAction::Answer { id, text: reply } => {
                 let args = json!({ "id": id, "text": reply });
                 self.operate(
