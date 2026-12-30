@@ -84,7 +84,7 @@ const PAGES = {
         show();
       }).catch(() => {});
     }
-    if (s.remoteEnabled && !form.remoteTailscaleLoaded) {
+    if ((s.remoteEnabled || s.mobile?.enabled) && !form.remoteTailscaleLoaded) {
       form.remoteTailscaleLoaded = true;
       call<{ connected?: boolean; ip?: string }>("tailscaleStatus").then((info) => {
         form.remoteTailscaleIp = info?.connected ? info.ip || "" : "";
@@ -103,6 +103,7 @@ const PAGES = {
       : (rTs ? li("Tailscale", `<span class="value">${esc(rTs)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rTs)}">Copy</button>`, "Recommended · encrypted across any network.") : "") +
         (rWifi ? li("Same Wi-Fi", `<span class="value">${esc(rWifi)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rWifi)}">Copy</button>`, "Works on your local network.") : "") +
         (!rTs && !rWifi ? li("Address", `<span class="value">${esc(rFallback || s.remoteRunning || "Not running")}</span>${rFallback ? `<button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rFallback)}">Copy</button>` : ""}`, rWild ? "Connect using this computer’s Wi-Fi or Tailscale IP." : "") : "");
+    const phoneTsUrl = s.tailscaleServeUrl || (s.mobile?.wifiOn && form.remoteTailscaleIp ? `http://${form.remoteTailscaleIp}:${s.mobile.port || 48196}` : "");
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
         toggle("Open at Login", desk.login, "login"),
@@ -121,18 +122,18 @@ const PAGES = {
         "Other Computers",
       ) +
       group(
-        toggle("Notify Me", prefs.notify !== false, "pref:notify", "When an agent replies or asks a question.") +
-          toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
-        "Notifications",
-      ) +
-      group(
         toggle("Phone Access", !!s.mobile?.enabled, "mobileEnabled", "View chats, read finished work, and reply from your phone.") +
           (s.mobile?.enabled
             ? toggle("Same Wi-Fi", !!s.mobile.wifiOn, "mobileWifi", s.mobile.wifiOn && s.mobile.wifiUrl ? esc(s.mobile.wifiUrl) : "No extra apps needed on the same Wi-Fi.") +
-              li(s.mobile.wifiOn ? "Pair Phone" : "Token", `<button type="button" class="btn btn--pill${s.mobile.wifiOn ? " btn--primary" : ""}" data-set="mobileToken">${s.mobile.wifiOn ? (s.mobile.hasToken ? "New QR Code…" : "Show QR Code…") : (s.mobile.hasToken ? "New Token…" : "Create Token…")}</button>`) +
-              li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button><button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop" : "Share"}</button>`, s.tailscaleServeUrl ? esc(s.tailscaleServeUrl) : "Free app to reach your computer anywhere.")
+              li(s.mobile.wifiOn ? "Pair Phone" : "Connect Phone", `<button type="button" class="btn btn--pill${s.mobile.wifiOn ? " btn--primary" : ""}" data-set="mobileToken">Connect…</button>`) +
+              li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button><button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop" : "Share"}</button>`, phoneTsUrl ? esc(phoneTsUrl) : "Free app to reach your computer anywhere.")
             : ""),
         "Phone",
+      ) +
+      group(
+        toggle("Notify Me", prefs.notify !== false, "pref:notify", "When an agent replies or asks a question.") +
+          toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
+        "Notifications",
       ) +
       group(
         toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "Only while an agent is working.") +
@@ -569,23 +570,29 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   mobileWifi: () => call("mobileSet", { enabled: true, bind: desk.settings.mobile?.wifiOn ? "127.0.0.1" : "0.0.0.0", port: desk.settings.mobile?.port || 48196 }),
   mobileToken: async () => {
     const info = await call<{ token: string; addr?: string; url?: string; wifiOn?: boolean; wifiUrl?: string | null; pairQr?: string | null; status?: { url?: string; serveUrl?: string } }>("mobileRotateToken");
-    const displayUrl = info.wifiOn && info.wifiUrl ? info.wifiUrl : (info.url || info.status?.url || (info.addr ? `http://${info.addr}` : `http://${desk.settings.mobile?.bind || "127.0.0.1"}:${desk.settings.mobile?.port || 48196}`));
+    const port = desk.settings.mobile?.port || 48196;
+    const displayUrl = info.wifiOn && info.wifiUrl ? info.wifiUrl : (info.url || info.status?.url || (info.addr ? `http://${info.addr}` : `http://${desk.settings.mobile?.bind || "127.0.0.1"}:${port}`));
     const serveUrl = info.status?.serveUrl || desk.settings.tailscaleServeUrl || "";
+    const directTsUrl = !serveUrl && info.wifiOn && form.remoteTailscaleIp ? `http://${form.remoteTailscaleIp}:${port}` : "";
+    const tailscaleUrl = serveUrl || directTsUrl;
+    const tailscaleHref = tailscaleUrl ? `${tailscaleUrl.replace(/\/$/, "")}/#token=${info.token}` : "";
     const qrBlock = info.pairQr
       ? `<div class="qr-pair"><div class="qr-frame">${info.pairQr}</div><p>Scan with your phone camera on the same Wi-Fi.</p></div>`
       : `<p class="lead">${info.wifiOn ? "Couldn’t find your Wi-Fi address. Copy the link and token below." : "Copy this token, or turn on Same Wi-Fi for a QR code."}</p>`;
-    const tailscaleBlock = serveUrl
-      ? `<div class="bot-snippet"><div class="bot-snippet-head"><b>Tailscale Link</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(serveUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(serveUrl)}</code></pre></div>`
-      : "";
+    const tailscaleBlock = tailscaleUrl
+      ? `<div class="bot-snippet"><div class="bot-snippet-head"><b>Tailscale Link</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(tailscaleHref)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(tailscaleUrl)}</code></pre><span class="bot-note">Works over cellular with Tailscale on. Copy includes your token.</span></div>`
+      : form.remoteTailscaleIp && !info.wifiOn
+        ? `<div class="bot-snippet"><div class="bot-snippet-head"><b>Tailscale</b></div><span class="bot-note">Turn on Same Wi-Fi or click Share to reach your phone over cellular.</span></div>`
+        : "";
     sheet(
       `<div class="sheet-body bot-sheet">
-        <h2>${info.pairQr ? "Pair Phone" : "Phone Token"}</h2>
+        <h2>${info.pairQr ? "Connect Phone" : "Phone Token"}</h2>
         ${qrBlock}
         ${tailscaleBlock}
         <div class="bot-snippet"><div class="bot-snippet-head"><b>${info.wifiOn && info.wifiUrl ? "Wi-Fi Link" : "Link"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(displayUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(displayUrl)}</code></pre></div>
         <div class="bot-snippet"><div class="bot-snippet-head"><b>Token</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div><div class="bot-secret selectable"><code>${esc(info.token)}</code></div></div>
       </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`,
-      { cls: "glass", label: info.pairQr ? "Pair Phone" : "Phone Token" },
+      { cls: "glass", label: info.pairQr ? "Connect Phone" : "Phone Token" },
     );
   },
   serveStart: async () => {
