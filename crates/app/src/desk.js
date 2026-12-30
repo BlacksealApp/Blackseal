@@ -14,7 +14,7 @@
     throw Error(typeof error === "string" ? error : error?.message || String(error));
   };
   window.desk = Object.freeze({
-    platform: "darwin",
+    platform: navigator.userAgent.includes("Windows") ? "win32" : "darwin",
     action: (op, args) => invoke("action", { op, args: JSON.stringify(sendable(op, args) ?? {}) }).catch(fail),
     write: (id, text) => void invoke("write", { id, text }),
     resize: (id, cols, rows) => void invoke("resize", { id, cols, rows }),

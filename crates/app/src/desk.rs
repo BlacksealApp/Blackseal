@@ -102,6 +102,30 @@ fn base() -> PathBuf {
     fs::canonicalize(&root).unwrap_or(root)
 }
 
+fn daemon_program() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(dir) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        {
+            for candidate in [
+                dir.join("blackseal.exe"),
+                dir.join("blackseal-x86_64-pc-windows-msvc.exe"),
+            ] {
+                if candidate.is_file() {
+                    return candidate;
+                }
+            }
+        }
+        base().join("build/blackseal.exe")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        base().join("build/blackseal")
+    }
+}
+
 fn carried(data: &Path) -> String {
     let saved = fs::read_to_string(data.join("window.json"))
         .ok()
@@ -249,7 +273,11 @@ impl Desk {
             .disable_drag_drop_handler()
             .initialization_script(include_str!("desk.js"))
             .initialization_script(carried(&self.data))
-            .on_navigation(|url| url.scheme() == "tauri")
+            .on_navigation(|url| {
+                url.scheme() == "tauri"
+                    || (matches!(url.scheme(), "http" | "https")
+                        && url.host_str() == Some("tauri.localhost"))
+            })
             .on_new_window(move |url, _| {
                 open_link(url.as_str()).ok();
                 app.state::<Arc<Self>>().show();
@@ -402,7 +430,7 @@ impl Desk {
     fn connect(&self) -> Result<(), String> {
         let remote = self.load_remote();
         let setup = Setup {
-            program: base().join("build/blackseal"),
+            program: daemon_program(),
             token: token(&self.data, self.installed().is_ok().then_some(&self.vault))?,
             data: self.data.clone(),
             remote,
@@ -461,10 +489,12 @@ impl Desk {
                 .status()
                 .ok();
             #[cfg(windows)]
-            Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/F"])
-                .status()
-                .ok();
+            {
+                let mut cmd = Command::new("taskkill");
+                cmd.args(["/PID", &pid.to_string(), "/F"]);
+                std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+                cmd.status().ok();
+            }
         }
         if let Some(client) = self.client.get() {
             client.connected().ok();

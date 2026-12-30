@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod client;
 mod desk;
 mod mac;
@@ -55,8 +57,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     let data = std::env::var_os("BLACKSEAL_DATA")
         .map(PathBuf::from)
         .or_else(|| {
-            let home = std::env::home_dir().filter(|_| live)?;
-            Some(home.join("Library/Application Support/Blackseal"))
+            if !live {
+                return None;
+            }
+            #[cfg(target_os = "windows")]
+            {
+                std::env::var_os("LOCALAPPDATA")
+                    .map(PathBuf::from)
+                    .or_else(|| std::env::home_dir().map(|home| home.join("AppData/Local")))
+                    .map(|dir| dir.join("Blackseal"))
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                std::env::home_dir().map(|home| home.join("Library/Application Support/Blackseal"))
+            }
         })
         .ok_or("Set BLACKSEAL_DATA to a test folder. This preview never opens live data.")?;
     let builder = tauri::Builder::default()
