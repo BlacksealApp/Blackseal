@@ -224,6 +224,7 @@ if ($HostAddr -and (Test-Path $TokenPath) -and $BinaryPath -and (Test-Path $Bina
     $Launcher = Join-Path $ConfigDir "run-worker.cmd"
     $LauncherLines = @(
         "@echo off",
+        "set `"OPENSSL_ia32cap=`"",
         "echo [START %DATE% %TIME%] user=%USERNAME% >> `"$StdioLog`"",
         "`"$TaskBinary`" worker `"$HostAddr`" `"$TokenPath`" `"$WorkDirClean`" >> `"$StdioLog`" 2>&1",
         "set EC=%ERRORLEVEL%",
