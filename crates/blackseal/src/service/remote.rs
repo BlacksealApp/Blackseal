@@ -140,7 +140,7 @@ fn write_lines(mut stream: TcpStream, lines: &Receiver<Line>) {
     stream.shutdown(Shutdown::Both).ok();
 }
 
-fn check_token(inbox: &Sender<Step>, token: &str) -> bool {
+pub(super) fn check_token(inbox: &Sender<Step>, token: &str) -> bool {
     if !token.starts_with(TOKEN_PREFIX) || token.len() < 20 {
         return false;
     }
@@ -178,6 +178,10 @@ fn join(stream: &TcpStream, inbox: &Sender<Step>) -> Option<u64> {
 
 fn admit(stream: &mut TcpStream, inbox: &Sender<Step>, message: &str) -> Option<u64> {
     let message: Value = serde_json::from_str(message).ok()?;
+    if let Some(peer) = message.get("peer") {
+        super::peers::serve(stream, inbox, peer);
+        return None;
+    }
     let token = message.pointer("/hello/token").and_then(Value::as_str)?;
     if check_token(inbox, token) {
         stream.set_read_timeout(Some(LOOK_AGAIN)).ok()?;

@@ -12,6 +12,7 @@ mod hub;
 mod mobile;
 mod notes;
 mod ops;
+mod peers;
 mod pipes;
 mod previews;
 mod recall;
@@ -183,6 +184,7 @@ pub(crate) struct Desk {
     hub: hub::Hub,
     bot_api: bots::BotApi,
     remote_api: remote::RemoteApi,
+    peers: peers::PeerJobs,
     mobile: mobile::Mobile,
 }
 
@@ -297,6 +299,7 @@ impl Desk {
             chats: chats::Chats::default(),
             bot_api: bots::BotApi::default(),
             remote_api: remote::RemoteApi::default(),
+            peers: peers::PeerJobs::default(),
             mobile: mobile::Mobile::default(),
             data,
         };
@@ -327,6 +330,7 @@ impl Desk {
         self.close_previews();
         self.bot_api.stop();
         self.remote_api.stop();
+        self.peers.stop_all();
         self.stop_mobile();
         self.revoke();
         self.close_chats();

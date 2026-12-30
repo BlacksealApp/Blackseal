@@ -197,6 +197,7 @@ impl Desk {
             }
             "snapshot" => Ok(self.snapshot()),
             "mobileStatus" => Ok(self.mobile_status()),
+            "peerJobs" => Ok(json!({ "jobs": self.peers.list() })),
             "brief" => self.own_brief(id),
             "notes" => Ok(self.notes()),
             "noteFile" => self.note_file(text(args, "name")),
@@ -311,6 +312,8 @@ impl Desk {
                 self.tailscale_serve_start(port, answer);
             }
             "tailscaleServeStop" => self.tailscale_serve_stop(answer),
+            "addPeer" => self.add_peer(args, answer),
+            "testPeer" => self.test_peer(id, answer),
             "subagentDetail" => self.subagent_detail(text(args, "source"), text(args, "childId"), answer),
             "repos" => self.repos(answer),
             "askHandoff" => self.ask_handoff(id, answer),

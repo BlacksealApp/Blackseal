@@ -139,6 +139,7 @@ impl Desk {
             "team" => self.team_tool(caller, args, answer),
             "code" | "conversations" => self.look(caller, name, args, answer),
             "desktop" => self.use_control(&caller.agent, caller.serial, args.clone(), answer),
+            "computer" => self.computer_tool(&caller.agent, &caller.cwd, args, answer),
             "brain" => {
                 let result = self.brain_tool(&caller.agent, args);
                 answer(self, result);

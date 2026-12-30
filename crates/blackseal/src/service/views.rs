@@ -546,6 +546,7 @@ impl Desk {
             "remoteRunning": self.remote_api.running(),
             "remoteHasToken": remote_has_token,
             "remoteLanIp": super::mobile::lan_ip(),
+            "peer": self.peer_settings_json(),
             "mobile": self.mobile_status(),
             "tailscaleServeUrl": self.setting("tailscaleServeUrl"),
             "tailscaleServePort": or_null(self.store.state.get("tailscaleServePort")),

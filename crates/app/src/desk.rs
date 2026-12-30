@@ -781,6 +781,22 @@ impl Desk {
             self.installed()?;
             return self.mac.ask(details);
         }
+        if kind == "peerApprove" {
+            let details: Value = serde_json::from_str(details).map_err(text)?;
+            let from_peer = string(&details, "fromPeer");
+            let agent = string(&details, "agent");
+            let cwd = string(&details, "cwd");
+            let command = string(&details, "command");
+            let denied = self.confirm(
+                &format!("Allow remote job from {from_peer}?"),
+                &format!(
+                    "Agent: {agent}\nFolder: {cwd}\n\n{command}\n\nSet Approval to Auto in Settings → General → Other Computers to skip future prompts."
+                ),
+                "Deny",
+                "Allow",
+            );
+            return Ok((!denied).to_string());
+        }
         if kind != "share" {
             return Err(format!("Unknown request: {kind}"));
         }

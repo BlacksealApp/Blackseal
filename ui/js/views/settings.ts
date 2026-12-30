@@ -104,21 +104,42 @@ const PAGES = {
         (rWifi ? li("Same Wi-Fi", `<span class="value">${esc(rWifi)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rWifi)}">Copy</button>`, "Works on your local network.") : "") +
         (!rTs && !rWifi ? li("Address", `<span class="value">${esc(rFallback || s.remoteRunning || "Not running")}</span>${rFallback ? `<button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rFallback)}">Copy</button>` : ""}`, rWild ? "Connect using this computer’s Wi-Fi or Tailscale IP." : "") : "");
     const phoneTsUrl = s.tailscaleServeUrl || (s.mobile?.wifiOn && form.remoteTailscaleIp ? `http://${form.remoteTailscaleIp}:${s.mobile.port || 48196}` : "");
+    const peer = s.peer;
+    const peerRows = (peer?.peers || [])
+      .map(
+        (p) =>
+          li(
+            esc(p.name),
+            `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span><button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button><button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></span>`,
+            p.encryptedHint ? "Ready for agents · Encrypted via Tailscale." : "Ready for agents · Use Tailscale for encryption.",
+          ),
+      )
+      .join("");
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
         toggle("Open at Login", desk.login, "login"),
     ) +
       group(
-        toggle("Share This Computer", !!s.remoteEnabled, "remoteEnabled", "Let another computer use these same agents.") +
+        toggle("Share This Computer", !!s.remoteEnabled, "remoteEnabled", "Let another computer view and control this team.") +
           (s.remoteEnabled
             ? rAddrRows +
-              li("Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`) +
+              li("Token", `<button type="button" class="btn btn--pill${s.remoteHasToken ? "" : " btn--primary"}" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`, s.remoteHasToken ? "Replaces the old token and disconnects paired devices." : "Required before another computer can connect.") +
               `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(rHost)}" placeholder="0.0.0.0" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(rPort)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form></details></div>`
             : "") +
+          toggle("Allow Remote Jobs", !!peer?.execEnabled, "peerExecEnabled", "Let agents on your other computer copy files and run jobs here.") +
+          (peer?.execEnabled
+            ? li("Approval", seg("peerApproval", "peerApproval", [["ask", "Ask"], ["auto", "Auto"]], peer.approval || "ask", "", "Remote Job Approval"), peer.approval === "auto" ? "Runs automatically inside the work folder." : "Asks before running each job.") +
+              li("Work Folder", `<span class="peer-row-end"><span class="value">${esc(baseName(peer.workDir))}</span><button type="button" class="btn btn--pill" data-act="choosePeerFolder">Choose…</button></span>`, esc(short(peer.workDir))) +
+              (peer.activeJobs > 0
+                ? li("Running Jobs", `<span class="peer-row-end"><span class="value">${peer.activeJobs} active</span><button type="button" class="btn btn--pill btn--danger" data-act="stopAllPeerJobs">Stop All</button></span>`)
+                : "")
+            : "") +
+          peerRows +
+          li("Pair Computer", `<button type="button" class="btn btn--pill" data-act="openPairPeer">Pair…</button>`, "Let your agents run jobs (like Unreal or Blender) on another computer.") +
           (form.remoteConnected
-            ? li("Connected To", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button>`)
-            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="IP:48195" aria-label="Other computer address"></label><label class="field"><input name="token" type="password" placeholder="Token (bsr_…)" aria-label="Token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div>`) +
-          li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`, "Needed only if both computers aren’t on the same Wi-Fi."),
+            ? li("Viewing Computer", `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`)
+            : li("View Another Computer", `<button type="button" class="btn btn--pill" data-act="openRemoteJoin">Connect…</button>`, "Open another computer’s team in this window.")) +
+          li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`, "Free app to connect over any network."),
         "Other Computers",
       ) +
       group(
@@ -440,18 +461,6 @@ const SAVE: Record<string, (f: HTMLFormElement) => Promise<void>> = {
     await call("setting", { remoteHost: host, remotePort: port });
     toast("Updated Remote Daemon settings", { icon: "check" });
   },
-  async remoteJoin(f) {
-    const addr = $<HTMLInputElement>("input[name='addr']", f)!.value.trim();
-    const token = $<HTMLInputElement>("input[name='token']", f)!.value.trim();
-    await call("remoteConnect", { addr, token });
-    form.remoteConnected = true;
-    form.remoteAddr = addr;
-    confirm({
-      title: "Connected — restart to switch?",
-      text: `Blackseal will reconnect to ${addr} using your shared team, Docket, and Brain.`,
-      actions: [{ label: "Restart Now", style: "btn--primary", run: () => call("restartApp") }, { label: "Later" }],
-    });
-  },
   async bot(f) {
     const name = $<HTMLInputElement>("input", f)!.value.trim();
     if (!name) return;
@@ -566,6 +575,7 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   autoCloseDelegated: () => call("setting", { autoCloseDelegated: !desk.settings.autoCloseDelegated }),
   botApiEnabled: () => call("setting", { botApiEnabled: !desk.settings.botApiEnabled }),
   remoteEnabled: () => call("setting", { remoteEnabled: !desk.settings.remoteEnabled }),
+  peerExecEnabled: () => call("setting", { peerExecEnabled: !desk.settings.peer?.execEnabled }),
   mobileEnabled: () => call("mobileSet", { enabled: !desk.settings.mobile?.enabled, bind: desk.settings.mobile?.bind || "127.0.0.1", port: desk.settings.mobile?.port || 48196 }),
   mobileWifi: () => call("mobileSet", { enabled: true, bind: desk.settings.mobile?.wifiOn ? "127.0.0.1" : "0.0.0.0", port: desk.settings.mobile?.port || 48196 }),
   mobileToken: async () => {
@@ -725,11 +735,11 @@ export function showRemoteToken(info: { token: string; addr: string; wifiAddr?: 
   const wild = host === "0.0.0.0" || host === "::";
   const tsAddr = form.remoteTailscaleIp && info.port && (wild || host === form.remoteTailscaleIp) ? `${form.remoteTailscaleIp}:${info.port}` : "";
   const bestAddr = tsAddr || info.addr;
-  const local = bestAddr.startsWith("127.0.0.1") || bestAddr.startsWith("::1");
+  const local = bestAddr.startsWith("127.0.0.1") || bestAddr.startsWith("::1") || bestAddr.startsWith("[::1]");
   const wifiNote = tsAddr && info.wifiAddr && info.wifiAddr !== tsAddr ? `<span class="bot-note">Same Wi-Fi: ${esc(info.wifiAddr)}</span>` : "";
   sheet(`<div class="sheet-body bot-sheet">
       <h2>Connection Token</h2>
-      <p class="lead">Paste both values into Blackseal on your other computer.</p>
+      <p class="lead">Paste both values into Blackseal on your other computer. Previous tokens stop working.</p>
       <div class="bot-snippet"><div class="bot-snippet-head"><b>${tsAddr ? "Address (Tailscale)" : "Address"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(bestAddr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(bestAddr)}</code></pre>${wifiNote}${info.enabled && local ? `<span class="bot-note">Click Allow Other Computers first so other devices can connect.</span>` : ""}</div>
       <div class="bot-snippet"><div class="bot-snippet-head"><b>Token</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div><div class="bot-secret selectable"><code>${esc(info.token)}</code></div></div>
       <details class="set-more"><summary>Using SSH instead of Tailscale?</summary><div class="bot-snippet"><div class="bot-snippet-head"><b>Run on the other computer</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre></div></details>
@@ -747,9 +757,42 @@ act({
     const info = await call<{ name: string; token: string; apiUrl: string; apiEnabled: boolean }>("rotateBotToken", { id: t.dataset.id });
     showBotToken(info);
   },
+  peerApproval: (t) => call("setting", { peerApproval: t.dataset.v === "auto" ? "auto" : "ask" }),
+  openPairPeer: () => openPairPeer(),
+  openRemoteJoin: () => openRemoteJoin(),
   rotateRemoteToken: async () => {
     const info = await call<{ token: string; addr: string; wifiAddr?: string | null; host?: string; port?: number; enabled: boolean }>("rotateRemoteToken");
     showRemoteToken(info);
+  },
+  choosePeerFolder: async () => {
+    const chosen = await call<string | null>("chooseFolder", { title: "Choose Remote Work Folder", start: desk.settings.peer?.workDir });
+    if (!chosen) return;
+    await call("setPeerWorkDir", { path: chosen });
+    toast("Updated remote work folder", { icon: "check" });
+    show();
+  },
+  stopAllPeerJobs: async () => {
+    const res = await call<{ stopped: number }>("stopAllPeerJobs");
+    toast(res.stopped ? `Stopped ${res.stopped} job${res.stopped === 1 ? "" : "s"}` : "No running jobs", { icon: "check" });
+    show();
+  },
+  testPeer: async (t) => {
+    const info = await call<{ name?: string; os?: string; cpus?: number; gpu?: string; tools?: Record<string, string>; execEnabled?: boolean; activeJobs?: number }>("testPeer", { id: t.dataset.id });
+    const tools = Object.keys(info.tools || {});
+    const parts = [info.os, info.cpus ? `${info.cpus} cores` : "", info.gpu, tools.length ? tools.join(", ") : "", info.execEnabled ? (info.activeJobs ? `${info.activeJobs} running` : "jobs ready") : "jobs off"].filter(Boolean);
+    toast(`${info.name || "Computer"}: ${parts.join(" · ")}`, { icon: "check" });
+  },
+  removePeer: (t) => {
+    const id = t.dataset.id || "";
+    const name = t.dataset.name || "this computer";
+    confirm({
+      title: `Remove ${name}?`,
+      text: "Agents will no longer be able to send files or jobs to it.",
+      actions: [{ label: "Remove", style: "btn--danger btn--filled", run: async () => {
+        await call("removePeer", { id });
+        show();
+      } }, { label: "Cancel" }],
+    });
   },
 });
 async function editRole(name: string) {
@@ -774,4 +817,85 @@ async function editRole(name: string) {
       } }, { label: "Cancel" }],
     }),
   );
+}
+function openPairPeer() {
+  const s = sheet(
+    `<form class="sheet-body bot-sheet peer-form" data-peer-pair>
+      <h2>Pair Computer</h2>
+      <p class="lead">Let your agents copy files and run jobs on another Blackseal computer without SSH.</p>
+      <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" placeholder="100.x.x.x or dashpc.ts.net" required></span></label>
+      <label>Connection Token<span class="field"><input name="token" type="password" placeholder="bsr_…" required></span></label>
+      <label>Name <small>(optional — filled automatically)</small><span class="field"><input name="name" placeholder="PC"></span></label>
+      <span class="bot-note">On the other computer, open Settings → Other Computers, turn on Allow Remote Jobs, and copy its address and token.</span>
+    </form>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Pair</button></div>`,
+  );
+  const f = $<HTMLFormElement>("[data-peer-pair]", s)!;
+  const go = $<HTMLButtonElement>("[data-submit]", s)!;
+  const submit = () => {
+    if (!f.reportValidity()) return;
+    attempt(async () => {
+      const name = $<HTMLInputElement>("input[name='name']", f)!.value.trim();
+      const addr = $<HTMLInputElement>("input[name='addr']", f)!.value.trim();
+      const token = $<HTMLInputElement>("input[name='token']", f)!.value.trim();
+      go.disabled = true;
+      try {
+        const res = await call<{ peer: { name: string }; info: { os?: string; gpu?: string; tools?: Record<string, string>; execEnabled?: boolean } }>("addPeer", { name, addr, token });
+        const tools = Object.keys(res.info?.tools || {});
+        const note = [res.info?.os, res.info?.gpu, tools.length ? tools.join(", ") : ""].filter(Boolean).join(" · ");
+        s.close();
+        toast(`Paired ${res.peer.name}${note ? ` (${note})` : ""}`, { icon: "check" });
+        if (!res.info?.execEnabled) toast(`Turn on Allow Remote Jobs on ${res.peer.name} to run jobs there.`);
+        show();
+      } finally {
+        go.disabled = false;
+      }
+    });
+  };
+  go.addEventListener("click", submit);
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submit();
+  });
+}
+function openRemoteJoin() {
+  const s = sheet(
+    `<form class="sheet-body bot-sheet peer-form" data-remote-connect>
+      <h2>View Another Computer</h2>
+      <p class="lead">Switch this Blackseal window to another computer’s team, Docket, and Brain.</p>
+      <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="100.x.x.x or dashpc.ts.net" required></span></label>
+      <label>Connection Token<span class="field"><input name="token" type="password" placeholder="bsr_…" required></span></label>
+      <span class="bot-note">On the host computer, turn on Share This Computer and copy its address and token.</span>
+    </form>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Connect</button></div>`,
+  );
+  const f = $<HTMLFormElement>("[data-remote-connect]", s)!;
+  const go = $<HTMLButtonElement>("[data-submit]", s)!;
+  const submit = () => {
+    if (!f.reportValidity()) return;
+    attempt(async () => {
+      const addr = $<HTMLInputElement>("input[name='addr']", f)!.value.trim();
+      const token = $<HTMLInputElement>("input[name='token']", f)!.value.trim();
+      go.disabled = true;
+      try {
+        await call("remoteConnect", { addr, token });
+        form.remoteConnected = true;
+        form.remoteAddr = addr;
+        s.close();
+        show();
+        confirm({
+          title: "Connected — restart to switch?",
+          text: `Blackseal will reconnect to ${addr} using your shared team, Docket, and Brain.`,
+          actions: [{ label: "Restart Now", style: "btn--primary", run: () => call("restartApp") }, { label: "Later" }],
+        });
+      } finally {
+        go.disabled = false;
+      }
+    });
+  };
+  go.addEventListener("click", submit);
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submit();
+  });
 }

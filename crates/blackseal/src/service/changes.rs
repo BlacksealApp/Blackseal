@@ -167,6 +167,10 @@ impl Desk {
             "createBot" => return Some(self.create_bot(args)),
             "rotateBotToken" => return Some(self.rotate_bot_token(id)),
             "rotateRemoteToken" => return Some(Ok(self.rotate_remote_token())),
+            "removePeer" => return Some(self.remove_peer(id)),
+            "cancelPeerJob" => return Some(self.peers.cancel(id).map_err(Into::into)),
+            "stopAllPeerJobs" => return Some(Ok(json!({ "stopped": self.peers.stop_all() }))),
+            "setPeerWorkDir" => return Some(self.set_peer_work_dir(text(args, "path")).map(|()| json!({ "workDir": self.peer_work_dir().to_string_lossy() }))),
             "mobileSet" => {
                 let bind = args.get("bind").and_then(Value::as_str);
                 let port = args
@@ -692,6 +696,30 @@ impl Desk {
         Ok(())
     }
 
+    fn set_peer_settings(&mut self, args: &Value) {
+        if args.get("peerExecEnabled").is_some() {
+            let on = yes(args, "peerExecEnabled");
+            self.store
+                .state
+                .insert("peerExecEnabled".into(), on.into());
+            if on && !self.on("remoteEnabled") {
+                self.store.state.insert("remoteEnabled".into(), true.into());
+                self.sync_remote_api();
+            }
+        }
+        if let Some(approval) = args.get("peerApproval").and_then(Value::as_str) {
+            let value = if approval == "auto" { "auto" } else { "ask" };
+            self.store
+                .state
+                .insert("peerApproval".into(), value.into());
+        }
+        if let Some(max_jobs) = args.get("peerMaxJobs").and_then(Value::as_u64) {
+            self.store
+                .state
+                .insert("peerMaxJobs".into(), json!(max_jobs.clamp(1, 4)));
+        }
+    }
+
     fn set_settings(&mut self, args: &Value) {
         for name in FLAGS {
             if args.get(name).is_some() {
@@ -742,6 +770,7 @@ impl Desk {
             }
             self.sync_remote_api();
         }
+        self.set_peer_settings(args);
         if args.get("autoWake").is_some() {
             self.set_automatic(yes(args, "autoWake"));
         }

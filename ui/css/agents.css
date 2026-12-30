@@ -391,8 +391,10 @@
 .bot-api-fields { display: flex; align-items: center; gap: 8px; width: 100%; }
 .bot-api-fields .field { flex: 1; min-width: 0; margin: 0; }
 .bot-api-fields .bot-port { flex: 0 0 110px; }
-.remote-join { display: flex; align-items: center; gap: 8px; width: 100%; flex-wrap: wrap; }
-.remote-join .field { flex: 1 1 180px; min-width: 0; margin: 0; }
+.peer-row-end { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.peer-form { display: flex; flex-direction: column; gap: 10px; }
+.peer-form label { display: flex; flex-direction: column; gap: 4px; font: var(--t-sub); font-weight: 500; color: var(--label-2); }
+.peer-form .field { width: 100%; margin: 0; }
 .unit-head .uh-top > .ib { align-self: flex-start; width: 24px; height: 24px; margin: -2px -2px 0 0; }
 .inspector .li.link { width: 100%; }
 .inspector .li.link .label { flex: 1; text-align: left; }

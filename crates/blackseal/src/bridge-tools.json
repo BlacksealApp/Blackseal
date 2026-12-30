@@ -371,5 +371,93 @@
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "computer",
+    "description": "Run jobs and copy files on a paired Blackseal computer (Mac or Windows) over Tailscale/LAN with zero SSH. Call list first to see online peers, OS, GPU, and detected tools (blender, unreal, ffmpeg, etc.). File operations (ls, mkdir, rm, push, pull) are sandboxed to the peer's chosen work folder and SHA-256 verified. Prefer program+args over shell command when possible. Long-running jobs automatically switch to background and wake you with the result when finished; end your turn if you have nothing else to do.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "info",
+            "ls",
+            "mkdir",
+            "rm",
+            "push",
+            "pull",
+            "run",
+            "status",
+            "cancel",
+            "jobs"
+          ]
+        },
+        "peer": {
+          "type": "string",
+          "description": "Paired computer name or id (optional if only one is paired)"
+        },
+        "path": {
+          "type": "string",
+          "description": "Relative path inside the peer workspace folder (for ls, mkdir, rm)"
+        },
+        "from": {
+          "type": "string",
+          "description": "push: local path; pull: remote relative path"
+        },
+        "to": {
+          "type": "string",
+          "description": "push: remote relative path; pull: local path"
+        },
+        "program": {
+          "type": "string",
+          "description": "run: executable name or path (preferred over shell command)"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "run: arguments for program"
+        },
+        "command": {
+          "type": "string",
+          "description": "run: shell command string (alternative to program+args)"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "run: relative subfolder inside the peer workspace"
+        },
+        "label": {
+          "type": "string",
+          "description": "run: short human-readable job label"
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "run: max seconds before aborting (default 600)"
+        },
+        "wait_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60,
+          "description": "run: wait up to N seconds inline before auto-switching to background wake (default 30)"
+        },
+        "background": {
+          "type": "boolean",
+          "description": "run: start immediately and wake you when done"
+        },
+        "job_id": {
+          "type": "string",
+          "description": "status/cancel: job id returned by run"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    }
   }
 ]
