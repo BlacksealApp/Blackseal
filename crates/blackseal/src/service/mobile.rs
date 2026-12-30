@@ -679,14 +679,23 @@ function renderHome() {
     (otherHosts.length ? '<div class="stack" style="margin-top:10px">' + otherHosts.map((h) => '<div class="row"><span class="sub">' + esc(h.name || h.url) + '</span><button class="btn sm bad" type="button" data-rm-host="' + esc(h.url) + '">Remove</button></div>').join("") + '</div>' : "") +
   '</div>' : "";
   const pcHtml = (pcs.length || hostItems) ? '<div class="pc-grid">' + pcs.map((c) => {
+    const isHost = !!c.host;
     const isOnline = c.online === true;
-    const isPreferred = !!c.preferred;
+    const isGpu = !!c.preferred && !isHost;
     const dotCls = isOnline ? "online" : "offline";
-    const pill = isPreferred ? '<span class="pc-pill active">Active</span>' : c.host ? '<span class="pc-pill">Host</span>' : isOnline ? '<span class="pc-pill">Online</span>' : '<span class="pc-pill">Paired</span>';
-    const gpuText = c.gpu || (c.os ? String(c.os) : isOnline ? "Ready" : "Offline");
     const jobs = Number(c.activeJobs || 0);
+    const pill = isHost
+      ? '<span class="pc-pill active">Host</span>'
+      : jobs > 0
+        ? '<span class="pc-pill active">Running</span>'
+        : isGpu
+          ? '<span class="pc-pill">GPU</span>'
+          : isOnline
+            ? '<span class="pc-pill">Worker</span>'
+            : '<span class="pc-pill">Paired</span>';
+    const gpuText = c.gpu || (c.os ? String(c.os) : isOnline ? "Ready" : "Offline");
     const meta = jobs > 0 && c.maxJobs ? gpuText + " · " + jobs + "/" + c.maxJobs + " jobs" : gpuText;
-    return '<div class="pc-card' + (isPreferred ? " preferred" : "") + '">' +
+    return '<div class="pc-card' + (isHost ? " preferred" : "") + '">' +
       '<div class="pc-top"><span class="dot ' + dotCls + '"></span><span class="pc-name">' + esc(c.name || "Computer") + '</span>' + pill + '</div>' +
       '<div class="pc-meta">' + esc(meta) + '</div>' +
     '</div>';
