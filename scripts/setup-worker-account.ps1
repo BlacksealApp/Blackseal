@@ -141,9 +141,8 @@ if ($HostAddr -and (Test-Path $TokenPath) -and $BinaryPath -and (Test-Path $Bina
     }
     $Action = New-ScheduledTaskAction -Execute $BinaryPath -Argument "worker `"$HostAddr`" `"$TokenPath`" `"$WorkDirClean`"" -WorkingDirectory $WorkDirClean
     $Trigger = New-ScheduledTaskTrigger -AtStartup
-    $Principal = New-ScheduledTaskPrincipal -UserId $UserName -LogonType Password -RunLevel Limited
     $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-    Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Password $PasswordPlain -Force | Out-Null
+    Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -User "$env:COMPUTERNAME\$UserName" -Password $PasswordPlain -RunLevel Limited -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
     Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$BinaryPath'."
 } else {
