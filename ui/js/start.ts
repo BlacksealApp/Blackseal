@@ -47,7 +47,7 @@ on("ready", () => {
   if (desk.mailDamage) alerts.push("Mail was damaged. The original was saved as " + desk.mailDamage + ". Check Activity before resending.");
   if (desk.brainMissing) alerts.push("Your notes folder is unavailable. Reconnect the drive or choose another folder in Notes.");
   if (alerts.length) toast(alerts.join(" "), { alert: true, stay: 20000 });
-  if (desk.workspace.fresh && !localStorage.getItem("setupShown")) {
+  if ((desk.workspace.fresh || !desk.agents.length) && !localStorage.getItem("setupShown")) {
     openSettings("accounts");
     localStorage.setItem("setupShown", "1");
   }
