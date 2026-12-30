@@ -26,6 +26,8 @@ interface Form {
   remoteAddr?: string;
   remoteConnected?: boolean;
   remoteLoaded?: boolean;
+  remoteTailscaleIp?: string;
+  remoteTailscaleLoaded?: boolean;
   access?: string | null;
   health?: {
     providers: { id: string; name: string; installed: boolean; status: string; detail: string; configPath?: string | null }[];
@@ -82,6 +84,25 @@ const PAGES = {
         show();
       }).catch(() => {});
     }
+    if (s.remoteEnabled && !form.remoteTailscaleLoaded) {
+      form.remoteTailscaleLoaded = true;
+      call<{ connected?: boolean; ip?: string }>("tailscaleStatus").then((info) => {
+        form.remoteTailscaleIp = info?.connected ? info.ip || "" : "";
+        show();
+      }).catch(() => {});
+    }
+    const rHost = s.remoteHost || "0.0.0.0";
+    const rPort = s.remotePort || 48195;
+    const rLocal = rHost === "127.0.0.1" || rHost === "::1";
+    const rWild = rHost === "0.0.0.0" || rHost === "::";
+    const rTs = form.remoteTailscaleIp && (rWild || rHost === form.remoteTailscaleIp) ? `${form.remoteTailscaleIp}:${rPort}` : "";
+    const rWifi = s.remoteLanIp && (rWild || rHost === s.remoteLanIp) ? `${s.remoteLanIp}:${rPort}` : "";
+    const rFallback = s.remoteRunning && !rLocal && !rWild ? s.remoteRunning : "";
+    const rAddrRows = rLocal
+      ? li("Address", `<span class="value">This computer only</span><button type="button" class="btn btn--pill btn--primary" data-act="allowRemoteNetwork">Allow Other Computers</button>`, "Other computers can’t reach 127.0.0.1.")
+      : (rTs ? li("Tailscale", `<span class="value">${esc(rTs)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rTs)}">Copy</button>`, "Recommended · encrypted across any network.") : "") +
+        (rWifi ? li("Same Wi-Fi", `<span class="value">${esc(rWifi)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rWifi)}">Copy</button>`, "Works on your local network.") : "") +
+        (!rTs && !rWifi ? li("Address", `<span class="value">${esc(rFallback || s.remoteRunning || "Not running")}</span>${rFallback ? `<button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rFallback)}">Copy</button>` : ""}`, rWild ? "Connect using this computer’s Wi-Fi or Tailscale IP." : "") : "");
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
         toggle("Open at Login", desk.login, "login"),
@@ -89,9 +110,9 @@ const PAGES = {
       group(
         toggle("Share This Computer", !!s.remoteEnabled, "remoteEnabled", "Let another computer use these same agents.") +
           (s.remoteEnabled
-            ? li("Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Paste this into the other computer." : "Set Host below to your Tailscale or Wi-Fi IP.") +
-              `<div class="li set-form"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(s.remoteHost || "127.0.0.1")}" placeholder="Host IP" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.remotePort || 48195)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form></div>` +
-              li("Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`)
+            ? rAddrRows +
+              li("Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`) +
+              `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(rHost)}" placeholder="0.0.0.0" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(rPort)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form></details></div>`
             : "") +
           (form.remoteConnected
             ? li("Connected To", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button>`)
@@ -413,7 +434,7 @@ const SAVE: Record<string, (f: HTMLFormElement) => Promise<void>> = {
     toast("Updated Bot API settings", { icon: "check" });
   },
   async remoteApi(f) {
-    const host = $<HTMLInputElement>("input[name='host']", f)!.value.trim() || "127.0.0.1";
+    const host = $<HTMLInputElement>("input[name='host']", f)!.value.trim() || "0.0.0.0";
     const port = Number($<HTMLInputElement>("input[name='port']", f)!.value || 48195);
     await call("setting", { remoteHost: host, remotePort: port });
     toast("Updated Remote Daemon settings", { icon: "check" });
@@ -691,24 +712,36 @@ export function showBotToken(info: { name: string; token: string; apiUrl: string
       <div class="bot-snippet"><div class="bot-snippet-head"><b>CLI</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(cli)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(cli)}</code></pre></div>
     </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`);
 }
-export function showRemoteToken(info: { token: string; addr: string; enabled: boolean }) {
+export function showRemoteToken(info: { token: string; addr: string; wifiAddr?: string | null; host?: string; port?: number; enabled: boolean }) {
   const ssh = `ssh -N -L 48195:127.0.0.1:48195 <user>@<host-ip>`;
+  const host = info.host || "";
+  const wild = host === "0.0.0.0" || host === "::";
+  const tsAddr = form.remoteTailscaleIp && info.port && (wild || host === form.remoteTailscaleIp) ? `${form.remoteTailscaleIp}:${info.port}` : "";
+  const bestAddr = tsAddr || info.addr;
+  const local = bestAddr.startsWith("127.0.0.1") || bestAddr.startsWith("::1");
+  const wifiNote = tsAddr && info.wifiAddr && info.wifiAddr !== tsAddr ? `<span class="bot-note">Same Wi-Fi: ${esc(info.wifiAddr)}</span>` : "";
   sheet(`<div class="sheet-body bot-sheet">
       <h2>Connection Token</h2>
       <p class="lead">Paste both values into Blackseal on your other computer.</p>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre>${info.enabled && info.addr.startsWith("127.0.0.1") ? `<span class="bot-note">Change Host to your Tailscale or Wi-Fi IP first.</span>` : ""}</div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>${tsAddr ? "Address (Tailscale)" : "Address"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(bestAddr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(bestAddr)}</code></pre>${wifiNote}${info.enabled && local ? `<span class="bot-note">Click Allow Other Computers first so other devices can connect.</span>` : ""}</div>
       <div class="bot-snippet"><div class="bot-snippet-head"><b>Token</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div><div class="bot-secret selectable"><code>${esc(info.token)}</code></div></div>
       <details class="set-more"><summary>Using SSH instead of Tailscale?</summary><div class="bot-snippet"><div class="bot-snippet-head"><b>Run on the other computer</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre></div></details>
     </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`);
 }
 act({
   copyRaw: (t) => navigator.clipboard.writeText(t.dataset.text || "").then(() => toast("Copied", { icon: "copy" })),
+  allowRemoteNetwork: async () => {
+    await call("setting", { remoteHost: "0.0.0.0", remotePort: desk.settings.remotePort || 48195 });
+    form.remoteTailscaleLoaded = false;
+    toast("Now accepting other computers", { icon: "check" });
+    show();
+  },
   rotateBotToken: async (t) => {
     const info = await call<{ name: string; token: string; apiUrl: string; apiEnabled: boolean }>("rotateBotToken", { id: t.dataset.id });
     showBotToken(info);
   },
   rotateRemoteToken: async () => {
-    const info = await call<{ token: string; addr: string; enabled: boolean }>("rotateRemoteToken");
+    const info = await call<{ token: string; addr: string; wifiAddr?: string | null; host?: string; port?: number; enabled: boolean }>("rotateRemoteToken");
     showRemoteToken(info);
   },
 });

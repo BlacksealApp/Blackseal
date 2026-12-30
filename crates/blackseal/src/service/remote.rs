@@ -20,7 +20,7 @@ use crate::{
 };
 
 const TOKEN_PREFIX: &str = "bsr_";
-const DEFAULT_HOST: &str = "127.0.0.1";
+const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: u16 = 48195;
 const HELLO: Duration = Duration::from_secs(5);
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
@@ -229,6 +229,19 @@ fn converse(mut stream: TcpStream, inbox: &Sender<Step>, stop: &AtomicBool) {
     stream.shutdown(Shutdown::Both).ok();
 }
 
+fn is_wildcard(host: &str) -> bool {
+    matches!(host, "0.0.0.0" | "::")
+}
+
+fn display_addr(bound: Option<&str>, host: &str, port: u16, lan_ip: Option<&str>) -> String {
+    if is_wildcard(host)
+        && let Some(ip) = lan_ip
+    {
+        return format!("{ip}:{port}");
+    }
+    bound.map_or_else(|| format!("{host}:{port}"), str::to_owned)
+}
+
 impl Desk {
     pub(super) fn remote_api_addr(&self) -> (bool, String, u16) {
         let enabled = self.on("remoteEnabled");
@@ -237,6 +250,8 @@ impl Desk {
             .state
             .get("remoteHost")
             .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|raw| !raw.is_empty())
             .and_then(bots::valid_host)
             .unwrap_or_else(|| DEFAULT_HOST.to_owned());
         let port = bots::valid_port(self.store.state.get("remotePort")).unwrap_or(DEFAULT_PORT);
@@ -256,13 +271,17 @@ impl Desk {
         self.store.state.insert("remoteTokenHash".into(), hash.into());
         self.save();
         let (enabled, host, port) = self.remote_api_addr();
-        let running = self
-            .remote_api
-            .running()
-            .map_or_else(|| format!("{host}:{port}"), str::to_owned);
+        let lan = super::mobile::lan_ip();
+        let addr = display_addr(self.remote_api.running(), &host, port, lan.as_deref());
+        let wifi_addr = (is_wildcard(&host) || lan.as_deref() == Some(host.as_str()))
+            .then(|| lan.as_deref().map(|ip| format!("{ip}:{port}")))
+            .flatten();
         json!({
             "token": token,
-            "addr": running,
+            "addr": addr,
+            "wifiAddr": wifi_addr,
+            "host": host,
+            "port": port,
             "enabled": enabled,
         })
     }
@@ -285,9 +304,31 @@ mod tests {
 
     #[test]
     fn valid_host_and_port_reuse_bot_guards() {
+        assert_eq!(DEFAULT_HOST, "0.0.0.0");
         assert_eq!(bots::valid_host(""), Some("127.0.0.1".to_owned()));
         assert_eq!(bots::valid_host("100.64.0.2"), Some("100.64.0.2".to_owned()));
         assert_eq!(bots::valid_port(Some(&json!(48195))), Some(48195));
         assert_eq!(bots::valid_port(Some(&json!(80))), None);
+    }
+
+    #[test]
+    fn display_addr_uses_lan_ip_for_wildcard_binds() {
+        assert_eq!(
+            display_addr(Some("0.0.0.0:48195"), "0.0.0.0", 48195, Some("192.168.1.60")),
+            "192.168.1.60:48195"
+        );
+        assert_eq!(
+            display_addr(Some("0.0.0.0:48195"), "0.0.0.0", 48195, None),
+            "0.0.0.0:48195"
+        );
+        assert_eq!(
+            display_addr(
+                Some("100.126.6.53:48195"),
+                "100.126.6.53",
+                48195,
+                Some("192.168.1.60")
+            ),
+            "100.126.6.53:48195"
+        );
     }
 }

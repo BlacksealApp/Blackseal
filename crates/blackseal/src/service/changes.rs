@@ -733,7 +733,7 @@ impl Desk {
             if let Some(host) = args
                 .get("remoteHost")
                 .and_then(Value::as_str)
-                .and_then(super::bots::valid_host)
+                .and_then(|raw| (!raw.trim().is_empty()).then_some(raw).map_or_else(|| Some("0.0.0.0".to_owned()), super::bots::valid_host))
             {
                 self.store.state.insert("remoteHost".into(), host.into());
             }

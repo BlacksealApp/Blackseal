@@ -701,7 +701,7 @@ fn is_wifi_bind(bind: &str) -> bool {
     matches!(bind, "0.0.0.0" | "::")
 }
 
-fn lan_ip() -> Option<String> {
+pub(super) fn lan_ip() -> Option<String> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:80").ok()?;
     match socket.local_addr().ok()?.ip() {

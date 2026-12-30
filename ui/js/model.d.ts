@@ -218,6 +218,7 @@ export interface Settings {
   remotePort?: number;
   remoteRunning?: string | null;
   remoteHasToken?: boolean;
+  remoteLanIp?: string | null;
   mobile?: { enabled: boolean; bind: string; port: number; running?: string | null; addr?: string; url?: string; serveUrl?: string | null; hasToken: boolean; wifiOn?: boolean; lanIp?: string | null; wifiUrl?: string | null };
   tailscaleServeUrl?: string;
   tailscaleServePort?: number | null;
