@@ -68,6 +68,7 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 .lights:hover i:nth-child(3), .window:hover > .lights i:nth-child(3) { background: #28c840; }
 
 .window { --toggle-left: 86px; --toggle-size: 28px; }
+:root[data-platform="windows"] .window { --toggle-left: 12px; }
 .fullscreen .window { --toggle-left: 12px; }
 .window > .side-toggle {
   position: absolute;

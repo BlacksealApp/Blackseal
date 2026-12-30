@@ -16,7 +16,10 @@ fn default_data_dir() -> Option<PathBuf> {
     }
     #[cfg(windows)]
     {
-        env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("Blackseal"))
+        env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| env::home_dir().map(|h| h.join("AppData/Local")))
+            .map(|dir| dir.join("Blackseal"))
     }
     #[cfg(all(not(target_os = "macos"), not(windows)))]
     {

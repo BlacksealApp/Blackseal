@@ -29,8 +29,6 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 #[cfg(target_os = "macos")]
 use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass, clear_liquid_glass};
-#[cfg(target_os = "windows")]
-use window_vibrancy::{apply_mica, clear_mica};
 
 use crate::{
     client::{Answer, Client, Hooks, RemoteTarget, Setup, lock, quoted, test_remote},
@@ -268,7 +266,8 @@ impl Desk {
         )
         .title("Blackseal")
         .inner_size(1440.0, 920.0)
-        .min_inner_size(860.0, 580.0);
+        .min_inner_size(860.0, 580.0)
+        .decorations(false);
         builder
             .disable_drag_drop_handler()
             .initialization_script(include_str!("desk.js"))
@@ -343,11 +342,13 @@ impl Desk {
     }
 
     pub fn sync_fullscreen(&self) {
-        if let Ok(on) = self
-            .window()
-            .and_then(|window| window.is_fullscreen().map_err(text))
-        {
-            self.emit("fullscreen", if on { "true" } else { "false" });
+        if let Ok(window) = self.window() {
+            if let Ok(on) = window.is_fullscreen() {
+                self.emit("fullscreen", if on { "true" } else { "false" });
+            }
+            if let Ok(on) = window.is_maximized() {
+                self.emit("maximized", if on { "true" } else { "false" });
+            }
         }
     }
 
@@ -868,12 +869,7 @@ impl Desk {
                     clear_liquid_glass(&view).ok();
                     on && apply_liquid_glass(&view, LiquidGlassOptions::default()).is_ok()
                 };
-                #[cfg(target_os = "windows")]
-                let shown = {
-                    clear_mica(&view).ok();
-                    on && apply_mica(&view, None).is_ok()
-                };
-                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                #[cfg(not(target_os = "macos"))]
                 let shown = false;
                 send.send(shown).ok();
             })
@@ -950,14 +946,19 @@ impl Desk {
 
     fn act(&self, args: &Value) -> Result<(), String> {
         let window = self.window()?;
-        match string(args, "act") {
+        let act = string(args, "act");
+        match act {
             "close" => window.close(),
             "minimize" => window.minimize(),
             "maximize" if window.is_maximized().unwrap_or_default() => window.unmaximize(),
             "maximize" => window.maximize(),
             _ => return Err("Unknown window action.".into()),
         }
-        .map_err(text)
+        .map_err(text)?;
+        if act == "maximize" {
+            self.sync_fullscreen();
+        }
+        Ok(())
     }
 
     fn hello(&self) -> Answer {

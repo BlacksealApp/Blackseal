@@ -84,10 +84,15 @@ impl Places {
                 .filter(|value| !value.is_empty())
                 .map_or(fallback, PathBuf::from)
         };
+        #[cfg(target_os = "windows")]
+        let desktop = root("APPDATA", home.join("AppData/Roaming"))
+            .join("Claude/claude_desktop_config.json");
+        #[cfg(not(target_os = "windows"))]
+        let desktop = home.join("Library/Application Support/Claude/claude_desktop_config.json");
         Self {
             codex: root("CODEX_HOME", home.join(".codex")).join("config.toml"),
             claude: root("CLAUDE_CONFIG_DIR", home.to_owned()).join(".claude.json"),
-            desktop: home.join("Library/Application Support/Claude/claude_desktop_config.json"),
+            desktop,
         }
     }
 }

@@ -16,6 +16,7 @@ sha2 = "0.10"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std", "preserve_order"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 httparse = "1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }

@@ -633,9 +633,12 @@ impl Desk {
         };
         self.work(
             move || {
+                if copy.is_none() && worktree::root(&dir).is_none() {
+                    return Ok::<_, std::io::Error>(None);
+                }
                 let review = worktree::folder_review(&dir, copy.as_ref())?;
                 if quick {
-                    return Ok::<_, std::io::Error>((review, None));
+                    return Ok(Some((review, None)));
                 }
                 let mut visited = std::collections::BTreeSet::new();
                 let mut seen = std::collections::BTreeSet::new();
@@ -663,11 +666,14 @@ impl Desk {
                     }
                 }
                 known.sort_by_key(|a| (a.folder.to_lowercase(), a.branch.to_lowercase()));
-                Ok::<_, std::io::Error>((review, Some(known)))
+                Ok(Some((review, Some(known))))
             },
             move |desk, review| {
                 let result = review
-                    .map(|(review, known)| {
+                    .map(|found| {
+                        let Some((review, known)) = found else {
+                            return Value::Null;
+                        };
                         let mut value = serde_json::to_value(review).unwrap_or_default();
                         if let Some(map) = value.as_object_mut() {
                             map.insert("gh".into(), json!(has_gh));

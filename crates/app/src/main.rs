@@ -4,6 +4,7 @@ mod client;
 mod desk;
 mod mac;
 mod media;
+#[cfg(target_os = "macos")]
 mod menu;
 mod relay;
 mod update;
@@ -87,8 +88,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         .setup(move |app| {
             let desk = Arc::new(Desk::new(app.handle().clone(), data));
             app.manage(Arc::clone(&desk));
-            app.set_menu(menu::build(app.handle())?)?;
-            app.on_menu_event(menu::chosen);
+            #[cfg(target_os = "macos")]
+            {
+                app.set_menu(menu::build(app.handle())?)?;
+                app.on_menu_event(menu::chosen);
+            }
             desk.create()?;
             desk.guard();
             Ok(())

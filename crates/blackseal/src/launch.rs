@@ -634,7 +634,11 @@ impl Launcher {
         };
         self.env.binary(name).ok_or_else(|| {
             io::Error::other(match provider {
-                "antigravity" => "Install Antigravity first: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy login.".to_owned(),
+                "antigravity" => if cfg!(windows) {
+                    "Install Antigravity first: irm https://antigravity.google/cli/install.ps1 | iex, then run agy login.".to_owned()
+                } else {
+                    "Install Antigravity first: curl -fsSL https://antigravity.google/cli/install.sh | bash, then run agy login.".to_owned()
+                },
                 "claude" => "Install Claude Code and sign in first.".to_owned(),
                 "codex" => "Install Codex and sign in first.".to_owned(),
                 other => format!("Install {other} and sign in first."),

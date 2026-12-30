@@ -49,6 +49,7 @@ pub(crate) fn feed(
     input: Option<Vec<u8>>,
     limit: Option<Duration>,
 ) -> io::Result<Output> {
+    crate::process::hide_window(command);
     let mut child = command
         .stdin(if input.is_some() {
             Stdio::piped()

@@ -89,13 +89,13 @@ const PAGES = {
       group(
         toggle("Allow Remote App Connections", !!s.remoteEnabled, "remoteEnabled", "Let Blackseal on your PC, laptop, or another device attach to this running daemon over Tailscale, WireGuard, or SSH. Same agents, Docket, Brain, and live chats.") +
           (s.remoteEnabled
-            ? li("Listen Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Exposed beyond loopback — keep on Tailscale, WireGuard, or a private LAN." : "Loopback only. Forward over SSH or bind to your Tailscale IP.") +
+            ? li("This Computer’s Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Exposed beyond loopback — keep on Tailscale, WireGuard, or a private LAN." : "This computer only (127.0.0.1). Set Host below to this computer’s Tailscale/LAN IP (e.g. 100.x.y.z or 192.168.x.x) and click Apply — or forward port 48195 over SSH.") +
               `<div class="li set-form"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(s.remoteHost || "127.0.0.1")}" placeholder="127.0.0.1 or 100.x.y.z" aria-label="Remote daemon host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.remotePort || 48195)}" aria-label="Remote daemon port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
             : "") +
           li("Connection Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`, s.remoteHasToken ? "Token configured. Rotating signs out other devices." : "Generate a token before connecting another device.") +
           (form.remoteConnected
             ? li("Connected to Remote", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Use Local</button>`, "Restarting switches this window back to this computer's daemon.")
-            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="Host:port, e.g. 100.64.0.2:48195" aria-label="Remote host address"></label><label class="field"><input name="token" type="password" placeholder="bsr_…" aria-label="Remote token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div>`),
+            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="100.64.0.2:48195" aria-label="Remote host address"></label><label class="field"><input name="token" type="password" placeholder="bsr_…" aria-label="Remote token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div><div class="li"><span class="label"><small>Enter the other computer’s Tailscale/LAN IP:port and token (127.0.0.1 only works over an SSH tunnel).</small></span><button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Download Tailscale</button></div>`),
         "Remote Daemon (Multi-Device)",
       ) +
       group(
@@ -104,11 +104,11 @@ const PAGES = {
         "Notifications",
       ) +
       group(
-        toggle("Mobile Web View", !!s.mobile?.enabled, "mobileEnabled", "Optional token-protected phone/browser view for answering questions, checking results, and stopping agents.") +
+        toggle("Mobile Web View", !!s.mobile?.enabled, "mobileEnabled", "Check agents, answer questions, and stop runs from your phone’s browser.") +
           (s.mobile?.enabled
-            ? li("Mobile Address", `<span class="value">${esc(s.mobile.running ? "http://" + s.mobile.running : "Not running")}</span>`, "Keep behind Tailscale Serve or your private tailnet.") +
-              li("Mobile Token", `<button type="button" class="btn btn--pill" data-set="mobileToken">${s.mobile.hasToken ? "New Token…" : "Create Token…"}</button>`, s.mobile.hasToken ? "SHA-256 hash stored only. Rotating signs out phones." : "Create a token before signing in from your phone.") +
-              li("Private Preview Link", `<button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop Sharing" : "Share via Tailscale"}</button>`, s.tailscaleServeUrl ? esc(s.tailscaleServeUrl) : "Publishes your local port over HTTPS on your tailnet (Tailscale Serve).")
+            ? toggle("Allow Same Wi-Fi Pairing", !!s.mobile.wifiOn, "mobileWifi", s.mobile.wifiOn ? (s.mobile.wifiUrl ? `Ready at ${s.mobile.wifiUrl}. No extra apps needed on the same Wi-Fi.` : "Listening on your local network.") : "Turn on to scan a QR code from your phone on the same Wi-Fi.") +
+              li("Pair Phone", `<button type="button" class="btn btn--pill${s.mobile.wifiOn ? " btn--primary" : ""}" data-set="mobileToken">${s.mobile.wifiOn ? (s.mobile.hasToken ? "New QR Code…" : "Show QR Code…") : (s.mobile.hasToken ? "New Token…" : "Create Token…")}</button>`, s.mobile.wifiOn ? "Generates a fresh code and signs out older phone sessions." : (s.mobile.hasToken ? "SHA-256 hash stored only. Rotating signs out phones." : "Create a token before signing in from your phone.")) +
+              li("Away From Home (Tailscale)", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Download Tailscale</button><button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop Sharing" : "Share via Tailscale"}</button>`, s.tailscaleServeUrl ? esc(s.tailscaleServeUrl) : "Optional: install Tailscale on both devices to check agents away from home.")
             : "") +
           li("Archived Mail Retention", popup(s.retentionDays === 30 ? "30 days" : s.retentionDays === 90 ? "90 days" : "Forever", "retentionMenu"), "Only removes archived items older than the limit."),
         "Mobile & Retention",
@@ -127,7 +127,7 @@ const PAGES = {
       group(
         li("Accent Color", swatches) +
           li("Text Size", seg("size", "textSize", [["small", "Small"], ["default", "Default"], ["large", "Large"]], size, "", "Text Size")) +
-          toggle("Liquid Glass", root.dataset.transparency !== "reduce", "transparency", matchMedia("(prefers-reduced-transparency: reduce)").matches ? `Off because transparency is turned off in ${WINDOWS ? "Windows Settings" : "System Settings"}.` : "Turn off for solid backgrounds.") +
+          (WINDOWS ? "" : toggle("Liquid Glass", root.dataset.transparency !== "reduce", "transparency", matchMedia("(prefers-reduced-transparency: reduce)").matches ? "Off because transparency is turned off in System Settings." : "Turn off for solid backgrounds.")) +
           toggle("Reduce Motion", root.dataset.motion === "reduce", "motion", "Fades instead of movement."),
       );
   },
@@ -542,16 +542,25 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   botApiEnabled: () => call("setting", { botApiEnabled: !desk.settings.botApiEnabled }),
   remoteEnabled: () => call("setting", { remoteEnabled: !desk.settings.remoteEnabled }),
   mobileEnabled: () => call("mobileSet", { enabled: !desk.settings.mobile?.enabled, bind: desk.settings.mobile?.bind || "127.0.0.1", port: desk.settings.mobile?.port || 48196 }),
+  mobileWifi: () => call("mobileSet", { enabled: true, bind: desk.settings.mobile?.wifiOn ? "127.0.0.1" : "0.0.0.0", port: desk.settings.mobile?.port || 48196 }),
   mobileToken: async () => {
-    const info = await call<{ token: string; bind: string; port: number }>("mobileRotateToken");
-    const addr = `${info.bind}:${info.port}`;
+    const info = await call<{ token: string; addr?: string; url?: string; wifiOn?: boolean; wifiUrl?: string | null; pairQr?: string | null; status?: { url?: string; serveUrl?: string } }>("mobileRotateToken");
+    const displayUrl = info.wifiOn && info.wifiUrl ? info.wifiUrl : (info.url || info.status?.url || (info.addr ? `http://${info.addr}` : `http://${desk.settings.mobile?.bind || "127.0.0.1"}:${desk.settings.mobile?.port || 48196}`));
+    const serveUrl = info.status?.serveUrl || desk.settings.tailscaleServeUrl || "";
+    const qrBlock = info.pairQr
+      ? `<div class="qr-pair"><div class="qr-frame">${info.pairQr}</div><p>Point your phone camera at this code while on the same Wi-Fi. It signs in automatically.</p></div>`
+      : `<p class="lead">${info.wifiOn ? "Couldn’t detect a Wi-Fi address on this computer. Use the address and token below." : "Copy this token now — or turn on Allow Same Wi-Fi Pairing to scan a QR code."}</p>`;
+    const tailscaleBlock = serveUrl
+      ? `<div class="bot-snippet"><div class="bot-snippet-head"><b>Tailscale URL (away from home)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(serveUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(serveUrl)}</code></pre></div>`
+      : "";
     sheet(
       `<div class="sheet-body bot-token-sheet">
-        <p class="lead">Copy this mobile token now — Blackseal only stores its SHA-256 hash.</p>
+        ${qrBlock}
+        ${tailscaleBlock}
+        <div class="bot-snippet"><div class="bot-snippet-head"><b>${info.wifiOn && info.wifiUrl ? "Same Wi-Fi URL" : "Local URL"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(displayUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(displayUrl)}</code></pre></div>
         <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
-        <div class="bot-snippet"><div class="bot-snippet-head"><b>Local URL</b></div><pre class="selectable"><code>http://${esc(addr)}</code></pre></div>
       </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`,
-      { cls: "glass", label: "Mobile Web View Token" },
+      { cls: "glass", label: info.pairQr ? "Scan to Pair Phone" : "Mobile Web View Token" },
     );
   },
   serveStart: async () => {
@@ -585,8 +594,8 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
     show();
     call<{ codex: unknown[]; claude: unknown[]; antigravity: unknown[]; errors: { provider: string; message: string }[] }>("refreshCatalog")
       .then((res) => {
-        const counts = `${res.claude.length} Claude · ${res.codex.length} Codex · ${res.antigravity.length} Gemini`;
-        form.catalogNote = res.errors.length ? `${counts} (${res.errors.map((e) => e.provider).join(", ")} issues)` : counts;
+        const counts = `Catalog: ${res.claude.length} Claude · ${res.codex.length} Codex · ${res.antigravity.length} Gemini models`;
+        form.catalogNote = res.errors.length ? `${counts} (${res.errors.map((e) => `${e.provider}: ${e.message}`).join("; ")})` : counts;
       })
       .catch((err) => { toast(String(err)); })
       .finally(() => { form.refreshingCatalog = false; show(); });
@@ -680,13 +689,13 @@ export function showBotToken(info: { name: string; token: string; apiUrl: string
     </div>`);
 }
 export function showRemoteToken(info: { token: string; addr: string; enabled: boolean }) {
-  const ssh = `ssh -N -L 48195:127.0.0.1:48195 <user>@<this-machine>`;
+  const ssh = `ssh -N -L 48195:127.0.0.1:48195 <host-user>@<host-ip>`;
   sheet(`<div class="sheet-body bot-sheet">
       <h2>Remote Daemon Token</h2>
       <p class="lead">Copy this token now — Blackseal only stores its SHA-256 hash and will not show it again.</p>
       <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Host Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre><span class="bot-note">${info.enabled ? "Remote listener is running. Paste this address and token into Settings → General on your other device." : "Turn on Allow Remote App Connections above to start listening."}</span></div>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Optional SSH Tunnel</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre><span class="bot-note">Or bind to your Tailscale IP (100.x.y.z) for encrypted access with no port forwarding.</span></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Host Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre><span class="bot-note">${info.enabled ? (info.addr.startsWith("127.0.0.1") ? "Listening locally only (127.0.0.1). Set Host to this computer’s Tailscale or LAN IP, or use the SSH tunnel below." : "Remote listener is running. Paste this address and token into Settings → General on your other device.") : "Turn on Allow Remote App Connections above to start listening."}</span></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Optional SSH Tunnel (run on the other device)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre><span class="bot-note">Skip this if you use Tailscale or your LAN IP directly. Only needed when Host stays 127.0.0.1: run it in Terminal/PowerShell on the connecting device, then enter 127.0.0.1:48195 in Blackseal there.</span></div>
       <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
     </div>`);
 }

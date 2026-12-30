@@ -2,7 +2,7 @@ use std::{
     collections::BTreeMap,
     env,
     io::{self, Read, Write},
-    net::{TcpListener, TcpStream},
+    net::{IpAddr, TcpListener, TcpStream, UdpSocket},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 
+use qrcode::{QrCode, render::svg};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -43,7 +44,7 @@ const MOBILE_HTML: &str = r##"<!doctype html>
 html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;font-size:15px;line-height:1.45}
 body{min-height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(24px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
 button,input,textarea{font:inherit;color:inherit}
-.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:rgba(11,12,16,.84);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;min-width:0}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
 .dot.ok{background:var(--ok);box-shadow:0 0 0 4px rgba(48,209,88,.16)}
@@ -131,6 +132,11 @@ textarea.field{min-height:70px;resize:vertical}
 </div>
 <script>
 const KEY = "bsm_token";
+const hashMatch = (location.hash || "").match(/token=(bsm_[A-Za-z0-9_]+)/);
+if (hashMatch) {
+  sessionStorage.setItem(KEY, hashMatch[1]);
+  history.replaceState(null, "", location.pathname + location.search);
+}
 let token = sessionStorage.getItem(KEY) || "";
 let pollTimer = null;
 
@@ -372,6 +378,31 @@ fn host_label() -> String {
         .map(|name| trim(&name).to_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "Blackseal".to_owned())
+}
+
+fn is_wifi_bind(bind: &str) -> bool {
+    matches!(bind, "0.0.0.0" | "::")
+}
+
+fn lan_ip() -> Option<String> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:80").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified() => Some(ip.to_string()),
+        _ => None,
+    }
+}
+
+fn qr_svg(content: &str) -> Option<String> {
+    let code = QrCode::new(content.as_bytes()).ok()?;
+    let rendered = code
+        .render::<svg::Color>()
+        .min_dimensions(200, 200)
+        .dark_color(svg::Color("#111111"))
+        .light_color(svg::Color("#ffffff"))
+        .build();
+    let start = rendered.find("<svg").unwrap_or(0);
+    Some(rendered.get(start..).unwrap_or(&rendered).to_owned())
 }
 
 #[derive(Default)]
@@ -709,15 +740,21 @@ impl Desk {
             .bound()
             .map_or_else(|| format!("{bind}:{port}"), str::to_owned);
         let serve_url = self.setting("tailscaleServeUrl");
+        let wifi_on = is_wifi_bind(&bind);
+        let lan_ip = lan_ip();
+        let wifi_url = lan_ip.as_deref().map(|ip| format!("http://{ip}:{port}"));
         json!({
             "enabled": enabled,
-            "running": self.mobile.is_running(),
+            "running": self.mobile.bound().map(str::to_owned),
             "bind": bind,
             "port": port,
             "addr": addr,
             "url": format!("http://{addr}"),
             "hasToken": has_token,
             "serveUrl": serve_url,
+            "wifiOn": wifi_on,
+            "lanIp": lan_ip,
+            "wifiUrl": wifi_url,
         })
     }
 
@@ -768,11 +805,24 @@ impl Desk {
         self.save();
         self.sync();
         let status = self.mobile_status();
+        let wifi_on = status.get("wifiOn").and_then(Value::as_bool).unwrap_or(false);
+        let wifi_url = status.get("wifiUrl").and_then(Value::as_str);
+        let (pair_url, pair_qr) = if wifi_on && let Some(base) = wifi_url {
+            let url = format!("{base}/#token={token}");
+            let qr = qr_svg(&url);
+            (Some(url), qr)
+        } else {
+            (None, None)
+        };
         json!({
             "token": token,
             "addr": status.get("addr").cloned().unwrap_or(Value::Null),
             "url": status.get("url").cloned().unwrap_or(Value::Null),
             "enabled": status.get("enabled").cloned().unwrap_or(Value::Bool(false)),
+            "wifiOn": wifi_on,
+            "wifiUrl": status.get("wifiUrl").cloned().unwrap_or(Value::Null),
+            "pairUrl": pair_url,
+            "pairQr": pair_qr,
             "status": status,
         })
     }
@@ -968,5 +1018,17 @@ mod tests {
         headers.clear();
         headers.insert("x-blackseal-token".into(), "bsm_xyz789".into());
         assert_eq!(extract_token(&headers), "bsm_xyz789");
+    }
+
+    #[test]
+    fn qr_svg_encodes_wifi_pairing_fragment_and_detects_wifi_bind() {
+        assert!(is_wifi_bind("0.0.0.0"));
+        assert!(is_wifi_bind("::"));
+        assert!(!is_wifi_bind("127.0.0.1"));
+        let svg = qr_svg("http://192.168.1.25:48196/#token=bsm_0123456789abcdef0123456789abcdef")
+            .unwrap_or_default();
+        assert!(svg.starts_with("<svg"));
+        assert!(svg.contains("</svg>"));
+        assert!(svg.contains("#111111"));
     }
 }

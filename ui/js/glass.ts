@@ -1,9 +1,15 @@
 import { call } from "./store.js";
+import { WINDOWS } from "./system.js";
 
 const root = document.documentElement;
 const reduced = matchMedia("(prefers-reduced-transparency: reduce)");
 let wanted: boolean | undefined;
 async function sync() {
+  if (WINDOWS) {
+    delete root.dataset.glass;
+    call("glass", { on: false }).catch(() => {});
+    return;
+  }
   const on = !reduced.matches && root.dataset.transparency !== "reduce";
   if (on === wanted) return;
   wanted = on;

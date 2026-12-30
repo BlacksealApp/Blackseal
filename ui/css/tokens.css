@@ -225,6 +225,8 @@
 }
 :root[data-transparency="reduce"] { --glass-tint: var(--bg-2); --glass-tint-strong: var(--bg-2); --glass-tint-clear: var(--bg-2); --glass-blur: 0px; --glass-sat: 100%; }
 :root[data-theme="dark"][data-transparency="reduce"] { --glass-tint: var(--bg-3); --glass-tint-strong: var(--bg-3); --glass-tint-clear: var(--bg-3); }
+:root[data-platform="windows"] { --glass-tint: var(--bg-2); --glass-pill-tint: var(--bg-3); --glass-tint-strong: var(--bg); --glass-tint-clear: var(--bg-2); --glass-blur: 0px; --glass-sat: 100%; }
+:root[data-theme="dark"][data-platform="windows"] { --glass-tint: var(--bg-3); --glass-pill-tint: var(--bg-3); --glass-tint-strong: var(--bg-3); --glass-tint-clear: var(--bg-3); }
 @media (prefers-contrast: more) {
   :root { --separator: rgb(0 0 0 / 0.3); --label-2: rgb(0 0 0 / 0.78); --label-3: rgb(0 0 0 / 0.62); --glass-edge: rgb(0 0 0 / 0.35); }
   :root[data-theme="dark"] { --separator: rgb(255 255 255 / 0.32); --label-2: rgb(255 255 255 / 0.8); --label-3: rgb(255 255 255 / 0.64); --glass-edge: rgb(255 255 255 / 0.35); }

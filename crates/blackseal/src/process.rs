@@ -51,6 +51,23 @@ pub(crate) fn hide_window(command: &mut Command) {
     std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
 }
 
+#[cfg(windows)]
+fn env_get_ci<'a>(base: &'a Env, name: &str) -> Option<&'a OsString> {
+    base.iter()
+        .find(|(key, _)| key.to_str().is_some_and(|key| key.eq_ignore_ascii_case(name)))
+        .map(|(_, value)| value)
+}
+
+#[cfg(windows)]
+fn env_take_ci(base: &mut Env, name: &str) -> Vec<OsString> {
+    let keys: Vec<OsString> = base
+        .keys()
+        .filter(|key| key.to_str().is_some_and(|key| key.eq_ignore_ascii_case(name)))
+        .cloned()
+        .collect();
+    keys.into_iter().filter_map(|key| base.remove(&key)).collect()
+}
+
 #[cfg(unix)]
 pub(crate) fn hide_window(_command: &mut Command) {}
 
@@ -78,14 +95,39 @@ impl Environment {
         #[cfg(unix)]
         folders.extend(["/opt/homebrew/bin".into(), "/usr/local/bin".into()]);
         #[cfg(windows)]
-        if let Some(appdata) = base
-            .get(OsStr::new("APPDATA"))
-            .filter(|value| !value.is_empty())
         {
-            folders.push(PathBuf::from(appdata).join("npm"));
+            let appdata = env_get_ci(&base, "APPDATA")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData/Roaming"));
+            let localappdata = env_get_ci(&base, "LOCALAPPDATA")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData/Local"));
+            folders.extend([
+                appdata.join("npm"),
+                localappdata.join("agy/bin"),
+                localappdata.join("Programs/Antigravity/bin"),
+                localappdata.join("Programs/Antigravity"),
+                localappdata.join("Antigravity/bin"),
+                localappdata.join("Microsoft/WinGet/Links"),
+                localappdata.join("pnpm"),
+                home.join(".antigravity/bin"),
+                home.join(".codex/bin"),
+                home.join(".bun/bin"),
+                home.join(".cargo/bin"),
+                home.join("scoop/shims"),
+            ]);
         }
-        let inherited = base.remove(OsStr::new("PATH")).unwrap_or_default();
-        folders.extend(env::split_paths(&inherited).filter(|dir| !dir.as_os_str().is_empty()));
+        #[cfg(unix)]
+        {
+            let inherited = base.remove(OsStr::new("PATH")).unwrap_or_default();
+            folders.extend(env::split_paths(&inherited).filter(|dir| !dir.as_os_str().is_empty()));
+        }
+        #[cfg(windows)]
+        for inherited in env_take_ci(&mut base, "PATH") {
+            folders.extend(env::split_paths(&inherited).filter(|dir| !dir.as_os_str().is_empty()));
+        }
         #[cfg(unix)]
         folders.extend(["/usr/bin".into(), "/bin".into()]);
         let mut seen = Vec::new();
@@ -101,8 +143,7 @@ impl Environment {
             .cloned()
             .unwrap_or_else(|| "/bin/zsh".into());
         #[cfg(windows)]
-        let shell = base
-            .get(OsStr::new("COMSPEC"))
+        let shell = env_get_ci(&base, "COMSPEC")
             .filter(|shell| !shell.is_empty())
             .cloned()
             .unwrap_or_else(|| "cmd.exe".into());
@@ -153,14 +194,14 @@ impl Environment {
             .find(|file| file.is_file() && access(file, Access::EXEC_OK).is_ok());
         #[cfg(windows)]
         let file = self.folders.iter().find_map(|dir| {
-            let direct = dir.join(name);
-            if direct.is_file() {
-                return Some(direct);
-            }
             [".exe", ".cmd", ".bat", ".com"]
                 .iter()
                 .map(|ext| dir.join(format!("{name}{ext}")))
                 .find(|candidate| candidate.is_file())
+                .or_else(|| {
+                    let direct = dir.join(name);
+                    direct.is_file().then_some(direct)
+                })
         });
         found.insert(name.to_owned(), (Instant::now(), file.clone()));
         file
