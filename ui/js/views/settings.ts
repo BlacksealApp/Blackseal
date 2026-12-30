@@ -28,6 +28,7 @@ interface Form {
   remoteLoaded?: boolean;
   remoteTailscaleIp?: string;
   remoteTailscaleLoaded?: boolean;
+  switchingHost?: boolean;
   access?: string | null;
   health?: {
     providers: { id: string; name: string; installed: boolean; status: string; detail: string; configPath?: string | null }[];
@@ -104,10 +105,14 @@ const PAGES = {
     const peerRows = (peer?.peers || [])
       .map((p) => {
         const isWorker = p.mode === "worker";
+        const isIsolated = !!p.isolated;
+        const switchBtn = !form.remoteConnected && !isIsolated
+          ? `<button type="button" class="btn btn--pill" data-act="switchHost" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${form.switchingHost ? " disabled" : ""}>${form.switchingHost ? "Switching…" : "Make Host"}</button>`
+          : "";
         const buttons = isWorker
-          ? `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>`
-          : `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button><button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
-        const note = isWorker ? "Auto-connected" : "Manually paired";
+          ? `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}`
+          : `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}<button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
+        const note = isIsolated ? "Isolated worker" : isWorker ? "Auto-connected" : "Manually paired";
         return li(esc(p.name), `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span>${buttons}</span>`, note);
       })
       .join("");
@@ -151,25 +156,26 @@ const PAGES = {
     ) +
       group(computerRows, "Other Computers") +
       group(
-        toggle("Phone Access", !!s.mobile?.enabled, "mobileEnabled", "View chats, read finished work, and reply from your phone.") +
+        toggle("Phone Access", !!s.mobile?.enabled, "mobileEnabled") +
           (s.mobile?.enabled
-            ? toggle("Same Wi-Fi", !!s.mobile.wifiOn, "mobileWifi", s.mobile.wifiOn && s.mobile.wifiUrl ? esc(s.mobile.wifiUrl) : "No extra apps needed on the same Wi-Fi.") +
-              li(s.mobile.wifiOn ? "Pair Phone" : "Connect Phone", `<button type="button" class="btn btn--pill${s.mobile.wifiOn ? " btn--primary" : ""}" data-set="mobileToken">Connect…</button>`) +
-              li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button><button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop" : "Share"}</button>`, phoneTsUrl ? esc(phoneTsUrl) : "Free app to reach your computer anywhere.")
+            ? li("Pair Phone", `<button type="button" class="btn btn--pill btn--primary" data-set="mobileToken">Connect…</button>`) +
+              toggle("Same Wi-Fi", !!s.mobile.wifiOn, "mobileWifi", s.mobile.wifiOn && s.mobile.wifiUrl ? esc(s.mobile.wifiUrl) : "") +
+              li("Away from Home", `<button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop" : "Share"}</button>`, phoneTsUrl ? esc(phoneTsUrl) : "Via Tailscale") +
+              (s.tailscaleServeUrl ? "" : `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${li("Tailscale", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`)}</div></details></div>`)
             : ""),
         "Phone",
       ) +
       group(
-        toggle("Notify Me", prefs.notify !== false, "pref:notify", "When an agent replies or asks a question.") +
+        toggle("Notify Me", prefs.notify !== false, "pref:notify") +
           toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
         "Notifications",
       ) +
       group(
-        toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "Only while an agent is working.") +
+        toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "While agents work.") +
           li("Archived Mail", popup(s.retentionDays === 30 ? "30 days" : s.retentionDays === 90 ? "90 days" : "Forever", "retentionMenu")),
         "Long Runs",
       ) +
-      `<p class="set-note">Agents keep working when you close the window or quit Blackseal. To stop them all, choose Quit and Stop All Agents from the Blackseal menu.</p>`;
+      `<p class="set-note">Agents keep working when you close the window.</p>`;
   },
   appearance() {
     const theme = localStorage.getItem("theme") || "auto",
@@ -182,7 +188,7 @@ const PAGES = {
       group(
         li("Accent Color", swatches) +
           li("Text Size", seg("size", "textSize", [["small", "Small"], ["default", "Default"], ["large", "Large"]], size, "", "Text Size")) +
-          toggle("Reduce Motion", root.dataset.motion === "reduce", "motion", "Fades instead of movement."),
+          toggle("Reduce Motion", root.dataset.motion === "reduce", "motion"),
       );
   },
   accounts() {
@@ -200,28 +206,30 @@ const PAGES = {
     const keyRow = form.key
       ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
       : "";
-    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama, llama.cpp or any OpenAI-style server on this ${DEVICE}</small></span><span class="value">${connected("local") ? "Choose it when you add an agent" : "Needs Claude Code or Codex"}</span></div>`;
+    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local Model</b><small>Ollama or OpenAI-compatible server</small></span><span class="value">${connected("local") ? "Ready" : "Needs Claude Code or Codex"}</span></div>`;
     const s = desk.settings;
-    return `${desk.agents.length ? "" : `<p class="set-intro">Connect at least one account, then add your first agent. ${ADDRESS}</p>`}` +
+    const botApiRows =
+      toggle("HTTP API", !!s.botApiEnabled, "botApiEnabled") +
+      (s.botApiEnabled
+        ? li("Listen Address", `<span class="value">${esc(s.botApiRunning ? "http://" + s.botApiRunning : "Not running")}</span>`, s.botApiHost && s.botApiHost !== "127.0.0.1" ? "Exposed — keep behind Tailscale or TLS." : "Loopback only.") +
+          `<form class="bot-api-fields" data-save="botApi"><label class="field"><input name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"></label><button class="btn btn--pill btn--primary">Apply</button></form>`
+        : "");
+    return `${desk.agents.length ? "" : `<p class="set-intro">Connect an account to add your first agent. ${ADDRESS}</p>`}` +
       (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
       group((["claude", "codex", "gemini"] as Kind[]).map(row).join("")) +
       group(
-        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? WINDOWS ? "Key saved and encrypted by Windows" : "Key saved in your Mac’s Keychain" : "Many models with one key, paid as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change…" : "Add Key…"}</button></div>${keyRow}` +
-          (key ? li("Spending Limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget"), "Automatic turns pause when it’s reached.") + li("Remove Key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
+        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved" : "One key, pay as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change…" : "Add Key…"}</button></div>${keyRow}` +
+          (key ? li("Spending Limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget")) + li("Remove Key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
           server,
         "Other Models",
       ) +
       group(
-        toggle("HTTP API for Cloud Bots", !!s.botApiEnabled, "botApiEnabled", "Optional token-protected endpoint so remote bots (Grok Cloud, n8n, webhooks, Python) can collaborate headlessly alongside your team.") +
-          (s.botApiEnabled
-            ? li("Listen Address", `<span class="value">${esc(s.botApiRunning ? "http://" + s.botApiRunning : "Not running")}</span>`, s.botApiHost && s.botApiHost !== "127.0.0.1" ? "Exposed beyond loopback — keep behind TLS or Tailscale." : "Loopback only. Use Tailscale or a reverse proxy for cloud bots.") +
-              `<div class="li set-form"><form class="bot-api-fields" data-save="botApi"><label class="field"><input name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
-            : "") +
-          (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`),
-        "External Bots & Daemon API",
+        (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add External Bot</button></div>`) +
+          `<div class="li set-form"><details class="set-more"${s.botApiEnabled ? " open" : ""}><summary>Advanced</summary><div class="set-more-list">${botApiRows}</div></details></div>`,
+        "External Bots",
       ) +
       group(
-        `<div class="li"><span class="label"><b>Health &amp; Model Catalog</b><small>${esc(form.catalogNote || "Checks CLI sign-in, separate Claude/Codex MCP configs, and live model lists.")}</small></span><button class="btn" data-set="checkHealth"${form.checkingHealth ? " disabled" : ""}>${form.checkingHealth ? "Checking…" : "Check Connections"}</button><button class="btn" data-set="refreshCatalog"${form.refreshingCatalog ? " disabled" : ""}>${form.refreshingCatalog ? "Refreshing…" : "Refresh Models"}</button></div>` +
+        `<div class="li"><span class="label"><b>Connections &amp; Models</b>${form.catalogNote ? `<small>${esc(form.catalogNote)}</small>` : ""}</span><button class="btn" data-set="checkHealth"${form.checkingHealth ? " disabled" : ""}>${form.checkingHealth ? "Checking…" : "Check"}</button><button class="btn" data-set="refreshCatalog"${form.refreshingCatalog ? " disabled" : ""}>${form.refreshingCatalog ? "Refreshing…" : "Refresh Models"}</button></div>` +
           (form.health
             ? form.health.providers.map((p) => li(esc(p.name), `<span class="chip ${p.status === "connected" ? "chip--ok" : p.status === "configured" ? "" : "chip--warn"}">${esc(p.status)}</span>`, esc(p.detail))).join("") +
               form.health.servers.map((sv) => li(esc(`${sv.name} (${sv.provider} · ${sv.transport})`), `<span class="chip ${sv.status === "connected" ? "chip--ok" : sv.status === "configured" ? "" : "chip--warn"}">${esc(sv.status)}</span>`, esc(sv.detail))).join("")
@@ -235,29 +243,29 @@ const PAGES = {
     const chatty = agents().filter((a) => a.chatty);
     const resuming = chatty.filter((a) => a.resumes).length;
     const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
+    const advancedTeamRows =
+      toggle("Task Modes Pilot", s.usagePilot, "usagePilot") +
+      toggle("Claude Coding Tools", s.claudeCodingTools, "claudeCodingTools") +
+      li("Default Subagent Cap", popup(s.defaultMaxSubagents === "max" ? "Uncapped" : s.defaultMaxSubagents ? String(s.defaultMaxSubagents) : "CLI Default", "defaultSubagentLimit")) +
+      toggle("Auto-Isolate Parallel Writers", s.autoWorktree !== false, "autoWorktree");
     return group(
-      toggle("Task Modes Pilot", s.usagePilot, "usagePilot", "Choose a read target for the next request in Model and Modes. Switch off to restore the original workflow.") +
-      toggle("Claude Coding Tools", s.claudeCodingTools, "claudeCodingTools", "Limit built-in tools in Claude chats to file edits, search, shell, tool discovery and native subagents. Blackseal delegation and connected tools stay available. Turn off for web tools.") +
-      toggle("Agents Work on Their Own", s.autoWake, "autoWake", "They start when another agent sends them a task or an answer. Messages you send always go through.") +
+      toggle("Agents Work on Their Own", s.autoWake, "autoWake") +
         (s.autoWake
-          ? li("At the Same Time", number("concurrent", concurrent, 1, 2147483647, "agents"), "How many can run without you.") +
-            li("Keep for You", number("plan", 100 - plan!, 0, 90, "% of plan"), "Automatic work pauses to leave this much of each account’s limit.") +
-            li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Currently fixed at ${Math.round(s.handoffTokens / 1000)}K tokens. Change this percentage to switch to model-based limits.` : "Chats hand off cleanly in a new conversation at this share of the model’s context. If the size is unknown, we assume 200K tokens (512K for Gemini).")
-          : ""),
+          ? li("At the Same Time", number("concurrent", concurrent, 1, 2147483647, "agents")) +
+            li("Keep for You", number("plan", 100 - plan!, 0, 90, "% of plan")) +
+            li("Start Fresh At", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Fixed at ${Math.round(s.handoffTokens / 1000)}K tokens.` : "")
+          : "") +
+        toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset") +
+        (chatty.length
+          ? `<button type="button" class="li link" data-set="toggleResumeList" aria-expanded="${!!form.resumeOpen}"><span class="label"><b>Per-Agent Overrides</b><small>${resuming} of ${chatty.length} enabled</small></span>${icon(form.resumeOpen ? "chevron-down" : "chevron-right", "chev")}</button>` +
+            (form.resumeOpen ? chatty.map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("") : "")
+          : "") +
+        toggle("Second Opinions", s.consults, "consults"),
     ) +
       group(
-        toggle("Continue After Usage Resets", s.resumeAfterReset, "resumeAfterReset", "Work stopped by a usage limit starts again when the limit resets. Agents you set differently below keep their own setting.") +
-          (chatty.length
-            ? `<button type="button" class="li link" data-set="toggleResumeList" aria-expanded="${!!form.resumeOpen}"><span class="label"><b>Per-Agent Overrides</b><small>${resuming} of ${chatty.length} enabled</small></span>${icon(form.resumeOpen ? "chevron-down" : "chevron-right", "chev")}</button>` +
-              (form.resumeOpen ? chatty.map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${!!a.resumes}"></button>`)).join("") : "")
-            : ""),
-      ) +
-      group(toggle("Second Opinions", s.consults, "consults", "Agents may ask another agent to check their work.") +
-        li("Default Subagent Cap", popup(s.defaultMaxSubagents === "max" ? "Uncapped" : s.defaultMaxSubagents ? String(s.defaultMaxSubagents) : "CLI Default", "defaultSubagentLimit"), "Applies to Claude & Codex native subagents unless overridden per agent in Agent Info. Subagents = temporary workers; Delegate = sidebar teammate; Consult = quick second opinion.") +
-        toggle("Auto-Isolate Parallel Writers", s.autoWorktree !== false, "autoWorktree", "Give delegated write tasks their own Git worktree when teammates share the same repo. Read-only reviews stay in place.")) +
-      group(
-        li("Auto-Close Finished Agents", popup(s.autoCloseIdleMinutes ? `After ${s.autoCloseIdleMinutes} minutes` : "Off", "autoCloseIdleMenu"), "Closes an agent’s tab or tile after it finishes cleanly and stays idle. Agents that are working, open full screen, or waiting on you stay open.") +
-          toggle("Auto-Close After Delegation", !!s.autoCloseDelegated, "autoCloseDelegated", "Closes an agent automatically after it finishes a delegated task and reports back. It stays in your sidebar and Inbox."),
+        li("Auto-Close Finished Agents", popup(s.autoCloseIdleMinutes ? `After ${s.autoCloseIdleMinutes} minutes` : "Off", "autoCloseIdleMenu")) +
+          toggle("Auto-Close After Delegation", !!s.autoCloseDelegated, "autoCloseDelegated") +
+          `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedTeamRows}</div></details></div>`,
         "Workspace",
       ) +
       group(
@@ -268,10 +276,10 @@ const PAGES = {
   },
   control() {
     const { trusted, shortcut } = desk.allowed || {};
-    return `<div class="group"><div class="ctl-hero"><span class="privacy-icon">${icon("mouse-pointer-2")}</span><div><b>Mac Control</b><p>Lets an agent click and type in other apps. You turn it on for one agent at a time, and it ends by itself after 10 minutes.</p></div></div></div>` +
+    return `<div class="group"><div class="ctl-hero"><span class="privacy-icon">${icon("mouse-pointer-2")}</span><div><b>Mac Control</b><p>Lets one agent click and type in other apps for 10 minutes.</p></div></div></div>` +
       group(
-        li("Accessibility", trusted ? `<span class="chip chip--ok">${icon("check")}Allowed</span>` : `<button class="btn btn--primary" data-set="accessibility">Allow…</button>`, trusted ? "macOS asks for this once." : "Already on in System Settings? Remove Blackseal there with −, then add it again with +.") +
-          li("Stop at Any Time", `<kbd>⇧⌘Esc</kbd>`, shortcut === false ? "Another app is using this shortcut. Close it to use Mac Control." : "Works from any app."),
+        li("Accessibility", trusted ? `<span class="chip chip--ok">${icon("check")}Allowed</span>` : `<button class="btn btn--primary" data-set="accessibility">Allow…</button>`, trusted ? "" : "Re-add Blackseal in System Settings if already on.") +
+          li("Stop at Any Time", `<kbd>⇧⌘Esc</kbd>`, shortcut === false ? "Shortcut in use by another app." : ""),
       ) +
       group(
         agents().filter((a) => a.chatty).map((a) => {
@@ -299,9 +307,9 @@ const PAGES = {
         <div class="mcp-add-foot"><button type="button" class="btn" data-set="closeForm">Cancel</button><button class="btn btn--primary">Add Server</button></div></form></div>`
       : "";
     const actions = form.server ? "" : `<div class="set-actions"><button class="btn btn--primary" data-set="addServer">${icon("plus")}Add Server…</button>${free.length ? `<button class="btn" data-set="importMenu" aria-haspopup="menu">Import…</button>` : ""}</div>`;
-    const empty = servers.length || form.server ? "" : li("No servers yet", "", `Add one, or import a server already set up on this ${DEVICE}.`);
-    const node = `<div class="li with-icon"><span class="sq-icon" style="--c:var(--green)">${icon("square-terminal")}</span><span class="label"><b>Node.js</b><small>Only needed for servers that start with npx</small></span>${installed.node ? `<span class="chip chip--ok">${icon("check")}Installed</span>` : `<button class="btn" data-set="setup" data-v="node">Set Up…</button>`}</div>${form.setup === "node" && !installed.node ? guide("node") : ""}`;
-    return `<p class="set-intro">Every agent already has team messages, shared notes and file delivery. Add MCP servers here for anything else.</p>${group(empty + list + add)}${actions}${group(node)}`;
+    const empty = servers.length || form.server ? "" : li("No servers yet", "");
+    const node = `<div class="li with-icon"><span class="sq-icon" style="--c:var(--green)">${icon("square-terminal")}</span><span class="label"><b>Node.js</b><small>Needed for npx servers</small></span>${installed.node ? `<span class="chip chip--ok">${icon("check")}Installed</span>` : `<button class="btn" data-set="setup" data-v="node">Set Up…</button>`}</div>${form.setup === "node" && !installed.node ? guide("node") : ""}`;
+    return `<p class="set-intro">Connect extra tools via MCP.</p>${group(empty + list + add)}${actions}${group(node)}`;
   },
   keyboard() {
     const { keybinds = {}, keybindDefs = [] } = desk.settings,
@@ -310,24 +318,24 @@ const PAGES = {
     for (const [scope, title] of KEY_GROUPS) groups.set(title, [...(groups.get(title) || []), ...keybindDefs.filter((d) => d.scope === scope)]);
     const rows = (defs: Keybind[]) => defs.filter((d) => (d.label + " " + symbols(keybinds[d.id])).toLowerCase().includes(q)).map((d) => li(esc(d.label), `<button class="kbd-rec${form.recording === d.id ? " rec" : ""}" data-set="record" data-v="${d.id}"${form.recording === d.id ? " data-recording" : ""} aria-label="Shortcut for ${esc(d.label)}">${form.recording === d.id ? "Press keys…" : esc(symbols(keybinds[d.id]) || "Not set")}</button>${keybinds[d.id] ? `<button class="ib" data-set="clearKey" data-v="${d.id}" aria-label="Clear shortcut for ${esc(d.label)}" data-tip="Clear">${icon("x")}</button>` : ""}`, "", " kb-row")).join("");
     const shown = [...groups].map(([title, defs]) => [title, rows(defs)]).filter(([, html]) => html);
-    return `${group(toggle("Esc Stops Replies", desk.settings.escStops, "escStops", "When off, Esc returns to the workspace and lets the agent keep working."))}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>${symbols("Cmd+1")}</kbd> to <kbd>${symbols("Cmd+9")}</kbd>`) + li("Close panel", `<kbd>${symbols("Cmd+W")}</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
+    return `${group(toggle("Esc Stops Replies", desk.settings.escStops, "escStops", "Keep agents running on Esc when off."))}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd>${symbols("Cmd+1")}</kbd> to <kbd>${symbols("Cmd+9")}</kbd>`) + li("Close panel", `<kbd>${symbols("Cmd+W")}</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore Defaults</button>`;
   },
   dictation: () =>
     group(
-      li("Shortcut", `<kbd class="shortcut-key">${esc(symbols(desk.settings.keybinds?.dictate) || "Not set")}</kbd>`, "Change it in Keyboard.") +
-        toggle("Send After Speaking", desk.prefs.sendAfterDictation, "pref:sendAfterDictation", "When off, your words go in the message box so you can check them first."),
-    ) + `<p class="set-note">${WINDOWS ? "Speech is turned into text by Windows Speech Recognition on this PC." : "Speech is turned into text by macOS. The first time, macOS asks for the microphone and speech recognition."}</p>`,
+      li("Shortcut", `<kbd class="shortcut-key">${esc(symbols(desk.settings.keybinds?.dictate) || "Not set")}</kbd>`, "Change in Keyboard.") +
+        toggle("Send After Speaking", desk.prefs.sendAfterDictation, "pref:sendAfterDictation", "Review text first when off."),
+    ) + `<p class="set-note">${WINDOWS ? "Uses Windows Speech Recognition." : "Uses built-in macOS dictation."}</p>`,
   updates() {
     const r = releaseInfo;
     const status = form.update
       ? form.update
       : r?.available
-        ? `Update available: ${r.latest}${r.prerelease ? " (beta)" : ""}. Download the installer below or open the release notes.`
+        ? `Update available: ${r.latest}${r.prerelease ? " (beta)" : ""}.`
         : r?.error
           ? r.error
           : r?.checked
-            ? `You're up to date${r.latest ? " (" + r.latest + ")" : ""}.`
-            : "Check GitHub for the latest macOS and Windows release.";
+            ? `Up to date${r.latest ? " (" + r.latest + ")" : ""}.`
+            : "Check GitHub for updates.";
     const download = r?.available && r.assetUrl
       ? `<button type="button" class="btn btn--pill btn--primary" data-link="${esc(r.assetUrl)}">Download ${esc(r.assetName || "Installer")}</button>`
       : "";
@@ -829,10 +837,54 @@ act({
     show();
   },
   testPeer: async (t) => {
-    const info = await call<{ name?: string; os?: string; cpus?: number; gpu?: string; tools?: Record<string, string>; execEnabled?: boolean; activeJobs?: number }>("testPeer", { id: t.dataset.id });
+    const info = await call<{ name?: string; os?: string; cpus?: number; gpu?: string; tools?: Record<string, string>; execEnabled?: boolean; activeJobs?: number; isolated?: boolean }>("testPeer", { id: t.dataset.id });
     const tools = Object.keys(info.tools || {});
-    const parts = [info.os, info.cpus ? `${info.cpus} cores` : "", info.gpu, tools.length ? tools.join(", ") : "", info.execEnabled ? (info.activeJobs ? `${info.activeJobs} running` : "jobs ready") : "jobs off"].filter(Boolean);
+    const parts = [info.os, info.cpus ? `${info.cpus} cores` : "", info.gpu, info.isolated ? "isolated" : "", tools.length ? tools.join(", ") : "", info.execEnabled ? (info.activeJobs ? `${info.activeJobs} running` : "jobs ready") : "jobs off"].filter(Boolean);
     toast(`${info.name || "Computer"}: ${parts.join(" · ")}`, { icon: "check" });
+  },
+  switchHost: async (t) => {
+    if (form.switchingHost) return;
+    const id = t.dataset.id || "";
+    const name = t.dataset.name || "that computer";
+    const runSwitch = async (force: boolean) => {
+      if (form.switchingHost) return;
+      form.switchingHost = true;
+      show();
+      try {
+        if (force) toast(`Moving workspace to ${name}…`);
+        const res = await call<{ needsConfirm?: boolean; running?: string[]; switched?: boolean; remoteEnabledChanged?: boolean; remoteHost?: string; remotePort?: number; newHost?: { name: string; addr: string; token: string } }>("switchHost", { peer: id, force });
+        if (res.needsConfirm) {
+          const who = (res.running || []).join(", ") || "One or more agents";
+          confirm({
+            title: "Agents are still working",
+            text: `${who} ${res.running && res.running.length === 1 ? "is" : "are"} working right now. Switching host to ${name} will interrupt active work on this computer.`,
+            actions: [
+              { label: "Switch Anyway", style: "btn--danger btn--filled", run: () => runSwitch(true) },
+              { label: "Cancel" },
+            ],
+          });
+          return;
+        }
+        if (res.switched && res.newHost?.addr && res.newHost?.token) {
+          await call("remoteConnect", { addr: res.newHost.addr, token: res.newHost.token, skipTest: true });
+          form.remoteConnected = true;
+          form.remoteAddr = res.newHost.addr;
+          show();
+          const hostNote = res.remoteEnabledChanged
+            ? ` Remote sharing was turned on for ${res.newHost.name || name} (${res.remoteHost || "0.0.0.0"}:${res.remotePort || 48195}) so this computer can reconnect.`
+            : "";
+          confirm({
+            title: `Moved workspace to ${res.newHost.name || name}`,
+            text: `Restart Blackseal to reconnect to the new host. Make sure the new host is also restarted if it was viewing this computer.${hostNote}`,
+            actions: [{ label: "Restart Now", style: "btn--primary", run: () => call("restartApp") }, { label: "Later" }],
+          });
+        }
+      } finally {
+        form.switchingHost = false;
+        show();
+      }
+    };
+    await runSwitch(false);
   },
   removePeer: (t) => {
     const id = t.dataset.id || "";

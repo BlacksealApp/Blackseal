@@ -1,6 +1,5 @@
 use std::{
     collections::BTreeMap,
-    env,
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
     net::{IpAddr, TcpListener, TcpStream, UdpSocket},
@@ -44,6 +43,20 @@ fn mobile_html() -> &'static str {
 const MOBILE_ICON_SVG: &str = include_str!("../../../../ui/assets/icon.svg");
 const MOBILE_ICON_PNG: &[u8] = include_bytes!("../../../../crates/app/icons/icon.png");
 
+const MOBILE_MANIFEST: &str = r##"{"name":"Blackseal","short_name":"Blackseal","start_url":"/","display":"standalone","background_color":"#0e0f12","theme_color":"#0e0f12","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"},{"src":"/apple-touch-icon.png","sizes":"180x180","type":"image/png"}]}"##;
+const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v2";
+const ASSETS=["/","/manifest.webmanifest","/icon.svg","/apple-touch-icon.png"];
+self.addEventListener("install",(e)=>{e.waitUntil(caches.open(CACHE).then((c)=>c.addAll(ASSETS)).catch(()=>{}));self.skipWaiting();});
+self.addEventListener("activate",(e)=>{e.waitUntil(caches.keys().then((ks)=>Promise.all(ks.filter((k)=>k!==CACHE).map((k)=>caches.delete(k)))));self.clients.claim();});
+self.addEventListener("fetch",(e)=>{
+  const u=new URL(e.request.url);
+  if(e.request.method!=="GET"||u.origin!==self.location.origin||u.pathname.startsWith("/api/"))return;
+  if(u.pathname==="/"||u.pathname==="/index.html"){
+    e.respondWith(fetch(e.request).then((r)=>{if(r&&r.ok){const copy=r.clone();caches.open(CACHE).then((c)=>c.put("/",copy)).catch(()=>{});}return r;}).catch(()=>caches.match("/").then((hit)=>hit||new Response("Offline",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}}))));
+    return;
+  }
+  e.respondWith(caches.match(e.request).then((hit)=>hit||fetch(e.request)));
+});"#;
 const MOBILE_HTML: &str = r##"<!doctype html>
 <html lang="en">
 <head>
@@ -52,6 +65,7 @@ const MOBILE_HTML: &str = r##"<!doctype html>
 <meta name="theme-color" content="#0e0f12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Blackseal</title>
@@ -287,6 +301,82 @@ let sending = false;
 let online = true;
 let closedOpen = false;
 let pendingFiles = [];
+let hostsOpen = false;
+const HOSTS_KEY = "bsm_hosts";
+let savedHosts = loadSavedHosts();
+let hostStatus = {};
+let failCount = 0;
+function loadSavedHosts() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HOSTS_KEY) || "[]");
+    if (Array.isArray(raw)) return raw.filter((h) => h && typeof h.url === "string" && h.url.trim());
+  } catch {}
+  return [];
+}
+function saveHosts(list) {
+  savedHosts = list;
+  try { localStorage.setItem(HOSTS_KEY, JSON.stringify(list)); } catch {}
+}
+let probingHosts = false;
+function isSafeHttpUrl(url) {
+  return /^https?:\/\//i.test(String(url || ""));
+}
+function normHostUrl(raw) {
+  const s = String(raw || "").trim().replace(/\/+$/, "");
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  const host = s.replace(/\/.*$/, "").replace(/:\d+$/, "");
+  const isLan = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/i.test(host) || /\.local$/i.test(host);
+  return (isLan ? "http://" : "https://") + s;
+}
+function editingHostDrawer() {
+  const a = document.activeElement;
+  return !!(hostsOpen && a && (a.id === "hostUrlInput" || a.id === "hostNameInput"));
+}
+function onlineBackupHost() {
+  const here = location.origin.replace(/\/+$/, "");
+  for (const h of savedHosts) {
+    const u = normHostUrl(h.url);
+    if (u && u !== here && hostStatus[u] && hostStatus[u].online) {
+      return { url: u, name: h.name || hostStatus[u].host || u };
+    }
+  }
+  return null;
+}
+async function pingHost(url) {
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const tm = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
+  try {
+    const res = await fetch(url + "/api/ping", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+    if (!res.ok) return { online: false, host: "" };
+    const data = await res.json();
+    return { online: !!data.ok, host: String(data.host || "") };
+  } catch {
+    return { online: false, host: "" };
+  } finally {
+    if (tm) clearTimeout(tm);
+  }
+}
+async function probeSavedHosts() {
+  if (probingHosts) return false;
+  probingHosts = true;
+  try {
+    const here = location.origin.replace(/\/+$/, "");
+    const others = savedHosts.filter((h) => normHostUrl(h.url) !== here);
+    let changed = false;
+    await Promise.all(others.map(async (h) => {
+      const u = normHostUrl(h.url);
+      if (!isSafeHttpUrl(u)) return;
+      const prev = hostStatus[u];
+      const res = await pingHost(u);
+      hostStatus[u] = res;
+      if (!prev || prev.online !== res.online || prev.host !== res.host) changed = true;
+    }));
+    return changed;
+  } finally {
+    probingHosts = false;
+  }
+}
 const openToolGroups = new Set();
 
 const GLYPHS_DATA = __GLYPHS__;
@@ -565,7 +655,30 @@ function renderHome() {
 
   const pcs = Array.isArray(state.computers) ? state.computers : [];
   const onlinePcs = pcs.filter((c) => c.online === true).length;
-  const pcHtml = pcs.length ? '<div class="pc-grid">' + pcs.map((c) => {
+  const here = location.origin.replace(/\/+$/, "");
+  const otherHosts = savedHosts.filter((h) => normHostUrl(h.url) !== here);
+  const hostItems = otherHosts.map((h) => {
+    const u = normHostUrl(h.url);
+    const st = hostStatus[u];
+    const dotCls = st && st.online ? "online" : "offline";
+    const meta = st && st.online ? "Online · Tap to switch" : "Offline";
+    return '<div class="pc-card">' +
+      '<button type="button" style="text-align:left;width:100%;display:flex;flex-direction:column;gap:4px" data-switch-host="' + esc(u) + '">' +
+        '<div class="pc-top"><span class="dot ' + dotCls + '"></span><span class="pc-name">' + esc(h.name || (st && st.host) || u) + '</span><span class="pc-pill">' + (st && st.online ? "Switch" : "Host") + '</span></div>' +
+        '<div class="pc-meta">' + esc(meta) + '</div>' +
+      '</button>' +
+    '</div>';
+  }).join("");
+  const hostsDrawer = hostsOpen ? '<div class="card" style="margin-top:8px">' +
+    '<div class="meta"><span>Backup Host URL</span></div>' +
+    '<div class="stack">' +
+      '<input id="hostUrlInput" class="field" placeholder="https://dashpc.tail598f9b.ts.net" autocomplete="off" spellcheck="false">' +
+      '<input id="hostNameInput" class="field" placeholder="Label (optional, e.g. DASHPC)">' +
+      '<div class="actions"><button class="btn sm primary" type="button" data-add-host="1">Add Host</button><button class="btn sm" type="button" data-toggle-hosts="1">Done</button></div>' +
+    '</div>' +
+    (otherHosts.length ? '<div class="stack" style="margin-top:10px">' + otherHosts.map((h) => '<div class="row"><span class="sub">' + esc(h.name || h.url) + '</span><button class="btn sm bad" type="button" data-rm-host="' + esc(h.url) + '">Remove</button></div>').join("") + '</div>' : "") +
+  '</div>' : "";
+  const pcHtml = (pcs.length || hostItems) ? '<div class="pc-grid">' + pcs.map((c) => {
     const isOnline = c.online === true;
     const isPreferred = !!c.preferred;
     const dotCls = isOnline ? "online" : "offline";
@@ -577,10 +690,10 @@ function renderHome() {
       '<div class="pc-top"><span class="dot ' + dotCls + '"></span><span class="pc-name">' + esc(c.name || "Computer") + '</span>' + pill + '</div>' +
       '<div class="pc-meta">' + esc(meta) + '</div>' +
     '</div>';
-  }).join("") + '</div>' : "";
+  }).join("") + hostItems + '</div>' + hostsDrawer : hostsDrawer;
 
   return '<div class="container">' +
-    (pcHtml ? '<section class="sec"><div class="sec-head"><span>Computers</span><span class="count">' + onlinePcs + ' online</span></div>' + pcHtml + '</section>' : "") +
+    '<section class="sec"><div class="sec-head"><span>Computers</span><span style="display:flex;align-items:center;gap:6px"><span class="count">' + onlinePcs + ' online</span><button type="button" class="btn sm" style="padding:2px 8px;font-size:10.5px" data-toggle-hosts="1">Hosts</button></span></div>' + pcHtml + '</section>' +
     '<section class="sec"><div class="sec-head"><span>Needs you</span><span class="count">' + qs.length + '</span></div>' + needHtml + '</section>' +
     '<section class="sec"><div class="sec-head"><span>Working now</span><span class="count">' + work.length + '</span></div>' + workHtml + '</section>' +
   '</div>';
@@ -731,12 +844,29 @@ async function refresh() {
   try {
     state = await api("/api/state");
     online = true;
+    failCount = 0;
     showError("");
-    render();
+    if (!editingHostDrawer()) render();
+    if (savedHosts.length) {
+      probeSavedHosts().then((changed) => {
+        if (changed && tab === "home" && !openAgentId && !openMail && !editingHostDrawer()) render();
+      });
+    }
   } catch (err) {
     if (token) {
       online = false;
+      failCount += 1;
       renderTop();
+      if (savedHosts.length) {
+        await probeSavedHosts();
+        const backup = failCount >= 2 ? onlineBackupHost() : null;
+        if (backup) {
+          const box = el("netErr");
+          box.innerHTML = esc(state.host || "This computer") + " is unreachable. " + '<button type="button" class="btn sm primary" style="margin-left:8px" data-switch-host="' + esc(backup.url) + '">Switch to ' + esc(backup.name) + '</button>';
+          box.classList.remove("hidden");
+          return;
+        }
+      }
       showError(err.message || "Could not reach computer.");
     }
   }
@@ -1004,6 +1134,36 @@ document.body.addEventListener("click", async (e) => {
       await api("/api/access", { method: "POST", body: JSON.stringify({ id: btn.dataset.id, mode: btn.dataset.access, path: chosen }) });
       return refresh();
     }
+    if (btn.dataset.toggleHosts) {
+      hostsOpen = !hostsOpen;
+      render();
+      return;
+    }
+    if (btn.dataset.addHost) {
+      const urlEl = document.getElementById("hostUrlInput");
+      const nameEl = document.getElementById("hostNameInput");
+      const url = normHostUrl(urlEl ? urlEl.value : "");
+      if (!url) return showError("Enter a host URL.");
+      const name = nameEl ? nameEl.value.trim() : "";
+      const next = savedHosts.filter((h) => normHostUrl(h.url) !== url);
+      next.push({ url, name });
+      saveHosts(next);
+      probeSavedHosts().then((changed) => {
+        if (changed && !editingHostDrawer()) render();
+      });
+      render();
+      return;
+    }
+    if (btn.dataset.rmHost) {
+      const target = normHostUrl(btn.dataset.rmHost);
+      saveHosts(savedHosts.filter((h) => normHostUrl(h.url) !== target));
+      render();
+      return;
+    }
+    if (btn.dataset.switchHost) {
+      if (isSafeHttpUrl(btn.dataset.switchHost)) location.href = btn.dataset.switchHost;
+      return;
+    }
     if (btn.dataset.stop) {
       await api("/api/stop", { method: "POST", body: JSON.stringify({ id: btn.dataset.stop }) });
       if (openAgentId === btn.dataset.stop) return loadChat(openAgentId, false);
@@ -1014,7 +1174,11 @@ document.body.addEventListener("click", async (e) => {
   }
 });
 
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 if (token) showApp();
+else if (savedHosts.length) probeSavedHosts();
 </script>
 </body>
 </html>
@@ -1090,12 +1254,7 @@ fn query_param(query: &str, wanted: &str) -> String {
 }
 
 fn host_label() -> String {
-    env::var("HOSTNAME")
-        .or_else(|_| env::var("COMPUTERNAME"))
-        .ok()
-        .map(|name| trim(&name).to_owned())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "Blackseal".to_owned())
+    super::peers::computer_name()
 }
 
 fn is_wifi_bind(bind: &str) -> bool {
@@ -1586,6 +1745,14 @@ fn stream_mail_file(stream: &mut TcpStream, req: &HttpRequest, inbox: &Sender<St
 }
 
 fn serve_static(stream: &mut TcpStream, req: &HttpRequest) -> bool {
+    if req.method == "GET" && req.path == "/manifest.webmanifest" {
+        write_response(stream, 200, "OK", "application/manifest+json; charset=utf-8", MOBILE_MANIFEST.as_bytes());
+        return true;
+    }
+    if req.method == "GET" && req.path == "/sw.js" {
+        write_response(stream, 200, "OK", "application/javascript; charset=utf-8", MOBILE_SW.as_bytes());
+        return true;
+    }
     if req.method == "GET" && req.path == "/icon.svg" {
         write_response(stream, 200, "OK", "image/svg+xml; charset=utf-8", MOBILE_ICON_SVG.as_bytes());
         return true;
@@ -1618,6 +1785,23 @@ fn handle_http(mut stream: TcpStream, inbox: &Sender<Step>) {
             return write_json(&mut stream, code, msg, &json!({ "error": msg }));
         }
     };
+    if req.path == "/api/ping" && matches!(req.method.as_str(), "GET" | "OPTIONS") {
+        if req.method == "OPTIONS" {
+            let header = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.flush();
+            return;
+        }
+        let body = json!({ "ok": true, "host": host_label() }).to_string();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.write_all(body.as_bytes());
+        let _ = stream.flush();
+        return;
+    }
     if matches!(req.method.as_str(), "GET" | "HEAD") && req.path == "/api/mail-file" {
         return stream_mail_file(&mut stream, &req, inbox);
     }

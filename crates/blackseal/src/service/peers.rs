@@ -343,6 +343,7 @@ impl WorkerHub {
                     "mode": "worker",
                     "autoJoined": true,
                     "online": true,
+                    "isolated": worker.info.get("isolated") == Some(&Value::Bool(true)),
                 })
             })
             .collect();
@@ -1032,10 +1033,35 @@ fn kill_tree(pid: u32) {
 struct HostSnapshot {
     enabled: bool,
     approval: String,
+    headless: bool,
+    data_dir: PathBuf,
     work_dir: PathBuf,
     max_jobs: usize,
     env: Arc<Environment>,
     jobs: PeerJobs,
+}
+
+fn current_os_user() -> String {
+    #[cfg(windows)]
+    let keys = ["USERNAME", "USER", "LOGNAME"];
+    #[cfg(not(windows))]
+    let keys = ["USER", "LOGNAME", "USERNAME"];
+    for key in keys {
+        if let Ok(val) = std::env::var(key) {
+            let clean = trim(&val);
+            if !clean.is_empty() {
+                return clean.to_owned();
+            }
+        }
+    }
+    String::new()
+}
+
+fn is_isolated_worker(headless: bool) -> bool {
+    headless
+        || current_os_user().eq_ignore_ascii_case("blacksealworker")
+        || std::env::var("BLACKSEAL_ISOLATED_WORKER")
+            .is_ok_and(|val| matches!(trim(&val).to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
 }
 
 fn host_snapshot(inbox: &Sender<Step>) -> Result<HostSnapshot, String> {
@@ -1045,6 +1071,8 @@ fn host_snapshot(inbox: &Sender<Step>) -> Result<HostSnapshot, String> {
             let snap = HostSnapshot {
                 enabled: desk.on("peerExecEnabled"),
                 approval: desk.peer_approval().to_owned(),
+                headless: false,
+                data_dir: desk.data.clone(),
                 work_dir: desk.peer_work_dir(),
                 max_jobs: desk.peer_max_jobs(),
                 env: Arc::clone(&desk.env),
@@ -1058,6 +1086,8 @@ fn host_snapshot(inbox: &Sender<Step>) -> Result<HostSnapshot, String> {
 }
 
 fn host_info_json(snap: &HostSnapshot) -> Value {
+    let user = current_os_user();
+    let isolated = is_isolated_worker(snap.headless);
     json!({
         "name": computer_name(),
         "os": std::env::consts::OS,
@@ -1070,6 +1100,8 @@ fn host_info_json(snap: &HostSnapshot) -> Value {
         "workDir": snap.work_dir.to_string_lossy(),
         "activeJobs": snap.jobs.active_count(),
         "maxJobs": snap.max_jobs,
+        "user": user,
+        "isolated": isolated,
     })
 }
 
@@ -1680,6 +1712,48 @@ fn serve_op(
                 "jobs" => ensure_exec_allowed(snap).map(|()| json!({ "jobs": snap.jobs.list() })),
                 "cancel" => ensure_exec_allowed(snap)
                     .and_then(|()| snap.jobs.cancel(text(req, "jobId"))),
+                "applyHostState" => ensure_exec_allowed(snap).and_then(|()| {
+                    if is_isolated_worker(snap.headless) {
+                        return Err("Isolated worker accounts cannot host the workspace. Run Blackseal as your normal user account to switch hosts.".into());
+                    }
+                    if let Some(inbox) = inbox
+                        && snap.approval != "auto"
+                    {
+                        approve_run(
+                            inbox,
+                            snap,
+                            "paired computer",
+                            "",
+                            &snap.work_dir.to_string_lossy(),
+                            "Replace this computer's workspace with an incoming host handoff",
+                        )?;
+                    }
+                    let (_, bundle_path) = resolve_sandboxed(&snap.work_dir, text(req, "path"))?;
+                    let outcome = super::handoff::apply_bundle(&bundle_path, &snap.data_dir)?;
+                    fs::remove_file(&bundle_path).ok();
+                    if let Some(inbox) = inbox {
+                        let data_dir = snap.data_dir.clone();
+                        inbox
+                            .send(Box::new(move |desk| {
+                                if let Ok(reloaded) = crate::store::Store::open(&data_dir) {
+                                    desk.store = reloaded;
+                                }
+                                desk.sync_remote_api();
+                                desk.sync();
+                            }))
+                            .ok();
+                    }
+                    Ok(json!({
+                        "ok": true,
+                        "files": outcome.files,
+                        "bytes": outcome.bytes,
+                        "token": outcome.token,
+                        "name": computer_name(),
+                        "port": outcome.port,
+                        "remoteHost": outcome.remote_host,
+                        "remoteEnabledChanged": outcome.remote_enabled_changed,
+                    }))
+                }),
                 other => Err(format!("Unknown peer operation: {other}")),
             };
             match result {
@@ -1832,6 +1906,7 @@ pub struct WorkerConfig {
     pub max_jobs: usize,
     pub id: String,
     pub name: String,
+    pub headless: bool,
 }
 
 pub struct WorkerHandle {
@@ -1959,6 +2034,8 @@ fn serve_worker_request(addr: &str, token: &str, req_id: &str, snap: &HostSnapsh
     let Ok(mut stream) = connect_peer(addr) else {
         return;
     };
+    stream.set_read_timeout(Some(RPC_TIMEOUT)).ok();
+    stream.set_write_timeout(Some(RPC_TIMEOUT)).ok();
     if !send(
         &mut stream,
         &json!({
@@ -2004,20 +2081,30 @@ pub fn start_worker(config: WorkerConfig) -> WorkerHandle {
         let snap = HostSnapshot {
             enabled: true,
             approval: "auto".into(),
+            headless: config.headless,
+            data_dir: config.data_dir.clone(),
             work_dir: config.work_dir.clone(),
             max_jobs: config.max_jobs.clamp(1, MAX_JOBS_CAP),
             env,
             jobs: thread_jobs,
         };
         let mut attempt = 0usize;
+        let mut last_error = String::new();
         while !thread_stop.load(Ordering::Acquire) {
             let started = Instant::now();
-            let _ = run_worker_session(&addr, &config, &snap, &thread_stop);
+            if let Err(error) = run_worker_session(&addr, &config, &snap, &thread_stop)
+                && config.headless
+                && error != last_error
+            {
+                eprintln!("worker: {error}");
+                last_error = error;
+            }
             if thread_stop.load(Ordering::Acquire) {
                 break;
             }
             if started.elapsed() >= Duration::from_secs(30) {
                 attempt = 0;
+                last_error.clear();
             }
             let delay_ms = WORKER_RETRY_MS
                 .get(attempt)
@@ -2034,6 +2121,77 @@ pub fn start_worker(config: WorkerConfig) -> WorkerHandle {
         jobs,
         thread: Some(handle),
     }
+}
+
+pub fn run_cli(addr: &str, token_file: &Path, work_dir: Option<&Path>) -> std::process::ExitCode {
+    let Ok(raw_token) = fs::read_to_string(token_file) else {
+        eprintln!("Could not read worker token file: {}", token_file.display());
+        return std::process::ExitCode::from(1);
+    };
+    let token = trim(&raw_token).to_owned();
+    if !token.starts_with("bsr_") || token.len() < 20 {
+        eprintln!("Invalid worker token in {}", token_file.display());
+        return std::process::ExitCode::from(1);
+    }
+    let normalized = match normalize_addr(addr) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("{error}");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    let home = std::env::var("HOME")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            std::env::var("USERPROFILE")
+                .ok()
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or_default();
+    let chosen_work = match work_dir {
+        Some(dir) => dir.to_path_buf(),
+        None if !home.is_empty() => PathBuf::from(&home).join(DEFAULT_WORK_FOLDER),
+        None => {
+            eprintln!("Specify a work directory when HOME/USERPROFILE is unset.");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    let data_dir = token_file
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map_or_else(|| chosen_work.clone(), Path::to_path_buf);
+    let id = worker_id(&data_dir);
+    let handle = start_worker(WorkerConfig {
+        addr: normalized,
+        token,
+        data_dir,
+        work_dir: chosen_work,
+        max_jobs: DEFAULT_MAX_JOBS,
+        id,
+        name: String::new(),
+        headless: true,
+    });
+    let stopping = Arc::clone(&handle.stop);
+    #[cfg(unix)]
+    if let Ok(mut signals) =
+        signal_hook::iterator::Signals::new([signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT])
+    {
+        thread::spawn(move || {
+            if (&mut signals).into_iter().next().is_some() {
+                stopping.store(true, Ordering::Release);
+            }
+        });
+    }
+    #[cfg(windows)]
+    let _ = ctrlc::set_handler(move || {
+        stopping.store(true, Ordering::Release);
+    });
+    while !handle.stop.load(Ordering::Acquire) {
+        thread::sleep(Duration::from_millis(500));
+    }
+    handle.stop();
+    std::process::ExitCode::SUCCESS
 }
 
 fn connect_peer(addr: &str) -> Result<TcpStream, String> {
@@ -2609,6 +2767,86 @@ fn dispatch_computer_action(
     }
 }
 
+fn run_switch_host(
+    target: &PeerTarget,
+    data_dir: &Path,
+    temp_bundle: &Path,
+    home: &str,
+    data_str: &str,
+    running: &[String],
+) -> Result<Value, Fault> {
+    let peer_name = target.name();
+    let peer_addr = target.addr();
+    if let Err(error) = super::handoff::pack_workspace(data_dir, temp_bundle) {
+        fs::remove_file(temp_bundle).ok();
+        return Err(error.into());
+    }
+    let secret_folders = [data_str];
+    let up = peer_put_file(
+        target,
+        temp_bundle,
+        ".bs-handoff/bundle.bsw",
+        home,
+        &secret_folders,
+    );
+    fs::remove_file(temp_bundle).ok();
+    up?;
+    let applied = match peer_rpc(
+        target,
+        "applyHostState",
+        json!({ "path": ".bs-handoff/bundle.bsw" }),
+        Duration::from_secs(120),
+    ) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = peer_rpc(
+                target,
+                "rm",
+                json!({ "path": ".bs-handoff/bundle.bsw" }),
+                Duration::from_secs(10),
+            );
+            return Err(error.into());
+        }
+    };
+    let port = applied
+        .get("port")
+        .and_then(Value::as_u64)
+        .and_then(|value| u16::try_from(value).ok())
+        .unwrap_or(DEFAULT_PORT);
+    let host_only = host_part(peer_addr);
+    let connect_addr = if peer_addr.contains(':')
+        && !peer_addr.starts_with('[')
+        && peer_addr.chars().filter(|&c| c == ':').count() == 1
+    {
+        peer_addr.to_owned()
+    } else {
+        normalize_addr(&format!(
+            "{}:{}",
+            if host_only.contains(':') {
+                format!("[{host_only}]")
+            } else {
+                host_only.to_owned()
+            },
+            port
+        ))
+        .unwrap_or_else(|_| peer_addr.to_owned())
+    };
+    Ok(json!({
+        "switched": true,
+        "interrupted": running,
+        "files": applied.get("files").cloned().unwrap_or(Value::Null),
+        "bytes": applied.get("bytes").cloned().unwrap_or(Value::Null),
+        "remoteEnabledChanged": applied.get("remoteEnabledChanged") == Some(&Value::Bool(true)),
+        "remoteHost": text(&applied, "remoteHost"),
+        "remotePort": port,
+        "newHost": {
+            "name": fallback_text(text(&applied, "name"), peer_name),
+            "addr": connect_addr,
+            "token": text(&applied, "token"),
+        }
+    }))
+}
+
 impl Desk {
     pub(super) fn peer_work_dir(&self) -> PathBuf {
         let saved = self.setting("peerWorkDir");
@@ -2825,6 +3063,63 @@ impl Desk {
         );
     }
 
+    pub(super) fn switch_host(&mut self, args: &Value, answer: Answer) {
+        let wanted = text(args, "peer");
+        let force = args.get("force") == Some(&Value::Bool(true));
+        let target = match find_target(&self.data, &self.workers, wanted) {
+            Ok(peer) => peer,
+            Err(error) => return answer(self, fail(error)),
+        };
+        if self.workers.list_targets().iter().any(|(worker, info)| {
+            worker.id() == target.id() && info.get("isolated") == Some(&Value::Bool(true))
+        }) {
+            return answer(
+                self,
+                fail("That computer is an isolated worker and cannot host the workspace."),
+            );
+        }
+        let running: Vec<String> = self
+            .panes()
+            .iter()
+            .filter(|pane| text(&self.presence(pane), "status") == "working")
+            .map(|pane| text(pane, "name").to_owned())
+            .filter(|name| !name.is_empty())
+            .collect();
+        if !running.is_empty() && !force {
+            return answer(
+                self,
+                Ok(json!({
+                    "needsConfirm": true,
+                    "running": running,
+                    "peer": target.name(),
+                })),
+            );
+        }
+        if let Err(error) = self.store.flush() {
+            return answer(
+                self,
+                fail(format!("Could not save workspace before switching host: {error}")),
+            );
+        }
+        let data_dir = self.data.clone();
+        let temp_bundle = self.temp.join(format!("bs-handoff-{}.bsw", &uuid()[..8]));
+        let home = self.home();
+        let data_str = self.data.to_string_lossy().into_owned();
+        self.work(
+            move || {
+                run_switch_host(
+                    &target,
+                    &data_dir,
+                    &temp_bundle,
+                    &home,
+                    &data_str,
+                    &running,
+                )
+            },
+            answer,
+        );
+    }
+
     pub(super) fn computer_tool(
         &mut self,
         agent_id: &str,
@@ -3000,6 +3295,7 @@ mod tests {
         let server_stop = Arc::clone(&stop);
 
         let srv_inbox = inbox.clone();
+        let host_data = data.clone();
         let server = thread::spawn(move || {
             listener.set_nonblocking(true).unwrap();
             while !server_stop.load(Ordering::Relaxed) {
@@ -3019,6 +3315,8 @@ mod tests {
                             let snap = HostSnapshot {
                                 enabled: host_enabled.load(Ordering::Relaxed),
                                 approval: "auto".into(),
+                                headless: false,
+                                data_dir: host_data.clone(),
                                 work_dir: work_dir.clone(),
                                 max_jobs: 2,
                                 env: Arc::clone(&host_env),
@@ -3284,6 +3582,7 @@ mod tests {
             max_jobs: 2,
             id: "dashpc-test".into(),
             name: "DASHPC-Test".into(),
+            headless: false,
         });
 
         let mut found = None;

@@ -8,11 +8,12 @@ mod control;
 pub mod daemon;
 pub mod worker {
     pub use super::peers::{
-        WorkerConfig, WorkerHandle, is_pair_code, normalize_addr, redeem_pair_code, start_worker,
-        worker_id,
+        WorkerConfig, WorkerHandle, is_pair_code, normalize_addr, redeem_pair_code, run_cli,
+        start_worker, worker_id,
     };
 }
 mod follows;
+mod handoff;
 mod health;
 mod hub;
 mod mobile;

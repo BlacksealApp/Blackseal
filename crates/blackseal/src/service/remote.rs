@@ -687,6 +687,7 @@ mod tests {
             max_jobs: 2,
             id: "real-win-1".into(),
             name: "REAL-WIN".into(),
+            headless: false,
         });
 
         let mut target = None;

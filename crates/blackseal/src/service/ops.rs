@@ -314,6 +314,7 @@ impl Desk {
             "tailscaleServeStop" => self.tailscale_serve_stop(answer),
             "addPeer" => self.add_peer(args, answer),
             "testPeer" => self.test_peer(id, answer),
+            "switchHost" => self.switch_host(args, answer),
             "subagentDetail" => self.subagent_detail(text(args, "source"), text(args, "childId"), answer),
             "repos" => self.repos(answer),
             "askHandoff" => self.ask_handoff(id, answer),

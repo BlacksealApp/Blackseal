@@ -425,7 +425,12 @@ impl Desk {
         } else {
             raw_secret
         };
-        test_remote(&addr, &token)?;
+        let skip_test = args.get("skipTest") == Some(&Value::Bool(true))
+            && token.starts_with("bsr_")
+            && token.len() >= 20;
+        if !skip_test {
+            test_remote(&addr, &token)?;
+        }
         let body = json!({ "addr": addr, "token": token }).to_string();
         write_atomic(&self.remote_file(), &body).map_err(text)?;
         Ok(json!({ "connected": true, "addr": addr, "restartRequired": true }))
@@ -447,6 +452,7 @@ impl Desk {
                 max_jobs: 2,
                 id,
                 name: String::new(),
+                headless: false,
             },
         );
         *slot = Some(handle);

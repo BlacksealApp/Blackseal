@@ -7,6 +7,7 @@ export interface Page {
 }
 import { $, $$, paint } from "./dom.js";
 import { attempt, closeLayers, toast } from "./overlay.js";
+import { attachSmoothWheel } from "./scroll.js";
 import { agent, call, current, desk, on, remember, ui } from "./store.js";
 
 const actions = new Map();
@@ -118,18 +119,7 @@ document.addEventListener("click", (e) => {
   if (t.dataset.go) return go(t.dataset.go);
   if (t.dataset.agent) go("agent", t.dataset.agent);
 });
-document.addEventListener(
-  "wheel",
-  (e) => {
-    const target = (e.target as Element)?.closest?.<HTMLElement>(".hm-roster");
-    if (!target || target.scrollWidth <= target.clientWidth) return;
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      target.scrollLeft += e.deltaY;
-      e.preventDefault();
-    }
-  },
-  { passive: false },
-);
+attachSmoothWheel();
 act({
   openLocalFile: async (t) => {
     const raw = t.dataset.path || "";

@@ -22,6 +22,7 @@ import { avatar } from "./avatar.js";
 import { baseName, clock, duration } from "./format.js";
 import { growing, markdown } from "./markdown.js";
 import { agent } from "./store.js";
+import { cancelGlidesFrom, glideBy, isSteppedWheel, normalizeDelta, reducedMotion } from "./scroll.js";
 import { modelSummary } from "./models.js";
 
 const { Transcript } = window;
@@ -242,7 +243,12 @@ export class Convo {
   pull = (e: WheelEvent) => {
     if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || scrollsItself(e.target as Element, this.host, e.deltaY)) return;
     e.preventDefault();
-    this.host.scrollTop += e.deltaY;
+    const dy = normalizeDelta(e.deltaY, e.deltaMode, this.host.clientHeight);
+    if (!reducedMotion() && isSteppedWheel(e)) glideBy(this.host, 0, dy);
+    else {
+      cancelGlidesFrom(this.host);
+      this.host.scrollTop += dy;
+    }
     clearTimeout(this.waking);
     this.waking = setTimeout(this.wake, GESTURE_MS);
   };

@@ -40,9 +40,21 @@ fn main() -> ExitCode {
             Some(data) => blackseal::service::daemon::run(&PathBuf::from(data)),
             None => ExitCode::from(2),
         },
+        Some("worker") => {
+            let (Some(addr), Some(token_file)) = (args.next(), args.next()) else {
+                eprintln!("Usage: blackseal worker <host:port> <token-file> [work-dir]");
+                return ExitCode::from(2);
+            };
+            let work_dir = args.next().map(PathBuf::from);
+            blackseal::service::worker::run_cli(
+                &addr.to_string_lossy(),
+                &PathBuf::from(token_file),
+                work_dir.as_deref(),
+            )
+        }
         _ => {
             eprintln!(
-                "Usage: blackseal daemon <data> | bot [options] <cmd> | bridge <ticket> | history | usage | relay <socket> | statusline <file> [command]"
+                "Usage: blackseal daemon <data> | worker <host:port> <token-file> [work-dir] | bot [options] <cmd> | bridge <ticket> | history | usage | relay <socket> | statusline <file> [command]"
             );
             ExitCode::from(2)
         }
