@@ -87,33 +87,37 @@ const PAGES = {
         toggle("Open at Login", desk.login, "login"),
     ) +
       group(
-        toggle("Allow Remote App Connections", !!s.remoteEnabled, "remoteEnabled", "Let Blackseal on your PC, laptop, or another device attach to this running daemon over Tailscale, WireGuard, or SSH. Same agents, Docket, Brain, and live chats.") +
+        toggle("Share This Computer", !!s.remoteEnabled, "remoteEnabled", "Let another computer use these same agents.") +
           (s.remoteEnabled
-            ? li("This Computer’s Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Exposed beyond loopback — keep on Tailscale, WireGuard, or a private LAN." : "This computer only (127.0.0.1). Set Host below to this computer’s Tailscale/LAN IP (e.g. 100.x.y.z or 192.168.x.x) and click Apply — or forward port 48195 over SSH.") +
-              `<div class="li set-form"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(s.remoteHost || "127.0.0.1")}" placeholder="127.0.0.1 or 100.x.y.z" aria-label="Remote daemon host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.remotePort || 48195)}" aria-label="Remote daemon port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
+            ? li("Address", `<span class="value">${esc(s.remoteRunning || "Not running")}</span>`, s.remoteHost && s.remoteHost !== "127.0.0.1" ? "Paste this into the other computer." : "Set Host below to your Tailscale or Wi-Fi IP.") +
+              `<div class="li set-form"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(s.remoteHost || "127.0.0.1")}" placeholder="Host IP" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.remotePort || 48195)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form></div>` +
+              li("Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`)
             : "") +
-          li("Connection Token", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`, s.remoteHasToken ? "Token configured. Rotating signs out other devices." : "Generate a token before connecting another device.") +
           (form.remoteConnected
-            ? li("Connected to Remote", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Use Local</button>`, "Restarting switches this window back to this computer's daemon.")
-            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="100.64.0.2:48195" aria-label="Remote host address"></label><label class="field"><input name="token" type="password" placeholder="bsr_…" aria-label="Remote token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div><div class="li"><span class="label"><small>Enter the other computer’s Tailscale/LAN IP:port and token (127.0.0.1 only works over an SSH tunnel).</small></span><button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Download Tailscale</button></div>`),
-        "Remote Daemon (Multi-Device)",
+            ? li("Connected To", `<span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button>`)
+            : `<div class="li set-form"><form class="remote-join" data-save="remoteJoin"><label class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="IP:48195" aria-label="Other computer address"></label><label class="field"><input name="token" type="password" placeholder="Token (bsr_…)" aria-label="Token"></label><button type="submit" class="btn btn--pill btn--primary">Connect</button></form></div>`) +
+          li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`, "Needed only if both computers aren’t on the same Wi-Fi."),
+        "Other Computers",
       ) +
       group(
-        toggle("Notify Me", prefs.notify !== false, "pref:notify", "When an agent replies, asks a question or delivers something while Blackseal is in the background.") +
+        toggle("Notify Me", prefs.notify !== false, "pref:notify", "When an agent replies or asks a question.") +
           toggle("Play Sounds", prefs.sounds !== false, "pref:sounds"),
         "Notifications",
       ) +
       group(
-        toggle("Mobile Web View", !!s.mobile?.enabled, "mobileEnabled", "Check agents, answer questions, and stop runs from your phone’s browser.") +
+        toggle("Phone Access", !!s.mobile?.enabled, "mobileEnabled", "View chats, read finished work, and reply from your phone.") +
           (s.mobile?.enabled
-            ? toggle("Allow Same Wi-Fi Pairing", !!s.mobile.wifiOn, "mobileWifi", s.mobile.wifiOn ? (s.mobile.wifiUrl ? `Ready at ${s.mobile.wifiUrl}. No extra apps needed on the same Wi-Fi.` : "Listening on your local network.") : "Turn on to scan a QR code from your phone on the same Wi-Fi.") +
-              li("Pair Phone", `<button type="button" class="btn btn--pill${s.mobile.wifiOn ? " btn--primary" : ""}" data-set="mobileToken">${s.mobile.wifiOn ? (s.mobile.hasToken ? "New QR Code…" : "Show QR Code…") : (s.mobile.hasToken ? "New Token…" : "Create Token…")}</button>`, s.mobile.wifiOn ? "Generates a fresh code and signs out older phone sessions." : (s.mobile.hasToken ? "SHA-256 hash stored only. Rotating signs out phones." : "Create a token before signing in from your phone.")) +
-              li("Away From Home (Tailscale)", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Download Tailscale</button><button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop Sharing" : "Share via Tailscale"}</button>`, s.tailscaleServeUrl ? esc(s.tailscaleServeUrl) : "Optional: install Tailscale on both devices to check agents away from home.")
-            : "") +
-          li("Archived Mail Retention", popup(s.retentionDays === 30 ? "30 days" : s.retentionDays === 90 ? "90 days" : "Forever", "retentionMenu"), "Only removes archived items older than the limit."),
-        "Mobile & Retention",
+            ? toggle("Same Wi-Fi", !!s.mobile.wifiOn, "mobileWifi", s.mobile.wifiOn && s.mobile.wifiUrl ? esc(s.mobile.wifiUrl) : "No extra apps needed on the same Wi-Fi.") +
+              li(s.mobile.wifiOn ? "Pair Phone" : "Token", `<button type="button" class="btn btn--pill${s.mobile.wifiOn ? " btn--primary" : ""}" data-set="mobileToken">${s.mobile.wifiOn ? (s.mobile.hasToken ? "New QR Code…" : "Show QR Code…") : (s.mobile.hasToken ? "New Token…" : "Create Token…")}</button>`) +
+              li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button><button type="button" class="btn btn--pill" data-set="${s.tailscaleServeUrl ? "serveStop" : "serveStart"}">${s.tailscaleServeUrl ? "Stop" : "Share"}</button>`, s.tailscaleServeUrl ? esc(s.tailscaleServeUrl) : "Free app to reach your computer anywhere.")
+            : ""),
+        "Phone",
       ) +
-      group(toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "Only while an agent is working. The display can still sleep."), "Long Runs") +
+      group(
+        toggle(`Keep This ${DEVICE} Awake`, prefs.keepAwake, "pref:keepAwake", "Only while an agent is working.") +
+          li("Archived Mail", popup(s.retentionDays === 30 ? "30 days" : s.retentionDays === 90 ? "90 days" : "Forever", "retentionMenu")),
+        "Long Runs",
+      ) +
       `<p class="set-note">Agents keep working when you close the window or quit Blackseal. To stop them all, choose Quit and Stop All Agents from the Blackseal menu.</p>`;
   },
   appearance() {
@@ -548,19 +552,20 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
     const displayUrl = info.wifiOn && info.wifiUrl ? info.wifiUrl : (info.url || info.status?.url || (info.addr ? `http://${info.addr}` : `http://${desk.settings.mobile?.bind || "127.0.0.1"}:${desk.settings.mobile?.port || 48196}`));
     const serveUrl = info.status?.serveUrl || desk.settings.tailscaleServeUrl || "";
     const qrBlock = info.pairQr
-      ? `<div class="qr-pair"><div class="qr-frame">${info.pairQr}</div><p>Point your phone camera at this code while on the same Wi-Fi. It signs in automatically.</p></div>`
-      : `<p class="lead">${info.wifiOn ? "Couldn’t detect a Wi-Fi address on this computer. Use the address and token below." : "Copy this token now — or turn on Allow Same Wi-Fi Pairing to scan a QR code."}</p>`;
+      ? `<div class="qr-pair"><div class="qr-frame">${info.pairQr}</div><p>Scan with your phone camera on the same Wi-Fi.</p></div>`
+      : `<p class="lead">${info.wifiOn ? "Couldn’t find your Wi-Fi address. Copy the link and token below." : "Copy this token, or turn on Same Wi-Fi for a QR code."}</p>`;
     const tailscaleBlock = serveUrl
-      ? `<div class="bot-snippet"><div class="bot-snippet-head"><b>Tailscale URL (away from home)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(serveUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(serveUrl)}</code></pre></div>`
+      ? `<div class="bot-snippet"><div class="bot-snippet-head"><b>Tailscale Link</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(serveUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(serveUrl)}</code></pre></div>`
       : "";
     sheet(
-      `<div class="sheet-body bot-token-sheet">
+      `<div class="sheet-body bot-sheet">
+        <h2>${info.pairQr ? "Pair Phone" : "Phone Token"}</h2>
         ${qrBlock}
         ${tailscaleBlock}
-        <div class="bot-snippet"><div class="bot-snippet-head"><b>${info.wifiOn && info.wifiUrl ? "Same Wi-Fi URL" : "Local URL"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(displayUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(displayUrl)}</code></pre></div>
-        <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
+        <div class="bot-snippet"><div class="bot-snippet-head"><b>${info.wifiOn && info.wifiUrl ? "Wi-Fi Link" : "Link"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(displayUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(displayUrl)}</code></pre></div>
+        <div class="bot-snippet"><div class="bot-snippet-head"><b>Token</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div><div class="bot-secret selectable"><code>${esc(info.token)}</code></div></div>
       </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`,
-      { cls: "glass", label: info.pairQr ? "Scan to Pair Phone" : "Mobile Web View Token" },
+      { cls: "glass", label: info.pairQr ? "Pair Phone" : "Phone Token" },
     );
   },
   serveStart: async () => {
@@ -681,23 +686,21 @@ export function showBotToken(info: { name: string; token: string; apiUrl: string
   const cli = `blackseal bot --token ${info.token} inbox`;
   sheet(`<div class="sheet-body bot-sheet">
       <h2>Connect ${esc(info.name)}</h2>
-      <p class="lead">Copy this token now — Blackseal only stores its secure hash and will not show it again.</p>
-      <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Cloud / Remote HTTP (Grok Cloud, n8n, Python)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(curl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(curl)}</code></pre><span class="bot-note">${info.apiEnabled ? "HTTP API is running." : "Turn on HTTP API for Cloud Bots in Settings → Connections to use this URL."}</span></div>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Local Daemon CLI (same computer)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(cli)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(cli)}</code></pre></div>
-      <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
-    </div>`);
+      <p class="lead">Copy this token now — it won’t be shown again.</p>
+      <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>HTTP URL</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(curl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(curl)}</code></pre></div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>CLI</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(cli)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(cli)}</code></pre></div>
+    </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`);
 }
 export function showRemoteToken(info: { token: string; addr: string; enabled: boolean }) {
-  const ssh = `ssh -N -L 48195:127.0.0.1:48195 <host-user>@<host-ip>`;
+  const ssh = `ssh -N -L 48195:127.0.0.1:48195 <user>@<host-ip>`;
   sheet(`<div class="sheet-body bot-sheet">
-      <h2>Remote Daemon Token</h2>
-      <p class="lead">Copy this token now — Blackseal only stores its SHA-256 hash and will not show it again.</p>
-      <div class="bot-secret selectable"><code>${esc(info.token)}</code><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy Token</span></button></div>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Host Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre><span class="bot-note">${info.enabled ? (info.addr.startsWith("127.0.0.1") ? "Listening locally only (127.0.0.1). Set Host to this computer’s Tailscale or LAN IP, or use the SSH tunnel below." : "Remote listener is running. Paste this address and token into Settings → General on your other device.") : "Turn on Allow Remote App Connections above to start listening."}</span></div>
-      <div class="bot-snippet"><div class="bot-snippet-head"><b>Optional SSH Tunnel (run on the other device)</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre><span class="bot-note">Skip this if you use Tailscale or your LAN IP directly. Only needed when Host stays 127.0.0.1: run it in Terminal/PowerShell on the connecting device, then enter 127.0.0.1:48195 in Blackseal there.</span></div>
-      <div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>
-    </div>`);
+      <h2>Connection Token</h2>
+      <p class="lead">Paste both values into Blackseal on your other computer.</p>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Address</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.addr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(info.addr)}</code></pre>${info.enabled && info.addr.startsWith("127.0.0.1") ? `<span class="bot-note">Change Host to your Tailscale or Wi-Fi IP first.</span>` : ""}</div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>Token</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div><div class="bot-secret selectable"><code>${esc(info.token)}</code></div></div>
+      <details class="set-more"><summary>Using SSH instead of Tailscale?</summary><div class="bot-snippet"><div class="bot-snippet-head"><b>Run on the other computer</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre></div></details>
+    </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`);
 }
 act({
   copyRaw: (t) => navigator.clipboard.writeText(t.dataset.text || "").then(() => toast("Copied", { icon: "copy" })),
