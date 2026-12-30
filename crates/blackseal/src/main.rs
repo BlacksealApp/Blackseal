@@ -40,6 +40,19 @@ fn main() -> ExitCode {
             Some(data) => blackseal::service::daemon::run(&PathBuf::from(data)),
             None => ExitCode::from(2),
         },
+        Some("worker-pair") => {
+            let (Some(addr), Some(code), Some(token_file)) =
+                (args.next(), args.next(), args.next())
+            else {
+                eprintln!("Usage: blackseal worker-pair <host:port> <6-digit-code> <token-file>");
+                return ExitCode::from(2);
+            };
+            blackseal::service::worker::pair_cli(
+                &addr.to_string_lossy(),
+                &code.to_string_lossy(),
+                &PathBuf::from(token_file),
+            )
+        }
         Some("worker") => {
             let (Some(addr), Some(token_file)) = (args.next(), args.next()) else {
                 eprintln!("Usage: blackseal worker <host:port> <token-file> [work-dir]");
@@ -54,7 +67,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "Usage: blackseal daemon <data> | worker <host:port> <token-file> [work-dir] | bot [options] <cmd> | bridge <ticket> | history | usage | relay <socket> | statusline <file> [command]"
+                "Usage: blackseal daemon <data> | worker-pair <host:port> <6-digit-code> <token-file> | worker <host:port> <token-file> [work-dir] | bot [options] <cmd> | bridge <ticket> | history | usage | relay <socket> | statusline <file> [command]"
             );
             ExitCode::from(2)
         }

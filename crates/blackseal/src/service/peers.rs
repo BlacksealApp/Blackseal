@@ -335,6 +335,9 @@ impl WorkerHub {
             .workers
             .values()
             .map(|worker| {
+                let gpu = trim(text(&worker.info, "gpu"));
+                let os = trim(text(&worker.info, "os"));
+                let cpus = worker.info.get("cpus").and_then(Value::as_u64);
                 json!({
                     "id": worker.id,
                     "name": worker.name,
@@ -344,6 +347,9 @@ impl WorkerHub {
                     "autoJoined": true,
                     "online": true,
                     "isolated": worker.info.get("isolated") == Some(&Value::Bool(true)),
+                    "gpu": if gpu.is_empty() { Value::Null } else { gpu.into() },
+                    "os": if os.is_empty() { Value::Null } else { os.into() },
+                    "cpus": cpus.map_or(Value::Null, Into::into),
                 })
             })
             .collect();
@@ -2121,6 +2127,41 @@ pub fn start_worker(config: WorkerConfig) -> WorkerHandle {
         jobs,
         thread: Some(handle),
     }
+}
+
+pub fn pair_cli(addr: &str, code: &str, token_file: &Path) -> std::process::ExitCode {
+    let normalized = match normalize_addr(addr) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("{error}");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    if !is_pair_code(code) {
+        eprintln!("Enter the 6-digit pairing code shown on the host computer.");
+        return std::process::ExitCode::from(2);
+    }
+    let token = match redeem_pair_code(&normalized, code) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("{error}");
+            return std::process::ExitCode::from(1);
+        }
+    };
+    if let Some(parent) = token_file
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        && let Err(error) = create_dir(parent)
+    {
+        eprintln!("Could not create token folder {}: {error}", parent.display());
+        return std::process::ExitCode::from(1);
+    }
+    if let Err(error) = write_atomic(token_file, &token) {
+        eprintln!("Could not write worker token to {}: {error}", token_file.display());
+        return std::process::ExitCode::from(1);
+    }
+    println!("Paired with {normalized}. Saved worker token to {}.", token_file.display());
+    std::process::ExitCode::SUCCESS
 }
 
 pub fn run_cli(addr: &str, token_file: &Path, work_dir: Option<&Path>) -> std::process::ExitCode {

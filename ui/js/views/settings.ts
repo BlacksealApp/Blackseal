@@ -106,14 +106,18 @@ const PAGES = {
       .map((p) => {
         const isWorker = p.mode === "worker";
         const isIsolated = !!p.isolated;
+        const isOnline = p.online === true || isWorker;
+        const dot = `<span class="peer-dot${isOnline ? " peer-dot--on" : ""}" aria-hidden="true"></span>`;
         const switchBtn = !form.remoteConnected && !isIsolated
           ? `<button type="button" class="btn btn--pill" data-act="switchHost" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${form.switchingHost ? " disabled" : ""}>${form.switchingHost ? "Switching…" : "Make Host"}</button>`
           : "";
         const buttons = isWorker
           ? `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}`
           : `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}<button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
-        const note = isIsolated ? "Isolated worker" : isWorker ? "Auto-connected" : "Manually paired";
-        return li(esc(p.name), `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span>${buttons}</span>`, note);
+        const status = isIsolated ? "Isolated worker" : isOnline ? "Connected" : "Paired";
+        const hw = p.gpu || (p.os === "windows" ? "Windows" : p.os === "macos" ? "macOS" : p.os || "");
+        const note = [hw, status].filter(Boolean).join(" · ");
+        return li(`<span class="peer-name">${dot}${esc(p.name)}</span>`, `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span>${buttons}</span>`, esc(note));
       })
       .join("");
     const activeJobsRow = peer && peer.activeJobs > 0
@@ -124,7 +128,7 @@ const PAGES = {
       (s.remoteEnabled
         ? rLocal
           ? li("Network", `<button type="button" class="btn btn--pill btn--primary" data-act="allowRemoteNetwork">Allow Other Computers</button>`, "Currently limited to this computer.")
-          : li("Add Computer", `<span class="peer-row-end">${rAddr ? `<span class="value">${esc(rAddr)}</span>` : ""}<button type="button" class="btn btn--pill btn--primary" data-act="createPairCode">Show Code…</button></span>`)
+          : li("Add Computer", `<span class="peer-row-end">${rAddr ? `<span class="value">${esc(rAddr)}</span>` : ""}<button type="button" class="btn btn--pill btn--primary" data-act="createPairCode">Show 6-Digit Code…</button></span>`, "Get the code here (this computer is the host).")
         : "");
     const advancedComputerRows =
       (form.remoteConnected ? hostShareRows : "") +
@@ -141,14 +145,14 @@ const PAGES = {
         : "") +
       li("Tailscale", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`);
     const computerRows = form.remoteConnected
-      ? li("Connected to", `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`) +
+      ? li(`<span class="peer-name"><span class="peer-dot peer-dot--on" aria-hidden="true"></span>Connected to Host</span>`, `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`) +
         peerRows +
         activeJobsRow +
         `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedComputerRows}</div></details></div>`
       : hostShareRows +
         peerRows +
         activeJobsRow +
-        li("Join Another Computer", `<button type="button" class="btn btn--pill" data-act="openRemoteJoin">Connect…</button>`) +
+        li("Join Another Computer", `<button type="button" class="btn btn--pill" data-act="openRemoteJoin">Connect…</button>`, "Enter the 6-digit code from your host computer.") +
         `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedComputerRows}</div></details></div>`;
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
@@ -775,11 +779,13 @@ export function showPairCode(info: { code: string; expiresIn: number; addr: stri
   const tsAddr = form.remoteTailscaleIp && info.port && (wild || host === form.remoteTailscaleIp) ? `${form.remoteTailscaleIp}:${info.port}` : "";
   const bestAddr = tsAddr || info.addr;
   const wifiNote = tsAddr && info.wifiAddr && info.wifiAddr !== tsAddr ? `<span class="bot-note">Same Wi-Fi: ${esc(info.wifiAddr)}</span>` : "";
+  const winCmd = `.\\scripts\\setup-worker-account.ps1 -HostAddr "${bestAddr}" -Code "${info.code}"`;
   const s = sheet(`<div class="sheet-body bot-sheet">
       <h2>Pair Another Computer</h2>
-      <p class="lead">Enter the address and this 6-digit code on the other computer. It exchanges a permanent encrypted key automatically.</p>
+      <p class="lead">Open Blackseal on the other computer, click <b>Join Another Computer → Connect…</b>, and enter this address and 6-digit code.</p>
       <div class="bot-snippet"><div class="bot-snippet-head"><b>${tsAddr ? "Address (Tailscale)" : "Address"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(bestAddr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(bestAddr)}</code></pre>${wifiNote}</div>
       <div class="bot-snippet"><div class="bot-snippet-head"><b>One-Time Code</b><span class="bot-note" data-pair-timer>Expires in 2:00</span></div><div class="pair-code selectable"><code>${esc(info.code)}</code></div></div>
+      <details class="set-more"><summary>Optional: Isolated Windows Worker</summary><div class="bot-snippet"><div class="bot-snippet-head"><b>Run in Admin PowerShell inside your Blackseal folder</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(winCmd)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(winCmd)}</code></pre></div></details>
     </div><div class="sheet-foot"><button type="button" class="btn" data-pair-refresh>New Code</button><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`);
   let left = Math.max(0, Math.round(info.expiresIn || 120));
   const timerEl = $<HTMLElement>("[data-pair-timer]", s);

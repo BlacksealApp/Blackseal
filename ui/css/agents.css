@@ -394,6 +394,9 @@
 .bot-api-fields .field { flex: 1; min-width: 0; margin: 0; }
 .bot-api-fields .bot-port { flex: 0 0 110px; }
 .peer-row-end { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.peer-name { display: inline-flex; align-items: center; gap: 7px; }
+.peer-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--label-4); flex: none; }
+.peer-dot--on { background: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
 .peer-form { display: flex; flex-direction: column; gap: 10px; }
 .peer-form label { display: flex; flex-direction: column; gap: 4px; font: var(--t-sub); font-weight: 500; color: var(--label-2); }
 .peer-form .field { width: 100%; margin: 0; }

@@ -3,6 +3,7 @@ param(
     [string]$UserName = "blacksealworker",
     [string]$WorkDir = "C:\BlacksealWork",
     [string]$HostAddr = "",
+    [string]$Code = "",
     [string]$Token = "",
     [string]$BinaryPath = "",
     [switch]$RotatePassword,
@@ -66,6 +67,9 @@ if ($Remove) {
 if ($HostAddr -and ($HostAddr -notmatch '^[A-Za-z0-9.\-:\[\]]+$')) {
     throw "Invalid HostAddr format: '$HostAddr'. Expected host:port or IP:port."
 }
+if ($Code -and ($Code -notmatch '^[\d\-\s]{6,10}$')) {
+    throw "Invalid Code format: '$Code'. Expected the 6-digit pairing code shown on the host computer."
+}
 
 if (-not $BinaryPath) {
     $Candidates = @(
@@ -81,7 +85,7 @@ if (-not $BinaryPath) {
 }
 
 $ExistingUser = Get-LocalUser -Name $UserName -ErrorAction SilentlyContinue
-$WillConfigureTask = [bool]($HostAddr -and ($Token -or (Test-Path $TokenPath)) -and $BinaryPath -and (Test-Path $BinaryPath))
+$WillConfigureTask = [bool]($HostAddr -and ($Code -or $Token -or (Test-Path $TokenPath)) -and $BinaryPath -and (Test-Path $BinaryPath))
 $NeedPassword = (-not $ExistingUser) -or $WillConfigureTask -or $RotatePassword
 $PasswordPlain = ""
 
@@ -121,7 +125,20 @@ Invoke-Icacls @($WorkDirClean, "/grant", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(
 Invoke-Icacls @($ConfigDir, "/inheritance:r") | Out-Null
 Invoke-Icacls @($ConfigDir, "/grant", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "${UserName}:(OI)(CI)R") | Out-Null
 
-if ($Token) {
+if ($Code) {
+    if (-not $HostAddr) {
+        throw "Pass -HostAddr <host:48195> with -Code."
+    }
+    if (-not $BinaryPath -or -not (Test-Path $BinaryPath)) {
+        throw "Could not find blackseal.exe. Run 'npm run update' first or pass -BinaryPath."
+    }
+    & $BinaryPath worker-pair $HostAddr $Code $TokenPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Pairing failed (exit $LASTEXITCODE)."
+    }
+    Invoke-Icacls @($TokenPath, "/inheritance:r") | Out-Null
+    Invoke-Icacls @($TokenPath, "/grant", "*S-1-5-18:F", "*S-1-5-32-544:F", "${UserName}:R") | Out-Null
+} elseif ($Token) {
     $CleanToken = $Token.Trim()
     if (-not $CleanToken.StartsWith("bsr_") -or $CleanToken.Length -lt 20) {
         throw "Invalid worker token. Expected a bsr_... token."
@@ -147,7 +164,7 @@ if ($HostAddr -and (Test-Path $TokenPath) -and $BinaryPath -and (Test-Path $Bina
     Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$BinaryPath'."
 } else {
     Write-Output "Created/updated non-admin user '$UserName' and locked '$WorkDirClean'."
-    Write-Output "Pass -HostAddr <host:48195> -Token <bsr_...> -BinaryPath <path\to\blackseal.exe> to start the isolated background task."
+    Write-Output "Pass -HostAddr <host:48195> -Code <6-digit> to start the isolated background task."
 }
 
 $ProfileBlocked = $true
