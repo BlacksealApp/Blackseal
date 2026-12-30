@@ -102,6 +102,64 @@ if ($NeedPassword) {
     Write-Output "Keeping existing password for '$UserName' so any existing scheduled task continues to run."
 }
 
+function Grant-BatchLogonRight {
+    param([string]$AccountName)
+    $Sid = (New-Object System.Security.Principal.NTAccount($env:COMPUTERNAME, $AccountName)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    $SidToken = "*$Sid"
+    $TmpCfg = Join-Path $env:TEMP "bs-sec-$([guid]::NewGuid().ToString('N')).inf"
+    $TmpDb = Join-Path $env:TEMP "bs-sec-$([guid]::NewGuid().ToString('N')).sdb"
+    try {
+        & secedit /export /cfg $TmpCfg /areas USER_RIGHTS /quiet | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $TmpCfg)) {
+            throw "secedit export failed (exit $LASTEXITCODE)."
+        }
+        $Lines = @(Get-Content -LiteralPath $TmpCfg -Encoding Unicode)
+        $Found = $false
+        $Changed = $false
+        for ($i = 0; $i -lt $Lines.Count; $i++) {
+            if ($Lines[$i] -match '^\s*SeBatchLogonRight\s*=\s*(.*)$') {
+                $Found = $true
+                $Existing = $Matches[1].Trim()
+                $Parts = @($Existing -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+                if ($Parts -notcontains $SidToken -and $Parts -notcontains $AccountName -and $Parts -notcontains "$env:COMPUTERNAME\$AccountName") {
+                    $Parts += $SidToken
+                    $Lines[$i] = "SeBatchLogonRight = $($Parts -join ',')"
+                    $Changed = $true
+                }
+                break
+            }
+        }
+        if (-not $Found) {
+            $Out = New-Object System.Collections.Generic.List[string]
+            $Inserted = $false
+            foreach ($Line in $Lines) {
+                $Out.Add($Line)
+                if (-not $Inserted -and $Line -match '^\s*\[Privilege Rights\]\s*$') {
+                    $Out.Add("SeBatchLogonRight = $SidToken")
+                    $Inserted = $true
+                }
+            }
+            if (-not $Inserted) {
+                $Out.Add("[Privilege Rights]")
+                $Out.Add("SeBatchLogonRight = $SidToken")
+            }
+            $Lines = $Out.ToArray()
+            $Changed = $true
+        }
+        if ($Changed) {
+            Set-Content -LiteralPath $TmpCfg -Value $Lines -Encoding Unicode
+            & secedit /configure /db $TmpDb /cfg $TmpCfg /areas USER_RIGHTS /quiet | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "secedit configure failed (exit $LASTEXITCODE)."
+            }
+            Write-Output "Granted 'Log on as a batch job' right to '$AccountName'."
+        }
+    } finally {
+        Remove-Item -LiteralPath $TmpCfg -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $TmpDb -Force -ErrorAction SilentlyContinue
+    }
+}
+
 $Admins = Get-LocalGroupMember -SID "S-1-5-32-544" -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*\$UserName" }
 if ($Admins) {
     Remove-LocalGroupMember -SID "S-1-5-32-544" -Member $UserName
@@ -165,9 +223,12 @@ if ($HostAddr -and (Test-Path $TokenPath) -and $BinaryPath -and (Test-Path $Bina
     $Action = New-ScheduledTaskAction -Execute $TaskBinary -Argument "worker `"$HostAddr`" `"$TokenPath`" `"$WorkDirClean`"" -WorkingDirectory $WorkDirClean
     $Trigger = New-ScheduledTaskTrigger -AtStartup
     $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Grant-BatchLogonRight -AccountName $UserName
     Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -User "$env:COMPUTERNAME\$UserName" -Password $PasswordPlain -RunLevel Limited -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
-    Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$TaskBinary'."
+    Start-Sleep -Seconds 2
+    $TaskInfo = Get-ScheduledTaskInfo -TaskName $TaskName
+    Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$TaskBinary' (LastTaskResult=$($TaskInfo.LastTaskResult))."
 } else {
     Write-Output "Created/updated non-admin user '$UserName' and locked '$WorkDirClean'."
     Write-Output "Pass -HostAddr <host:48195> -Code <6-digit> to start the isolated background task."
