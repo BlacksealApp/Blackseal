@@ -14,6 +14,19 @@ New-Item -ItemType Directory -Force build | Out-Null
 Copy-Item "target\release\blackseal.exe" "build\blackseal-x86_64-pc-windows-msvc.exe" -Force
 Copy-Item "target\release\blackseal.exe" "build\blackseal.exe" -Force
 
+Write-Host "Preparing web assets..."
+if (-not (Test-Path "node_modules")) {
+  npm install --no-audit --no-fund
+  if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
+}
+$env:SKIP_CARGO = "1"
+try {
+  node scripts/prepare.cjs
+  if ($LASTEXITCODE -ne 0) { throw "Web asset preparation failed." }
+} finally {
+  Remove-Item Env:SKIP_CARGO -ErrorAction SilentlyContinue
+}
+
 Write-Host "Building Blackseal desktop app..."
 Push-Location "crates\app"
 try {
