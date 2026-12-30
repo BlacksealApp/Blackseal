@@ -266,3 +266,5 @@
 .set-more { width: 100%; }
 .set-more summary { font: var(--t-sub); color: var(--label-3); cursor: pointer; }
 .set-more[open] summary { margin-bottom: 8px; }
+.set-more-list > .li { padding-inline: 0; border-top: 0.5px solid var(--separator); }
+.set-more-list > .bot-api-fields { padding-top: 10px; border-top: 0.5px solid var(--separator); }

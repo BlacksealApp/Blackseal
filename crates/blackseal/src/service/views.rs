@@ -518,12 +518,7 @@ impl Desk {
         };
         let (bot_on, bot_host, bot_port) = self.bot_api_addr();
         let (remote_on, remote_host, remote_port) = self.remote_api_addr();
-        let remote_has_token = self
-            .store
-            .state
-            .get("remoteTokenHash")
-            .and_then(Value::as_str)
-            .is_some_and(|hash| !hash.is_empty());
+        let remote_has_token = self.has_remote_token();
         json!({
             "usagePilot": self.on("usagePilot"),
             "claudeCodingTools": self.on("claudeCodingTools"),

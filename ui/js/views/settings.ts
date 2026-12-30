@@ -98,11 +98,7 @@ const PAGES = {
     const rTs = form.remoteTailscaleIp && (rWild || rHost === form.remoteTailscaleIp) ? `${form.remoteTailscaleIp}:${rPort}` : "";
     const rWifi = s.remoteLanIp && (rWild || rHost === s.remoteLanIp) ? `${s.remoteLanIp}:${rPort}` : "";
     const rFallback = s.remoteRunning && !rLocal && !rWild ? s.remoteRunning : "";
-    const rAddrRows = rLocal
-      ? li("Address", `<span class="value">This computer only</span><button type="button" class="btn btn--pill btn--primary" data-act="allowRemoteNetwork">Allow Other Computers</button>`, "Other computers can’t reach 127.0.0.1.")
-      : (rTs ? li("Tailscale", `<span class="value">${esc(rTs)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rTs)}">Copy</button>`, "Recommended · encrypted across any network.") : "") +
-        (rWifi ? li("Same Wi-Fi", `<span class="value">${esc(rWifi)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rWifi)}">Copy</button>`, "Works on your local network.") : "") +
-        (!rTs && !rWifi ? li("Address", `<span class="value">${esc(rFallback || s.remoteRunning || "Not running")}</span>${rFallback ? `<button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rFallback)}">Copy</button>` : ""}`, rWild ? "Connect using this computer’s Wi-Fi or Tailscale IP." : "") : "");
+    const rAddr = rTs || rWifi || rFallback || s.remoteRunning || "";
     const phoneTsUrl = s.tailscaleServeUrl || (s.mobile?.wifiOn && form.remoteTailscaleIp ? `http://${form.remoteTailscaleIp}:${s.mobile.port || 48196}` : "");
     const peer = s.peer;
     const peerRows = (peer?.peers || [])
@@ -111,43 +107,49 @@ const PAGES = {
         const buttons = isWorker
           ? `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>`
           : `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button><button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
-        const note = isWorker
-          ? p.encryptedHint
-            ? "Connected automatically · Encrypted via Tailscale."
-            : "Connected automatically · Ready for agents."
-          : p.encryptedHint
-            ? "Ready for agents · Encrypted via Tailscale."
-            : "Ready for agents · Use Tailscale for encryption.";
+        const note = isWorker ? "Auto-connected" : "Manually paired";
         return li(esc(p.name), `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span>${buttons}</span>`, note);
       })
       .join("");
+    const activeJobsRow = peer && peer.activeJobs > 0
+      ? li("Running Jobs", `<span class="peer-row-end"><span class="value">${peer.activeJobs} active</span><button type="button" class="btn btn--pill btn--danger" data-act="stopAllPeerJobs">Stop All</button></span>`)
+      : "";
+    const hostShareRows =
+      toggle("Share This Computer", !!s.remoteEnabled, "remoteEnabled") +
+      (s.remoteEnabled
+        ? rLocal
+          ? li("Network", `<button type="button" class="btn btn--pill btn--primary" data-act="allowRemoteNetwork">Allow Other Computers</button>`, "Currently limited to this computer.")
+          : li("Add Computer", `<span class="peer-row-end">${rAddr ? `<span class="value">${esc(rAddr)}</span>` : ""}<button type="button" class="btn btn--pill btn--primary" data-act="createPairCode">Show Code…</button></span>`)
+        : "");
+    const advancedComputerRows =
+      (form.remoteConnected ? hostShareRows : "") +
+      (s.remoteEnabled && rWifi && rTs ? li("Same Wi-Fi", `<span class="peer-row-end"><span class="value">${esc(rWifi)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rWifi)}">Copy</button></span>`) : "") +
+      toggle("Allow Remote Jobs", !!peer?.execEnabled, "peerExecEnabled") +
+      (peer?.execEnabled
+        ? li("Approval", seg("peerApproval", "peerApproval", [["ask", "Ask"], ["auto", "Auto"]], peer.approval || "ask", "", "Remote Job Approval")) +
+          li("Work Folder", `<span class="peer-row-end"><span class="value">${esc(baseName(peer.workDir))}</span><button type="button" class="btn btn--pill" data-act="choosePeerFolder">Choose…</button></span>`, esc(short(peer.workDir)))
+        : "") +
+      li("Manual Pair", `<button type="button" class="btn btn--pill" data-act="openPairPeer">Pair…</button>`) +
+      (s.remoteEnabled
+        ? li("Connection Key", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Key…" : "Create Key…"}</button>`, s.remoteHasToken ? "Disconnects all devices." : "") +
+          `<form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(rHost)}" placeholder="0.0.0.0" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(rPort)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form>`
+        : "") +
+      li("Tailscale", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`);
+    const computerRows = form.remoteConnected
+      ? li("Connected to", `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`) +
+        peerRows +
+        activeJobsRow +
+        `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedComputerRows}</div></details></div>`
+      : hostShareRows +
+        peerRows +
+        activeJobsRow +
+        li("Join Another Computer", `<button type="button" class="btn btn--pill" data-act="openRemoteJoin">Connect…</button>`) +
+        `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedComputerRows}</div></details></div>`;
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
         toggle("Open at Login", desk.login, "login"),
     ) +
-      group(
-        toggle("Share This Computer", !!s.remoteEnabled, "remoteEnabled", "Let another computer view and control this team.") +
-          (s.remoteEnabled
-            ? rAddrRows +
-              li("Token", `<button type="button" class="btn btn--pill${s.remoteHasToken ? "" : " btn--primary"}" data-act="rotateRemoteToken">${s.remoteHasToken ? "New Token…" : "Create Token…"}</button>`, s.remoteHasToken ? "Replaces the old token and disconnects paired devices." : "Required before another computer can connect.") +
-              `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(rHost)}" placeholder="0.0.0.0" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(rPort)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form></details></div>`
-            : "") +
-          toggle("Allow Remote Jobs", !!peer?.execEnabled, "peerExecEnabled", "Let agents on your other computer copy files and run jobs here.") +
-          (peer?.execEnabled
-            ? li("Approval", seg("peerApproval", "peerApproval", [["ask", "Ask"], ["auto", "Auto"]], peer.approval || "ask", "", "Remote Job Approval"), peer.approval === "auto" ? "Runs automatically inside the work folder." : "Asks before running each job.") +
-              li("Work Folder", `<span class="peer-row-end"><span class="value">${esc(baseName(peer.workDir))}</span><button type="button" class="btn btn--pill" data-act="choosePeerFolder">Choose…</button></span>`, esc(short(peer.workDir))) +
-              (peer.activeJobs > 0
-                ? li("Running Jobs", `<span class="peer-row-end"><span class="value">${peer.activeJobs} active</span><button type="button" class="btn btn--pill btn--danger" data-act="stopAllPeerJobs">Stop All</button></span>`)
-                : "")
-            : "") +
-          peerRows +
-          li("Pair Computer", `<button type="button" class="btn btn--pill" data-act="openPairPeer">Pair…</button>`, "Let your agents run jobs (like Unreal or Blender) on another computer.") +
-          (form.remoteConnected
-            ? li("Viewing Computer", `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`, "Sharing this computer’s GPU and tools with this workspace.")
-            : li("View Another Computer", `<button type="button" class="btn btn--pill" data-act="openRemoteJoin">Connect…</button>`, "Open another computer’s team in this window.")) +
-          li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`, "Free app to connect over any network."),
-        "Other Computers",
-      ) +
+      group(computerRows, "Other Computers") +
       group(
         toggle("Phone Access", !!s.mobile?.enabled, "mobileEnabled", "View chats, read finished work, and reply from your phone.") +
           (s.mobile?.enabled
@@ -759,8 +761,44 @@ export function showRemoteToken(info: { token: string; addr: string; wifiAddr?: 
       <details class="set-more"><summary>Using SSH instead of Tailscale?</summary><div class="bot-snippet"><div class="bot-snippet-head"><b>Run on the other computer</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(ssh)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(ssh)}</code></pre></div></details>
     </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`);
 }
+export function showPairCode(info: { code: string; expiresIn: number; addr: string; wifiAddr?: string | null; host?: string; port?: number; enabled: boolean }) {
+  const host = info.host || "";
+  const wild = host === "0.0.0.0" || host === "::";
+  const tsAddr = form.remoteTailscaleIp && info.port && (wild || host === form.remoteTailscaleIp) ? `${form.remoteTailscaleIp}:${info.port}` : "";
+  const bestAddr = tsAddr || info.addr;
+  const wifiNote = tsAddr && info.wifiAddr && info.wifiAddr !== tsAddr ? `<span class="bot-note">Same Wi-Fi: ${esc(info.wifiAddr)}</span>` : "";
+  const s = sheet(`<div class="sheet-body bot-sheet">
+      <h2>Pair Another Computer</h2>
+      <p class="lead">Enter the address and this 6-digit code on the other computer. It exchanges a permanent encrypted key automatically.</p>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>${tsAddr ? "Address (Tailscale)" : "Address"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(bestAddr)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(bestAddr)}</code></pre>${wifiNote}</div>
+      <div class="bot-snippet"><div class="bot-snippet-head"><b>One-Time Code</b><span class="bot-note" data-pair-timer>Expires in 2:00</span></div><div class="pair-code selectable"><code>${esc(info.code)}</code></div></div>
+    </div><div class="sheet-foot"><button type="button" class="btn" data-pair-refresh>New Code</button><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`);
+  let left = Math.max(0, Math.round(info.expiresIn || 120));
+  const timerEl = $<HTMLElement>("[data-pair-timer]", s);
+  const tick = () => {
+    if (!timerEl || !s.isConnected) { clearInterval(iv); return; }
+    if (left <= 0) { timerEl.textContent = "Expired — click New Code"; clearInterval(iv); return; }
+    const m = Math.floor(left / 60);
+    const sec = String(left % 60).padStart(2, "0");
+    timerEl.textContent = `Expires in ${m}:${sec}`;
+    left -= 1;
+  };
+  const iv = setInterval(tick, 1000);
+  tick();
+  const refresh = $<HTMLButtonElement>("[data-pair-refresh]", s);
+  refresh?.addEventListener("click", () => attempt(async () => {
+    clearInterval(iv);
+    const next = await call<{ code: string; expiresIn: number; addr: string; wifiAddr?: string | null; host?: string; port?: number; enabled: boolean }>("createPairCode");
+    s.close();
+    showPairCode(next);
+  }));
+}
 act({
   copyRaw: (t) => navigator.clipboard.writeText(t.dataset.text || "").then(() => toast("Copied", { icon: "copy" })),
+  createPairCode: async () => {
+    const info = await call<{ code: string; expiresIn: number; addr: string; wifiAddr?: string | null; host?: string; port?: number; enabled: boolean }>("createPairCode");
+    showPairCode(info);
+  },
   allowRemoteNetwork: async () => {
     await call("setting", { remoteHost: "0.0.0.0", remotePort: desk.settings.remotePort || 48195 });
     form.remoteTailscaleLoaded = false;
@@ -838,9 +876,9 @@ function openPairPeer() {
       <h2>Pair Computer</h2>
       <p class="lead">Let your agents copy files and run jobs on another Blackseal computer without SSH.</p>
       <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" placeholder="100.x.x.x or dashpc.ts.net" required></span></label>
-      <label>Connection Token<span class="field"><input name="token" type="password" placeholder="bsr_…" required></span></label>
+      <label>6-Digit Code or Token<span class="field"><input name="token" type="password" placeholder="482-917 or bsr_…" autocomplete="off" required></span></label>
       <label>Name <small>(optional — filled automatically)</small><span class="field"><input name="name" placeholder="PC"></span></label>
-      <span class="bot-note">On the other computer, open Settings → Other Computers, turn on Allow Remote Jobs, and copy its address and token.</span>
+      <span class="bot-note">On the other computer, click Show 6-Digit Code under Share This Computer (or paste a long bsr_ token).</span>
     </form>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Pair</button></div>`,
   );
@@ -878,8 +916,8 @@ function openRemoteJoin() {
       <h2>View Another Computer</h2>
       <p class="lead">Switch this Blackseal window to another computer’s team, Docket, and Brain.</p>
       <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="100.x.x.x or dashpc.ts.net" required></span></label>
-      <label>Connection Token<span class="field"><input name="token" type="password" placeholder="bsr_…" required></span></label>
-      <span class="bot-note">On the host computer, turn on Share This Computer and copy its address and token.</span>
+      <label>6-Digit Code or Token<span class="field"><input name="token" type="password" placeholder="482-917 or bsr_…" autocomplete="off" required></span></label>
+      <span class="bot-note">On the host computer, turn on Share This Computer and click Show 6-Digit Code (or paste a bsr_ token).</span>
     </form>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Connect</button></div>`,
   );

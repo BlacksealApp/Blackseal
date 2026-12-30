@@ -38,7 +38,7 @@ const RUN_RPC_TIMEOUT: Duration = Duration::from_secs(70);
 const TOTAL_WAIT_BUDGET: Duration = Duration::from_secs(75);
 const MAX_LS_ENTRIES: usize = 500;
 const CHUNK_BYTES: usize = 512 * 1024;
-const MAX_TRANSFER_BYTES: u64 = 512 * 1024 * 1024;
+const MAX_TRANSFER_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_DIR_FILES: usize = 2_000;
 const MAX_TAIL_BYTES: usize = 128 * 1024;
 const DEFAULT_JOB_TIMEOUT: u64 = 600;
@@ -640,7 +640,7 @@ fn rel_display(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-fn computer_name() -> String {
+pub(super) fn computer_name() -> String {
     static CACHED: OnceLock<String> = OnceLock::new();
     CACHED
         .get_or_init(|| {
@@ -2063,6 +2063,35 @@ fn connect_peer(addr: &str) -> Result<TcpStream, String> {
     Err(format!("Could not reach {normalized}: {last_error}"))
 }
 
+#[must_use]
+pub fn is_pair_code(raw: &str) -> bool {
+    remote::clean_pair_code(raw).is_some()
+}
+
+pub fn redeem_pair_code(addr: &str, code: &str) -> Result<String, String> {
+    let Some(digits) = remote::clean_pair_code(code) else {
+        return Err("Enter a valid 6-digit pairing code.".into());
+    };
+    let mut stream = connect_peer(addr)?;
+    stream.set_read_timeout(Some(CONNECT_TIMEOUT)).ok();
+    stream.set_write_timeout(Some(CONNECT_TIMEOUT)).ok();
+    if !send(&mut stream, &json!({ "pair": { "code": digits } })) {
+        return Err("Connection closed while sending pairing code.".into());
+    }
+    let mut reader = FrameReader::new();
+    let reply = reader.next(&mut stream)?;
+    stream.shutdown(Shutdown::Both).ok();
+    if reply.get("ok") == Some(&Value::Bool(true)) {
+        let token = text(&reply, "token").to_owned();
+        if !token.starts_with("bsr_") || token.len() < 20 {
+            return Err("Host returned an invalid connection token.".into());
+        }
+        Ok(token)
+    } else {
+        Err(text(&reply, "error").to_owned())
+    }
+}
+
 pub(super) fn peer_rpc(
     target: &PeerTarget,
     op: &str,
@@ -2629,6 +2658,66 @@ impl Desk {
         })
     }
 
+    pub(super) fn mobile_computers(&self) -> Vec<Value> {
+        let host_gpu = detect_gpu();
+        let mut rows = vec![json!({
+            "id": "host",
+            "name": computer_name(),
+            "os": std::env::consts::OS,
+            "gpu": host_gpu,
+            "online": true,
+            "host": true,
+            "activeJobs": self.peers.active_count(),
+            "maxJobs": self.peer_max_jobs(),
+        })];
+        let mut preferred_idx = 0usize;
+        for (target, info) in self.workers.list_targets() {
+            let gpu = text(&info, "gpu").to_owned();
+            let gpu_lower = gpu.to_ascii_lowercase();
+            let discrete = ["nvidia", "geforce", "rtx", "gtx", "radeon", "amd"]
+                .iter()
+                .any(|tag| gpu_lower.contains(tag));
+            let active_jobs = info.get("activeJobs").and_then(Value::as_u64).unwrap_or(0);
+            let max_jobs = info.get("maxJobs").and_then(Value::as_u64).unwrap_or(0);
+            let idx = rows.len();
+            rows.push(json!({
+                "id": target.id(),
+                "name": target.name(),
+                "os": text(&info, "os"),
+                "gpu": gpu,
+                "online": true,
+                "host": false,
+                "mode": "worker",
+                "activeJobs": active_jobs,
+                "maxJobs": max_jobs,
+            }));
+            if discrete && preferred_idx == 0 {
+                preferred_idx = idx;
+            }
+        }
+        for peer in load_peers(&self.data) {
+            let shadowed = rows.iter().any(|existing| {
+                text(existing, "id") == peer.id
+                    || text(existing, "name").eq_ignore_ascii_case(&peer.name)
+            });
+            if !shadowed {
+                rows.push(json!({
+                    "id": peer.id,
+                    "name": peer.name,
+                    "os": "",
+                    "gpu": "",
+                    "online": Value::Null,
+                    "host": false,
+                    "mode": "peer",
+                }));
+            }
+        }
+        if let Some(map) = rows.get_mut(preferred_idx).and_then(Value::as_object_mut) {
+            map.insert("preferred".into(), Value::Bool(true));
+        }
+        rows
+    }
+
     pub(super) fn set_peer_work_dir(&mut self, raw: &str) -> Outcome<()> {
         let trimmed = trim(raw);
         if trimmed.is_empty() {
@@ -2652,26 +2741,35 @@ impl Desk {
     pub(super) fn add_peer(&mut self, args: &Value, answer: Answer) {
         let name = trim(text(args, "name")).to_owned();
         let raw_addr = text(args, "addr").to_owned();
-        let token = trim(text(args, "token")).to_owned();
+        let raw_token = trim(text(args, "token")).to_owned();
         if name.len() > MAX_NAME_LEN {
             return answer(self, fail("Computer name must be 80 characters or fewer."));
         }
-        if !token.starts_with("bsr_") || token.len() < 20 {
-            return answer(self, fail("Enter a valid bsr_ connection token from that computer."));
+        let use_code = is_pair_code(&raw_token);
+        if !use_code && (!raw_token.starts_with("bsr_") || raw_token.len() < 20) {
+            return answer(
+                self,
+                fail("Enter the 6-digit pairing code or a valid bsr_ connection token."),
+            );
         }
         let addr = match normalize_addr(&raw_addr) {
             Ok(addr) => addr,
             Err(error) => return answer(self, fail(error)),
         };
-        let candidate = SavedPeer {
-            id: uuid()[..8].to_owned(),
-            name,
-            addr,
-            token,
-        };
         let data = self.data.clone();
         self.work(
             move || {
+                let token = if use_code {
+                    redeem_pair_code(&addr, &raw_token)?
+                } else {
+                    raw_token
+                };
+                let candidate = SavedPeer {
+                    id: uuid()[..8].to_owned(),
+                    name,
+                    addr,
+                    token,
+                };
                 let target = PeerTarget::Direct(candidate.clone());
                 let info = peer_rpc(&target, "info", json!({}), CONNECT_TIMEOUT)?;
                 let mut saved = candidate;

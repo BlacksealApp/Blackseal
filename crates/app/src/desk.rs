@@ -415,11 +415,16 @@ impl Desk {
 
     fn remote_connect(&self, args: &Value) -> Result<Value, String> {
         let raw_addr = string(args, "addr").trim().to_owned();
-        let token = string(args, "token").trim().to_owned();
-        if raw_addr.is_empty() || token.is_empty() {
-            return Err("Enter both the host address and token.".into());
+        let raw_secret = string(args, "token").trim().to_owned();
+        if raw_addr.is_empty() || raw_secret.is_empty() {
+            return Err("Enter both the host address and 6-digit code (or token).".into());
         }
         let addr = blackseal::service::worker::normalize_addr(&raw_addr)?;
+        let token = if blackseal::service::worker::is_pair_code(&raw_secret) {
+            blackseal::service::worker::redeem_pair_code(&addr, &raw_secret)?
+        } else {
+            raw_secret
+        };
         test_remote(&addr, &token)?;
         let body = json!({ "addr": addr, "token": token }).to_string();
         write_atomic(&self.remote_file(), &body).map_err(text)?;

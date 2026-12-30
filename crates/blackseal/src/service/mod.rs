@@ -7,7 +7,10 @@ mod consult;
 mod control;
 pub mod daemon;
 pub mod worker {
-    pub use super::peers::{WorkerConfig, WorkerHandle, normalize_addr, start_worker, worker_id};
+    pub use super::peers::{
+        WorkerConfig, WorkerHandle, is_pair_code, normalize_addr, redeem_pair_code, start_worker,
+        worker_id,
+    };
 }
 mod follows;
 mod health;

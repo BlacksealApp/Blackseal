@@ -25,6 +25,9 @@ const DEFAULT_PORT: u16 = 48195;
 const HELLO: Duration = Duration::from_secs(5);
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
 const POLL_WAIT: Duration = Duration::from_millis(100);
+const PAIR_CODE_TTL: Duration = Duration::from_secs(120);
+const PAIR_MAX_ATTEMPTS: u8 = 5;
+const MAX_EXTRA_TOKENS: usize = 20;
 const REFUSED: &str = "Invalid remote daemon token.";
 
 pub(super) fn new_token() -> String {
@@ -50,10 +53,17 @@ fn same_digest(left: &str, right: &str) -> bool {
     !left.is_empty() && !right.is_empty() && Sha256::digest(left) == Sha256::digest(right)
 }
 
+struct PairCodeState {
+    code_hash: String,
+    expires_at: Instant,
+    attempts_left: u8,
+}
+
 #[derive(Default)]
 pub(super) struct RemoteApi {
     stop: Option<Arc<AtomicBool>>,
     bound: Option<String>,
+    pair_code: Option<PairCodeState>,
 }
 
 impl RemoteApi {
@@ -148,6 +158,18 @@ fn write_lines(mut stream: TcpStream, lines: &Receiver<Line>) {
     stream.shutdown(Shutdown::Both).ok();
 }
 
+pub(super) fn clean_pair_code(raw: &str) -> Option<String> {
+    let digits: String = raw
+        .chars()
+        .filter(|ch| !ch.is_ascii_whitespace() && *ch != '-')
+        .collect();
+    if digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        Some(digits)
+    } else {
+        None
+    }
+}
+
 pub(super) fn check_token(inbox: &Sender<Step>, token: &str) -> bool {
     if !token.starts_with(TOKEN_PREFIX) || token.len() < 20 {
         return false;
@@ -156,19 +178,38 @@ pub(super) fn check_token(inbox: &Sender<Step>, token: &str) -> bool {
     let (done, reply) = mpsc::channel();
     if inbox
         .send(Box::new(move |desk| {
-            let stored = desk
-                .store
-                .state
-                .get("remoteTokenHash")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            done.send(same_digest(stored, &hashed)).ok();
+            done.send(desk.check_remote_token_hash(&hashed)).ok();
         }))
         .is_err()
     {
         return false;
     }
     reply.recv_timeout(HELLO).unwrap_or(false)
+}
+
+fn serve_pair(stream: &mut TcpStream, inbox: &Sender<Step>, req: &Value) {
+    let code = req.get("code").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let (done, reply) = mpsc::channel();
+    if inbox
+        .send(Box::new(move |desk| {
+            done.send(desk.redeem_pair_code(&code)).ok();
+        }))
+        .is_err()
+    {
+        crate::wire::send(stream, &json!({ "ok": false, "error": "Service unavailable." }));
+        return;
+    }
+    match reply.recv_timeout(HELLO) {
+        Ok(Ok(value)) => {
+            crate::wire::send(stream, &value);
+        }
+        Ok(Err(error)) => {
+            crate::wire::send(stream, &json!({ "ok": false, "error": error }));
+        }
+        Err(_) => {
+            crate::wire::send(stream, &json!({ "ok": false, "error": "Pairing request timed out." }));
+        }
+    }
 }
 
 fn join(stream: &TcpStream, inbox: &Sender<Step>) -> Option<u64> {
@@ -201,6 +242,10 @@ fn admit(
     };
     if let Some(peer) = message.get("peer") {
         super::peers::serve(stream, inbox, peer);
+        return Admitted::Refused;
+    }
+    if let Some(pair) = message.get("pair") {
+        serve_pair(stream, inbox, pair);
         return Admitted::Refused;
     }
     if let Some(worker) = message.get("worker") {
@@ -319,10 +364,140 @@ impl Desk {
         (enabled, host, port)
     }
 
+    pub(super) fn has_remote_token(&self) -> bool {
+        let primary = self
+            .store
+            .state
+            .get("remoteTokenHash")
+            .and_then(Value::as_str)
+            .is_some_and(|hash| !hash.is_empty());
+        let extra = self
+            .store
+            .state
+            .get("remoteTokenHashes")
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item.as_str().is_some_and(|hash| !hash.is_empty())));
+        primary || extra
+    }
+
+    pub(super) fn check_remote_token_hash(&self, hashed: &str) -> bool {
+        let primary = self
+            .store
+            .state
+            .get("remoteTokenHash")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if same_digest(primary, hashed) {
+            return true;
+        }
+        self.store
+            .state
+            .get("remoteTokenHashes")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|stored| same_digest(stored, hashed))
+            })
+    }
+
+    fn remote_addr_info(&self) -> (bool, String, u16, String, Option<String>) {
+        let (enabled, host, port) = self.remote_api_addr();
+        let lan = super::mobile::lan_ip();
+        let addr = display_addr(self.remote_api.running(), &host, port, lan.as_deref());
+        let wifi_addr = (is_wildcard(&host) || lan.as_deref() == Some(host.as_str()))
+            .then(|| lan.as_deref().map(|ip| format!("{ip}:{port}")))
+            .flatten();
+        (enabled, host, port, addr, wifi_addr)
+    }
+
+    pub(super) fn create_pair_code(&mut self) -> Value {
+        let digits = format!("{:06}", random() % 1_000_000);
+        let code_hash = hash_token(&digits);
+        self.remote_api.pair_code = Some(PairCodeState {
+            code_hash,
+            expires_at: Instant::now() + PAIR_CODE_TTL,
+            attempts_left: PAIR_MAX_ATTEMPTS,
+        });
+        let display = format!(
+            "{}-{}",
+            digits.get(..3).unwrap_or_default(),
+            digits.get(3..).unwrap_or_default()
+        );
+        let (enabled, host, port, addr, wifi_addr) = self.remote_addr_info();
+        json!({
+            "code": display,
+            "expiresIn": PAIR_CODE_TTL.as_secs(),
+            "addr": addr,
+            "wifiAddr": wifi_addr,
+            "host": host,
+            "port": port,
+            "enabled": enabled,
+        })
+    }
+
+    pub(super) fn redeem_pair_code(&mut self, raw: &str) -> Result<Value, String> {
+        if !self.on("remoteEnabled") {
+            return Err("Share This Computer is turned off on that host.".into());
+        }
+        let Some(digits) = clean_pair_code(raw) else {
+            return Err("Enter the 6-digit pairing code shown on the host computer.".into());
+        };
+        let Some(state) = self.remote_api.pair_code.as_mut() else {
+            return Err("No active pairing code. Click Show 6-Digit Code on the host computer.".into());
+        };
+        if Instant::now() >= state.expires_at {
+            self.remote_api.pair_code = None;
+            return Err("That pairing code expired. Generate a new code on the host computer.".into());
+        }
+        if state.attempts_left == 0 {
+            self.remote_api.pair_code = None;
+            return Err("Too many incorrect attempts. Generate a new code on the host computer.".into());
+        }
+        if !same_digest(&state.code_hash, &hash_token(&digits)) {
+            state.attempts_left = state.attempts_left.saturating_sub(1);
+            let left = state.attempts_left;
+            if left == 0 {
+                self.remote_api.pair_code = None;
+                return Err("Too many incorrect attempts. Generate a new code on the host computer.".into());
+            }
+            return Err(format!(
+                "Wrong pairing code ({left} attempt{} left).",
+                if left == 1 { "" } else { "s" }
+            ));
+        }
+        self.remote_api.pair_code = None;
+        let token = new_token();
+        let digest = hash_token(&token);
+        let mut hashes: Vec<Value> = self
+            .store
+            .state
+            .get("remoteTokenHashes")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        hashes.push(digest.into());
+        while hashes.len() > MAX_EXTRA_TOKENS {
+            hashes.remove(0);
+        }
+        self.store
+            .state
+            .insert("remoteTokenHashes".into(), Value::Array(hashes));
+        self.save();
+        self.sync();
+        Ok(json!({
+            "ok": true,
+            "token": token,
+            "name": super::peers::computer_name(),
+        }))
+    }
+
     pub(super) fn sync_remote_api(&mut self) {
         let (enabled, host, port) = self.remote_api_addr();
         let prev_bound = self.remote_api.running().map(str::to_owned);
         if !enabled {
+            self.remote_api.pair_code = None;
             self.workers.disconnect_all();
         }
         if let Err(error) =
@@ -340,14 +515,11 @@ impl Desk {
         let token = new_token();
         let hash = hash_token(&token);
         self.store.state.insert("remoteTokenHash".into(), hash.into());
+        self.store.state.shift_remove("remoteTokenHashes");
+        self.remote_api.pair_code = None;
         self.workers.disconnect_all();
         self.save();
-        let (enabled, host, port) = self.remote_api_addr();
-        let lan = super::mobile::lan_ip();
-        let addr = display_addr(self.remote_api.running(), &host, port, lan.as_deref());
-        let wifi_addr = (is_wildcard(&host) || lan.as_deref() == Some(host.as_str()))
-            .then(|| lan.as_deref().map(|ip| format!("{ip}:{port}")))
-            .flatten();
+        let (enabled, host, port, addr, wifi_addr) = self.remote_addr_info();
         json!({
             "token": token,
             "addr": addr,
@@ -575,6 +747,93 @@ mod tests {
 
         handle.stop();
         remote_api.stop();
+        stop.store(true, Ordering::Relaxed);
+        let _ = pump.join().unwrap();
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn pair_code_exchanges_once_rate_limits_and_preserves_primary_token() {
+        use std::path::PathBuf;
+        use crate::store::create_dir;
+        use super::super::{Start, hub::Hub, peers, text};
+
+        assert_eq!(clean_pair_code("482-917").as_deref(), Some("482917"));
+        assert_eq!(clean_pair_code(" 482 917 ").as_deref(), Some("482917"));
+        assert_eq!(clean_pair_code("482917").as_deref(), Some("482917"));
+        assert_eq!(clean_pair_code("12345"), None);
+        assert_eq!(clean_pair_code("1234567"), None);
+        assert_eq!(clean_pair_code("482-91a"), None);
+
+        let stamp = format!("bs-pair-code-{}", super::super::uuid());
+        let base = std::env::temp_dir().join(&stamp);
+        let data = base.join("data");
+        let temp = base.join("temp");
+        let home = base.join("home");
+        for dir in [&data, &temp, &home] {
+            create_dir(dir).unwrap();
+        }
+        let (inbox, rx) = mpsc::channel::<Step>();
+        let mut desk = Desk::open(Start {
+            data: &data,
+            temp: &temp,
+            base: &base,
+            home: &home,
+            env: std::env::vars_os().collect(),
+            program: PathBuf::from("blackseal"),
+            hub: Hub::new("test".into(), 0),
+            inbox: inbox.clone(),
+        })
+        .unwrap();
+        desk.store.state.insert("remoteEnabled".into(), true.into());
+        let primary = text(&desk.rotate_remote_token(), "token").to_owned();
+        let workers = desk.workers.clone();
+        let mut api = RemoteApi::default();
+        api.ensure(true, "127.0.0.1", 0, &inbox, &workers).unwrap();
+        let addr = api.running().unwrap().to_owned();
+
+        let code_info = desk.create_pair_code();
+        let code = text(&code_info, "code").to_owned();
+        assert_eq!(code.len(), 7);
+        let wrong = if code == "000-000" { "111-111" } else { "000-000" };
+        for _ in 0..PAIR_MAX_ATTEMPTS {
+            assert!(desk.redeem_pair_code(wrong).is_err());
+        }
+        assert!(desk.redeem_pair_code(&code).is_err());
+
+        let code2 = text(&desk.create_pair_code(), "code").to_owned();
+        let stop = Arc::new(AtomicBool::new(false));
+        let pump_stop = Arc::clone(&stop);
+        let pump = thread::spawn(move || {
+            while !pump_stop.load(Ordering::Relaxed) {
+                match rx.recv_timeout(Duration::from_millis(20)) {
+                    Ok(step) => step(&mut desk),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            desk
+        });
+
+        let issued = peers::redeem_pair_code(&addr, &code2).unwrap();
+        assert!(issued.starts_with(TOKEN_PREFIX));
+        assert_ne!(issued, primary);
+        assert!(peers::redeem_pair_code(&addr, &code2).is_err());
+        assert!(check_token(&inbox, &primary));
+        assert!(check_token(&inbox, &issued));
+
+        let (done_tx, done_rx) = mpsc::channel();
+        inbox
+            .send(Box::new(move |desk| {
+                desk.rotate_remote_token();
+                done_tx.send(()).ok();
+            }))
+            .unwrap();
+        done_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(!check_token(&inbox, &primary));
+        assert!(!check_token(&inbox, &issued));
+
+        api.stop();
         stop.store(true, Ordering::Relaxed);
         let _ = pump.join().unwrap();
         std::fs::remove_dir_all(&base).ok();

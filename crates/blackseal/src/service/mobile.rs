@@ -206,6 +206,17 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .closed-toggle .dot{margin-left:2px}
 .closed-toggle .count{margin-left:auto}
 .card.closed{opacity:.76}
+.pc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:4px}
+@media (max-width:360px){.pc-grid{grid-template-columns:1fr}}
+.pc-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.pc-card.preferred{border-color:rgba(59,130,246,.42);box-shadow:inset 0 0 0 1px rgba(59,130,246,.16)}
+.pc-top{display:flex;align-items:center;gap:7px;min-width:0}
+.pc-name{font-weight:630;font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.pc-pill{font-size:10px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;padding:2px 6px;border-radius:999px;background:var(--card2);color:var(--muted);flex:none}
+.pc-pill.active{background:rgba(59,130,246,.18);color:#8ec8ff}
+.pc-meta{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot.online{background:var(--ok)}
+.dot.offline{background:var(--faint)}
 </style>
 </head>
 <body>
@@ -267,7 +278,7 @@ if (hashMatch) {
 }
 let token = loadToken();
 let pollTimer = null;
-let state = { host: "Blackseal", questions: [], working: [], agents: [], deliveries: [], unreadCount: 0 };
+let state = { host: "Blackseal", questions: [], working: [], agents: [], deliveries: [], unreadCount: 0, computers: [] };
 let tab = "home";
 let openAgentId = null;
 let openChat = null;
@@ -552,7 +563,24 @@ function renderHome() {
     '</div></div>';
   }).join("") : '<div class="empty">No agents working right now.</div>';
 
+  const pcs = Array.isArray(state.computers) ? state.computers : [];
+  const onlinePcs = pcs.filter((c) => c.online === true).length;
+  const pcHtml = pcs.length ? '<div class="pc-grid">' + pcs.map((c) => {
+    const isOnline = c.online === true;
+    const isPreferred = !!c.preferred;
+    const dotCls = isOnline ? "online" : "offline";
+    const pill = isPreferred ? '<span class="pc-pill active">Active</span>' : c.host ? '<span class="pc-pill">Host</span>' : isOnline ? '<span class="pc-pill">Online</span>' : '<span class="pc-pill">Paired</span>';
+    const gpuText = c.gpu || (c.os ? String(c.os) : isOnline ? "Ready" : "Offline");
+    const jobs = Number(c.activeJobs || 0);
+    const meta = jobs > 0 && c.maxJobs ? gpuText + " · " + jobs + "/" + c.maxJobs + " jobs" : gpuText;
+    return '<div class="pc-card' + (isPreferred ? " preferred" : "") + '">' +
+      '<div class="pc-top"><span class="dot ' + dotCls + '"></span><span class="pc-name">' + esc(c.name || "Computer") + '</span>' + pill + '</div>' +
+      '<div class="pc-meta">' + esc(meta) + '</div>' +
+    '</div>';
+  }).join("") + '</div>' : "";
+
   return '<div class="container">' +
+    (pcHtml ? '<section class="sec"><div class="sec-head"><span>Computers</span><span class="count">' + onlinePcs + ' online</span></div>' + pcHtml + '</section>' : "") +
     '<section class="sec"><div class="sec-head"><span>Needs you</span><span class="count">' + qs.length + '</span></div>' + needHtml + '</section>' +
     '<section class="sec"><div class="sec-head"><span>Working now</span><span class="count">' + work.length + '</span></div>' + workHtml + '</section>' +
   '</div>';
@@ -1927,6 +1955,7 @@ impl Desk {
             "agents": agents,
             "deliveries": deliveries,
             "unreadCount": unread_count,
+            "computers": self.mobile_computers(),
         })
     }
 

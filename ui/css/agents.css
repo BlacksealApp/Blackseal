@@ -381,6 +381,8 @@
 .bot-sheet { display: flex; flex-direction: column; gap: 14px; }
 .bot-secret { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border: 0.5px solid var(--separator-strong); border-radius: var(--r-control); background: var(--fill-4); }
 .bot-secret code { flex: 1; min-width: 0; padding: 0; border-radius: 0; background: none; font-family: var(--font-mono); font-size: calc(12px * var(--ts)); color: var(--label); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }
+.pair-code { display: flex; align-items: center; justify-content: center; padding: 14px 16px; border: 0.5px solid var(--separator-strong); border-radius: var(--r-control); background: var(--fill-4); }
+.pair-code code { padding: 0; border-radius: 0; background: none; font-family: var(--font-mono); font-size: calc(30px * var(--ts)); font-weight: 700; letter-spacing: 0.14em; color: var(--label); user-select: text; -webkit-user-select: text; cursor: text; }
 .bot-snippet { display: flex; flex-direction: column; gap: 6px; }
 .bot-snippet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bot-snippet b { font: var(--t-sub); font-weight: 600; color: var(--label-2); }

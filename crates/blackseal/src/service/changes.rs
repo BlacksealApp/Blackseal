@@ -167,6 +167,7 @@ impl Desk {
             "createBot" => return Some(self.create_bot(args)),
             "rotateBotToken" => return Some(self.rotate_bot_token(id)),
             "rotateRemoteToken" => return Some(Ok(self.rotate_remote_token())),
+            "createPairCode" => return Some(Ok(self.create_pair_code())),
             "removePeer" => return Some(self.remove_peer(id)),
             "cancelPeerJob" => return Some(self.peers.cancel(id).map_err(Into::into)),
             "stopAllPeerJobs" => return Some(Ok(json!({ "stopped": self.peers.stop_all() }))),
