@@ -142,6 +142,11 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .agent-icon{width:34px;height:34px;border-radius:10px;background:var(--card2);border:1px solid var(--line);display:grid;place-items:center;font-weight:650;font-size:13.5px;color:var(--text);flex:none}
 .agent-main{flex:1;min-width:0}
 .agent-top{display:flex;align-items:center;gap:7px}
+.closed-toggle{width:100%;display:flex;align-items:center;gap:8px;padding:10px 4px;margin:8px 0 6px;color:var(--muted);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.06em}
+.closed-toggle svg{width:14px;height:14px;flex:none}
+.closed-toggle .dot{margin-left:2px}
+.closed-toggle .count{margin-left:auto}
+.card.closed{opacity:.76}
 </style>
 </head>
 <body>
@@ -207,6 +212,7 @@ let openChat = null;
 let openMail = null;
 let sending = false;
 let online = true;
+let closedOpen = false;
 
 const el = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -400,23 +406,38 @@ function renderHome() {
   '</div>';
 }
 
+function renderAgentCard(a, closed) {
+  const initial = (a.name || "A").slice(0, 1).toUpperCase();
+  const st = a.status === "working" ? (a.activity || "Working...") : a.status === "needs" ? "Needs your input" : "Ready";
+  const meta = [a.model || "", a.role || ""].filter(Boolean).join(" · ");
+  return '<button class="card tap' + (closed ? " closed" : "") + '" type="button" data-open-agent="' + esc(a.id) + '">' +
+    '<div class="row">' +
+      '<div class="agent-icon">' + esc(initial) + '</div>' +
+      '<div class="agent-main">' +
+        '<div class="agent-top"><span class="dot ' + esc(a.status || "idle") + '"></span><span class="title" style="margin:0">' + esc(a.name || "Agent") + '</span></div>' +
+        '<p class="sub">' + esc(meta ? meta + " — " + st : st) + '</p>' +
+      '</div>' +
+      '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>' +
+    '</div></button>';
+}
+
 function renderAgents() {
   const list = Array.isArray(state.agents) ? state.agents : [];
   if (!list.length) return '<div class="container"><div class="empty">No agents set up on this computer yet.</div></div>';
-  return '<div class="container">' + list.map((a) => {
-    const initial = (a.name || "A").slice(0, 1).toUpperCase();
-    const st = a.status === "working" ? (a.activity || "Working...") : a.status === "needs" ? "Needs your input" : "Ready";
-    const meta = [a.model || "", a.role || ""].filter(Boolean).join(" · ");
-    return '<button class="card tap" type="button" data-open-agent="' + esc(a.id) + '">' +
-      '<div class="row">' +
-        '<div class="agent-icon">' + esc(initial) + '</div>' +
-        '<div class="agent-main">' +
-          '<div class="agent-top"><span class="dot ' + esc(a.status || "idle") + '"></span><span class="title" style="margin:0">' + esc(a.name || "Agent") + '</span></div>' +
-          '<p class="sub">' + esc(meta ? meta + " — " + st : st) + '</p>' +
-        '</div>' +
-        '<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>' +
-      '</div></button>';
-  }).join("") + '</div>';
+  const openList = list.filter((a) => a.open !== false);
+  const closedList = list.filter((a) => a.open === false);
+  const openHtml = openList.length ? openList.map((a) => renderAgentCard(a, false)).join("") : '<div class="empty">No open agents.</div>';
+  if (!closedList.length) return '<div class="container">' + openHtml + '</div>';
+  const hasNeeds = closedList.some((a) => a.status === "needs");
+  const hasWork = closedList.some((a) => a.status === "working");
+  const badgeDot = hasNeeds ? '<span class="dot needs"></span>' : hasWork ? '<span class="dot working"></span>' : "";
+  const chev = closedOpen
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
+  const closedHtml = '<button class="closed-toggle" type="button" data-toggle-closed="1" aria-expanded="' + (closedOpen ? "true" : "false") + '">' +
+    chev + '<span>Closed</span>' + badgeDot + '<span class="count">' + closedList.length + '</span></button>' +
+    (closedOpen ? closedList.map((a) => renderAgentCard(a, true)).join("") : "");
+  return '<div class="container">' + openHtml + closedHtml + '</div>';
 }
 
 function renderInbox() {
@@ -600,6 +621,11 @@ document.body.addEventListener("click", async (e) => {
       showError("");
       render();
       el("scroller").scrollTop = 0;
+      return;
+    }
+    if (btn.dataset.toggleClosed) {
+      closedOpen = !closedOpen;
+      render();
       return;
     }
     if (btn.dataset.openAgent) {
@@ -1313,11 +1339,23 @@ impl Desk {
             .collect()
     }
 
-    fn mobile_snapshot(&self) -> Value {
-        let questions = self.mobile_questions();
+    fn mobile_agents(&self) -> (Vec<Value>, Vec<Value>) {
+        let prefs = self.state("prefs");
+        let str_list = |key: &str| -> Vec<&str> {
+            prefs
+                .get(key)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect()
+        };
+        let order = str_list("agentOrder");
+        let panels_saved = prefs.get("panelsSaved") == Some(&Value::Bool(true));
+        let panels = str_list("panels");
         let mut working = Vec::new();
-        let mut agents = Vec::new();
-        for pane in self.panes() {
+        let mut ranked_agents = Vec::new();
+        for (idx, pane) in self.panes().iter().enumerate() {
             let presence = self.presence(pane);
             let raw_status = text(&presence, "status");
             let id = text(pane, "id");
@@ -1325,12 +1363,7 @@ impl Desk {
             let activity = text(&presence, "activity");
             let since = presence.get("since").cloned().unwrap_or(Value::Null);
             if raw_status == "working" {
-                working.push(json!({
-                    "id": id,
-                    "name": name,
-                    "activity": activity,
-                    "since": since,
-                }));
+                working.push(json!({ "id": id, "name": name, "activity": activity, "since": since }));
             }
             if chatty(pane) {
                 let status = if raw_status == "needs-you" {
@@ -1346,22 +1379,34 @@ impl Desk {
                     .and_then(|roles| roles.first())
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                agents.push(json!({
-                    "id": id,
-                    "name": name,
-                    "role": role,
-                    "model": text(pane, "model"),
-                    "status": status,
-                    "activity": activity,
-                    "since": since,
-                }));
+                let open = !panels_saved || panels.contains(&id);
+                let rank = order
+                    .iter()
+                    .position(|other| *other == id)
+                    .unwrap_or(order.len() + idx);
+                ranked_agents.push((
+                    rank,
+                    json!({
+                        "id": id,
+                        "name": name,
+                        "role": role,
+                        "model": text(pane, "model"),
+                        "status": status,
+                        "activity": activity,
+                        "since": since,
+                        "open": open,
+                    }),
+                ));
             }
         }
-        agents.sort_by_key(|agent| match text(agent, "status") {
-            "needs" => 0_u8,
-            "working" => 1_u8,
-            _ => 2_u8,
-        });
+        ranked_agents.sort_by_key(|(rank, _)| *rank);
+        let agents = ranked_agents.into_iter().map(|(_, agent)| agent).collect();
+        (working, agents)
+    }
+
+    fn mobile_snapshot(&self) -> Value {
+        let questions = self.mobile_questions();
+        let (working, agents) = self.mobile_agents();
         let unread_count = self
             .store
             .mail
