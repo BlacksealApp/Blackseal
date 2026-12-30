@@ -28,11 +28,23 @@ jobs:
           toolchain: "1.100.1"
           components: clippy, rustfmt
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: true
+
       - name: Install JS dependencies
         run: npm install --no-audit --no-fund
 
       - name: Run JS and type checks
         run: node --test test/types.test.cjs test/styles.test.cjs test/no-comments.test.cjs test/renderer.test.cjs test/startup.test.cjs
+
+      - name: Run Clippy on Blackseal service and app
+        run: |
+          cargo clippy --locked -p blackseal --lib
+          cargo clippy --locked -p blackseal-app --bins
+
+      - name: Run Rust unit tests
+        run: cargo test --locked -p blackseal --lib
 
       - name: Build Blackseal service (Windows)
         run: cargo build --release --locked -p blackseal --target-dir target
@@ -44,15 +56,8 @@ jobs:
           Copy-Item target/release/blackseal.exe build/blackseal-x86_64-pc-windows-msvc.exe -Force
           Copy-Item target/release/blackseal.exe build/blackseal.exe -Force
 
-      - name: Run Clippy on Blackseal service
-        run: cargo clippy --locked -p blackseal --lib
-
-      - name: Run Rust unit tests
-        run: cargo test --locked -p blackseal --lib
-
       - name: Build Blackseal Tauri app and installers (Windows)
         run: |
-          cargo build --release --locked -p blackseal-app --features tauri/custom-protocol --target-dir target
           Set-Location crates/app
           npx --yes @tauri-apps/cli@2 build --config tauri.windows.conf.json --no-sign --bundles nsis,msi
         shell: pwsh

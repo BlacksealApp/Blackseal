@@ -65,6 +65,7 @@ pub struct Desk {
     glass: AtomicBool,
     quiet: AtomicBool,
     sounds: AtomicBool,
+    #[cfg(target_os = "macos")]
     zoom: Mutex<f64>,
     media: Media,
     mac: Mac,
@@ -239,6 +240,7 @@ impl Desk {
             glass: AtomicBool::new(false),
             quiet: AtomicBool::new(false),
             sounds: AtomicBool::new(true),
+            #[cfg(target_os = "macos")]
             zoom: Mutex::new(0.0),
         }
     }
@@ -352,6 +354,7 @@ impl Desk {
         }
     }
 
+    #[cfg(target_os = "macos")]
     pub fn zoom(&self, step: f64) {
         let mut level = lock(&self.zoom);
         *level = if step == 0.0 {
@@ -441,6 +444,7 @@ impl Desk {
         Ok(())
     }
 
+    #[cfg(target_os = "macos")]
     pub fn stop_everything(&self) {
         if self.client.get().is_none() {
             return self.app.exit(0);
@@ -870,7 +874,10 @@ impl Desk {
                     on && apply_liquid_glass(&view, LiquidGlassOptions::default()).is_ok()
                 };
                 #[cfg(not(target_os = "macos"))]
-                let shown = false;
+                let shown = {
+                    let _ = (on, view);
+                    false
+                };
                 send.send(shown).ok();
             })
             .map_err(text)?;
