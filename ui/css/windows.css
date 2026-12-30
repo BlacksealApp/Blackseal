@@ -19,34 +19,28 @@
 :root[data-platform="windows"]:not(.fullscreen) .window :is(.inspector, .docket-dock) {
   top: var(--win-bar-h);
 }
-:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle {
+:root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles {
   top: calc((var(--win-bar-h) - 24px) / 2);
-  left: auto;
-  right: calc(var(--win-controls-w) + 11px);
-  width: 30px;
+  left: 10px;
+}
+:root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles .ib {
+  width: 28px;
   height: 24px;
   border-radius: 6px;
   color: var(--label);
 }
-:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle:hover {
+:root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles .ib:hover {
   background: color-mix(in srgb, var(--label) 9%, transparent);
 }
-:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle:active {
+:root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles .ib:active {
   background: color-mix(in srgb, var(--label) 14%, transparent);
 }
-:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle .lucide {
+:root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles .ib.on {
+  color: var(--accent-text);
+}
+:root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles .lucide {
   width: 15px;
   height: 15px;
-}
-:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle::after {
-  content: "";
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  right: -6px;
-  width: 1px;
-  background: var(--separator-strong);
-  pointer-events: none;
 }
 :root[data-platform="windows"]:not(.fullscreen) .window.sidebar-hidden .content .toolbar {
   padding-left: 18px;
@@ -54,7 +48,7 @@
 :root[data-platform="windows"]:not(.fullscreen) .toast {
   top: calc(var(--win-bar-h) + var(--toolbar-h) + 8px);
 }
-:root[data-platform="windows"].away .window > .side-toggle:not(:hover) {
+:root[data-platform="windows"].away .window > .window-toggles .ib:not(:hover):not(.on) {
   color: color-mix(in srgb, var(--label) 52%, transparent);
 }
 

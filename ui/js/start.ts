@@ -53,5 +53,6 @@ on("ready", () => {
   }
 });
 $(".side-toggle")!.innerHTML = icon("panel-left");
+$(".docket-toggle")!.innerHTML = icon("list-checks");
 showSidebar();
 start();

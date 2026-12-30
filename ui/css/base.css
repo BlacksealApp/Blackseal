@@ -67,17 +67,22 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 .lights:hover i:nth-child(2), .window:hover > .lights i:nth-child(2) { background: #febc2e; }
 .lights:hover i:nth-child(3), .window:hover > .lights i:nth-child(3) { background: #28c840; }
 
-.window { --toggle-left: 86px; --toggle-size: 28px; }
+.window { --toggle-left: 86px; --toggle-size: 28px; --toggles-w: calc(var(--toggle-size) * 2 + 2px); }
 :root[data-platform="windows"] .window { --toggle-left: 12px; }
 .fullscreen .window { --toggle-left: 12px; }
-.window > .side-toggle {
+.window > .window-toggles {
   position: absolute;
   top: calc(var(--inset) + (var(--toolbar-h) - var(--toggle-size)) / 2);
   left: var(--toggle-left);
-  width: var(--toggle-size);
-  height: var(--toggle-size);
+  display: flex;
+  align-items: center;
+  gap: 2px;
   z-index: 60;
   -webkit-app-region: no-drag;
+}
+.window > .window-toggles .ib {
+  width: var(--toggle-size);
+  height: var(--toggle-size);
 }
 
 .sidebar {

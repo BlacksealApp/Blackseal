@@ -35,7 +35,10 @@
       </div>
       <aside class="inspector" aria-label="Agent Info"></aside>
       <aside class="docket-dock" aria-label="Docket"></aside>
-      <button class="ib side-toggle" data-act="toggleSidebar" data-tip="Show or Hide Sidebar" aria-label="Show or Hide Sidebar"></button>
+      <div class="window-toggles">
+        <button class="ib side-toggle" data-act="toggleSidebar" data-tip="Show or Hide Sidebar" aria-label="Show or Hide Sidebar"></button>
+        <button class="ib docket-toggle" data-act="docketToggle" data-tip="Docket" aria-label="Docket" aria-pressed="false"></button>
+      </div>
     </div>
     <div id="layer" class="layer"></div>
     <div class="banners" aria-live="polite"></div>

@@ -7,7 +7,6 @@ import { dots } from "../format.js";
 import { hint } from "../keys.js";
 import { agent, call, current, desk, remember, ui } from "../store.js";
 import { modelSummary } from "../models.js";
-import { docketButton } from "./docket.js";
 
 const TITLES: Record<string, string> = { inbox: "Inbox", activity: "Activity", notes: "Notes", usage: "Usage", workspace: "Workspace" };
 const extras: Record<string, () => string> = {};
@@ -43,7 +42,6 @@ function agentTools(a: Agent) {
     ${a.chatty ? `<button class="ib" data-act="changes" data-id="${a.id}" data-tip="Review Changes" aria-label="Review Changes">${icon("git-compare")}</button>` : ""}
     <button class="ib" data-go="workspace" data-tip="Show in Workspace" aria-label="Show in Workspace"${hint("grid")}>${icon("minimize-2")}</button>
     <button class="ib${ui.inspector ? " on" : ""}" data-act="inspector" data-tip="Agent Info" aria-label="Agent Info" aria-pressed="${ui.inspector}"${hint("inspector")}>${icon("info")}</button>
-    ${docketButton()}
     <button class="ib" data-act="agentMore" data-id="${a.id}" data-tip="More" aria-label="More" aria-haspopup="menu">${icon("ellipsis")}</button>
   </div>`;
 }
@@ -53,8 +51,7 @@ region(".toolbar", () => {
   const a = current();
   const title = a ? agentTitle(a) : TITLES[ui.page] ? `<h1>${TITLES[ui.page]}</h1>` : "";
   const side = extras[ui.page]?.() || "";
-  const dk = `<div class="capsule glass">${docketButton()}</div>`;
-  return `<div class="toolbar-title">${title}</div><div class="spacer"></div>${controlPill()}${a ? agentTools(a) : side + dk}`;
+  return `<div class="toolbar-title">${title}</div><div class="spacer"></div>${controlPill()}${a ? agentTools(a) : side}`;
 });
 function setView(to: string) {
   const a = current();

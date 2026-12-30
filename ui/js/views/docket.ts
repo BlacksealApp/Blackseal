@@ -68,8 +68,6 @@ function folderSection(f: DocketFolder, items: DocketItem[]) {
   </section>`;
 }
 
-export const docketButton = () =>
-  `<button class="ib${ui.docket ? " on" : ""}" data-act="docketToggle" data-tip="Docket" aria-label="Docket" aria-pressed="${ui.docket}">${icon("list-checks")}</button>`;
 export function docketPanel() {
   if (!ui.docket) return "";
   const allFolders = folders();
@@ -199,6 +197,11 @@ document.addEventListener("dragend", () => {
 
 region(".docket-dock", () => {
   $(".window")?.classList.toggle("docket-open", !!ui.docket);
+  const toggle = $(".docket-toggle");
+  if (toggle) {
+    toggle.classList.toggle("on", !!ui.docket);
+    toggle.setAttribute("aria-pressed", String(!!ui.docket));
+  }
   return ui.docket ? docketPanel() : "";
 });
 
