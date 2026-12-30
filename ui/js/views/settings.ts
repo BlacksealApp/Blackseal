@@ -71,6 +71,23 @@ const toggle = (label: string, on: unknown, name: string, note = "") => li(label
 const popup = (text: string, name: string, extra = "") => `<button class="popup" data-set="${name}" aria-haspopup="menu" ${extra}><span>${esc(text)}</span>${icon("chevrons-up-down")}</button>`;
 const group = (rows: string, title = "") => `<div class="group">${title ? `<div class="group-title">${title}</div>` : ""}<div class="list">${rows}</div></div>`;
 const field = (name: string, value: string | undefined, placeholder: string, extra = "") => `<div class="field"><input data-field="${name}" value="${esc(value || "")}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" spellcheck="false" autocomplete="off" ${extra}></div>`;
+const secretField = (name: string, placeholder: string, extra = "") =>
+  `<span class="field secret-field"><input name="${name}" type="password" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false" ${extra}><button type="button" class="secret-eye" data-toggle-secret aria-label="Show code" aria-pressed="false">${icon("eye")}</button></span>`;
+function wireSecretToggles(rootEl: Element) {
+  for (const btn of $$<HTMLButtonElement>("[data-toggle-secret]", rootEl)) {
+    btn.addEventListener("click", () => {
+      const input = $<HTMLInputElement>("input", btn.parentElement || rootEl);
+      if (!input) return;
+      const showText = input.type === "password";
+      input.type = showText ? "text" : "password";
+      btn.innerHTML = icon(showText ? "eye-off" : "eye");
+      btn.setAttribute("aria-label", showText ? "Hide code" : "Show code");
+      btn.setAttribute("aria-pressed", String(showText));
+      input.focus();
+    });
+  }
+}
+const osLabel = (os?: string | null) => (os === "windows" ? "Windows" : os === "macos" ? "macOS" : os || "");
 const square = (kind: Kind) => `<span class="sq-icon" style="--c:${PROVIDERS[kind].color}">${icon(PROVIDERS[kind].icon)}</span>`;
 
 const PAGES = {
@@ -115,21 +132,29 @@ const PAGES = {
           ? `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}`
           : `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}<button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
         const status = isIsolated ? "Isolated worker" : isOnline ? "Connected" : "Paired";
-        const hw = p.gpu || (p.os === "windows" ? "Windows" : p.os === "macos" ? "macOS" : p.os || "");
+        const hw = p.gpu || osLabel(p.os);
         const note = [hw, status].filter(Boolean).join(" · ");
         return li(`<span class="peer-name">${dot}${esc(p.name)}</span>`, `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span>${buttons}</span>`, esc(note));
       })
       .join("");
+    const hostName = peer?.computerName || "This Computer";
+    const hostHw = peer?.gpu || osLabel(peer?.os);
+    const hostNote = [hostHw, "Host"].filter(Boolean).join(" · ");
+    const hostDot = `<span class="peer-dot peer-dot--on" aria-hidden="true"></span>`;
     const activeJobsRow = peer && peer.activeJobs > 0
       ? li("Running Jobs", `<span class="peer-row-end"><span class="value">${peer.activeJobs} active</span><button type="button" class="btn btn--pill btn--danger" data-act="stopAllPeerJobs">Stop All</button></span>`)
       : "";
+    const hostCardRow = form.remoteConnected
+      ? li(`<span class="peer-name">${hostDot}${esc(hostName)}</span>`, `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`, esc(hostNote))
+      : li(`<span class="peer-name">${hostDot}${esc(hostName)}</span>`, `<span class="peer-row-end">${s.remoteEnabled && rAddr ? `<span class="value">${esc(rAddr)}</span>` : ""}${s.remoteEnabled && !rLocal ? `<button type="button" class="btn btn--pill btn--primary" data-act="createPairCode">Show 6-Digit Code…</button>` : ""}</span>`, esc(hostNote));
     const hostShareRows =
       toggle("Share This Computer", !!s.remoteEnabled, "remoteEnabled") +
-      (s.remoteEnabled
-        ? rLocal
-          ? li("Network", `<button type="button" class="btn btn--pill btn--primary" data-act="allowRemoteNetwork">Allow Other Computers</button>`, "Currently limited to this computer.")
-          : li("Add Computer", `<span class="peer-row-end">${rAddr ? `<span class="value">${esc(rAddr)}</span>` : ""}<button type="button" class="btn btn--pill btn--primary" data-act="createPairCode">Show 6-Digit Code…</button></span>`, "Get the code here (this computer is the host).")
+      (s.remoteEnabled && rLocal
+        ? li("Network", `<button type="button" class="btn btn--pill btn--primary" data-act="allowRemoteNetwork">Allow Other Computers</button>`, "Currently limited to this computer.")
         : "");
+    const isolatedRow = WINDOWS
+      ? li("Isolated Worker", `<button type="button" class="btn btn--pill" data-act="openIsolatedWorker">Set Up…</button>`, "Runs compute jobs under a locked-down Windows account.")
+      : "";
     const advancedComputerRows =
       (form.remoteConnected ? hostShareRows : "") +
       (s.remoteEnabled && rWifi && rTs ? li("Same Wi-Fi", `<span class="peer-row-end"><span class="value">${esc(rWifi)}</span><button type="button" class="btn btn--pill" data-act="copyRaw" data-text="${esc(rWifi)}">Copy</button></span>`) : "") +
@@ -145,14 +170,16 @@ const PAGES = {
         : "") +
       li("Tailscale", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`);
     const computerRows = form.remoteConnected
-      ? li(`<span class="peer-name"><span class="peer-dot peer-dot--on" aria-hidden="true"></span>Connected to Host</span>`, `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`) +
+      ? hostCardRow +
         peerRows +
         activeJobsRow +
         `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedComputerRows}</div></details></div>`
-      : hostShareRows +
+      : hostCardRow +
         peerRows +
+        hostShareRows +
         activeJobsRow +
         li("Join Another Computer", `<button type="button" class="btn btn--pill" data-act="openRemoteJoin">Connect…</button>`, "Enter the 6-digit code from your host computer.") +
+        isolatedRow +
         `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedComputerRows}</div></details></div>`;
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
@@ -826,6 +853,7 @@ act({
   peerApproval: (t) => call("setting", { peerApproval: t.dataset.v === "auto" ? "auto" : "ask" }),
   openPairPeer: () => openPairPeer(),
   openRemoteJoin: () => openRemoteJoin(),
+  openIsolatedWorker: () => openIsolatedWorker(),
   rotateRemoteToken: async () => {
     const info = await call<{ token: string; addr: string; wifiAddr?: string | null; host?: string; port?: number; enabled: boolean }>("rotateRemoteToken");
     showRemoteToken(info);
@@ -934,12 +962,13 @@ function openPairPeer() {
       <h2>Pair Computer</h2>
       <p class="lead">Let your agents copy files and run jobs on another Blackseal computer without SSH.</p>
       <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" placeholder="100.x.x.x or dashpc.ts.net" required></span></label>
-      <label>6-Digit Code or Token<span class="field"><input name="token" type="password" placeholder="482-917 or bsr_…" autocomplete="off" required></span></label>
+      <label>6-Digit Code or Token${secretField("token", "482-917 or bsr_…", "required")}</label>
       <label>Name <small>(optional — filled automatically)</small><span class="field"><input name="name" placeholder="PC"></span></label>
       <span class="bot-note">On the other computer, click Show 6-Digit Code under Share This Computer (or paste a long bsr_ token).</span>
     </form>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Pair</button></div>`,
   );
+  wireSecretToggles(s);
   const f = $<HTMLFormElement>("[data-peer-pair]", s)!;
   const go = $<HTMLButtonElement>("[data-submit]", s)!;
   const submit = () => {
@@ -969,20 +998,17 @@ function openPairPeer() {
   });
 }
 export function openRemoteJoin(presetAddr = "") {
-  const isoOption = WINDOWS
-    ? `<label style="display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400;color:var(--label-2)"><input type="checkbox" name="isolated"><span>Run as isolated background worker (1-click Admin prompt)</span></label>`
-    : "";
   const s = sheet(
     `<form class="sheet-body bot-sheet peer-form" data-remote-connect>
       <h2>View Another Computer</h2>
       <p class="lead">Switch this Blackseal window to your host computer’s team, Docket, and Brain.</p>
       <label>Host Address (Tailscale or Wi-Fi)<span class="field"><input name="addr" value="${esc(presetAddr || form.remoteAddr || "")}" placeholder="100.x.x.x:48195 or mac.ts.net" required></span></label>
-      <label>6-Digit Code from Host<span class="field"><input name="token" type="password" placeholder="482-917 or bsr_…" autocomplete="off" required></span></label>
-      ${isoOption}
+      <label>6-Digit Code from Host${secretField("token", "482-917 or bsr_…", "required")}</label>
       <span class="bot-note">On your host computer, turn on Share This Computer and click Show 6-Digit Code…</span>
     </form>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Connect</button></div>`,
   );
+  wireSecretToggles(s);
   const f = $<HTMLFormElement>("[data-remote-connect]", s)!;
   const go = $<HTMLButtonElement>("[data-submit]", s)!;
   const submit = () => {
@@ -990,15 +1016,8 @@ export function openRemoteJoin(presetAddr = "") {
     attempt(async () => {
       const addr = $<HTMLInputElement>("input[name='addr']", f)!.value.trim();
       const token = $<HTMLInputElement>("input[name='token']", f)!.value.trim();
-      const isolated = !!$<HTMLInputElement>("input[name='isolated']", f)?.checked;
       go.disabled = true;
       try {
-        if (isolated) {
-          await call("setupIsolatedWorker", { addr, code: token });
-          s.close();
-          toast("Approve the Windows prompt to finish isolated worker setup.", { icon: "check", stay: 8000 });
-          return;
-        }
         const res = await call<{ addr?: string }>("remoteConnect", { addr, token });
         form.remoteConnected = true;
         form.remoteAddr = res?.addr || addr;
@@ -1009,6 +1028,42 @@ export function openRemoteJoin(presetAddr = "") {
           text: `Blackseal will reconnect to ${addr} using your shared team, Docket, and Brain.`,
           actions: [{ label: "Restart Now", style: "btn--primary", run: () => call("restartApp") }, { label: "Later" }],
         });
+      } finally {
+        go.disabled = false;
+      }
+    });
+  };
+  go.addEventListener("click", submit);
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submit();
+  });
+}
+
+function openIsolatedWorker(presetAddr = "") {
+  const s = sheet(
+    `<form class="sheet-body bot-sheet peer-form" data-isolated-worker>
+      <h2>Set Up Isolated Windows Worker</h2>
+      <p class="lead">Creates a locked-down background account on this PC that runs compute jobs for your host without accessing your personal files.</p>
+      <label>Host Address (Tailscale or Wi-Fi)<span class="field"><input name="addr" value="${esc(presetAddr || form.remoteAddr || "")}" placeholder="100.x.x.x:48195 or mac.ts.net" required></span></label>
+      <label>6-Digit Code from Host${secretField("code", "482-917", "required")}</label>
+      <span class="bot-note">Click Set Up Worker, then click Yes on the Windows Admin prompt. If anything fails, the setup window stays open and saves a log to C:\\ProgramData\\BlacksealWorker\\setup.log.</span>
+    </form>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Set Up Worker</button></div>`,
+  );
+  wireSecretToggles(s);
+  const f = $<HTMLFormElement>("[data-isolated-worker]", s)!;
+  const go = $<HTMLButtonElement>("[data-submit]", s)!;
+  const submit = () => {
+    if (!f.reportValidity()) return;
+    attempt(async () => {
+      const addr = $<HTMLInputElement>("input[name='addr']", f)!.value.trim();
+      const code = $<HTMLInputElement>("input[name='code']", f)!.value.trim();
+      go.disabled = true;
+      try {
+        await call("setupIsolatedWorker", { addr, code });
+        s.close();
+        toast("Approve the Windows prompt to finish isolated worker setup.", { icon: "check", stay: 8000 });
       } finally {
         go.disabled = false;
       }

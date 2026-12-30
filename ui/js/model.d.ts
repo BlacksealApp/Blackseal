@@ -226,6 +226,8 @@ export interface Settings {
     maxJobs: number;
     activeJobs: number;
     computerName: string;
+    gpu?: string;
+    os?: string;
     peers: { id: string; name: string; addr: string; encryptedHint?: boolean; mode?: "peer" | "worker"; autoJoined?: boolean; online?: boolean; isolated?: boolean; gpu?: string | null; os?: string | null; cpus?: number | null }[];
   };
   mobile?: { enabled: boolean; bind: string; port: number; running?: string | null; addr?: string; url?: string; serveUrl?: string | null; hasToken: boolean; wifiOn?: boolean; lanIp?: string | null; wifiUrl?: string | null };

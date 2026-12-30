@@ -2933,6 +2933,8 @@ impl Desk {
             "maxJobs": self.peer_max_jobs(),
             "activeJobs": self.peers.active_count(),
             "computerName": computer_name(),
+            "gpu": detect_gpu(),
+            "os": std::env::consts::OS,
             "peers": peers,
         })
     }

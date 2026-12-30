@@ -397,6 +397,11 @@
 .peer-name { display: inline-flex; align-items: center; gap: 7px; }
 .peer-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--label-4); flex: none; }
 .peer-dot--on { background: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
+.secret-field { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
+.secret-field input { flex: 1; min-width: 0; }
+.secret-eye { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--label-3); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
+.secret-eye:hover { background: var(--fill-3); color: var(--label); }
+.secret-eye .lucide { width: 14px; height: 14px; }
 .peer-form { display: flex; flex-direction: column; gap: 10px; }
 .peer-form label { display: flex; flex-direction: column; gap: 4px; font: var(--t-sub); font-weight: 500; color: var(--label-2); }
 .peer-form .field { width: 100%; margin: 0; }

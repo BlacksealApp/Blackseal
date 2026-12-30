@@ -506,6 +506,8 @@ impl Desk {
 
     #[cfg(windows)]
     fn setup_isolated_worker(&self, args: &Value) -> Result<Value, String> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let raw_addr = string(args, "addr").trim().to_owned();
         let raw_secret = string(args, "code").trim().to_owned();
         if raw_addr.is_empty() || raw_secret.is_empty() {
@@ -524,25 +526,50 @@ impl Desk {
         let script = self
             .find_worker_script()
             .ok_or_else(|| "Could not locate scripts/setup-worker-account.ps1.".to_owned())?;
-        let script_str = script.to_string_lossy().replace('\'', "''");
+        let script_esc = script.to_string_lossy().replace('\'', "''");
         let addr_esc = addr.replace('\'', "''");
         let secret_flag = if is_code { "-Code" } else { "-Token" };
         let secret_esc = raw_secret.replace('\'', "''");
-        let mut extra = String::new();
         let bin = daemon_program();
-        if bin.is_file() {
+        let bin_arg = if bin.is_file() {
             let bin_esc = bin.to_string_lossy().replace('\'', "''");
-            extra = format!(" -BinaryPath '{bin_esc}'");
-        }
-        let inner = format!(
-            "-NoProfile -ExecutionPolicy Bypass -File '{script_str}' -HostAddr '{addr_esc}' {secret_flag} '{secret_esc}'{extra}"
+            format!(" -BinaryPath '{bin_esc}'")
+        } else {
+            String::new()
+        };
+        let wrapper = std::env::temp_dir().join(format!(
+            "blackseal-worker-setup-{}.ps1",
+            std::process::id()
+        ));
+        let wrapper_esc = wrapper.to_string_lossy().replace('\'', "''");
+        let wrapper_body = format!(
+            "$ErrorActionPreference = 'Stop'\r\n\
+$logDir = Join-Path $env:ProgramData 'BlacksealWorker'\r\n\
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null\r\n\
+$logFile = Join-Path $logDir 'setup.log'\r\n\
+Start-Transcript -Path $logFile -Force | Out-Null\r\n\
+try {{\r\n\
+    & '{script_esc}' -HostAddr '{addr_esc}' {secret_flag} '{secret_esc}'{bin_arg}\r\n\
+    Write-Host ''\r\n\
+    Write-Host 'Isolated worker setup finished.' -ForegroundColor Green\r\n\
+    Start-Sleep -Seconds 2\r\n\
+}} catch {{\r\n\
+    Write-Host ''\r\n\
+    Write-Host ('Setup failed: ' + $_.Exception.Message) -ForegroundColor Red\r\n\
+    Write-Host ('Details saved to ' + $logFile)\r\n\
+    Read-Host 'Press Enter to close' | Out-Null\r\n\
+}} finally {{\r\n\
+    Stop-Transcript | Out-Null\r\n\
+    Remove-Item -LiteralPath '{wrapper_esc}' -Force -ErrorAction SilentlyContinue\r\n\
+}}\r\n"
         );
-        let inner_esc = inner.replace('\'', "''");
+        write_atomic(&wrapper, &wrapper_body).map_err(text)?;
         let launch = format!(
-            "Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList '{inner_esc}'"
+            "Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','\"{wrapper_esc}\"')"
         );
         Command::new("powershell.exe")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &launch])
+            .args(["-NoProfile", "-Command", &launch])
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|error| format!("Could not launch Windows setup prompt: {error}"))?;
         Ok(json!({ "started": true, "addr": addr }))
