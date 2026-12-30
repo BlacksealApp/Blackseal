@@ -229,6 +229,11 @@ if ($HostAddr -and (Test-Path $TokenPath) -and $BinaryPath -and (Test-Path $Bina
     Start-Sleep -Seconds 2
     $TaskInfo = Get-ScheduledTaskInfo -TaskName $TaskName
     Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$TaskBinary' (LastTaskResult=$($TaskInfo.LastTaskResult))."
+    $WorkerLog = Join-Path $WorkDirClean "worker.log"
+    if ($TaskInfo.LastTaskResult -ne 267009 -and $TaskInfo.LastTaskResult -ne 0 -and (Test-Path $WorkerLog)) {
+        Write-Output "--- worker.log ---"
+        Get-Content -LiteralPath $WorkerLog -Tail 20 | ForEach-Object { Write-Output $_ }
+    }
 } else {
     Write-Output "Created/updated non-admin user '$UserName' and locked '$WorkDirClean'."
     Write-Output "Pass -HostAddr <host:48195> -Code <6-digit> to start the isolated background task."

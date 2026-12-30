@@ -1977,6 +1977,7 @@ fn run_worker_session(
     if ack.get("ok") != Some(&Value::Bool(true)) {
         return Err(text(&ack, "error").to_owned());
     }
+    worker_note(&config.work_dir, config.headless, &format!("connected to {addr}"));
     let spawn_req = |msg: &Value| {
         if let Some(req_id) = msg.get("req").and_then(Value::as_str) {
             let host_addr = addr.to_owned();
@@ -2063,6 +2064,39 @@ fn serve_worker_request(addr: &str, token: &str, req_id: &str, snap: &HostSnapsh
     stream.shutdown(Shutdown::Both).ok();
 }
 
+fn append_worker_log(work_dir: &Path, line: &str) {
+    let _ = create_dir(work_dir);
+    let path = work_dir.join("worker.log");
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "[{}] {line}", unix_ms());
+    }
+}
+
+fn worker_note(work_dir: &Path, headless: bool, line: &str) {
+    if headless {
+        append_worker_log(work_dir, line);
+        let _ = writeln!(io::stderr(), "worker: {line}");
+    }
+}
+
+fn install_worker_panic_hook(work_dir: PathBuf) {
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info.location().map_or_else(
+            || "unknown".to_owned(),
+            |loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()),
+        );
+        let payload = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("non-string panic");
+        let line = format!("PANIC at {location}: {payload}");
+        append_worker_log(&work_dir, &line);
+        let _ = writeln!(io::stderr(), "worker: {line}");
+    }));
+}
+
 #[must_use]
 pub fn start_worker(config: WorkerConfig) -> WorkerHandle {
     let stop = Arc::new(AtomicBool::new(false));
@@ -2071,6 +2105,7 @@ pub fn start_worker(config: WorkerConfig) -> WorkerHandle {
     let thread_jobs = jobs.clone();
     let handle = thread::spawn(move || {
         let Ok(addr) = normalize_addr(&config.addr) else {
+            worker_note(&config.work_dir, config.headless, "invalid host address");
             return;
         };
         let home = std::env::var("HOME")
@@ -2102,7 +2137,7 @@ pub fn start_worker(config: WorkerConfig) -> WorkerHandle {
                 && config.headless
                 && error != last_error
             {
-                eprintln!("worker: {error}");
+                worker_note(&config.work_dir, true, &error);
                 last_error = error;
             }
             if thread_stop.load(Ordering::Acquire) {
@@ -2165,22 +2200,6 @@ pub fn pair_cli(addr: &str, code: &str, token_file: &Path) -> std::process::Exit
 }
 
 pub fn run_cli(addr: &str, token_file: &Path, work_dir: Option<&Path>) -> std::process::ExitCode {
-    let Ok(raw_token) = fs::read_to_string(token_file) else {
-        eprintln!("Could not read worker token file: {}", token_file.display());
-        return std::process::ExitCode::from(1);
-    };
-    let token = trim(&raw_token).to_owned();
-    if !token.starts_with("bsr_") || token.len() < 20 {
-        eprintln!("Invalid worker token in {}", token_file.display());
-        return std::process::ExitCode::from(1);
-    }
-    let normalized = match normalize_addr(addr) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("{error}");
-            return std::process::ExitCode::from(2);
-        }
-    };
     let home = std::env::var("HOME")
         .ok()
         .filter(|value| !value.is_empty())
@@ -2194,7 +2213,42 @@ pub fn run_cli(addr: &str, token_file: &Path, work_dir: Option<&Path>) -> std::p
         Some(dir) => dir.to_path_buf(),
         None if !home.is_empty() => PathBuf::from(&home).join(DEFAULT_WORK_FOLDER),
         None => {
-            eprintln!("Specify a work directory when HOME/USERPROFILE is unset.");
+            let _ = writeln!(io::stderr(), "Specify a work directory when HOME/USERPROFILE is unset.");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    install_worker_panic_hook(chosen_work.clone());
+    worker_note(
+        &chosen_work,
+        true,
+        &format!(
+            "starting (user={}, addr={addr}, token_file={}, work_dir={})",
+            current_os_user(),
+            token_file.display(),
+            chosen_work.display()
+        ),
+    );
+    let Ok(raw_token) = fs::read_to_string(token_file) else {
+        worker_note(
+            &chosen_work,
+            true,
+            &format!("could not read worker token file: {}", token_file.display()),
+        );
+        return std::process::ExitCode::from(1);
+    };
+    let token = trim(&raw_token).to_owned();
+    if !token.starts_with("bsr_") || token.len() < 20 {
+        worker_note(
+            &chosen_work,
+            true,
+            &format!("invalid worker token in {}", token_file.display()),
+        );
+        return std::process::ExitCode::from(1);
+    }
+    let normalized = match normalize_addr(addr) {
+        Ok(value) => value,
+        Err(error) => {
+            worker_note(&chosen_work, true, &error);
             return std::process::ExitCode::from(2);
         }
     };
