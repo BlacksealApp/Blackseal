@@ -5,6 +5,15 @@ const fs = require("node:fs"),
   updater = require("./updater.cjs");
 
 const flags = new Set(process.argv.slice(2));
+if (process.platform === "win32") {
+  const script = path.join(__dirname, "update.ps1");
+  const out = cp.spawnSync(
+    "powershell",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script],
+    { stdio: "inherit" },
+  );
+  process.exit(out.status ?? 1);
+}
 const target = "/Applications/Blackseal.app",
   source = path.resolve(__dirname, "..");
 const short = (c) => (c ? c.slice(0, 7) : "unknown");
