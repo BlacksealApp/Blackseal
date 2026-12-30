@@ -6,6 +6,9 @@ mod chats;
 mod consult;
 mod control;
 pub mod daemon;
+pub mod worker {
+    pub use super::peers::{WorkerConfig, WorkerHandle, normalize_addr, start_worker, worker_id};
+}
 mod follows;
 mod health;
 mod hub;
@@ -185,6 +188,7 @@ pub(crate) struct Desk {
     bot_api: bots::BotApi,
     remote_api: remote::RemoteApi,
     peers: peers::PeerJobs,
+    workers: peers::WorkerHub,
     mobile: mobile::Mobile,
 }
 
@@ -300,6 +304,7 @@ impl Desk {
             bot_api: bots::BotApi::default(),
             remote_api: remote::RemoteApi::default(),
             peers: peers::PeerJobs::default(),
+            workers: peers::WorkerHub::default(),
             mobile: mobile::Mobile::default(),
             data,
         };

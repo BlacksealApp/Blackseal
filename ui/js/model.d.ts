@@ -226,7 +226,7 @@ export interface Settings {
     maxJobs: number;
     activeJobs: number;
     computerName: string;
-    peers: { id: string; name: string; addr: string; encryptedHint?: boolean }[];
+    peers: { id: string; name: string; addr: string; encryptedHint?: boolean; mode?: "peer" | "worker"; autoJoined?: boolean; online?: boolean }[];
   };
   mobile?: { enabled: boolean; bind: string; port: number; running?: string | null; addr?: string; url?: string; serveUrl?: string | null; hasToken: boolean; wifiOn?: boolean; lanIp?: string | null; wifiUrl?: string | null };
   tailscaleServeUrl?: string;

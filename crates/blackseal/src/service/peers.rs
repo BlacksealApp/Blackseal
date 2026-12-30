@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     fs::{self, File},
     io::{self, Read, Write},
     net::{Shutdown, TcpStream, ToSocketAddrs},
@@ -31,8 +31,8 @@ use crate::{
 use crate::process::hide_window;
 
 const DEFAULT_PORT: u16 = 48195;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const APPROVE_TIMEOUT: Duration = Duration::from_secs(60);
 const RUN_RPC_TIMEOUT: Duration = Duration::from_secs(70);
 const TOTAL_WAIT_BUDGET: Duration = Duration::from_secs(75);
@@ -54,6 +54,10 @@ const MAX_ARGS: usize = 128;
 const MAX_WATCH_RETRIES: u32 = 8;
 const WATCH_MIN_POLL: Duration = Duration::from_secs(1);
 const WATCH_MAX_POLL: Duration = Duration::from_secs(5);
+const WORKER_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
+const WORKER_PING_INTERVAL: Duration = Duration::from_secs(15);
+const WORKER_POLL_TIMEOUT: Duration = Duration::from_millis(200);
+const WORKER_RETRY_MS: [u64; 5] = [500, 1_000, 2_000, 4_000, 8_000];
 const PEERS_FILE: &str = "peers.json";
 const DEFAULT_WORK_FOLDER: &str = "RemoteWork";
 const SCRUBBED_ENV: [&str; 9] = [
@@ -121,7 +125,7 @@ fn tail_append(buf: &mut Vec<u8>, truncated: &mut bool, incoming: &[u8]) {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct SavedPeer {
+pub(super) struct SavedPeer {
     id: String,
     name: String,
     addr: String,
@@ -141,7 +145,274 @@ impl SavedPeer {
             "name": self.name,
             "addr": self.addr,
             "encryptedHint": looks_tailscale(&self.addr) || looks_loopback(&self.addr),
+            "mode": "peer",
         })
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum PeerTarget {
+    Direct(SavedPeer),
+    Worker {
+        id: String,
+        name: String,
+        addr: String,
+        hub: WorkerHub,
+    },
+}
+
+impl PeerTarget {
+    fn id(&self) -> &str {
+        match self {
+            Self::Direct(peer) => &peer.id,
+            Self::Worker { id, .. } => id,
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            Self::Direct(peer) => &peer.name,
+            Self::Worker { name, .. } => name,
+        }
+    }
+
+    fn addr(&self) -> &str {
+        match self {
+            Self::Direct(peer) => &peer.addr,
+            Self::Worker { addr, .. } => addr,
+        }
+    }
+
+    fn token(&self) -> &str {
+        match self {
+            Self::Direct(peer) => &peer.token,
+            Self::Worker { .. } => "",
+        }
+    }
+
+    pub(super) fn is_worker(&self) -> bool {
+        matches!(self, Self::Worker { .. })
+    }
+
+    fn public(&self) -> Value {
+        let mut row = json!({
+            "id": self.id(),
+            "name": self.name(),
+            "addr": self.addr(),
+            "encryptedHint": looks_tailscale(self.addr()) || looks_loopback(self.addr()),
+            "mode": if self.is_worker() { "worker" } else { "peer" },
+        });
+        if self.is_worker()
+            && let Some(map) = row.as_object_mut()
+        {
+            map.insert("autoJoined".into(), Value::Bool(true));
+            map.insert("online".into(), Value::Bool(true));
+        }
+        row
+    }
+
+    fn connect(&self, timeout: Duration) -> Result<TcpStream, String> {
+        match self {
+            Self::Direct(peer) => connect_peer(&peer.addr),
+            Self::Worker { id, hub, .. } => hub.open_stream(id, timeout),
+        }
+    }
+}
+
+struct LiveWorker {
+    session: u64,
+    id: String,
+    name: String,
+    addr: String,
+    info: Value,
+    control: Arc<Mutex<TcpStream>>,
+}
+
+#[derive(Default)]
+struct WorkerHubState {
+    next_session: u64,
+    workers: HashMap<String, LiveWorker>,
+    pending: HashMap<String, (String, Sender<TcpStream>)>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct WorkerHub {
+    state: Arc<Mutex<WorkerHubState>>,
+}
+
+struct PendingGuard {
+    hub: WorkerHub,
+    req_id: String,
+    active: bool,
+}
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        if self.active {
+            lock(&self.hub.state).pending.remove(&self.req_id);
+        }
+    }
+}
+
+impl WorkerHub {
+    fn register(
+        &self,
+        id: String,
+        name: String,
+        addr: String,
+        info: Value,
+        control: Arc<Mutex<TcpStream>>,
+    ) -> u64 {
+        let mut state = lock(&self.state);
+        state.next_session = state.next_session.wrapping_add(1);
+        let session = state.next_session;
+        let replaced = state.workers.insert(
+            id.clone(),
+            LiveWorker {
+                session,
+                id: id.clone(),
+                name,
+                addr,
+                info,
+                control,
+            },
+        );
+        let old_control = replaced.map(|old| {
+            state.pending.retain(|_, (wid, _)| wid != &id);
+            old.control
+        });
+        drop(state);
+        if let Some(old) = old_control {
+            lock(&old).shutdown(Shutdown::Both).ok();
+        }
+        session
+    }
+
+    pub(super) fn disconnect_all(&self) -> usize {
+        let controls: Vec<Arc<Mutex<TcpStream>>> = {
+            let mut state = lock(&self.state);
+            state.pending.clear();
+            state
+                .workers
+                .drain()
+                .map(|(_, worker)| worker.control)
+                .collect()
+        };
+        let count = controls.len();
+        for control in controls {
+            lock(&control).shutdown(Shutdown::Both).ok();
+        }
+        count
+    }
+
+    fn update_info(&self, id: &str, session: u64, info: Value) {
+        let mut state = lock(&self.state);
+        if let Some(worker) = state.workers.get_mut(id)
+            && worker.session == session
+        {
+            worker.info = info;
+        }
+    }
+
+    fn unregister(&self, id: &str, session: u64) -> bool {
+        let mut state = lock(&self.state);
+        let matches = state
+            .workers
+            .get(id)
+            .is_some_and(|worker| worker.session == session);
+        if matches {
+            state.workers.remove(id);
+            state.pending.retain(|_, (wid, _)| wid != id);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn list_public(&self) -> Vec<Value> {
+        let state = lock(&self.state);
+        let mut rows: Vec<Value> = state
+            .workers
+            .values()
+            .map(|worker| {
+                json!({
+                    "id": worker.id,
+                    "name": worker.name,
+                    "addr": worker.addr,
+                    "encryptedHint": looks_tailscale(&worker.addr) || looks_loopback(&worker.addr),
+                    "mode": "worker",
+                    "autoJoined": true,
+                    "online": true,
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| text(a, "name").cmp(text(b, "name")));
+        rows
+    }
+
+    fn list_targets(&self) -> Vec<(PeerTarget, Value)> {
+        let state = lock(&self.state);
+        let mut rows: Vec<(PeerTarget, Value)> = state
+            .workers
+            .values()
+            .map(|worker| {
+                (
+                    PeerTarget::Worker {
+                        id: worker.id.clone(),
+                        name: worker.name.clone(),
+                        addr: worker.addr.clone(),
+                        hub: self.clone(),
+                    },
+                    worker.info.clone(),
+                )
+            })
+            .collect();
+        rows.sort_by(|a, b| a.0.name().cmp(b.0.name()));
+        rows
+    }
+
+    fn deliver(&self, req_id: &str, stream: TcpStream) -> bool {
+        let tx = lock(&self.state).pending.remove(req_id).map(|(_, tx)| tx);
+        tx.is_some_and(|sender| sender.send(stream).is_ok())
+    }
+
+    fn open_stream(&self, worker_id: &str, timeout: Duration) -> Result<TcpStream, String> {
+        let req_id = uuid();
+        let (tx, rx) = mpsc::channel();
+        let (name, control) = {
+            let mut state = lock(&self.state);
+            let Some(worker) = state.workers.get(worker_id) else {
+                return Err("That computer disconnected. Open Blackseal on it to reconnect.".into());
+            };
+            let name = worker.name.clone();
+            let control = Arc::clone(&worker.control);
+            state
+                .pending
+                .insert(req_id.clone(), (worker_id.to_owned(), tx));
+            (name, control)
+        };
+        let mut guard = PendingGuard {
+            hub: self.clone(),
+            req_id: req_id.clone(),
+            active: true,
+        };
+        let sent = {
+            let mut stream = lock(&control);
+            stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
+            send(&mut *stream, &json!({ "req": req_id }))
+        };
+        if !sent {
+            return Err(format!("Lost connection to {name}."));
+        }
+        let stream = rx
+            .recv_timeout(timeout)
+            .map_err(|_| format!("Timed out waiting for {name} to respond."))?;
+        guard.active = false;
+        stream.set_nonblocking(false).ok();
+        stream.set_nodelay(true).ok();
+        stream.set_read_timeout(Some(RPC_TIMEOUT)).ok();
+        stream.set_write_timeout(Some(RPC_TIMEOUT)).ok();
+        Ok(stream)
     }
 }
 
@@ -182,7 +453,7 @@ fn update_peers<T>(data: &Path, mutate: impl FnOnce(&mut Vec<SavedPeer>) -> Resu
     Ok(out)
 }
 
-pub(super) fn normalize_addr(raw: &str) -> Result<String, String> {
+pub fn normalize_addr(raw: &str) -> Result<String, String> {
     let addr = trim(raw);
     if addr.is_empty()
         || addr.contains("://")
@@ -236,6 +507,9 @@ fn host_part(addr: &str) -> &str {
     if let Some(rest) = addr.strip_prefix('[') {
         return rest.split(']').next().unwrap_or(addr);
     }
+    if addr.chars().filter(|&ch| ch == ':').count() > 1 {
+        return addr;
+    }
     addr.rsplit_once(':').map_or(addr, |(host, _)| host)
 }
 
@@ -246,6 +520,9 @@ fn looks_loopback(addr: &str) -> bool {
         || host
             .parse::<std::net::Ipv4Addr>()
             .is_ok_and(|ip| ip.is_loopback())
+        || host
+            .parse::<std::net::Ipv6Addr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 fn looks_tailscale(addr: &str) -> bool {
@@ -253,9 +530,18 @@ fn looks_tailscale(addr: &str) -> bool {
     if host.to_ascii_lowercase().ends_with(".ts.net") {
         return true;
     }
-    host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
         let octets = ip.octets();
-        octets[0] == 100 && (64..=127).contains(&octets[1])
+        return octets[0] == 100 && (64..=127).contains(&octets[1]);
+    }
+    host.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| {
+        let octets = ip.octets();
+        octets[0] == 0xfd
+            && octets[1] == 0x7a
+            && octets[2] == 0x11
+            && octets[3] == 0x5c
+            && octets[4] == 0xa1
+            && octets[5] == 0xe0
     })
 }
 
@@ -944,7 +1230,7 @@ fn spawn_job_monitor(
     pid: u32,
     cancel: Arc<AtomicBool>,
     waiter: Arc<Mutex<JobRecord>>,
-    notify: Sender<Step>,
+    notify: Option<Sender<Step>>,
     timeout_secs: u64,
     readers: Vec<thread::JoinHandle<()>>,
 ) {
@@ -985,7 +1271,9 @@ fn spawn_job_monitor(
             "failed".into()
         };
         drop(state);
-        notify.send(Box::new(Desk::sync)).ok();
+        if let Some(notify) = notify {
+            notify.send(Box::new(Desk::sync)).ok();
+        }
     });
 }
 
@@ -996,7 +1284,7 @@ fn fallback_text<'a>(raw: &'a str, default: &'a str) -> String {
 
 fn start_job(
     snap: &HostSnapshot,
-    inbox: &Sender<Step>,
+    inbox: Option<&Sender<Step>>,
     req: &Value,
 ) -> Result<Value, String> {
     ensure_exec_allowed(snap)?;
@@ -1037,8 +1325,11 @@ fn start_job(
         &id,
         &canon_root,
     )?;
-    approve_run(inbox, snap, &from_peer, &agent, rel_cwd, &display)?;
     if snap.approval != "auto" {
+        let Some(inbox) = inbox else {
+            return Err("Remote job approval requires Auto mode on an attached workspace worker.".into());
+        };
+        approve_run(inbox, snap, &from_peer, &agent, rel_cwd, &display)?;
         let fresh = host_snapshot(inbox)?;
         ensure_exec_allowed(&fresh)?;
     }
@@ -1073,8 +1364,10 @@ fn start_job(
     }
     snap.jobs.commit(slot, Arc::clone(&record), id);
     let summary = lock(&record).summary(false);
-    spawn_job_monitor(child, pid, cancel, record, inbox.clone(), timeout_secs, readers);
-    inbox.send(Box::new(Desk::sync)).ok();
+    spawn_job_monitor(child, pid, cancel, record, inbox.cloned(), timeout_secs, readers);
+    if let Some(inbox) = inbox {
+        inbox.send(Box::new(Desk::sync)).ok();
+    }
     Ok(summary)
 }
 
@@ -1353,6 +1646,54 @@ fn handle_get(
     Ok(())
 }
 
+fn serve_op(
+    stream: &mut TcpStream,
+    snap: &HostSnapshot,
+    inbox: Option<&Sender<Step>>,
+    req: &Value,
+) {
+    let op = text(req, "op");
+    match op {
+        "put" => {
+            if let Err(error) = handle_put(stream, snap, req) {
+                send(stream, &json!({ "ok": false, "error": error }));
+            }
+        }
+        "get" => {
+            if let Err(error) = handle_get(stream, snap, req) {
+                send(stream, &json!({ "ok": false, "error": error }));
+            }
+        }
+        _ => {
+            let result = match op {
+                "info" => Ok(host_info_json(snap)),
+                "ls" => handle_ls(snap, req),
+                "mkdir" => handle_mkdir(snap, req),
+                "rm" => handle_rm(snap, req),
+                "run" => start_job(snap, inbox, req),
+                "status" => ensure_exec_allowed(snap).and_then(|()| {
+                    let id = text(req, "jobId");
+                    snap.jobs
+                        .get(id)
+                        .ok_or_else(|| format!("No job found with id {id}."))
+                }),
+                "jobs" => ensure_exec_allowed(snap).map(|()| json!({ "jobs": snap.jobs.list() })),
+                "cancel" => ensure_exec_allowed(snap)
+                    .and_then(|()| snap.jobs.cancel(text(req, "jobId"))),
+                other => Err(format!("Unknown peer operation: {other}")),
+            };
+            match result {
+                Ok(value) => {
+                    send(stream, &json!({ "ok": true, "result": value }));
+                }
+                Err(error) => {
+                    send(stream, &json!({ "ok": false, "error": error }));
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn serve(stream: &mut TcpStream, inbox: &Sender<Step>, req: &Value) {
     stream.set_read_timeout(Some(RPC_TIMEOUT)).ok();
     stream.set_write_timeout(Some(RPC_TIMEOUT)).ok();
@@ -1368,48 +1709,330 @@ pub(super) fn serve(stream: &mut TcpStream, inbox: &Sender<Step>, req: &Value) {
             return;
         }
     };
-    let op = text(req, "op");
-    match op {
-        "put" => {
-            if let Err(error) = handle_put(stream, &snap, req) {
-                send(stream, &json!({ "ok": false, "error": error }));
-            }
+    serve_op(stream, &snap, Some(inbox), req);
+}
+
+pub(super) fn serve_worker_control(
+    stream: &mut TcpStream,
+    inbox: &Sender<Step>,
+    workers: &WorkerHub,
+    peer_addr: &str,
+    req: &Value,
+) {
+    let token = text(req, "token");
+    if !remote::check_token(inbox, token) {
+        send(stream, &json!({ "ok": false, "error": "Invalid remote daemon token." }));
+        return;
+    }
+    let raw_id = trim(text(req, "id"));
+    let id = if raw_id.is_empty() {
+        uuid()[..8].to_owned()
+    } else {
+        cut(raw_id, 64).to_owned()
+    };
+    let info = req.get("info").cloned().unwrap_or(Value::Null);
+    let fallback_name = trim(text(&info, "name"));
+    let raw_name = trim(text(req, "name"));
+    let name = cut(
+        if !raw_name.is_empty() {
+            raw_name
+        } else if !fallback_name.is_empty() {
+            fallback_name
+        } else {
+            "Computer"
+        },
+        MAX_NAME_LEN,
+    )
+    .to_owned();
+    let Ok(writer) = stream.try_clone() else {
+        return;
+    };
+    let control = Arc::new(Mutex::new(writer));
+    {
+        let mut out = lock(&control);
+        out.set_write_timeout(Some(Duration::from_secs(5))).ok();
+        if !send(&mut *out, &json!({ "ok": true, "id": id })) {
+            return;
         }
-        "get" => {
-            if let Err(error) = handle_get(stream, &snap, req) {
-                send(stream, &json!({ "ok": false, "error": error }));
-            }
-        }
-        _ => {
-            let result = match op {
-                "info" => Ok(host_info_json(&snap)),
-                "ls" => handle_ls(&snap, req),
-                "mkdir" => handle_mkdir(&snap, req),
-                "rm" => handle_rm(&snap, req),
-                "run" => start_job(&snap, inbox, req),
-                "status" => {
-                    ensure_exec_allowed(&snap).and_then(|()| {
-                        let id = text(req, "jobId");
-                        snap.jobs
-                            .get(id)
-                            .ok_or_else(|| format!("No job found with id {id}."))
-                    })
-                }
-                "jobs" => ensure_exec_allowed(&snap).map(|()| json!({ "jobs": snap.jobs.list() })),
-                "cancel" => ensure_exec_allowed(&snap).and_then(|()| {
-                    snap.jobs.cancel(text(req, "jobId"))
-                }),
-                other => Err(format!("Unknown peer operation: {other}")),
+    }
+    let session = workers.register(
+        id.clone(),
+        name,
+        peer_addr.to_owned(),
+        info,
+        Arc::clone(&control),
+    );
+    inbox.send(Box::new(Desk::sync)).ok();
+    stream.set_read_timeout(Some(WORKER_IDLE_TIMEOUT)).ok();
+    let mut frames = Frames::new(MAX_FRAME);
+    let mut chunk = vec![0u8; 8192];
+    loop {
+        let count = match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        let open = frames.push(chunk.get(..count).unwrap_or_default(), |message| {
+            let Ok(msg) = serde_json::from_str::<Value>(message) else {
+                return false;
             };
-            match result {
-                Ok(value) => {
-                    send(stream, &json!({ "ok": true, "result": value }));
-                }
-                Err(error) => {
-                    send(stream, &json!({ "ok": false, "error": error }));
+            if msg.get("ping") == Some(&Value::Bool(true)) {
+                let mut out = lock(&control);
+                return send(&mut *out, &json!({ "pong": true }));
+            }
+            if let Some(next_info) = msg.get("info") {
+                workers.update_info(&id, session, next_info.clone());
+            }
+            true
+        });
+        if !open {
+            break;
+        }
+    }
+    if workers.unregister(&id, session) {
+        inbox.send(Box::new(Desk::sync)).ok();
+    }
+}
+
+pub(super) fn serve_worker_accept(
+    stream: &mut TcpStream,
+    inbox: &Sender<Step>,
+    workers: &WorkerHub,
+    req: &Value,
+) -> bool {
+    let token = text(req, "token");
+    if !remote::check_token(inbox, token) {
+        return false;
+    }
+    let req_id = trim(text(req, "reqId"));
+    if req_id.is_empty() {
+        return false;
+    }
+    let Ok(handed) = stream.try_clone() else {
+        return false;
+    };
+    workers.deliver(req_id, handed)
+}
+
+#[must_use]
+pub fn worker_id(data: &Path) -> String {
+    let seed = format!("{}:{}", computer_name(), data.to_string_lossy());
+    hex_digest(&Sha256::digest(seed.as_bytes()))
+        .get(..8)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+pub struct WorkerConfig {
+    pub addr: String,
+    pub token: String,
+    pub data_dir: PathBuf,
+    pub work_dir: PathBuf,
+    pub max_jobs: usize,
+    pub id: String,
+    pub name: String,
+}
+
+pub struct WorkerHandle {
+    stop: Arc<AtomicBool>,
+    jobs: PeerJobs,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl WorkerHandle {
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Release);
+        self.jobs.stop_all();
+    }
+
+    #[must_use]
+    pub fn active_jobs(&self) -> usize {
+        self.jobs.active_count()
+    }
+}
+
+impl Drop for WorkerHandle {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = self.thread.take();
+    }
+}
+
+fn worker_sleep(stop: &AtomicBool, total: Duration) -> bool {
+    let deadline = Instant::now() + total;
+    while Instant::now() < deadline {
+        if stop.load(Ordering::Acquire) {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    stop.load(Ordering::Acquire)
+}
+
+fn run_worker_session(
+    addr: &str,
+    config: &WorkerConfig,
+    snap: &HostSnapshot,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    let mut stream = connect_peer(addr)?;
+    let info = host_info_json(snap);
+    if !send(
+        &mut stream,
+        &json!({
+            "worker": {
+                "token": config.token,
+                "id": config.id,
+                "name": config.name,
+                "info": info,
+            }
+        }),
+    ) {
+        return Err("Connection closed while registering worker.".into());
+    }
+    let mut reader = FrameReader::new();
+    let ack = reader.next(&mut stream)?;
+    if ack.get("ok") != Some(&Value::Bool(true)) {
+        return Err(text(&ack, "error").to_owned());
+    }
+    let spawn_req = |msg: &Value| {
+        if let Some(req_id) = msg.get("req").and_then(Value::as_str) {
+            let host_addr = addr.to_owned();
+            let token = config.token.clone();
+            let req_id = req_id.to_owned();
+            let local_snap = snap.clone();
+            thread::spawn(move || {
+                serve_worker_request(&host_addr, &token, &req_id, &local_snap);
+            });
+        }
+    };
+    while let Some(queued) = reader.queued.pop_front() {
+        spawn_req(&queued);
+    }
+    stream.set_read_timeout(Some(WORKER_POLL_TIMEOUT)).ok();
+    stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
+    let mut last_ping = Instant::now();
+    let mut last_heard = Instant::now();
+    let mut frames = reader.frames;
+    let mut chunk = vec![0u8; 8192];
+    while !stop.load(Ordering::Acquire) {
+        if last_ping.elapsed() >= WORKER_PING_INTERVAL {
+            if !send(&mut stream, &json!({ "ping": true })) {
+                break;
+            }
+            last_ping = Instant::now();
+        }
+        if last_heard.elapsed() >= WORKER_IDLE_TIMEOUT {
+            break;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => {
+                last_heard = Instant::now();
+                let open = frames.push(chunk.get(..count).unwrap_or_default(), |message| {
+                    let Ok(msg) = serde_json::from_str::<Value>(message) else {
+                        return false;
+                    };
+                    spawn_req(&msg);
+                    true
+                });
+                if !open {
+                    break;
                 }
             }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
+                ) => {}
+            Err(_) => break,
         }
+    }
+    stream.shutdown(Shutdown::Both).ok();
+    Ok(())
+}
+
+fn serve_worker_request(addr: &str, token: &str, req_id: &str, snap: &HostSnapshot) {
+    let Ok(mut stream) = connect_peer(addr) else {
+        return;
+    };
+    if !send(
+        &mut stream,
+        &json!({
+            "workerAccept": {
+                "token": token,
+                "reqId": req_id,
+            }
+        }),
+    ) {
+        return;
+    }
+    let mut reader = FrameReader::new();
+    let Ok(msg) = reader.next(&mut stream) else {
+        return;
+    };
+    if let Some(req) = msg.get("peer") {
+        serve_op(&mut stream, snap, None, req);
+    }
+    stream.shutdown(Shutdown::Both).ok();
+}
+
+#[must_use]
+pub fn start_worker(config: WorkerConfig) -> WorkerHandle {
+    let stop = Arc::new(AtomicBool::new(false));
+    let jobs = PeerJobs::default();
+    let thread_stop = Arc::clone(&stop);
+    let thread_jobs = jobs.clone();
+    let handle = thread::spawn(move || {
+        let Ok(addr) = normalize_addr(&config.addr) else {
+            return;
+        };
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|value| !value.is_empty())
+            .or_else(|| std::env::var("USERPROFILE").ok().filter(|value| !value.is_empty()))
+            .unwrap_or_default();
+        let inherited: Env = std::env::vars_os().collect();
+        let env = Arc::new(Environment::new(
+            &config.data_dir,
+            Path::new(&home),
+            inherited,
+        ));
+        let snap = HostSnapshot {
+            enabled: true,
+            approval: "auto".into(),
+            work_dir: config.work_dir.clone(),
+            max_jobs: config.max_jobs.clamp(1, MAX_JOBS_CAP),
+            env,
+            jobs: thread_jobs,
+        };
+        let mut attempt = 0usize;
+        while !thread_stop.load(Ordering::Acquire) {
+            let started = Instant::now();
+            let _ = run_worker_session(&addr, &config, &snap, &thread_stop);
+            if thread_stop.load(Ordering::Acquire) {
+                break;
+            }
+            if started.elapsed() >= Duration::from_secs(30) {
+                attempt = 0;
+            }
+            let delay_ms = WORKER_RETRY_MS
+                .get(attempt)
+                .copied()
+                .unwrap_or(*WORKER_RETRY_MS.last().unwrap_or(&4_000));
+            attempt = (attempt + 1).min(WORKER_RETRY_MS.len().saturating_sub(1));
+            if worker_sleep(&thread_stop, Duration::from_millis(delay_ms)) {
+                break;
+            }
+        }
+    });
+    WorkerHandle {
+        stop,
+        jobs,
+        thread: Some(handle),
     }
 }
 
@@ -1440,12 +2063,20 @@ fn connect_peer(addr: &str) -> Result<TcpStream, String> {
     Err(format!("Could not reach {normalized}: {last_error}"))
 }
 
-fn peer_rpc(peer: &SavedPeer, op: &str, mut body: Value, timeout: Duration) -> Result<Value, String> {
-    let mut stream = connect_peer(&peer.addr)?;
+pub(super) fn peer_rpc(
+    target: &PeerTarget,
+    op: &str,
+    mut body: Value,
+    timeout: Duration,
+) -> Result<Value, String> {
+    let mut stream = target.connect(timeout.min(CONNECT_TIMEOUT))?;
     stream.set_read_timeout(Some(timeout)).ok();
     stream.set_write_timeout(Some(timeout)).ok();
     if let Some(map) = body.as_object_mut() {
-        map.insert("token".into(), peer.token.clone().into());
+        let tok = target.token();
+        if !tok.is_empty() {
+            map.insert("token".into(), tok.into());
+        }
         map.insert("op".into(), op.into());
     }
     if !send(&mut stream, &json!({ "peer": body })) {
@@ -1461,8 +2092,8 @@ fn peer_rpc(peer: &SavedPeer, op: &str, mut body: Value, timeout: Duration) -> R
     }
 }
 
-fn peer_put_file(
-    peer: &SavedPeer,
+pub(super) fn peer_put_file(
+    target: &PeerTarget,
     local: &Path,
     remote_rel: &str,
     home: &str,
@@ -1486,12 +2117,12 @@ fn peer_put_file(
             MAX_TRANSFER_BYTES / (1024 * 1024)
         ));
     }
-    let mut stream = connect_peer(&peer.addr)?;
+    let mut stream = target.connect(CONNECT_TIMEOUT)?;
     if !send(
         &mut stream,
         &json!({
             "peer": {
-                "token": peer.token,
+                "token": target.token(),
                 "op": "put",
                 "path": remote_rel,
                 "size": size,
@@ -1528,7 +2159,7 @@ fn peer_put_file(
 }
 
 fn push_dir(
-    peer: &SavedPeer,
+    target: &PeerTarget,
     local_dir: &Path,
     remote_base: &str,
     home: &str,
@@ -1580,7 +2211,7 @@ fn push_dir(
                 .join(rel)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let uploaded = peer_put_file(peer, &path, &remote_path, home, secret_folders)?;
+            let uploaded = peer_put_file(target, &path, &remote_path, home, secret_folders)?;
             count += 1;
             total_bytes = total_bytes.saturating_add(uploaded.get("bytes").and_then(Value::as_u64).unwrap_or(0));
         }
@@ -1594,8 +2225,8 @@ fn push_dir(
     }))
 }
 
-fn peer_get_file(
-    peer: &SavedPeer,
+pub(super) fn peer_get_file(
+    target: &PeerTarget,
     remote_rel: &str,
     local_dest: &Path,
     home: &str,
@@ -1618,12 +2249,12 @@ fn peer_get_file(
     if files::is_secret(&checked_dest.to_string_lossy(), home, secret_folders) {
         return Err(format!("Refused to overwrite secret path: {}", checked_dest.display()));
     }
-    let mut stream = connect_peer(&peer.addr)?;
+    let mut stream = target.connect(CONNECT_TIMEOUT)?;
     send(
         &mut stream,
         &json!({
             "peer": {
-                "token": peer.token,
+                "token": target.token(),
                 "op": "get",
                 "path": remote_rel,
             }
@@ -1714,12 +2345,13 @@ fn format_job_result(peer_name: &str, result: &Value) -> String {
 
 fn spawn_job_watcher(
     inbox: Sender<Step>,
-    peer: SavedPeer,
+    peer: PeerTarget,
     job_id: String,
     agent_id: String,
     origin_chat: Option<String>,
     label: String,
 ) {
+    let peer_name = peer.name().to_owned();
     thread::spawn(move || {
         let mut delay = WATCH_MIN_POLL;
         let mut failures = 0u32;
@@ -1730,15 +2362,14 @@ fn spawn_job_watcher(
                 Ok(result) => {
                     failures = 0;
                     if text(&result, "state") != "running" {
-                        break format_job_result(&peer.name, &result);
+                        break format_job_result(&peer_name, &result);
                     }
                 }
                 Err(error) => {
                     failures += 1;
                     if failures >= MAX_WATCH_RETRIES {
                         break format!(
-                            "Lost contact with {} while watching job {job_id}: {error}. Check status with computer action=\"status\".",
-                            peer.name
+                            "Lost contact with {peer_name} while watching job {job_id}: {error}. Check status with computer action=\"status\"."
                         );
                     }
                 }
@@ -1753,13 +2384,13 @@ fn spawn_job_watcher(
                 let mut letter = json!({
                     "id": uuid(),
                     "kind": "result",
-                    "from": format!("Computer ({})", peer.name),
+                    "from": format!("Computer ({peer_name})"),
                     "fromId": "",
                     "to": to_name,
                     "toName": to_name,
                     "toId": agent_id,
                     "auto": true,
-                    "title": format!("{}: {label}", peer.name),
+                    "title": format!("{peer_name}: {label}"),
                     "body": final_body,
                     "at": desk.now,
                     "read": false,
@@ -1779,32 +2410,44 @@ fn spawn_job_watcher(
     });
 }
 
-fn find_peer(data: &Path, wanted: &str) -> Result<SavedPeer, String> {
-    let peers = load_peers(data);
-    if peers.is_empty() {
+pub(super) fn find_target(data: &Path, workers: &WorkerHub, wanted: &str) -> Result<PeerTarget, String> {
+    let mut targets: Vec<PeerTarget> = workers
+        .list_targets()
+        .into_iter()
+        .map(|(target, _)| target)
+        .collect();
+    for peer in load_peers(data) {
+        let shadowed = targets.iter().any(|existing| {
+            existing.id() == peer.id || existing.name().eq_ignore_ascii_case(&peer.name)
+        });
+        if !shadowed {
+            targets.push(PeerTarget::Direct(peer));
+        }
+    }
+    if targets.is_empty() {
         return Err(
-            "No paired computers yet. Add one in Settings → General → Other Computers.".into(),
+            "No connected computers yet. Open Blackseal on your other computer and connect it via View Another Computer, or pair one in Settings → General → Other Computers.".into(),
         );
     }
     let query = trim(wanted);
     if query.is_empty() {
-        if let Some(only) = peers.first().filter(|_| peers.len() == 1) {
+        if let Some(only) = targets.first().filter(|_| targets.len() == 1) {
             return Ok(only.clone());
         }
-        let names: Vec<&str> = peers.iter().map(|peer| peer.name.as_str()).collect();
+        let names: Vec<&str> = targets.iter().map(PeerTarget::name).collect();
         return Err(format!(
             "Specify which computer to use (peer): {}.",
             names.join(", ")
         ));
     }
-    peers
+    targets
         .into_iter()
-        .find(|peer| peer.id == query || peer.name.eq_ignore_ascii_case(query))
-        .ok_or_else(|| format!("No paired computer named \"{query}\". Call computer list first."))
+        .find(|peer| peer.id() == query || peer.name().eq_ignore_ascii_case(query))
+        .ok_or_else(|| format!("No connected computer named \"{query}\". Call computer list first."))
 }
 
 fn run_remote_job(
-    peer: &SavedPeer,
+    peer: &PeerTarget,
     inbox: Sender<Step>,
     my_name: &str,
     agent_id: String,
@@ -1863,12 +2506,12 @@ fn run_remote_job(
     spawn_job_watcher(inbox, peer.clone(), job_id.clone(), agent_id, origin_chat, label);
     Ok(json!({
         "id": job_id,
-        "peer": peer.name,
+        "peer": peer.name(),
         "state": "running",
         "autoWake": true,
         "message": format!(
             "Running on {}. You will be woken automatically with the result when it finishes — end your turn if you have nothing else to do.",
-            peer.name
+            peer.name()
         ),
     }))
 }
@@ -1884,7 +2527,7 @@ struct DispatchContext<'a> {
 }
 
 fn dispatch_computer_action(
-    peer: &SavedPeer,
+    peer: &PeerTarget,
     action: &str,
     args: &Value,
     agent_id: String,
@@ -1965,7 +2608,16 @@ impl Desk {
     }
 
     pub(super) fn peer_settings_json(&self) -> Value {
-        let peers: Vec<Value> = load_peers(&self.data).iter().map(SavedPeer::public).collect();
+        let mut peers = self.workers.list_public();
+        for peer in load_peers(&self.data) {
+            let shadowed = peers.iter().any(|existing| {
+                text(existing, "id") == peer.id
+                    || text(existing, "name").eq_ignore_ascii_case(&peer.name)
+            });
+            if !shadowed {
+                peers.push(peer.public());
+            }
+        }
         json!({
             "execEnabled": self.on("peerExecEnabled"),
             "approval": self.peer_approval(),
@@ -2020,7 +2672,8 @@ impl Desk {
         let data = self.data.clone();
         self.work(
             move || {
-                let info = peer_rpc(&candidate, "info", json!({}), CONNECT_TIMEOUT)?;
+                let target = PeerTarget::Direct(candidate.clone());
+                let info = peer_rpc(&target, "info", json!({}), CONNECT_TIMEOUT)?;
                 let mut saved = candidate;
                 if saved.name.is_empty() {
                     let remote_name = trim(text(&info, "name"));
@@ -2064,7 +2717,7 @@ impl Desk {
     }
 
     pub(super) fn test_peer(&mut self, id: &str, answer: Answer) {
-        let peer = match find_peer(&self.data, id) {
+        let peer = match find_target(&self.data, &self.workers, id) {
             Ok(peer) => peer,
             Err(error) => return answer(self, fail(error)),
         };
@@ -2083,11 +2736,24 @@ impl Desk {
     ) {
         let action = text(args, "action").to_owned();
         if action == "list" {
-            let peers = load_peers(&self.data);
+            let mut targets: Vec<PeerTarget> = self
+                .workers
+                .list_targets()
+                .into_iter()
+                .map(|(target, _)| target)
+                .collect();
+            for peer in load_peers(&self.data) {
+                let shadowed = targets.iter().any(|existing| {
+                    existing.id() == peer.id || existing.name().eq_ignore_ascii_case(&peer.name)
+                });
+                if !shadowed {
+                    targets.push(PeerTarget::Direct(peer));
+                }
+            }
             self.work(
                 move || {
                     let out: Vec<Value> = thread::scope(|scope| {
-                        let handles: Vec<_> = peers
+                        let handles: Vec<_> = targets
                             .iter()
                             .map(|peer| {
                                 scope.spawn(move || {
@@ -2121,7 +2787,7 @@ impl Desk {
             );
             return;
         }
-        let peer = match find_peer(&self.data, text(args, "peer")) {
+        let peer = match find_target(&self.data, &self.workers, text(args, "peer")) {
             Ok(peer) => peer,
             Err(error) => return answer(self, fail(error)),
         };
@@ -2206,8 +2872,13 @@ mod tests {
         assert!(normalize_addr("[not-ipv6]:48195").is_err());
         assert!(looks_tailscale("100.126.6.53:48195"));
         assert!(looks_tailscale("dashpc.tail598f9b.ts.net:48195"));
+        assert!(looks_tailscale("fd7a:115c:a1e0::1"));
+        assert!(looks_tailscale("[fd7a:115c:a1e0::1]:48195"));
         assert!(!looks_tailscale("192.168.1.50:48195"));
+        assert!(!looks_tailscale("fd00::1"));
         assert!(looks_loopback("127.0.0.1:48195"));
+        assert!(looks_loopback("::1"));
+        assert!(looks_loopback("[::1]:48195"));
     }
 
     #[test]
@@ -2281,7 +2952,7 @@ mod tests {
                                     Ok(v) => { send(&mut stream, &json!({ "ok": true, "result": v })); }
                                     Err(e) => { send(&mut stream, &json!({ "ok": false, "error": e })); }
                                 },
-                                "run" => match start_job(&snap, &srv_inbox, req) {
+                                "run" => match start_job(&snap, Some(&srv_inbox), req) {
                                     Ok(v) => { send(&mut stream, &json!({ "ok": true, "result": v })); }
                                     Err(e) => { send(&mut stream, &json!({ "ok": false, "error": e })); }
                                 },
@@ -2305,16 +2976,18 @@ mod tests {
             }
         });
 
-        let peer = SavedPeer {
+        let peer = PeerTarget::Direct(SavedPeer {
             id: "test".into(),
             name: "LocalTest".into(),
             addr: addr.clone(),
             token,
-        };
-        let bad_peer = SavedPeer {
+        });
+        let bad_peer = PeerTarget::Direct(SavedPeer {
+            id: "bad".into(),
+            name: "BadTest".into(),
+            addr,
             token: remote::new_token(),
-            ..peer.clone()
-        };
+        });
         assert!(peer_rpc(&bad_peer, "info", json!({}), CONNECT_TIMEOUT).is_err());
 
         let info = peer_rpc(&peer, "info", json!({}), CONNECT_TIMEOUT).unwrap();
@@ -2427,5 +3100,226 @@ mod tests {
         fs::remove_dir_all(&root).ok();
         fs::remove_dir_all(&local).ok();
         fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn reverse_worker_end_to_end_transfer_and_job_lifecycle() {
+        let root = temp_dir("rev-work");
+        let local = temp_dir("rev-local");
+        let data = temp_dir("rev-data");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let token = remote::new_token();
+        let token_hash = remote::hash_token(&token);
+        let workers = WorkerHub::default();
+        let (inbox, rx) = mpsc::channel::<Step>();
+        let stop = Arc::new(AtomicBool::new(false));
+        let srv_stop = Arc::clone(&stop);
+        let srv_workers = workers.clone();
+        let srv_hash = token_hash.clone();
+        let srv_inbox = inbox.clone();
+
+        let server = thread::spawn(move || {
+            listener.set_nonblocking(true).unwrap();
+            while !srv_stop.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let workers = srv_workers.clone();
+                        let hash = srv_hash.clone();
+                        let inbox = srv_inbox.clone();
+                        thread::spawn(move || {
+                            stream.set_nonblocking(false).ok();
+                            let mut reader = FrameReader::new();
+                            let Ok(msg) = reader.next(&mut stream) else {
+                                return;
+                            };
+                            if let Some(worker) = msg.get("worker") {
+                                if remote::hash_token(text(worker, "token")) != hash {
+                                    send(&mut stream, &json!({ "ok": false, "error": "bad token" }));
+                                    return;
+                                }
+                                let id = text(worker, "id").to_owned();
+                                let name = text(worker, "name").to_owned();
+                                let info = worker.get("info").cloned().unwrap_or(Value::Null);
+                                let writer = stream.try_clone().unwrap();
+                                let control = Arc::new(Mutex::new(writer));
+                                send(&mut *lock(&control), &json!({ "ok": true, "id": id }));
+                                let session = workers.register(
+                                    id.clone(),
+                                    name,
+                                    "127.0.0.1".into(),
+                                    info,
+                                    control,
+                                );
+                                let mut buf = [0u8; 4096];
+                                while let Ok(n) = stream.read(&mut buf) {
+                                    if n == 0 {
+                                        break;
+                                    }
+                                }
+                                workers.unregister(&id, session);
+                                inbox.send(Box::new(Desk::sync)).ok();
+                            } else if let Some(accept) = msg.get("workerAccept") {
+                                if remote::hash_token(text(accept, "token")) != hash {
+                                    return;
+                                }
+                                let req_id = text(accept, "reqId");
+                                if let Ok(handed) = stream.try_clone() {
+                                    workers.deliver(req_id, handed);
+                                }
+                            }
+                        });
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let handle = start_worker(WorkerConfig {
+            addr,
+            token,
+            data_dir: data.clone(),
+            work_dir: root.clone(),
+            max_jobs: 2,
+            id: "dashpc-test".into(),
+            name: "DASHPC-Test".into(),
+        });
+
+        let mut found = None;
+        for _ in 0..100 {
+            if let Ok(target) = find_target(&data, &workers, "DASHPC-Test") {
+                found = Some(target);
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let target = found.expect("reverse worker should register with host");
+        assert!(target.is_worker());
+
+        let info = peer_rpc(&target, "info", json!({}), CONNECT_TIMEOUT).unwrap();
+        assert_eq!(info.get("execEnabled"), Some(&Value::Bool(true)));
+        assert_eq!(info.get("approval").and_then(Value::as_str), Some("auto"));
+
+        let src = local.join("render.bin");
+        let payload: Vec<u8> = (0..(900_000usize)).map(|i| (i % 251) as u8).collect();
+        fs::write(&src, &payload).unwrap();
+        let up = peer_put_file(&target, &src, "renders/render.bin", &local.to_string_lossy(), &[]).unwrap();
+        assert_eq!(up.get("bytes").and_then(Value::as_u64), Some(payload.len() as u64));
+
+        let dst = local.join("pulled.bin");
+        let down = peer_get_file(&target, "renders/render.bin", &dst, &local.to_string_lossy(), &[]).unwrap();
+        assert_eq!(down.get("bytes").and_then(Value::as_u64), Some(payload.len() as u64));
+        assert_eq!(fs::read(&dst).unwrap(), payload);
+
+        let started = peer_rpc(
+            &target,
+            "run",
+            json!({
+                "command": "echo reverse-worker-ok",
+                "cwd": "renders",
+                "label": "rev echo",
+            }),
+            RPC_TIMEOUT,
+        )
+        .unwrap();
+        let job_id = text(&started, "id").to_owned();
+        let mut finished = Value::Null;
+        for _ in 0..50 {
+            let status = peer_rpc(&target, "status", json!({ "jobId": job_id }), RPC_TIMEOUT).unwrap();
+            if text(&status, "state") != "running" {
+                finished = status;
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(text(&finished, "state"), "succeeded");
+        assert!(text(&finished, "stdout").contains("reverse-worker-ok"));
+
+        handle.stop();
+        stop.store(true, Ordering::Relaxed);
+        server.join().unwrap();
+        drop(rx);
+        fs::remove_dir_all(&root).ok();
+        fs::remove_dir_all(&local).ok();
+        fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn worker_hub_eviction_disconnect_and_shadowing() {
+        let data = temp_dir("hub-shadow");
+        let saved = SavedPeer {
+            id: "old-id".into(),
+            name: "DashPC".into(),
+            addr: "100.98.65.98:48195".into(),
+            token: remote::new_token(),
+        };
+        save_peers_unlocked(&data, &[saved]).unwrap();
+
+        let workers = WorkerHub::default();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let c1 = TcpStream::connect(addr).unwrap();
+        let (s1, _) = listener.accept().unwrap();
+        let c2 = TcpStream::connect(addr).unwrap();
+        let (s2, _) = listener.accept().unwrap();
+
+        let sess1 = workers.register(
+            "w1".into(),
+            "DASHPC".into(),
+            "100.98.65.98".into(),
+            json!({ "name": "DASHPC" }),
+            Arc::new(Mutex::new(s1)),
+        );
+        let target = find_target(&data, &workers, "dashpc").unwrap();
+        assert!(target.is_worker());
+        assert_eq!(target.id(), "w1");
+        assert!(find_target(&data, &workers, "").unwrap().is_worker());
+
+        let sess2 = workers.register(
+            "w1".into(),
+            "DASHPC".into(),
+            "100.98.65.98".into(),
+            json!({ "name": "DASHPC" }),
+            Arc::new(Mutex::new(s2)),
+        );
+        assert_ne!(sess1, sess2);
+        assert!(!workers.unregister("w1", sess1));
+        assert!(find_target(&data, &workers, "DASHPC").unwrap().is_worker());
+
+        let hub_wait = workers.clone();
+        let waiter = thread::spawn(move || hub_wait.open_stream("w1", Duration::from_secs(5)));
+        thread::sleep(Duration::from_millis(30));
+        let start = Instant::now();
+        assert_eq!(workers.disconnect_all(), 1);
+        let err = waiter.join().unwrap().unwrap_err();
+        assert!(!err.is_empty());
+        assert!(start.elapsed() < Duration::from_secs(2));
+
+        assert!(!find_target(&data, &workers, "dashpc").unwrap().is_worker());
+
+        drop(c1);
+        drop(c2);
+        fs::remove_dir_all(&data).ok();
+    }
+
+    #[test]
+    fn frame_reader_preserves_pipelined_req_after_ack() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let sender = thread::spawn(move || {
+            let (mut srv, _) = listener.accept().unwrap();
+            srv.write_all(b"{\"ok\":true}\n{\"req\":\"abc-123\"}\n").unwrap();
+        });
+        let mut cli = TcpStream::connect(addr).unwrap();
+        cli.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut reader = FrameReader::new();
+        let ack = reader.next(&mut cli).unwrap();
+        assert_eq!(ack.get("ok"), Some(&Value::Bool(true)));
+        let req = reader.queued.pop_front().expect("pipelined req should be preserved");
+        assert_eq!(text(&req, "req"), "abc-123");
+        sender.join().unwrap();
     }
 }

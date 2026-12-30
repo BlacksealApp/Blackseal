@@ -106,14 +106,20 @@ const PAGES = {
     const phoneTsUrl = s.tailscaleServeUrl || (s.mobile?.wifiOn && form.remoteTailscaleIp ? `http://${form.remoteTailscaleIp}:${s.mobile.port || 48196}` : "");
     const peer = s.peer;
     const peerRows = (peer?.peers || [])
-      .map(
-        (p) =>
-          li(
-            esc(p.name),
-            `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span><button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button><button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button></span>`,
-            p.encryptedHint ? "Ready for agents · Encrypted via Tailscale." : "Ready for agents · Use Tailscale for encryption.",
-          ),
-      )
+      .map((p) => {
+        const isWorker = p.mode === "worker";
+        const buttons = isWorker
+          ? `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>`
+          : `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button><button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
+        const note = isWorker
+          ? p.encryptedHint
+            ? "Connected automatically · Encrypted via Tailscale."
+            : "Connected automatically · Ready for agents."
+          : p.encryptedHint
+            ? "Ready for agents · Encrypted via Tailscale."
+            : "Ready for agents · Use Tailscale for encryption.";
+        return li(esc(p.name), `<span class="peer-row-end"><span class="value">${esc(p.addr)}</span>${buttons}</span>`, note);
+      })
       .join("");
     return group(
       li("Project Folder", `<button class="popup popup--plain" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
@@ -137,7 +143,7 @@ const PAGES = {
           peerRows +
           li("Pair Computer", `<button type="button" class="btn btn--pill" data-act="openPairPeer">Pair…</button>`, "Let your agents run jobs (like Unreal or Blender) on another computer.") +
           (form.remoteConnected
-            ? li("Viewing Computer", `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`)
+            ? li("Viewing Computer", `<span class="peer-row-end"><span class="value">${esc(form.remoteAddr || "")}</span><button type="button" class="btn btn--pill btn--danger" data-set="remoteDisconnect">Disconnect</button></span>`, "Sharing this computer’s GPU and tools with this workspace.")
             : li("View Another Computer", `<button type="button" class="btn btn--pill" data-act="openRemoteJoin">Connect…</button>`, "Open another computer’s team in this window.")) +
           li("Away from Home", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`, "Free app to connect over any network."),
         "Other Computers",
@@ -886,9 +892,9 @@ function openRemoteJoin() {
       const token = $<HTMLInputElement>("input[name='token']", f)!.value.trim();
       go.disabled = true;
       try {
-        await call("remoteConnect", { addr, token });
+        const res = await call<{ addr?: string }>("remoteConnect", { addr, token });
         form.remoteConnected = true;
-        form.remoteAddr = addr;
+        form.remoteAddr = res?.addr || addr;
         s.close();
         show();
         confirm({

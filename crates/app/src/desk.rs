@@ -57,6 +57,7 @@ pub struct Desk {
     app: AppHandle,
     data: PathBuf,
     client: OnceLock<Arc<Client>>,
+    worker: Mutex<Option<blackseal::service::worker::WorkerHandle>>,
     page: Arc<Mutex<Option<Channel<InvokeResponseBody>>>>,
     relay: Relay,
     quiet: AtomicBool,
@@ -231,6 +232,7 @@ impl Desk {
             app,
             data,
             client: OnceLock::new(),
+            worker: Mutex::new(None),
             page,
             relay,
             quiet: AtomicBool::new(false),
@@ -412,24 +414,56 @@ impl Desk {
     }
 
     fn remote_connect(&self, args: &Value) -> Result<Value, String> {
-        let addr = string(args, "addr").trim().to_owned();
+        let raw_addr = string(args, "addr").trim().to_owned();
         let token = string(args, "token").trim().to_owned();
-        if addr.is_empty() || token.is_empty() {
-            return Err("Enter both the host address (host:port) and token.".into());
+        if raw_addr.is_empty() || token.is_empty() {
+            return Err("Enter both the host address and token.".into());
         }
+        let addr = blackseal::service::worker::normalize_addr(&raw_addr)?;
         test_remote(&addr, &token)?;
         let body = json!({ "addr": addr, "token": token }).to_string();
         write_atomic(&self.remote_file(), &body).map_err(text)?;
         Ok(json!({ "connected": true, "addr": addr, "restartRequired": true }))
     }
 
+    fn start_worker(&self, remote: &RemoteTarget) {
+        let mut slot = lock(&self.worker);
+        if let Some(old) = slot.take() {
+            old.stop();
+        }
+        let work_dir = self.data.join("RemoteWork");
+        let id = blackseal::service::worker::worker_id(&self.data);
+        let handle = blackseal::service::worker::start_worker(
+            blackseal::service::worker::WorkerConfig {
+                addr: remote.addr.clone(),
+                token: remote.token.clone(),
+                data_dir: self.data.clone(),
+                work_dir,
+                max_jobs: 2,
+                id,
+                name: String::new(),
+            },
+        );
+        *slot = Some(handle);
+    }
+
+    fn stop_worker(&self) {
+        if let Some(handle) = lock(&self.worker).take() {
+            handle.stop();
+        }
+    }
+
     fn remote_disconnect(&self) -> Value {
+        self.stop_worker();
         fs::remove_file(self.remote_file()).ok();
         json!({ "connected": false, "addr": "", "restartRequired": true })
     }
 
     fn connect(&self) -> Result<(), String> {
         let remote = self.load_remote();
+        if let Some(target) = &remote {
+            self.start_worker(target);
+        }
         let setup = Setup {
             program: daemon_program(),
             token: token(&self.data, self.installed().is_ok().then_some(&self.vault))?,

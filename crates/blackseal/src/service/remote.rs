@@ -74,6 +74,7 @@ impl RemoteApi {
         host: &str,
         port: u16,
         inbox: &Sender<Step>,
+        workers: &super::peers::WorkerHub,
     ) -> io::Result<()> {
         if !enabled {
             self.stop();
@@ -92,20 +93,27 @@ impl RemoteApi {
         let flag = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&flag);
         let sender = inbox.clone();
-        thread::spawn(move || accept_loop(&listener, &stop, &sender));
+        let hub = workers.clone();
+        thread::spawn(move || accept_loop(&listener, &stop, &sender, &hub));
         self.stop = Some(flag);
         self.bound = Some(actual);
         Ok(())
     }
 }
 
-fn accept_loop(listener: &TcpListener, stop: &Arc<AtomicBool>, inbox: &Sender<Step>) {
+fn accept_loop(
+    listener: &TcpListener,
+    stop: &Arc<AtomicBool>,
+    inbox: &Sender<Step>,
+    workers: &super::peers::WorkerHub,
+) {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, _)) => {
                 let sender = inbox.clone();
                 let flag = Arc::clone(stop);
-                thread::spawn(move || converse(stream, &sender, &flag));
+                let hub = workers.clone();
+                thread::spawn(move || converse(stream, &sender, &flag, &hub));
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                 thread::sleep(POLL_WAIT);
@@ -176,26 +184,63 @@ fn join(stream: &TcpStream, inbox: &Sender<Step>) -> Option<u64> {
     serial.recv().ok()
 }
 
-fn admit(stream: &mut TcpStream, inbox: &Sender<Step>, message: &str) -> Option<u64> {
-    let message: Value = serde_json::from_str(message).ok()?;
-    if let Some(peer) = message.get("peer") {
-        super::peers::serve(stream, inbox, peer);
-        return None;
-    }
-    let token = message.pointer("/hello/token").and_then(Value::as_str)?;
-    if check_token(inbox, token) {
-        stream.set_read_timeout(Some(LOOK_AGAIN)).ok()?;
-        return join(stream, inbox);
-    }
-    crate::wire::send(stream, &json!({ "refused": REFUSED }));
-    None
+enum Admitted {
+    Client(u64),
+    HandedOff,
+    Refused,
 }
 
-fn converse(mut stream: TcpStream, inbox: &Sender<Step>, stop: &AtomicBool) {
+fn admit(
+    stream: &mut TcpStream,
+    inbox: &Sender<Step>,
+    workers: &super::peers::WorkerHub,
+    message: &str,
+) -> Admitted {
+    let Ok(message) = serde_json::from_str::<Value>(message) else {
+        return Admitted::Refused;
+    };
+    if let Some(peer) = message.get("peer") {
+        super::peers::serve(stream, inbox, peer);
+        return Admitted::Refused;
+    }
+    if let Some(worker) = message.get("worker") {
+        let peer_addr = stream
+            .peer_addr()
+            .map_or_default(|sock| sock.ip().to_canonical().to_string());
+        super::peers::serve_worker_control(stream, inbox, workers, &peer_addr, worker);
+        return Admitted::Refused;
+    }
+    if let Some(accept) = message.get("workerAccept") {
+        return if super::peers::serve_worker_accept(stream, inbox, workers, accept) {
+            Admitted::HandedOff
+        } else {
+            Admitted::Refused
+        };
+    }
+    let Some(token) = message.pointer("/hello/token").and_then(Value::as_str) else {
+        return Admitted::Refused;
+    };
+    if check_token(inbox, token) {
+        if stream.set_read_timeout(Some(LOOK_AGAIN)).is_err() {
+            return Admitted::Refused;
+        }
+        return join(stream, inbox).map_or(Admitted::Refused, Admitted::Client);
+    }
+    crate::wire::send(stream, &json!({ "refused": REFUSED }));
+    Admitted::Refused
+}
+
+fn converse(
+    mut stream: TcpStream,
+    inbox: &Sender<Step>,
+    stop: &AtomicBool,
+    workers: &super::peers::WorkerHub,
+) {
     stream.set_nonblocking(false).ok();
     stream.set_nodelay(true).ok();
     let mut frames = Frames::new(MAX_FRAME);
     let mut known = None;
+    let mut handed_off = false;
     let until = Instant::now() + HELLO;
     let mut chunk = vec![0; 64 * 1024];
     while !stop.load(Ordering::Relaxed) {
@@ -214,8 +259,17 @@ fn converse(mut stream: TcpStream, inbox: &Sender<Step>, stop: &AtomicBool) {
         };
         let open = frames.push(chunk.get(..count).unwrap_or_default(), |message| {
             let Some(client) = known else {
-                known = admit(&mut stream, inbox, message);
-                return known.is_some();
+                match admit(&mut stream, inbox, workers, message) {
+                    Admitted::Client(id) => {
+                        known = Some(id);
+                        return true;
+                    }
+                    Admitted::HandedOff => {
+                        handed_off = true;
+                        return false;
+                    }
+                    Admitted::Refused => return false,
+                }
             };
             let Ok(message) = serde_json::from_str::<Value>(message) else {
                 return false;
@@ -231,7 +285,9 @@ fn converse(mut stream: TcpStream, inbox: &Sender<Step>, stop: &AtomicBool) {
     if let Some(client) = known {
         inbox.send(Box::new(move |desk| desk.part(client))).ok();
     }
-    stream.shutdown(Shutdown::Both).ok();
+    if !handed_off {
+        stream.shutdown(Shutdown::Both).ok();
+    }
 }
 
 fn is_wildcard(host: &str) -> bool {
@@ -265,8 +321,18 @@ impl Desk {
 
     pub(super) fn sync_remote_api(&mut self) {
         let (enabled, host, port) = self.remote_api_addr();
-        if let Err(error) = self.remote_api.ensure(enabled, &host, port, &self.inbox) {
+        let prev_bound = self.remote_api.running().map(str::to_owned);
+        if !enabled {
+            self.workers.disconnect_all();
+        }
+        if let Err(error) =
+            self.remote_api
+                .ensure(enabled, &host, port, &self.inbox, &self.workers)
+        {
             eprintln!("remote api: {error}");
+        }
+        if enabled && prev_bound.is_some() && prev_bound.as_deref() != self.remote_api.running() {
+            self.workers.disconnect_all();
         }
     }
 
@@ -274,6 +340,7 @@ impl Desk {
         let token = new_token();
         let hash = hash_token(&token);
         self.store.state.insert("remoteTokenHash".into(), hash.into());
+        self.workers.disconnect_all();
         self.save();
         let (enabled, host, port) = self.remote_api_addr();
         let lan = super::mobile::lan_ip();
@@ -368,5 +435,148 @@ mod tests {
         server.join().unwrap();
         assert_eq!(got.len(), expected.len());
         assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn real_desk_remote_converse_runs_reverse_worker_and_revokes_on_rotate() {
+        use std::path::PathBuf;
+        use crate::store::create_dir;
+        use super::super::{Start, hub::Hub, peers, text};
+
+        let stamp = format!("bs-real-rev-{}", super::super::uuid());
+        let base = std::env::temp_dir().join(&stamp);
+        let data = base.join("data");
+        let temp = base.join("temp");
+        let home = base.join("home");
+        let work = base.join("work");
+        let local = base.join("local");
+        for dir in [&data, &temp, &home, &work, &local] {
+            create_dir(dir).unwrap();
+        }
+
+        let (inbox, rx) = mpsc::channel::<Step>();
+        let mut desk = Desk::open(Start {
+            data: &data,
+            temp: &temp,
+            base: &base,
+            home: &home,
+            env: std::env::vars_os().collect(),
+            program: PathBuf::from("blackseal"),
+            hub: Hub::new("test".into(), 0),
+            inbox: inbox.clone(),
+        })
+        .unwrap();
+
+        let rotated = desk.rotate_remote_token();
+        let token = text(&rotated, "token").to_owned();
+        let workers = desk.workers.clone();
+        desk.store.state.insert("remoteEnabled".into(), true.into());
+        desk.store.state.insert("remoteHost".into(), "127.0.0.1".into());
+        desk.store.state.insert("remotePort".into(), 0.into());
+        let mut remote_api = RemoteApi::default();
+        remote_api
+            .ensure(true, "127.0.0.1", 0, &inbox, &workers)
+            .unwrap();
+        let addr = remote_api.running().unwrap().to_owned();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let pump_stop = Arc::clone(&stop);
+        let pump = thread::spawn(move || {
+            while !pump_stop.load(Ordering::Relaxed) {
+                match rx.recv_timeout(Duration::from_millis(20)) {
+                    Ok(step) => step(&mut desk),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            desk
+        });
+
+        let mut bad_sock = TcpStream::connect(&addr).unwrap();
+        bad_sock.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let bad_req = json!({
+            "worker": {
+                "token": new_token(),
+                "id": "bad",
+                "name": "Bad",
+                "info": {},
+            }
+        });
+        assert!(crate::wire::send(&mut bad_sock, &bad_req));
+        let mut bad_reply = String::new();
+        bad_sock.read_to_string(&mut bad_reply).unwrap();
+        assert!(bad_reply.contains("\"ok\":false"));
+
+        let handle = peers::start_worker(peers::WorkerConfig {
+            addr: addr.clone(),
+            token: token.clone(),
+            data_dir: data.clone(),
+            work_dir: work.clone(),
+            max_jobs: 2,
+            id: "real-win-1".into(),
+            name: "REAL-WIN".into(),
+        });
+
+        let mut target = None;
+        for _ in 0..100 {
+            if let Ok(found) = peers::find_target(&data, &workers, "REAL-WIN") {
+                target = Some(found);
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let target = target.expect("worker must register via real remote::converse");
+        assert!(target.is_worker());
+
+        let info = peers::peer_rpc(&target, "info", json!({}), peers::CONNECT_TIMEOUT).unwrap();
+        assert_eq!(info.get("execEnabled"), Some(&Value::Bool(true)));
+        assert_eq!(info.get("approval").and_then(Value::as_str), Some("auto"));
+
+        let payload: Vec<u8> = (0..300_000usize).map(|i| (i % 251) as u8).collect();
+        let src = local.join("frame.png");
+        std::fs::write(&src, &payload).unwrap();
+        let up = peers::peer_put_file(&target, &src, "shot/frame.png", &home.to_string_lossy(), &[]).unwrap();
+        assert_eq!(up.get("bytes").and_then(Value::as_u64), Some(payload.len() as u64));
+
+        let dst = local.join("frame_back.png");
+        let down = peers::peer_get_file(&target, "shot/frame.png", &dst, &home.to_string_lossy(), &[]).unwrap();
+        assert_eq!(down.get("bytes").and_then(Value::as_u64), Some(payload.len() as u64));
+        assert_eq!(std::fs::read(&dst).unwrap(), payload);
+
+        let started = peers::peer_rpc(
+            &target,
+            "run",
+            json!({ "command": "echo real-converse-ok", "cwd": "shot", "label": "real" }),
+            peers::RPC_TIMEOUT,
+        )
+        .unwrap();
+        let job_id = text(&started, "id").to_owned();
+        let mut state = String::new();
+        for _ in 0..60 {
+            let status = peers::peer_rpc(&target, "status", json!({ "jobId": job_id }), peers::RPC_TIMEOUT).unwrap();
+            state = text(&status, "state").to_owned();
+            if state != "running" {
+                assert!(text(&status, "stdout").contains("real-converse-ok"));
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(state, "succeeded");
+
+        let (done_tx, done_rx) = mpsc::channel();
+        inbox
+            .send(Box::new(move |desk| {
+                desk.rotate_remote_token();
+                done_tx.send(()).ok();
+            }))
+            .unwrap();
+        done_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(peers::find_target(&data, &workers, "REAL-WIN").is_err());
+
+        handle.stop();
+        remote_api.stop();
+        stop.store(true, Ordering::Relaxed);
+        let _ = pump.join().unwrap();
+        std::fs::remove_dir_all(&base).ok();
     }
 }
