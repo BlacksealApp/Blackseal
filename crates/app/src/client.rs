@@ -99,6 +99,7 @@ impl Write for LinkStream {
 }
 
 pub fn test_remote(addr: &str, token: &str) -> Result<u64, String> {
+    use io::BufRead;
     let trimmed = addr.trim();
     let sock = trimmed
         .to_socket_addrs()
@@ -107,17 +108,27 @@ pub fn test_remote(addr: &str, token: &str) -> Result<u64, String> {
         .ok_or_else(|| "Could not resolve that address.".to_owned())?;
     let mut stream = TcpStream::connect_timeout(&sock, Duration::from_secs(5))
         .map_err(|error| format!("Couldn't reach {trimmed}: {error}"))?;
-    stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
+    stream.set_read_timeout(Some(Duration::from_secs(15))).ok();
     stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
     stream.set_nodelay(true).ok();
     let hello = format!("{}\n", json!({ "hello": { "token": token } }));
     stream
         .write_all(hello.as_bytes())
         .map_err(|error| format!("Send failed: {error}"))?;
-    let mut reader = Reader::new(LinkStream::Tcp(stream));
-    let line = reader
-        .next()
-        .ok_or_else(|| "Remote daemon closed the connection.".to_owned())?;
+    let mut line = String::new();
+    let read = io::BufReader::new(stream)
+        .take(u64::try_from(MAX_FRAME).unwrap_or(u64::MAX))
+        .read_line(&mut line)
+        .map_err(|error| {
+            if matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+                format!("Timed out waiting for {trimmed}. Check the port (48195 for computers).")
+            } else {
+                format!("Connection error from {trimmed}: {error}")
+            }
+        })?;
+    if read == 0 {
+        return Err("Remote daemon closed the connection.".to_owned());
+    }
     let message: Message =
         serde_json::from_str(&line).map_err(|error| format!("Bad response: {error}"))?;
     if let Some(refused) = message.refused {

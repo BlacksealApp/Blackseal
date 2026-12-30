@@ -188,6 +188,7 @@ fn admit(stream: &mut TcpStream, inbox: &Sender<Step>, message: &str) -> Option<
 }
 
 fn converse(mut stream: TcpStream, inbox: &Sender<Step>, stop: &AtomicBool) {
+    stream.set_nonblocking(false).ok();
     stream.set_nodelay(true).ok();
     let mut frames = Frames::new(MAX_FRAME);
     let mut known = None;
@@ -330,5 +331,38 @@ mod tests {
             ),
             "100.126.6.53:48195"
         );
+    }
+
+    #[test]
+    fn write_lines_delivers_large_welcome_on_accepted_stream() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let big = format!("{{\"welcome\":\"{}\"}}", "x".repeat(1_200_000));
+        let expected = format!("{big}\n");
+        let server = thread::spawn(move || {
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_nodelay(true).ok();
+            let (tx, rx) = mpsc::channel();
+            tx.send(Line::from(big)).unwrap();
+            drop(tx);
+            write_lines(stream, &rx);
+        });
+        let mut client = TcpStream::connect(addr).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut got = String::new();
+        client.read_to_string(&mut got).unwrap();
+        server.join().unwrap();
+        assert_eq!(got.len(), expected.len());
+        assert_eq!(got, expected);
     }
 }
