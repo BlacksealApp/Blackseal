@@ -590,7 +590,7 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
         ${qrBlock}
         ${tailscaleBlock}
         <div class="bot-snippet"><div class="bot-snippet-head"><b>${info.wifiOn && info.wifiUrl ? "Wi-Fi Link" : "Link"}</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(displayUrl)}">${icon("copy")}<span>Copy</span></button></div><pre class="selectable"><code>${esc(displayUrl)}</code></pre></div>
-        <div class="bot-snippet"><div class="bot-snippet-head"><b>Token</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div><div class="bot-secret selectable"><code>${esc(info.token)}</code></div></div>
+        <div class="bot-snippet"><div class="bot-snippet-head"><b>Token</b><button type="button" class="btn btn--pill rv-mini" data-act="copyRaw" data-text="${esc(info.token)}">${icon("copy")}<span>Copy</span></button></div><div class="bot-secret selectable"><code>${esc(info.token)}</code></div><span class="bot-note">Clicking Connect creates a new token and signs out older ones.</span></div>
       </div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--primary" data-close>Done</button></div>`,
       { cls: "glass", label: info.pairQr ? "Connect Phone" : "Phone Token" },
     );

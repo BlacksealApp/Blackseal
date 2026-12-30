@@ -32,6 +32,9 @@ const POLL_WAIT: Duration = Duration::from_millis(100);
 const MAX_ITEMS: usize = 40;
 const MAX_CHAT_ITEMS: usize = 80;
 
+const MOBILE_ICON_SVG: &str = include_str!("../../../../ui/assets/icon.svg");
+const MOBILE_ICON_PNG: &[u8] = include_bytes!("../../../../crates/app/icons/icon.png");
+
 const MOBILE_HTML: &str = r##"<!doctype html>
 <html lang="en">
 <head>
@@ -40,18 +43,21 @@ const MOBILE_HTML: &str = r##"<!doctype html>
 <meta name="theme-color" content="#0e0f12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Blackseal</title>
 <style>
 :root{color-scheme:dark;--bg:#0e0f12;--bar:#121318;--card:#171920;--card2:#20232c;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--text:#f3f4f6;--muted:#9aa0ad;--faint:#6e7482;--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,monospace;--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+html,body{margin:0;padding:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
 button,input,textarea{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;cursor:pointer}
 .hidden{display:none!important}
-.shell{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
-.login-wrap{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px env(safe-area-inset-right) 24px env(safe-area-inset-left)}
+.shell{position:fixed;inset:0;display:flex;flex-direction:column;height:100%;height:100dvh;overflow:hidden;overscroll-behavior:none}
+.login-wrap{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;display:flex;align-items:center;justify-content:center;padding:24px calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left))}
 .login{width:100%;max-width:380px;padding:28px 24px;background:var(--card);border:1px solid var(--line);border-radius:18px}
-.mark{width:34px;height:34px;border-radius:10px;background:var(--card2);border:1px solid var(--line2);display:grid;place-items:center;margin-bottom:14px}
+.mark{width:40px;height:40px;border-radius:11px;overflow:hidden;display:grid;place-items:center;margin-bottom:14px}
+.mark svg{width:40px;height:40px;display:block}
 .login h1{margin:0 0 6px;font-size:21px;font-weight:650;letter-spacing:-.02em}
 .login p{margin:0 0 18px;color:var(--muted);font-size:14px}
 .field{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 13px;outline:none;color:var(--text);font-size:15px}
@@ -77,7 +83,7 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .dot.bad{background:var(--bad)}
 .dot.needs{background:var(--warn)}
 .dot.idle{background:var(--faint)}
-.scroller{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left))}
+.scroller{flex:1;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:16px calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left))}
 .container{max-width:680px;margin:0 auto;width:100%}
 .sec{margin-bottom:22px}
 .sec-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 9px;font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
@@ -141,7 +147,7 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 <body>
 <div id="loginView" class="login-wrap">
   <form id="loginForm" class="login">
-    <div class="mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9.5" cy="12" r="5.5"/><circle cx="14.5" cy="12" r="5.5"/></svg></div>
+    <div class="mark"><svg viewBox="0 0 1024 1024" aria-hidden="true"><rect x="15" y="15" width="994" height="994" rx="228" fill="#14171d" stroke="#ffffff24" stroke-width="12"/><g fill="none" stroke="#f5f7fb" stroke-width="84"><g transform="translate(385 512) rotate(-32)"><rect x="-209" y="-130" width="418" height="260" rx="130"/></g><g transform="translate(639 512) rotate(-32)"><rect x="-209" y="-130" width="418" height="260" rx="130"/></g></g></svg></div>
     <h1>Blackseal</h1>
     <p>Enter your phone token, or scan the QR code in Settings on your computer.</p>
     <input id="tokenInput" class="field" type="password" placeholder="bsm_..." autocomplete="off" spellcheck="false" required>
@@ -165,12 +171,34 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 </div>
 <script>
 const KEY = "bsm_token";
-const hashMatch = (location.hash || "").match(/token=(bsm_[A-Za-z0-9_]+)/);
-if (hashMatch) {
-  sessionStorage.setItem(KEY, hashMatch[1]);
-  history.replaceState(null, "", location.pathname + location.search);
+function extractTokenInput(raw) {
+  let s = String(raw || "").trim();
+  try { s = decodeURIComponent(s); } catch {}
+  const m = s.match(/(bsm_[A-Za-z0-9_]+)/);
+  return m ? m[1] : s;
 }
-let token = sessionStorage.getItem(KEY) || "";
+function saveToken(val) {
+  try { localStorage.setItem(KEY, val); } catch {}
+  try { sessionStorage.setItem(KEY, val); } catch {}
+}
+function clearToken() {
+  try { localStorage.removeItem(KEY); } catch {}
+  try { sessionStorage.removeItem(KEY); } catch {}
+}
+function loadToken() {
+  try { return localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || ""; } catch {}
+  try { return sessionStorage.getItem(KEY) || ""; } catch {}
+  return "";
+}
+const rawParam = (location.hash || "") + "&" + (location.search || "");
+let decodedParam = rawParam;
+try { decodedParam = decodeURIComponent(rawParam); } catch {}
+const hashMatch = decodedParam.match(/token=(bsm_[A-Za-z0-9_]+)/);
+if (hashMatch) {
+  saveToken(hashMatch[1]);
+  history.replaceState(null, "", "/");
+}
+let token = loadToken();
 let pollTimer = null;
 let state = { host: "Blackseal", questions: [], working: [], agents: [], deliveries: [], unreadCount: 0 };
 let tab = "home";
@@ -270,8 +298,8 @@ async function api(path, opts) {
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   if (res.status === 401) {
     token = "";
-    sessionStorage.removeItem(KEY);
-    showLogin("Session locked. Scan the QR code or enter a valid token.");
+    clearToken();
+    showLogin("Session locked. Open Connect Phone on your computer for a current link or token.");
     throw new Error("Unauthorized");
   }
   const data = await res.json().catch(() => ({}));
@@ -527,10 +555,10 @@ el("composer").addEventListener("submit", async (e) => {
 
 el("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const next = el("tokenInput").value.trim();
+  const next = extractTokenInput(el("tokenInput").value);
   if (!next) return;
   token = next;
-  sessionStorage.setItem(KEY, token);
+  saveToken(token);
   el("loginErr").textContent = "";
   try {
     state = await api("/api/state");
@@ -553,7 +581,7 @@ document.body.addEventListener("click", async (e) => {
       openAgentId = null;
       openChat = null;
       openMail = null;
-      sessionStorage.removeItem(KEY);
+      clearToken();
       return showLogin("");
     }
     if (btn.dataset.back) {
@@ -1035,7 +1063,28 @@ fn handle_http(mut stream: TcpStream, inbox: &Sender<Step>) {
             return write_json(&mut stream, code, msg, &json!({ "error": msg }));
         }
     };
-    if req.method == "GET" && matches!(req.path.as_str(), "/" | "/index.html") {
+    if req.method == "GET" && req.path == "/icon.svg" {
+        return write_response(
+            &mut stream,
+            200,
+            "OK",
+            "image/svg+xml; charset=utf-8",
+            MOBILE_ICON_SVG.as_bytes(),
+        );
+    }
+    if req.method == "GET" && matches!(req.path.as_str(), "/favicon.ico" | "/apple-touch-icon.png") {
+        return write_response(&mut stream, 200, "OK", "image/png", MOBILE_ICON_PNG);
+    }
+    if req.method == "HEAD" && !req.path.starts_with("/api/") {
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+            MOBILE_HTML.len()
+        );
+        let _ = stream.write_all(header.as_bytes());
+        let _ = stream.flush();
+        return;
+    }
+    if req.method == "GET" && !req.path.starts_with("/api/") {
         return write_response(
             &mut stream,
             200,
