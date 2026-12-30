@@ -1,19 +1,61 @@
 :root[data-platform="windows"] {
   --win-controls-w: 138px;
+  --win-bar-h: 32px;
   --inset: 8px;
   --toolbar-h: 48px;
 }
 :root[data-platform="windows"] :is(html, body, .window) {
   background: var(--bg-under);
 }
-:root[data-platform="windows"]:not(.fullscreen) .content .toolbar {
-  padding-right: calc(var(--win-controls-w) + 6px);
+:root[data-platform="windows"]:not(.fullscreen) .sidebar {
+  top: var(--win-bar-h);
 }
-:root[data-platform="windows"]:not(.fullscreen) .window:is(.inspecting, .docket-open) .content .toolbar {
-  padding-right: 14px;
+:root[data-platform="windows"]:not(.fullscreen) .sidebar-top {
+  display: none;
+}
+:root[data-platform="windows"]:not(.fullscreen) .content {
+  top: var(--win-bar-h);
 }
 :root[data-platform="windows"]:not(.fullscreen) .window :is(.inspector, .docket-dock) {
-  top: 40px;
+  top: var(--win-bar-h);
+}
+:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle {
+  top: calc((var(--win-bar-h) - 24px) / 2);
+  left: auto;
+  right: calc(var(--win-controls-w) + 11px);
+  width: 30px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--label);
+}
+:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle:hover {
+  background: color-mix(in srgb, var(--label) 9%, transparent);
+}
+:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle:active {
+  background: color-mix(in srgb, var(--label) 14%, transparent);
+}
+:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle .lucide {
+  width: 15px;
+  height: 15px;
+}
+:root[data-platform="windows"]:not(.fullscreen) .window > .side-toggle::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  right: -6px;
+  width: 1px;
+  background: var(--separator-strong);
+  pointer-events: none;
+}
+:root[data-platform="windows"]:not(.fullscreen) .window.sidebar-hidden .content .toolbar {
+  padding-left: 18px;
+}
+:root[data-platform="windows"]:not(.fullscreen) .toast {
+  top: calc(var(--win-bar-h) + var(--toolbar-h) + 8px);
+}
+:root[data-platform="windows"].away .window > .side-toggle:not(:hover) {
+  color: color-mix(in srgb, var(--label) 52%, transparent);
 }
 
 .caption {
@@ -22,7 +64,7 @@
   right: 0;
   z-index: 1000;
   display: flex;
-  height: 34px;
+  height: var(--win-bar-h, 32px);
   -webkit-app-region: no-drag;
 }
 .caption[hidden] { display: none; }

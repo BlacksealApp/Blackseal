@@ -39,8 +39,14 @@
   const DRAG = ".sidebar, .sidebar-top, .toolbar";
   addEventListener("mousedown", (e) => {
     if (e.button !== 0 || !(e.target instanceof Element)) return;
+    const winDrag =
+      document.documentElement.dataset.platform === "windows" &&
+      !document.documentElement.classList.contains("fullscreen") &&
+      e.clientY < 32 &&
+      !e.target.closest(FIXED) &&
+      !e.target.closest("#layer");
     const area = e.target.closest(`${FIXED}, ${DRAG}`);
-    if (!area || area.matches(FIXED)) return;
+    if (!winDrag && (!area || area.matches(FIXED))) return;
     e.preventDefault();
     invoke(e.detail === 2 ? "plugin:window|internal_toggle_maximize" : "plugin:window|start_dragging");
   });
