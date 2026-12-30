@@ -9,6 +9,8 @@ import { mount } from "../chats.js";
 import { copyOf, corners, crowd, dropped, edgeOf, edges, endOf, fit, fresh, guides, middle, moveEdge, readingOrder } from "../layout.js";
 import { at, closeLayers, menu, popover, toast } from "../overlay.js";
 import { agent, agents, openAgents, remember, ui } from "../store.js";
+import { count } from "../format.js";
+import { idleOpenAgents } from "./agents.js";
 import { composer } from "./compose.js";
 import { mountTerminal } from "./terminal.js";
 import { toolbarFor, viewOf } from "./toolbar.js";
@@ -224,7 +226,8 @@ document.addEventListener("contextmenu", (e) => {
 });
 toolbarFor("workspace", () => {
   const tabs: [string, string, string?][] = [["auto", "<span>Auto</span>", 'data-tip="Fits everyone on screen. Click again to reset."'], ["split", "<span>Split</span>", 'data-tip="Two by two. Scroll for more."'], ...ws.saved.map((l): [string, string, string?] => [l.id, `<span>${esc(l.name)}</span>`, 'data-ctx="layout" data-tip="Click again to restore. Right-click for more."'])];
-  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button></div>`;
+  const idle = idleOpenAgents().length;
+  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="closeIdlePanels" data-tip="${idle ? `Close ${count(idle, "Idle Agent")}` : "No Idle Agents Open"}" aria-label="Close Idle Agents"${idle ? "" : " disabled"}>${icon("moon")}</button><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button></div>`;
 });
 act({ layout: (t) => setLayout(t.dataset.v!), saveLayout, openAgent: (t) => go("agent", t.dataset.id!) });
 

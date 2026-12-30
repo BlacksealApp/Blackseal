@@ -36,13 +36,14 @@ const PROVIDERS: [&str; 8] = [
 const PRESETS: [&str; 4] = ["llamacpp", "strata", "basalt", "ollama"];
 const ASSIGN: [&str; 4] = ["any", "same", "below", "solo"];
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-const FLAGS: [&str; 6] = [
+const FLAGS: [&str; 7] = [
     "usagePilot",
     "claudeCodingTools",
     "delegateSame",
     "delegateUp",
     "escStops",
     "autoWorktree",
+    "autoCloseDelegated",
 ];
 const LOCKED: &str = if cfg!(windows) {
     "Windows couldn't open its secure storage. Sign in again."
@@ -765,6 +766,7 @@ impl Desk {
         if let Some(raw) = args.get("retentionDays") {
             self.set_retention(raw);
         }
+        self.set_auto_close_idle(args.get("autoCloseIdleMinutes"));
         if args.get("defaultMaxSubagents").is_some() {
             let limit = agents::normalize_subagent_limit(args.get("defaultMaxSubagents"));
             match limit {
@@ -789,6 +791,16 @@ impl Desk {
             });
             self.store.state.insert("wakeLimits".into(), limits);
             self.pump();
+        }
+    }
+
+    fn set_auto_close_idle(&mut self, raw: Option<&Value>) {
+        let Some(raw) = raw else { return };
+        let mins = raw.as_i64().unwrap_or(0);
+        if mins == 0 || (1..=1440).contains(&mins) {
+            self.store
+                .state
+                .insert("autoCloseIdleMinutes".into(), mins.into());
         }
     }
 

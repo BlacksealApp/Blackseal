@@ -534,6 +534,8 @@ impl Desk {
             "handoffTokens": tokens,
             "escStops": self.on("escStops"),
             "autoWorktree": self.not_off("autoWorktree"),
+            "autoCloseIdleMinutes": self.store.state.get("autoCloseIdleMinutes").and_then(Value::as_i64).unwrap_or(0),
+            "autoCloseDelegated": self.on("autoCloseDelegated"),
             "botApiEnabled": bot_on,
             "botApiHost": bot_host,
             "botApiPort": bot_port,

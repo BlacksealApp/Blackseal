@@ -207,6 +207,8 @@ export interface Settings {
   handoffTokens?: number | null;
   escStops: boolean;
   autoWorktree: boolean;
+  autoCloseIdleMinutes?: number;
+  autoCloseDelegated?: boolean;
   botApiEnabled?: boolean;
   botApiHost?: string;
   botApiPort?: number;

@@ -30,10 +30,10 @@ import { $, esc, icon, paint, settingRow as li } from "../dom.js";
 import { act, draw, go } from "../app.js";
 import { SIGILS, SWATCHES, avatar, colorOf, sigilOf } from "../avatar.js";
 import { isHex, openColorPicker } from "../color.js";
-import { capital } from "../format.js";
+import { capital, count } from "../format.js";
 import { kbd } from "../keys.js";
 import { at, attempt, complain, confirm, menu, sheet, toast } from "../overlay.js";
-import { ENGINE, PROVIDERS, agent, agents, call, createAgentFolder, desk, folderOfAgent, moveAgentToFolder, questions, remember, ui } from "../store.js";
+import { ENGINE, PROVIDERS, agent, agents, call, createAgentFolder, desk, folderOfAgent, moveAgentToFolder, on, questions, remember, ui } from "../store.js";
 import { effortName, effortOf, levelsOf, modelLevel, setEffort } from "./compose.js";
 import { cleanModelLabel, formatModelId, modelChoices, modelSummary } from "../models.js";
 import { chooseFolderMenu, folderName } from "./folders.js";
@@ -310,24 +310,91 @@ export function assignTask(to?: { id?: string } | null) {
   $("textarea", s)!.addEventListener("keydown", (e) => e.key === "Enter" && primary(e) && attempt(send));
 }
 
+const panelOpenedAt = new Map<string, number>();
+const isIdleClosable = (a: Agent) =>
+  ui.panels.includes(a.id) &&
+  a.status === "idle" &&
+  !questions(a.id).length &&
+  !a.activeChildren?.some((c) => c.status === "working" || c.status === "needs-you") &&
+  !(ui.page === "agent" && ui.agent === a.id);
+export const idleOpenAgents = () => agents().filter(isIdleClosable);
+const isAutoClosable = (a: Agent) => isIdleClosable(a) && a.last?.ended === "done";
+function trackPanels() {
+  const now = Date.now();
+  const open = new Set(ui.panels);
+  for (const id of open) if (!panelOpenedAt.has(id)) panelOpenedAt.set(id, now);
+  for (const id of panelOpenedAt.keys()) if (!open.has(id)) panelOpenedAt.delete(id);
+}
 export function reopenAgent(id: string) {
   if (!ui.panels.includes(id)) ui.panels = [...ui.panels, id];
+  panelOpenedAt.set(id, Date.now());
   remember();
   draw();
 }
 export function openBeside(id: string) {
   if (!ui.panels.includes(id)) ui.panels = [...ui.panels, id];
+  panelOpenedAt.set(id, Date.now());
   remember();
   go("workspace");
 }
 export function closePanel(id: string) {
   ui.panels = ui.panels.filter((x) => x !== id);
+  panelOpenedAt.delete(id);
   remember();
   if (ui.page === "workspace" || (ui.page === "agent" && ui.agent === id)) go(ui.panels.length ? "workspace" : "home");
   else draw();
   const a = agent(id);
   if (a) toast(a.status === "working" ? a.name + " keeps working" : a.name + " closed", { icon: a.status === "working" ? "moon" : "x", undo: () => reopenAgent(id) });
 }
+export function closeIdlePanels() {
+  const idle = idleOpenAgents();
+  if (!idle.length) return toast("No idle agents open", { icon: "moon" });
+  const before = [...ui.panels];
+  const drop = new Set(idle.map((a) => a.id));
+  ui.panels = ui.panels.filter((id) => !drop.has(id));
+  for (const id of drop) panelOpenedAt.delete(id);
+  remember();
+  if (ui.page === "workspace" && !ui.panels.length) go("home");
+  else draw();
+  toast(`Closed ${count(idle.length, "idle agent")}`, {
+    icon: "moon",
+    undo: () => {
+      const now = Date.now();
+      ui.panels = before.filter(agent);
+      for (const id of drop) if (ui.panels.includes(id)) panelOpenedAt.set(id, now);
+      remember();
+      draw();
+    },
+  });
+}
+function autoClosePanel(id: string, reason: string) {
+  const a = agent(id);
+  if (!a || !isAutoClosable(a)) return;
+  ui.panels = ui.panels.filter((x) => x !== id);
+  panelOpenedAt.delete(id);
+  remember();
+  if (ui.page === "workspace" && !ui.panels.length) go("home");
+  else draw();
+  toast(`${a.name} closed (${reason})`, { icon: "moon", undo: () => reopenAgent(id) });
+}
+on("ready", trackPanels);
+on("change", trackPanels);
+on("finished", (info?: { agent?: string; ended?: string; automatic?: boolean }) => {
+  if (!desk.settings.autoCloseDelegated || !info?.automatic || info.ended !== "done" || !info.agent) return;
+  const id = info.agent;
+  setTimeout(() => autoClosePanel(id, "delegation finished"), 1500);
+});
+setInterval(() => {
+  const mins = desk.settings.autoCloseIdleMinutes || 0;
+  if (!desk.connected || mins <= 0) return;
+  trackPanels();
+  const cutoff = Date.now() - mins * 60_000;
+  for (const a of agents()) {
+    if (!isAutoClosable(a)) continue;
+    const idleSince = Math.max(a.last?.at || 0, panelOpenedAt.get(a.id) || 0);
+    if (idleSince && idleSince <= cutoff) autoClosePanel(a.id, `idle ${mins}m`);
+  }
+}, 30_000);
 const contextMenu = (a: Agent): MenuEntry[] => {
   const open = ui.panels.includes(a.id);
   const inFolder = folderOfAgent(a.id);
@@ -398,6 +465,7 @@ act({
   openBeside: (t) => openBeside(t.dataset.id!),
   reopenAgent: (t) => reopenAgent(t.dataset.id!),
   closePanel: (t) => closePanel(t.dataset.id!),
+  closeIdlePanels: () => closeIdlePanels(),
   addPanel: (t) => {
     const others = agents().filter((a) => !ui.panels.includes(a.id));
     menu(t, [{ header: "Open in Workspace" }, ...others.map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || modelSummary(a), run: () => openBeside(a.id) })), others.length && "-", { icon: "user-round-plus", label: "New Agent…", kbd: kbd("newAgent"), run: () => newAgent() }], "end");

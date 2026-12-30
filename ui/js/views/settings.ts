@@ -202,6 +202,11 @@ const PAGES = {
         li("Default Subagent Cap", popup(s.defaultMaxSubagents === "max" ? "Uncapped" : s.defaultMaxSubagents ? String(s.defaultMaxSubagents) : "CLI Default", "defaultSubagentLimit"), "Applies to Claude & Codex native subagents unless overridden per agent in Agent Info. Subagents = temporary workers; Delegate = sidebar teammate; Consult = quick second opinion.") +
         toggle("Auto-Isolate Parallel Writers", s.autoWorktree !== false, "autoWorktree", "Give delegated write tasks their own Git worktree when teammates share the same repo. Read-only reviews stay in place.")) +
       group(
+        li("Auto-Close Finished Agents", popup(s.autoCloseIdleMinutes ? `After ${s.autoCloseIdleMinutes} minutes` : "Off", "autoCloseIdleMenu"), "Closes an agent’s tab or tile after it finishes cleanly and stays idle. Agents that are working, open full screen, or waiting on you stay open.") +
+          toggle("Auto-Close After Delegation", !!s.autoCloseDelegated, "autoCloseDelegated", "Closes an agent automatically after it finishes a delegated task and reports back. It stays in your sidebar and Inbox."),
+        "Workspace",
+      ) +
+      group(
         desk.roles!.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit…</button>`)).join("") +
           (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add Role</button></div>`),
         "Roles",
@@ -522,6 +527,18 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
     ], "end");
   },
   autoWorktree: () => call("setting", { autoWorktree: desk.settings.autoWorktree === false }),
+  autoCloseIdleMenu: (t) => {
+    const now = desk.settings.autoCloseIdleMinutes || 0;
+    const pick = (mins: number) => () => call("setting", { autoCloseIdleMinutes: mins });
+    menu(t, [
+      { label: "Off", check: !now, run: pick(0) },
+      "-",
+      { label: "After 15 minutes", check: now === 15, run: pick(15) },
+      { label: "After 20 minutes", check: now === 20, run: pick(20) },
+      { label: "After 30 minutes", check: now === 30, run: pick(30) },
+    ], "end");
+  },
+  autoCloseDelegated: () => call("setting", { autoCloseDelegated: !desk.settings.autoCloseDelegated }),
   botApiEnabled: () => call("setting", { botApiEnabled: !desk.settings.botApiEnabled }),
   remoteEnabled: () => call("setting", { remoteEnabled: !desk.settings.remoteEnabled }),
   mobileEnabled: () => call("mobileSet", { enabled: !desk.settings.mobile?.enabled, bind: desk.settings.mobile?.bind || "127.0.0.1", port: desk.settings.mobile?.port || 48196 }),
