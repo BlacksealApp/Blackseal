@@ -92,7 +92,7 @@ function canvas() {
   ui.panels = fit(l, ids, canvasSize());
   const screens = l.scroll ? Math.max(1, l.rows / 2) : 1;
   const tray = closed.length
-    ? `<div class="closed-tray${ws.closedOpen ? " is-open" : ""}"><button type="button" class="ct-toggle" data-act="toggleWsClosed" aria-expanded="${ws.closedOpen}">${icon(ws.closedOpen ? "chevron-down" : "chevron-right")}<span class="ct-lbl">Closed</span><span class="ct-count">${closed.length}</span></button>${ws.closedOpen ? `<div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div>` : ""}</div>`
+    ? `<div class="closed-tray${ws.closedOpen ? " is-open" : ""}"><button type="button" class="ct-toggle" data-act="toggleWsClosed" aria-expanded="${ws.closedOpen}" aria-label="${ws.closedOpen ? "Hide" : "Show"} closed agents"><span class="ct-lbl">Closed</span><span class="ct-count">${closed.length}</span>${icon(ws.closedOpen ? "chevron-left" : "chevron-right")}</button><div class="ct-drawer" aria-hidden="${!ws.closedOpen}"${ws.closedOpen ? "" : " inert"}><div class="ct-drawer-inner"><div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div></div></div></div>`
     : "";
   return `<div class="side-wrap${closed.length ? " has-closed" : ""}">${tray}<div class="side"><div class="ws-canvas${screens > 1 ? " ws-canvas--more" : ""}" style="--screens:${screens};--minh:${crowd(l.boxes, "y") * 180}px;--minw:${crowd(l.boxes, "x") * 240}px">${[...l.boxes].sort((a, b) => (a.id < b.id ? -1 : 1)).map(tile).join("")}<div class="ws-handles">${handles(l.boxes)}</div></div></div></div>`;
 }
