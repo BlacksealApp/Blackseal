@@ -220,19 +220,42 @@ if ($HostAddr -and (Test-Path $TokenPath) -and $BinaryPath -and (Test-Path $Bina
         Invoke-Icacls @($TaskBinary, "/grant", "*S-1-5-18:F", "*S-1-5-32-544:F", "${UserName}:RX") | Out-Null
         Write-Output "Copied worker binary to '$TaskBinary' so '$UserName' stays isolated from your profile."
     }
-    $Action = New-ScheduledTaskAction -Execute $TaskBinary -Argument "worker `"$HostAddr`" `"$TokenPath`" `"$WorkDirClean`"" -WorkingDirectory $WorkDirClean
+    $StdioLog = Join-Path $WorkDirClean "worker-stdio.log"
+    $Launcher = Join-Path $ConfigDir "run-worker.cmd"
+    $LauncherLines = @(
+        "@echo off",
+        "echo [START %DATE% %TIME%] user=%USERNAME% >> `"$StdioLog`"",
+        "`"$TaskBinary`" worker `"$HostAddr`" `"$TokenPath`" `"$WorkDirClean`" >> `"$StdioLog`" 2>&1",
+        "set EC=%ERRORLEVEL%",
+        "echo [EXIT %DATE% %TIME%] code=%EC% >> `"$StdioLog`"",
+        "exit /b %EC%"
+    )
+    Set-Content -LiteralPath $Launcher -Value $LauncherLines -Encoding ascii
+    Invoke-Icacls @($Launcher, "/inheritance:r") | Out-Null
+    Invoke-Icacls @($Launcher, "/grant", "*S-1-5-18:F", "*S-1-5-32-544:F", "${UserName}:RX") | Out-Null
+    if (Test-Path -LiteralPath $StdioLog) {
+        Remove-Item -LiteralPath $StdioLog -Force -ErrorAction SilentlyContinue
+    }
+    $Action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/d /c `"$Launcher`"" -WorkingDirectory $WorkDirClean
     $Trigger = New-ScheduledTaskTrigger -AtStartup
     $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
     Grant-BatchLogonRight -AccountName $UserName
     Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -User "$env:COMPUTERNAME\$UserName" -Password $PasswordPlain -RunLevel Limited -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 3
     $TaskInfo = Get-ScheduledTaskInfo -TaskName $TaskName
     Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$TaskBinary' (LastTaskResult=$($TaskInfo.LastTaskResult))."
     $WorkerLog = Join-Path $WorkDirClean "worker.log"
-    if ($TaskInfo.LastTaskResult -ne 267009 -and $TaskInfo.LastTaskResult -ne 0 -and (Test-Path $WorkerLog)) {
-        Write-Output "--- worker.log ---"
-        Get-Content -LiteralPath $WorkerLog -Tail 20 | ForEach-Object { Write-Output $_ }
+    if ($TaskInfo.LastTaskResult -ne 267009 -and $TaskInfo.LastTaskResult -ne 0) {
+        if (Test-Path -LiteralPath $StdioLog) {
+            Write-Output "--- worker-stdio.log ---"
+            Get-Content -LiteralPath $StdioLog -Tail 30 | ForEach-Object { Write-Output $_ }
+        }
+        if (Test-Path -LiteralPath $WorkerLog) {
+            Write-Output "--- worker.log ---"
+            Get-Content -LiteralPath $WorkerLog -Tail 30 | ForEach-Object { Write-Output $_ }
+        }
+        throw "BlacksealWorker exited immediately (LastTaskResult=$($TaskInfo.LastTaskResult)). See logs above."
     }
 } else {
     Write-Output "Created/updated non-admin user '$UserName' and locked '$WorkDirClean'."
