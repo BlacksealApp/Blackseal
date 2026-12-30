@@ -18,7 +18,7 @@ use crate::client::lock;
 const LONGEST: Duration = Duration::from_secs(90);
 const UNAVAILABLE: &str = "Dictation unavailable. Check microphone and speech permissions.";
 #[cfg(target_os = "windows")]
-const WINDOWS_DICTATION: &str = r#"
+const WINDOWS_DICTATION: &str = r"
 $ErrorActionPreference = 'Stop'
 function Say($k, $t) {
   $o = @{ kind = $k; text = [string]$t } | ConvertTo-Json -Compress
@@ -66,7 +66,7 @@ try {
 } catch {
   Say 'error' $_.Exception.Message
 }
-"#;
+";
 
 struct Live {
     id: String,
@@ -76,7 +76,7 @@ struct Live {
 }
 
 pub struct Voice {
-    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    #[cfg_attr(target_os = "windows", expect(dead_code))]
     helper: PathBuf,
     say: Box<dyn Fn(&Value) + Send + Sync>,
     live: Mutex<Option<Live>>,

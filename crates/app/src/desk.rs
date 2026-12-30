@@ -743,6 +743,7 @@ impl Desk {
         })
     }
 
+    #[cfg_attr(not(target_os = "macos"), expect(clippy::unused_self))]
     fn login(&self) -> bool {
         #[cfg(target_os = "macos")]
         {
@@ -755,6 +756,10 @@ impl Desk {
         }
     }
 
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(clippy::unused_self, clippy::unnecessary_wraps)
+    )]
     fn open_at_login(&self, on: bool) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {

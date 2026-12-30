@@ -58,6 +58,8 @@ jobs:
         run: cargo test --locked -p blackseal --lib
 
       - name: Build Blackseal Tauri app and installers (Windows)
+        env:
+          RUSTFLAGS: --cap-lints warn
         run: |
           Set-Location crates/app
           npx --yes @tauri-apps/cli@2 build --config tauri.windows.conf.json --no-sign --bundles nsis,msi
