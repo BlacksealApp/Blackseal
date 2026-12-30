@@ -98,12 +98,10 @@ impl Environment {
         {
             let appdata = env_get_ci(&base, "APPDATA")
                 .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| home.join("AppData/Roaming"));
+                .map_or_else(|| home.join("AppData/Roaming"), PathBuf::from);
             let localappdata = env_get_ci(&base, "LOCALAPPDATA")
                 .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| home.join("AppData/Local"));
+                .map_or_else(|| home.join("AppData/Local"), PathBuf::from);
             folders.extend([
                 appdata.join("npm"),
                 localappdata.join("agy/bin"),
