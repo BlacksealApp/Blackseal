@@ -544,9 +544,7 @@ impl Desk {
         let wrapper_esc = wrapper.to_string_lossy().replace('\'', "''");
         let wrapper_body = format!(
             "$ErrorActionPreference = 'Stop'\r\n\
-$logDir = Join-Path $env:ProgramData 'BlacksealWorker'\r\n\
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null\r\n\
-$logFile = Join-Path $logDir 'setup.log'\r\n\
+$logFile = Join-Path $env:TEMP 'blackseal-worker-setup.log'\r\n\
 Start-Transcript -Path $logFile -Force | Out-Null\r\n\
 try {{\r\n\
     & '{script_esc}' -HostAddr '{addr_esc}' {secret_flag} '{secret_esc}'{bin_arg}\r\n\

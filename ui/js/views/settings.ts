@@ -1048,7 +1048,7 @@ function openIsolatedWorker(presetAddr = "") {
       <p class="lead">Creates a locked-down background account on this PC that runs compute jobs for your host without accessing your personal files.</p>
       <label>Host Address (Tailscale or Wi-Fi)<span class="field"><input name="addr" value="${esc(presetAddr || form.remoteAddr || "")}" placeholder="100.x.x.x:48195 or mac.ts.net" required></span></label>
       <label>6-Digit Code from Host${secretField("code", "482-917", "required")}</label>
-      <span class="bot-note">Click Set Up Worker, then click Yes on the Windows Admin prompt. If anything fails, the setup window stays open and saves a log to C:\\ProgramData\\BlacksealWorker\\setup.log.</span>
+      <span class="bot-note">Click Set Up Worker, then click Yes on the Windows Admin prompt. If anything fails, the setup window stays open and saves a log in your temp folder (blackseal-worker-setup.log).</span>
     </form>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Set Up Worker</button></div>`,
   );

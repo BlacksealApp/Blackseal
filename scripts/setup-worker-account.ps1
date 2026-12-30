@@ -152,16 +152,22 @@ if ($HostAddr -and (Test-Path $TokenPath) -and $BinaryPath -and (Test-Path $Bina
     if (-not $PasswordPlain) {
         throw "Password unavailable for task registration. Pass -RotatePassword or -Token with -HostAddr."
     }
-    $BinAcl = (Invoke-Icacls @($BinaryPath)) -join "`n"
-    if ($BinaryPath -match "(?i)\\AppData\\Local\\" -and ($BinAcl -notmatch [regex]::Escape($UserName))) {
-        Write-Warning "Binary path '$BinaryPath' appears inside a user profile; ensure '$UserName' has Read & Execute access."
+    $TaskBinary = $BinaryPath
+    if ($BinaryPath -match "(?i)\\Users\\|\\AppData\\") {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 300
+        $TaskBinary = Join-Path $ConfigDir "blackseal.exe"
+        Copy-Item -LiteralPath $BinaryPath -Destination $TaskBinary -Force
+        Invoke-Icacls @($TaskBinary, "/inheritance:r") | Out-Null
+        Invoke-Icacls @($TaskBinary, "/grant", "*S-1-5-18:F", "*S-1-5-32-544:F", "${UserName}:RX") | Out-Null
+        Write-Output "Copied worker binary to '$TaskBinary' so '$UserName' stays isolated from your profile."
     }
-    $Action = New-ScheduledTaskAction -Execute $BinaryPath -Argument "worker `"$HostAddr`" `"$TokenPath`" `"$WorkDirClean`"" -WorkingDirectory $WorkDirClean
+    $Action = New-ScheduledTaskAction -Execute $TaskBinary -Argument "worker `"$HostAddr`" `"$TokenPath`" `"$WorkDirClean`"" -WorkingDirectory $WorkDirClean
     $Trigger = New-ScheduledTaskTrigger -AtStartup
     $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
     Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -User "$env:COMPUTERNAME\$UserName" -Password $PasswordPlain -RunLevel Limited -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
-    Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$BinaryPath'."
+    Write-Output "Configured task '$TaskName' as non-admin user '$UserName' using '$TaskBinary'."
 } else {
     Write-Output "Created/updated non-admin user '$UserName' and locked '$WorkDirClean'."
     Write-Output "Pass -HostAddr <host:48195> -Code <6-digit> to start the isolated background task."
