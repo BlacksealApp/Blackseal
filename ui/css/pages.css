@@ -52,8 +52,10 @@
 .hm-dismiss .lucide { width: 14px; height: 14px; }
 .hm-row:hover .hm-dismiss, .hm-dismiss:focus-visible { opacity: 1; }
 .hm-row:has(.hm-dismiss):hover .hm-main time, .hm-row:has(.hm-dismiss):focus-within .hm-main time { opacity: 0; }
-.hm-roster { display: flex; flex-wrap: nowrap; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; padding: 2px 32px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
-.hm-roster::-webkit-scrollbar { display: none; }
+.hm-roster { display: flex; flex-wrap: nowrap; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; padding: 2px 12px 8px; scrollbar-width: thin; scrollbar-color: var(--fill-1) transparent; }
+.hm-roster::-webkit-scrollbar { height: 5px; }
+.hm-roster::-webkit-scrollbar-thumb { background: var(--fill-1); border-radius: 999px; }
+.hm-roster::-webkit-scrollbar-track { background: transparent; }
 .hm-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border-radius: var(--r-pill); background: var(--fill-4); color: var(--label-2); font: var(--t-callout); white-space: nowrap; cursor: pointer; transition: background var(--dur-fade), color var(--dur-fade); }
 .hm-chip:hover { background: var(--fill-3); color: var(--label); }
 .file-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; min-width: 0; width: 100%; }
@@ -94,18 +96,19 @@
 .m-agent blockquote { margin: 6px 0 0; padding: 2px 0 2px 14px; border-left: 3px solid var(--fill-1); color: var(--label-2); }
 code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 5px; background: var(--code-bg); }
 .m-work { font: var(--t-callout); color: var(--label-2); min-width: 0; }
-.m-work summary { list-style: none; display: inline-flex; align-items: center; gap: 7px; max-width: calc(100% + 6px); min-width: 0; white-space: nowrap; padding: 4px 10px 4px 6px; margin-left: -6px; border-radius: var(--r-pill); }
+.m-work summary { list-style: none; display: inline-flex; align-items: center; gap: 7px; max-width: calc(100% + 6px); min-width: 0; overflow-x: auto; white-space: nowrap; padding: 4px 10px 6px 6px; margin-left: -6px; border-radius: var(--r-pill); scrollbar-width: thin; scrollbar-color: var(--fill-1) transparent; }
 .m-work summary::-webkit-details-marker { display: none; }
 .m-work summary:hover { background: var(--fill-4); color: var(--label); }
 .m-work summary > span { flex: none; white-space: nowrap; }
 .m-work .w-mark { flex: none; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--fill-3); }
 .m-work .w-mark .lucide { width: 10px; height: 10px; stroke-width: 3; color: var(--label-2); }
 .m-work .w-mark .spin { width: 10px; height: 10px; }
-.m-work .w-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label-3); }
+.m-work .w-sum { flex: 0 0 auto; white-space: nowrap; color: var(--label-3); }
 .m-work .w-chev { flex: none; width: 12px; height: 12px; color: var(--label-3); transition: transform var(--spring-quick-ms) var(--spring-quick); }
 .m-work[open] .w-chev { transform: rotate(90deg); }
-.m-work ol { list-style: none; margin: 6px 0 0 3px; padding: 0 0 0 16px; border-left: 1px solid var(--separator-strong); display: flex; flex-direction: column; gap: 5px; }
-.m-work li { font: var(--t-callout); color: var(--label-2); }
+.m-work ol { list-style: none; margin: 6px 0 0 3px; padding: 0 0 6px 16px; max-width: 100%; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--fill-1) transparent; border-left: 1px solid var(--separator-strong); display: flex; flex-direction: column; gap: 5px; }
+.m-work li { font: var(--t-callout); color: var(--label-2); white-space: nowrap; }
+.m-work li.step-think { white-space: normal; overflow-wrap: break-word; }
 .m-work li b { font-weight: 600; color: var(--label); margin-right: 3px; }
 .m-work li span { font-family: var(--font-mono); font-size: calc(11.5px * var(--ts)); }
 .m-work li .spin { vertical-align: middle; margin-left: 6px; }

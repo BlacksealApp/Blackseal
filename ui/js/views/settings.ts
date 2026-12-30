@@ -689,12 +689,20 @@ function clicked(e: Event): Promise<unknown> | void {
   const t = (e.target as Element).closest<HTMLElement>("[data-set]");
   if (!t) return;
   const { set } = t.dataset;
-  if (set!.startsWith("pref:")) {
-    const key = set!.slice(5),
-      now = t.getAttribute("aria-checked") === "true";
-    return attempt(() => call("pref", { key, value: !now }));
+  if (set === "peerExecEnabled" && !desk.settings.peer) {
+    return toast("Quit and Stop All Agents, then reopen Blackseal to finish updating.", { icon: "refresh-cw" });
   }
-  attempt(() => SET[set!]?.(t));
+  const isSwitch = t.getAttribute("role") === "switch";
+  const was = isSwitch ? t.getAttribute("aria-checked") === "true" : false;
+  if (isSwitch) t.setAttribute("aria-checked", String(!was));
+  const revert = () => {
+    if (isSwitch && t.isConnected) t.setAttribute("aria-checked", String(was));
+  };
+  if (set!.startsWith("pref:")) {
+    const key = set!.slice(5);
+    return attempt(() => Promise.resolve(call("pref", { key, value: !was })).catch((err) => { revert(); throw err; }));
+  }
+  return attempt(() => Promise.resolve(SET[set!]?.(t)).catch((err) => { revert(); throw err; }));
 }
 act({
   settings: () => openSettings(),

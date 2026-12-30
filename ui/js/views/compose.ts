@@ -271,21 +271,33 @@ function modes(t: HTMLElement) {
   openModes = { el, id: a.id };
   $$(".seg", el).forEach(placeThumb);
 }
-on("change", (): object | null | void => {
-  if (!openModes?.el.isConnected) return (openModes = null);
+function refreshModes() {
+  if (!openModes?.el.isConnected) {
+    openModes = null;
+    return;
+  }
   const a = agent(openModes.id),
     next = a && element(`<div>${modesHtml(a)}</div>`);
   if (!next) return;
   patchChildren(openModes.el, next);
   $$(".seg", openModes.el).forEach(placeThumb);
-});
+}
+on("change", refreshModes);
 async function togglePlan(a: Agent) {
   const next = !(chatOf(a.id)?.plan ?? a.plan);
-  await setPlan(a.id, next);
-  toast("Plan First " + (next ? "on" : "off") + " for " + a.name, { icon: "list-checks" });
+  const btn = openModes?.el.isConnected ? $<HTMLElement>("[data-act=planFirst]", openModes.el) : null;
+  if (btn) btn.setAttribute("aria-checked", String(next));
+  try {
+    await setPlan(a.id, next);
+    toast("Plan First " + (next ? "on" : "off") + " for " + a.name, { icon: "list-checks" });
+  } catch (err) {
+    if (btn) btn.setAttribute("aria-checked", String(!next));
+    throw err;
+  }
 }
 function toggleFast(a: Agent) {
   ui.fast[a.id] = !ui.fast[a.id];
+  refreshModes();
   draw();
   toast("Fast " + (ui.fast[a.id] ? "on" : "off") + " for " + a.name, { icon: "zap" });
 }

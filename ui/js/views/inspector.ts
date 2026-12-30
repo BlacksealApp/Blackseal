@@ -152,7 +152,16 @@ act({
       actions: [{ label: "Stop Using It", style: "btn--primary", run: () => call("worktreeOff", { id }) }, { label: "Cancel" }],
     });
   },
-  resumeRule: (t) => call("resumeRule", { id: t.dataset.id, on: !agent(t.dataset.id)!.resumes }),
+  resumeRule: async (t) => {
+    const was = t.getAttribute("aria-checked") === "true";
+    t.setAttribute("aria-checked", String(!was));
+    try {
+      await call("resumeRule", { id: t.dataset.id, on: !was });
+    } catch (err) {
+      if (t.isConnected) t.setAttribute("aria-checked", String(was));
+      throw err;
+    }
+  },
   subagentLimitMenu: (t) => {
     const a = agent(t.dataset.id)!;
     const pick = (limit: number | "max" | null) => () => call("subagentLimit", { id: a.id, limit });

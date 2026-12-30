@@ -118,7 +118,8 @@
 .convo-inner { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .m-slot { min-width: 0; }
 .m-work b, .dir-head > *, .convo-inner .btn { overflow-wrap: break-word; }
-.step pre { margin: 4px 0 6px; padding: 8px 11px; border-radius: 8px; background: var(--code-bg, var(--fill-4)); font: var(--t-mono); font-size: calc(11.5px * var(--ts)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.step summary { white-space: nowrap; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--fill-1) transparent; }
+.step pre { margin: 4px 0 6px; padding: 8px 11px; border-radius: 8px; background: var(--code-bg, var(--fill-4)); font: var(--t-mono); font-size: calc(11.5px * var(--ts)); white-space: pre; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--fill-1) transparent; }
 .diff-stat { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; font-family: var(--font-mono); font-size: calc(11px * var(--ts)); font-variant-numeric: tabular-nums; }
 .diff-plus { font-style: normal; color: var(--ok); }
 .diff-minus { font-style: normal; color: var(--danger); }
