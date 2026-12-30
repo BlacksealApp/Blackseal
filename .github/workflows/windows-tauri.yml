@@ -61,6 +61,7 @@ jobs:
         env:
           RUSTFLAGS: --cap-lints warn
         run: |
+          New-Item -ItemType Directory -Force crates/app/dist | Out-Null
           Set-Location crates/app
           npx --yes @tauri-apps/cli@2 build --config tauri.windows.conf.json --no-sign --bundles nsis,msi
         shell: pwsh

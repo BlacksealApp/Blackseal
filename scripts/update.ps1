@@ -27,6 +27,8 @@ try {
   Remove-Item Env:SKIP_CARGO -ErrorAction SilentlyContinue
 }
 
+New-Item -ItemType Directory -Force "crates\app\dist" | Out-Null
+
 Write-Host "Building Blackseal desktop app..."
 Push-Location "crates\app"
 try {
