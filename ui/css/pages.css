@@ -16,9 +16,9 @@
 .privacy-icon { --pc: var(--privacy); width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 75%, #fff), var(--pc)); box-shadow: var(--lift-2); }
 .privacy-icon .lucide { width: 28px; height: 28px; stroke-width: 2; }
 
-.home { height: 100%; width: 100%; overflow-y: auto; padding: calc(var(--toolbar-h) + 40px) var(--s8) var(--s10); }
+.home { height: 100%; width: 100%; overflow-y: auto; padding: calc(var(--toolbar-h) + 28px) var(--s8) var(--s10); }
 .home-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px; }
-.home-inner--calm { max-width: 680px; min-height: calc(100vh - var(--toolbar-h) - 140px); justify-content: center; gap: 28px; }
+.home-inner--calm { max-width: 680px; min-height: 100%; padding-bottom: 20vh; justify-content: center; gap: 28px; }
 .home-hero { text-align: center; padding-bottom: 4px; }
 .hero-title { font: var(--t-hero); letter-spacing: var(--t-hero-track); margin: 0; }
 .hero-sub { font: var(--t-title3); font-weight: 400; color: var(--label-2); margin: 8px 0 0; }

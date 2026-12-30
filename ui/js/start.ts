@@ -17,6 +17,7 @@ import { openSettings } from "./views/settings.js";
 import "./views/toolbar.js";
 import "./views/navigation.js";
 import "./views/inspector.js";
+import "./views/docket.js";
 
 
 on("fullscreen", (on: boolean) => document.documentElement.classList.toggle("fullscreen", on));
