@@ -8,7 +8,7 @@ A local-first **Rust + Tauri v2** workspace for a full team of AI agents. Run **
 
 ## Why Blackseal
 
-Most multi-agent control centers (like T3 Code) stop at wrapping local coding CLIs on a single machine. Blackseal is built as a lightweight, persistent **team workspace and compute mesh**:
+Most multi-agent control centers stop at wrapping local coding CLIs on a single machine. Blackseal is built as a lightweight, persistent **team workspace and compute mesh**:
 
 - **Every provider — including OpenRouter & local models.** Run Claude Code, Codex CLI, and Gemini (Antigravity) alongside **OpenRouter** (with budget tracking) and **local model servers** through supported harnesses, plus **shell/command agents** and **external bots**. Keep your existing subscriptions, local weights, and billing.
 - **Native Rust + Tauri v2 + background daemon.** Fast, small (~12 MB) desktop app backed by a separate Rust daemon (`crates/blackseal`) that keeps agents, terminals, worktrees, and automatic wakes running even after you close the window.
