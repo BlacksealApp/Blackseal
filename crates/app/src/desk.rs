@@ -7,7 +7,6 @@ use std::{
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
     thread,
 };
@@ -27,8 +26,6 @@ use tauri::{LogicalPosition, TitleBarStyle};
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
-#[cfg(target_os = "macos")]
-use window_vibrancy::{LiquidGlassOptions, apply_liquid_glass, clear_liquid_glass};
 
 use crate::{
     client::{Answer, Client, Hooks, RemoteTarget, Setup, lock, quoted, test_remote},
@@ -62,7 +59,6 @@ pub struct Desk {
     client: OnceLock<Arc<Client>>,
     page: Arc<Mutex<Option<Channel<InvokeResponseBody>>>>,
     relay: Relay,
-    glass: AtomicBool,
     quiet: AtomicBool,
     sounds: AtomicBool,
     #[cfg(target_os = "macos")]
@@ -237,7 +233,6 @@ impl Desk {
             client: OnceLock::new(),
             page,
             relay,
-            glass: AtomicBool::new(false),
             quiet: AtomicBool::new(false),
             sounds: AtomicBool::new(true),
             #[cfg(target_os = "macos")]
@@ -258,8 +253,7 @@ impl Desk {
         .min_inner_size(860.0, 580.0)
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(18.0, 36.0))
-        .transparent(true);
+        .traffic_light_position(LogicalPosition::new(18.0, 36.0));
         #[cfg(not(target_os = "macos"))]
         let builder = WebviewWindowBuilder::new(
             &self.app,
@@ -270,7 +264,7 @@ impl Desk {
         .inner_size(1440.0, 920.0)
         .min_inner_size(860.0, 580.0)
         .decorations(false);
-        builder
+        let window = builder
             .disable_drag_drop_handler()
             .initialization_script(include_str!("desk.js"))
             .initialization_script(carried(&self.data))
@@ -285,6 +279,9 @@ impl Desk {
                 NewWindowResponse::Deny
             })
             .build()?;
+        if let Ok(theme) = window.theme() {
+            window.set_background_color(Some(solid_bg(theme))).ok();
+        }
         Ok(())
     }
 
@@ -867,34 +864,11 @@ impl Desk {
         notice.show().ok();
     }
 
-    fn set_glass(&self, on: bool) -> Result<bool, String> {
+    fn set_glass(&self) -> Result<bool, String> {
         let window = self.window()?;
-        let (send, done) = mpsc::channel();
-        let view = window.clone();
-        window
-            .run_on_main_thread(move || {
-                #[cfg(target_os = "macos")]
-                let shown = {
-                    clear_liquid_glass(&view).ok();
-                    on && apply_liquid_glass(&view, LiquidGlassOptions::default()).is_ok()
-                };
-                #[cfg(not(target_os = "macos"))]
-                let shown = {
-                    let _ = (on, view);
-                    false
-                };
-                send.send(shown).ok();
-            })
-            .map_err(text)?;
-        let shown = done.recv().map_err(text)?;
-        self.glass.store(shown, Ordering::Relaxed);
-        let color = match (shown, window.theme().map_err(text)?) {
-            (true, _) => Color(0, 0, 0, 0),
-            (false, Theme::Dark) => Color(0x16, 0x16, 0x17, 0xff),
-            _ => Color(0xf5, 0xf5, 0xf7, 0xff),
-        };
+        let color = solid_bg(window.theme().map_err(text)?);
         window.set_background_color(Some(color)).map_err(text)?;
-        Ok(shown)
+        Ok(false)
     }
 
     fn open_file(&self, op: &str, args: &Value) -> Result<(), String> {
@@ -994,9 +968,14 @@ impl Desk {
                     "dark" => Some(Theme::Dark),
                     _ => None,
                 });
+                if let Ok(window) = self.window()
+                    && let Ok(theme) = window.theme()
+                {
+                    window.set_background_color(Some(solid_bg(theme))).ok();
+                }
                 Ok(done(()))
             }
-            "glass" => self.set_glass(truthy(&x, "on")).map(|on| on.to_string()),
+            "glass" => self.set_glass().map(|on| on.to_string()),
             "window" => self.act(&x).map(done),
             "wallpaper" => Ok(done(())),
             "badge" => {
@@ -1062,6 +1041,13 @@ impl Desk {
             _ if PRIVATE.contains(&op) => Err(format!("Unknown operation: {op}")),
             _ => self.call(op, args),
         }
+    }
+}
+
+fn solid_bg(theme: Theme) -> Color {
+    match theme {
+        Theme::Dark => Color(0x0e, 0x10, 0x15, 0xff),
+        _ => Color(0xed, 0xf1, 0xf7, 0xff),
     }
 }
 

@@ -30,5 +30,7 @@ if (WINDOWS) {
     maxBtn.dataset.maximized = String(!!max);
     maxBtn.setAttribute("aria-label", max ? "Restore" : "Maximize");
   });
+  addEventListener("blur", () => document.documentElement.classList.add("away"));
+  addEventListener("focus", () => document.documentElement.classList.remove("away"));
   document.body.append(bar);
 }

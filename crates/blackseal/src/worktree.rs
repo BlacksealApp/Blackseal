@@ -626,8 +626,9 @@ fn recent_commits(target: &str, ahead: Option<i64>) -> Vec<CommitInfo> {
 
 pub fn folder_review(dir: &str, worktree: Option<&Worktree>) -> io::Result<Review> {
     let target = worktree.map_or(dir, |copy| copy.path.as_str());
-    let repo_root = root(target).unwrap_or_else(|| target.to_owned());
-    let branch = git(target, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let repo_root = root(target).ok_or_else(|| io::Error::other("No Git repository found in this folder."))?;
+    let branch = git(target, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .map_err(|_| io::Error::other("No Git repository found in this folder."))?;
     let branches = local_branches(target);
     let repo_name = origin_name(target);
     let has_remote = repo_name.is_some() || git(target, &["remote", "get-url", "origin"]).is_ok();

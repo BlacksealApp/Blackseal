@@ -131,7 +131,6 @@ const PAGES = {
       group(
         li("Accent Color", swatches) +
           li("Text Size", seg("size", "textSize", [["small", "Small"], ["default", "Default"], ["large", "Large"]], size, "", "Text Size")) +
-          (WINDOWS ? "" : toggle("Liquid Glass", root.dataset.transparency !== "reduce", "transparency", matchMedia("(prefers-reduced-transparency: reduce)").matches ? "Off because transparency is turned off in System Settings." : "Turn off for solid backgrounds.")) +
           toggle("Reduce Motion", root.dataset.motion === "reduce", "motion", "Fades instead of movement."),
       );
   },

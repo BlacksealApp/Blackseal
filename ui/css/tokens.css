@@ -100,14 +100,14 @@
   --bubble-me-ink: #ffffff;
   --code-bg: rgb(74 102 142 / 0.075);
 
-  --glass-tint: rgb(248 251 255 / 0.42);
-  --glass-pill-tint: rgb(252 253 255 / 0.5);
-  --glass-tint-strong: rgb(250 252 255 / 0.80);
-  --glass-tint-clear: rgb(250 252 255 / 0.18);
-  --glass-blur-sm: 14px;
-  --glass-blur: 24px;
-  --glass-blur-lg: 32px;
-  --glass-sat: 155%;
+  --glass-tint: var(--bg-2);
+  --glass-pill-tint: var(--bg-3);
+  --glass-tint-strong: var(--bg);
+  --glass-tint-clear: var(--bg-2);
+  --glass-blur-sm: 0px;
+  --glass-blur: 0px;
+  --glass-blur-lg: 0px;
+  --glass-sat: 100%;
   --glass-rim: rgb(255 255 255 / 0.94);
   --glass-rim-low: rgb(255 255 255 / 0.34);
   --glass-caustic-top: rgb(255 255 255 / 0.94);
@@ -183,10 +183,10 @@
   --bg-under: #0e1015;
   --code-bg: rgb(200 212 232 / 0.07);
 
-  --glass-tint: rgb(24 27 34 / 0.44);
-  --glass-pill-tint: rgb(28 31 39 / 0.58);
-  --glass-tint-strong: rgb(24 27 34 / 0.82);
-  --glass-tint-clear: rgb(22 25 32 / 0.20);
+  --glass-tint: var(--bg-3);
+  --glass-pill-tint: var(--bg-3);
+  --glass-tint-strong: var(--bg-3);
+  --glass-tint-clear: var(--bg-3);
   --glass-rim: rgb(235 242 255 / 0.24);
   --glass-rim-low: rgb(210 222 242 / 0.06);
   --glass-caustic-top: rgb(240 246 255 / 0.22);

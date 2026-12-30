@@ -42,6 +42,8 @@ pub struct Environment {
     pub home: PathBuf,
     pub shell: OsString,
     folders: Vec<PathBuf>,
+    #[cfg(windows)]
+    extra: Mutex<Vec<PathBuf>>,
     base: Env,
     found: Mutex<HashMap<String, (Instant, Option<PathBuf>)>>,
 }
@@ -66,6 +68,100 @@ fn env_take_ci(base: &mut Env, name: &str) -> Vec<OsString> {
         .cloned()
         .collect();
     keys.into_iter().filter_map(|key| base.remove(&key)).collect()
+}
+
+#[cfg(windows)]
+fn expand_win_vars(raw: &str, base: &Env) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(rest.get(..start).unwrap_or_default());
+        let after = rest.get(start + 1..).unwrap_or_default();
+        if let Some(end) = after.find('%') {
+            let name = after.get(..end).unwrap_or_default();
+            if let Some(val) = env_get_ci(base, name).and_then(|val| val.to_str()) {
+                out.push_str(val);
+            } else {
+                out.push('%');
+                out.push_str(name);
+                out.push('%');
+            }
+            rest = after.get(end + 1..).unwrap_or_default();
+        } else {
+            out.push('%');
+            out.push_str(after);
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(windows)]
+fn registry_path_dirs(base: &Env) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for key in [
+        r"HKCU\Environment",
+        r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+    ] {
+        let mut command = Command::new("reg");
+        command.args(["query", key, "/v", "Path"]);
+        hide_window(&mut command);
+        let Ok(output) = command.output() else {
+            continue;
+        };
+        if !output.status.success() {
+            continue;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if !trimmed.to_ascii_lowercase().starts_with("path ") {
+                continue;
+            }
+            if let Some(value) = trimmed
+                .split_once("REG_EXPAND_SZ")
+                .or_else(|| trimmed.split_once("REG_SZ"))
+                .map(|(_, val)| val.trim())
+            {
+                let expanded = expand_win_vars(value, base);
+                dirs.extend(
+                    env::split_paths(&expanded).filter(|dir| !dir.as_os_str().is_empty()),
+                );
+            }
+        }
+    }
+    dirs
+}
+
+#[cfg(windows)]
+fn find_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
+    [".exe", ".cmd", ".bat", ".com", ".ps1"]
+        .iter()
+        .map(|ext| dir.join(format!("{name}{ext}")))
+        .find(|candidate| candidate.is_file())
+        .or_else(|| {
+            let direct = dir.join(name);
+            direct.is_file().then_some(direct)
+        })
+}
+
+#[cfg(windows)]
+fn where_lookup(name: &str, env_map: &Env) -> Option<PathBuf> {
+    let mut command = Command::new("where.exe");
+    command.arg(name).env_clear().envs(env_map);
+    hide_window(&mut command);
+    let output = command.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
 }
 
 #[cfg(unix)]
@@ -102,20 +198,35 @@ impl Environment {
             let localappdata = env_get_ci(&base, "LOCALAPPDATA")
                 .filter(|value| !value.is_empty())
                 .map_or_else(|| home.join("AppData/Local"), PathBuf::from);
+            let program_files = env_get_ci(&base, "ProgramFiles")
+                .filter(|value| !value.is_empty())
+                .map_or_else(|| PathBuf::from(r"C:\Program Files"), PathBuf::from);
+            let program_files_x86 = env_get_ci(&base, "ProgramFiles(x86)")
+                .filter(|value| !value.is_empty())
+                .map_or_else(|| PathBuf::from(r"C:\Program Files (x86)"), PathBuf::from);
             folders.extend([
                 appdata.join("npm"),
+                program_files.join("nodejs"),
+                program_files_x86.join("nodejs"),
+                localappdata.join("agy"),
                 localappdata.join("agy/bin"),
+                localappdata.join("Programs/agy/bin"),
                 localappdata.join("Programs/Antigravity/bin"),
                 localappdata.join("Programs/Antigravity"),
                 localappdata.join("Antigravity/bin"),
+                localappdata.join("Programs/OpenAI/Codex"),
+                localappdata.join("OpenAI/Codex/bin"),
+                localappdata.join("codex/bin"),
                 localappdata.join("Microsoft/WinGet/Links"),
                 localappdata.join("pnpm"),
+                home.join(".local/share/agy"),
                 home.join(".antigravity/bin"),
                 home.join(".codex/bin"),
                 home.join(".bun/bin"),
                 home.join(".cargo/bin"),
                 home.join("scoop/shims"),
             ]);
+            folders.extend(registry_path_dirs(&base));
         }
         #[cfg(unix)]
         {
@@ -165,12 +276,19 @@ impl Environment {
             home: home.to_owned(),
             shell,
             folders: seen,
+            #[cfg(windows)]
+            extra: Mutex::default(),
             base,
             found: Mutex::default(),
         }
     }
 
     pub fn recheck(&self) {
+        #[cfg(windows)]
+        {
+            let refreshed = registry_path_dirs(&self.base);
+            *self.extra.lock().unwrap_or_else(PoisonError::into_inner) = refreshed;
+        }
         self.found
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -191,16 +309,15 @@ impl Environment {
             .map(|dir| dir.join(name))
             .find(|file| file.is_file() && access(file, Access::EXEC_OK).is_ok());
         #[cfg(windows)]
-        let file = self.folders.iter().find_map(|dir| {
-            [".exe", ".cmd", ".bat", ".com"]
-                .iter()
-                .map(|ext| dir.join(format!("{name}{ext}")))
-                .find(|candidate| candidate.is_file())
-                .or_else(|| {
-                    let direct = dir.join(name);
-                    direct.is_file().then_some(direct)
-                })
-        });
+        let file = self
+            .folders
+            .iter()
+            .find_map(|dir| find_in_dir(dir, name))
+            .or_else(|| {
+                let extra = self.extra.lock().unwrap_or_else(PoisonError::into_inner);
+                extra.iter().find_map(|dir| find_in_dir(dir, name))
+            })
+            .or_else(|| where_lookup(name, &self.base));
         found.insert(name.to_owned(), (Instant::now(), file.clone()));
         file
     }

@@ -633,7 +633,8 @@ impl Desk {
         };
         self.work(
             move || {
-                if copy.is_none() && worktree::root(&dir).is_none() {
+                let target = copy.as_ref().map_or(dir.as_str(), |item| item.path.as_str());
+                if worktree::root(target).is_none() {
                     return Ok::<_, std::io::Error>(None);
                 }
                 let review = worktree::folder_review(&dir, copy.as_ref())?;
