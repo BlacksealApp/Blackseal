@@ -356,6 +356,37 @@ impl Desk {
         Ok(json!({ "name": name, "text": String::from_utf8_lossy(&bytes) }))
     }
 
+    pub(super) fn mime_for(path: &Path) -> &'static str {
+        let ext = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match ext.as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            "heic" => "image/heic",
+            "bmp" => "image/bmp",
+            "mp4" | "m4v" => "video/mp4",
+            "mov" => "video/quicktime",
+            "webm" => "video/webm",
+            "mp3" => "audio/mpeg",
+            "wav" => "audio/wav",
+            "m4a" => "audio/mp4",
+            "pdf" => "application/pdf",
+            "txt" | "md" | "log" | "json" | "csv" => "text/plain; charset=utf-8",
+            "html" | "htm" => "text/html; charset=utf-8",
+            "glb" => "model/gltf-binary",
+            "gltf" => "model/gltf+json",
+            "usdz" => "model/vnd.usdz+zip",
+            "stl" => "model/stl",
+            _ => "application/octet-stream",
+        }
+    }
+
     fn file_bytes_json(found: &Value) -> Outcome {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let path_str = text(found, "path");
@@ -364,26 +395,11 @@ impl Desk {
         }
         let path = Path::new(path_str);
         let meta = fs::metadata(path)?;
-        if !meta.is_file() || meta.len() > 20 * 1024 * 1024 {
+        if !meta.is_file() || meta.len() > 25 * 1024 * 1024 {
             return Ok(Value::Null);
         }
         let bytes = fs::read(path)?;
-        let ext = path
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let mime = match ext.as_str() {
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            "svg" => "image/svg+xml",
-            "pdf" => "application/pdf",
-            "txt" | "md" | "log" | "json" => "text/plain; charset=utf-8",
-            "html" | "htm" => "text/html; charset=utf-8",
-            _ => "application/octet-stream",
-        };
+        let mime = Self::mime_for(path);
         let name = path
             .file_name()
             .and_then(|value| value.to_str())
@@ -395,7 +411,7 @@ impl Desk {
         }))
     }
 
-    fn mail_file(&self, id: &str, n: Option<&Value>) -> Value {
+    pub(super) fn mail_file(&self, id: &str, n: Option<&Value>) -> Value {
         let place = n
             .and_then(Value::as_u64)
             .and_then(|n| usize::try_from(n).ok());

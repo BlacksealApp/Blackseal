@@ -1,8 +1,10 @@
 use std::{
     collections::BTreeMap,
     env,
-    io::{self, Read, Write},
+    fs::File,
+    io::{self, Read, Seek, SeekFrom, Write},
     net::{IpAddr, TcpListener, TcpStream, UdpSocket},
+    path::Path,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -146,6 +148,18 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .reader{max-width:680px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 16px}
 .reader h2{margin:4px 0 8px;font-size:19px;font-weight:660;letter-spacing:-.02em;line-height:1.25}
 .reader-body{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:15px;line-height:1.58;color:#e5e7ed;word-break:break-word}
+.mail-media{margin-top:14px;display:flex;flex-direction:column;gap:12px}
+.media-card{background:var(--card2);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.media-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;font-size:13px}
+.media-bar b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;min-width:0;flex:1}
+.media-img{width:100%;display:block;max-height:62vh;object-fit:contain;background:#0b0c0f;cursor:pointer}
+.media-vid{width:100%;display:block;max-height:62vh;background:#0b0c0f}
+.media-aud{width:100%;padding:8px 10px 12px;display:block}
+.lightbox{position:fixed;inset:0;z-index:50;background:rgba(8,9,12,.96);display:flex;flex-direction:column;padding:calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
+.lightbox-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;flex:none}
+.lightbox-top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;flex:1}
+.lightbox-body{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto}
+.lightbox-body img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
 .md p{margin:0 0 9px}
 .md p:last-child{margin-bottom:0}
 .md h1,.md h2,.md h3{margin:13px 0 6px;font-size:15.5px;font-weight:650;letter-spacing:-.01em;color:var(--text)}
@@ -582,11 +596,13 @@ function renderInbox() {
   if (!list.length) return '<div class="container"><div class="empty">Inbox is empty.</div></div>';
   return '<div class="container">' + list.map((m) => {
     const ag = findAgent(m.fromId);
+    const fc = Number(m.fileCount || 0);
+    const fMeta = fc ? '<span>' + fc + (fc === 1 ? ' file' : ' files') + '</span>' : "";
     return '<button class="card tap' + (m.read ? "" : " unread") + '" type="button" data-open-mail="' + esc(m.id) + '">' +
       '<div class="row-start" style="align-items:center">' +
         (ag ? avatarHtml(ag, false) : "") +
         '<div style="flex:1;min-width:0">' +
-          '<div class="meta"><span>' + esc(m.from || "Agent") + '</span><span>' + esc(ago(m.at)) + '</span></div>' +
+          '<div class="meta"><span>' + esc(m.from || "Agent") + '</span><span>' + esc(ago(m.at)) + '</span>' + fMeta + '</div>' +
           '<div class="title">' + esc(m.title || "Finished work") + '</div>' +
           '<p class="sub">' + esc(m.preview || "") + '</p>' +
         '</div>' +
@@ -630,11 +646,43 @@ function renderChat() {
   return '<div class="chat-list">' + out.join("") + '</div>';
 }
 
+function fmtBytes(n) {
+  n = Number(n || 0);
+  if (!n) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return Math.round(n / 102.4) / 10 + " KB";
+  return Math.round(n / 104857.6) / 10 + " MB";
+}
+
+function mailFileUrl(id, n, dl) {
+  return "/api/mail-file?id=" + encodeURIComponent(id) + "&n=" + encodeURIComponent(n) + "&token=" + encodeURIComponent(token) + (dl ? "&dl=1" : "");
+}
+
 function renderReader() {
   if (!openMail) return "";
+  const files = Array.isArray(openMail.files) ? openMail.files : [];
+  const mediaHtml = files.length
+    ? '<div class="mail-media">' + files.map((f) => {
+        const url = mailFileUrl(openMail.id, f.n, false);
+        const dlUrl = mailFileUrl(openMail.id, f.n, true);
+        const sz = f.size ? ' <span style="color:var(--muted);font-weight:400">' + esc(fmtBytes(f.size)) + '</span>' : "";
+        if (!f.exists) return '<div class="media-card"><div class="media-bar"><b>' + esc(f.name || "File") + '</b><span style="color:var(--muted)">Missing on host</span></div></div>';
+        if (f.kind === "image") {
+          return '<div class="media-card"><div class="media-bar"><b>' + esc(f.name) + sz + '</b><a class="btn sm" href="' + esc(dlUrl) + '" download="' + esc(f.name) + '">Save</a></div><img class="media-img" src="' + esc(url) + '" alt="' + esc(f.name) + '" loading="lazy" data-lightbox="' + esc(url) + '" data-lb-name="' + esc(f.name) + '" data-lb-dl="' + esc(dlUrl) + '"></div>';
+        }
+        if (f.kind === "video") {
+          return '<div class="media-card"><div class="media-bar"><b>' + esc(f.name) + sz + '</b><a class="btn sm" href="' + esc(dlUrl) + '" download="' + esc(f.name) + '">Save</a></div><video class="media-vid" src="' + esc(url) + '" controls playsinline preload="metadata"></video></div>';
+        }
+        if (f.kind === "audio") {
+          return '<div class="media-card"><div class="media-bar"><b>' + esc(f.name) + sz + '</b><a class="btn sm" href="' + esc(dlUrl) + '" download="' + esc(f.name) + '">Save</a></div><audio class="media-aud" src="' + esc(url) + '" controls preload="metadata"></audio></div>';
+        }
+        return '<div class="media-card"><div class="media-bar"><b>' + esc(f.name) + sz + '</b><a class="btn sm primary" href="' + esc(url) + '" target="_blank" rel="noopener">Open</a><a class="btn sm" href="' + esc(dlUrl) + '" download="' + esc(f.name) + '">Save</a></div></div>';
+      }).join("") + '</div>'
+    : "";
   return '<div class="reader">' +
     '<div class="meta"><span>' + esc(openMail.from || "Agent") + '</span><span>' + esc(ago(openMail.at)) + '</span></div>' +
     '<h2>' + esc(openMail.title || "Finished work") + '</h2>' +
+    mediaHtml +
     '<div class="reader-body">' + renderMd(openMail.body || "") + '</div>' +
   '</div>';
 }
@@ -824,9 +872,25 @@ el("loginForm").addEventListener("submit", async (e) => {
 });
 
 document.body.addEventListener("click", async (e) => {
+  const lbImg = e.target.closest("[data-lightbox]");
+  if (lbImg) {
+    const old = document.getElementById("lb");
+    if (old) old.remove();
+    const box = document.createElement("div");
+    box.id = "lb";
+    box.className = "lightbox";
+    box.innerHTML = '<div class="lightbox-top"><b>' + esc(lbImg.dataset.lbName || "") + '</b><a class="btn sm" href="' + esc(lbImg.dataset.lbDl || lbImg.dataset.lightbox) + '" download="' + esc(lbImg.dataset.lbName || "") + '">Save</a><button class="btn sm" type="button" data-close-lb="1">Close</button></div><div class="lightbox-body"><img src="' + esc(lbImg.dataset.lightbox) + '" alt=""></div>';
+    document.body.appendChild(box);
+    return;
+  }
   const btn = e.target.closest("button");
   if (!btn) return;
   try {
+    if (btn.dataset.closeLb) {
+      const old = document.getElementById("lb");
+      if (old) old.remove();
+      return;
+    }
     if (btn.dataset.refresh) return refresh();
     if (btn.dataset.refreshChat && openAgentId) return loadChat(openAgentId, false);
     if (btn.dataset.lock) {
@@ -1180,6 +1244,7 @@ struct HttpRequest {
     path: String,
     query: String,
     token: String,
+    range: Option<String>,
     body: Vec<u8>,
 }
 
@@ -1240,6 +1305,7 @@ fn read_http(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'static str)>
         return Err((413, "Body too large"));
     }
     let token = extract_token(&headers);
+    let range = headers.get("range").cloned();
     let mut body = buf.get(head_end + 4..).unwrap_or_default().to_vec();
     while body.len() < content_len {
         let want = (content_len - body.len()).min(chunk.len());
@@ -1257,6 +1323,7 @@ fn read_http(stream: &mut TcpStream) -> Result<HttpRequest, (u16, &'static str)>
         path,
         query,
         token,
+        range,
         body,
     })
 }
@@ -1365,24 +1432,139 @@ fn route(req: &HttpRequest) -> Result<MobileAction, (u16, &'static str)> {
     }
 }
 
-fn handle_http(mut stream: TcpStream, inbox: &Sender<Step>) {
-    let req = match read_http(&mut stream) {
-        Ok(req) => req,
+fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
+    let spec = header.trim().strip_prefix("bytes=")?;
+    let (start_raw, end_raw) = spec.split_once('-')?;
+    if total == 0 {
+        return None;
+    }
+    if start_raw.is_empty() {
+        let suffix = end_raw.trim().parse::<u64>().ok()?.min(total);
+        if suffix == 0 {
+            return None;
+        }
+        return Some((total - suffix, total - 1));
+    }
+    let start = start_raw.trim().parse::<u64>().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if end_raw.trim().is_empty() {
+        total - 1
+    } else {
+        end_raw.trim().parse::<u64>().ok()?.min(total - 1)
+    };
+    (start <= end).then_some((start, end))
+}
+
+fn resolve_mail_file(token: &str, id: String, n: u64, inbox: &Sender<Step>) -> Result<String, (u16, &'static str)> {
+    let hashed = hash_token(token);
+    let (done, reply) = mpsc::channel();
+    if inbox
+        .send(Box::new(move |desk| {
+            let stored = desk
+                .store
+                .state
+                .get("mobileTokenHash")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if !same_digest(stored, &hashed) {
+                done.send(Err((401_u16, "Invalid mobile token."))).ok();
+                return;
+            }
+            let found = desk.mail_file(&id, Some(&json!(n)));
+            let path = text(&found, "path").to_owned();
+            if path.is_empty() {
+                done.send(Err((404_u16, "File not found."))).ok();
+                return;
+            }
+            done.send(Ok(path)).ok();
+        }))
+        .is_err()
+    {
+        return Err((503, "Blackseal service stopped."));
+    }
+    reply
+        .recv_timeout(IO_TIMEOUT)
+        .unwrap_or(Err((504, "Blackseal took too long to respond.")))
+}
+
+fn stream_mail_file(stream: &mut TcpStream, req: &HttpRequest, inbox: &Sender<Step>) {
+    let token = if req.token.is_empty() {
+        query_param(&req.query, "token")
+    } else {
+        req.token.clone()
+    };
+    if !valid_token_format(&token) {
+        return write_json(stream, 401, "Unauthorized", &json!({ "error": "Invalid mobile token." }));
+    }
+    let id = query_param(&req.query, "id");
+    let n = query_param(&req.query, "n").parse::<u64>().unwrap_or(0);
+    let download = query_param(&req.query, "dl") == "1";
+    let path_str = match resolve_mail_file(&token, id, n, inbox) {
+        Ok(path) => path,
         Err((code, msg)) => {
-            return write_json(&mut stream, code, msg, &json!({ "error": msg }));
+            let reason = match code {
+                401 => "Unauthorized",
+                404 => "Not Found",
+                503 => "Service Unavailable",
+                _ => "Gateway Timeout",
+            };
+            return write_json(stream, code, reason, &json!({ "error": msg }));
         }
     };
+    let path = Path::new(&path_str);
+    let (Ok(mut file), Ok(meta)) = (File::open(path), std::fs::metadata(path)) else {
+        return write_json(stream, 404, "Not Found", &json!({ "error": "File not found." }));
+    };
+    let total = meta.len();
+    let mime = Desk::mime_for(path);
+    let name = path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("file")
+        .replace(['"', '\\', '\r', '\n'], "_");
+    let disp = if download {
+        format!("Content-Disposition: attachment; filename=\"{name}\"\r\n")
+    } else {
+        format!("Content-Disposition: inline; filename=\"{name}\"\r\n")
+    };
+    let (status, start, len, range_hdr) = if let Some(ref raw) = req.range {
+        if let Some((s, e)) = parse_range(raw, total) {
+            ("206 Partial Content", s, e - s + 1, format!("Content-Range: bytes {s}-{e}/{total}\r\n"))
+        } else {
+            let hdr = format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nConnection: close\r\n\r\n");
+            let _ = stream.write_all(hdr.as_bytes());
+            return;
+        }
+    } else {
+        ("200 OK", 0, total, String::new())
+    };
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\n{range_hdr}{disp}Cache-Control: private, max-age=300\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(header.as_bytes()).is_err() {
+        return;
+    }
+    if req.method == "HEAD" {
+        let _ = stream.flush();
+        return;
+    }
+    if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+        return;
+    }
+    let _ = io::copy(&mut file.take(len), stream);
+    let _ = stream.flush();
+}
+
+fn serve_static(stream: &mut TcpStream, req: &HttpRequest) -> bool {
     if req.method == "GET" && req.path == "/icon.svg" {
-        return write_response(
-            &mut stream,
-            200,
-            "OK",
-            "image/svg+xml; charset=utf-8",
-            MOBILE_ICON_SVG.as_bytes(),
-        );
+        write_response(stream, 200, "OK", "image/svg+xml; charset=utf-8", MOBILE_ICON_SVG.as_bytes());
+        return true;
     }
     if req.method == "GET" && matches!(req.path.as_str(), "/favicon.ico" | "/apple-touch-icon.png") {
-        return write_response(&mut stream, 200, "OK", "image/png", MOBILE_ICON_PNG);
+        write_response(stream, 200, "OK", "image/png", MOBILE_ICON_PNG);
+        return true;
     }
     if req.method == "HEAD" && !req.path.starts_with("/api/") {
         let html = mobile_html();
@@ -1392,16 +1574,27 @@ fn handle_http(mut stream: TcpStream, inbox: &Sender<Step>) {
         );
         let _ = stream.write_all(header.as_bytes());
         let _ = stream.flush();
-        return;
+        return true;
     }
     if req.method == "GET" && !req.path.starts_with("/api/") {
-        return write_response(
-            &mut stream,
-            200,
-            "OK",
-            "text/html; charset=utf-8",
-            mobile_html().as_bytes(),
-        );
+        write_response(stream, 200, "OK", "text/html; charset=utf-8", mobile_html().as_bytes());
+        return true;
+    }
+    false
+}
+
+fn handle_http(mut stream: TcpStream, inbox: &Sender<Step>) {
+    let req = match read_http(&mut stream) {
+        Ok(req) => req,
+        Err((code, msg)) => {
+            return write_json(&mut stream, code, msg, &json!({ "error": msg }));
+        }
+    };
+    if matches!(req.method.as_str(), "GET" | "HEAD") && req.path == "/api/mail-file" {
+        return stream_mail_file(&mut stream, &req, inbox);
+    }
+    if serve_static(&mut stream, &req) {
+        return;
     }
     if !req.path.starts_with("/api/") {
         return write_json(&mut stream, 404, "Not Found", &json!({ "error": "Not found." }));
@@ -1710,12 +1903,17 @@ impl Desk {
             .filter(|letter| text(letter, "kind") == "delivery" && !truthy(letter.get("archived")))
             .take(MAX_ITEMS)
             .map(|letter| {
+                let file_count = letter
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
                 json!({
                     "id": text(letter, "id"),
                     "from": text(letter, "from"),
                     "fromId": text(letter, "fromId"),
                     "title": text(letter, "title"),
                     "preview": preview_text(text(letter, "body"), 160),
+                    "fileCount": file_count,
                     "read": truthy(letter.get("read")),
                     "at": letter.get("at").cloned().unwrap_or(Value::Null),
                 })
@@ -1791,12 +1989,51 @@ impl Desk {
         else {
             return Err((404, "Delivery not found.".to_owned()));
         };
+        let files: Vec<Value> = letter
+            .get("files")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(n, raw)| {
+                let raw_path = raw.as_str()?;
+                let path = Path::new(raw_path);
+                let name = path
+                    .file_name()
+                    .and_then(|v| v.to_str())
+                    .unwrap_or("file");
+                let mime = Desk::mime_for(path);
+                let kind = if mime.starts_with("image/") {
+                    "image"
+                } else if mime.starts_with("video/") {
+                    "video"
+                } else if mime.starts_with("audio/") {
+                    "audio"
+                } else if mime == "application/pdf" {
+                    "pdf"
+                } else {
+                    "file"
+                };
+                let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file);
+                let exists = meta.is_some();
+                let size = meta.map_or(0, |m| m.len());
+                Some(json!({
+                    "n": n,
+                    "name": name,
+                    "kind": kind,
+                    "mime": mime,
+                    "size": size,
+                    "exists": exists,
+                }))
+            })
+            .collect();
         Ok(json!({
             "id": text(letter, "id"),
             "from": text(letter, "from"),
             "fromId": text(letter, "fromId"),
             "title": text(letter, "title"),
             "body": text(letter, "body"),
+            "files": files,
             "read": truthy(letter.get("read")),
             "at": letter.get("at").cloned().unwrap_or(Value::Null),
         }))
@@ -2027,5 +2264,16 @@ mod tests {
         assert_eq!(text(&projected, "role"), "user");
         assert_eq!(text(&projected, "text"), "Check status");
         assert_eq!(preview_text("  First line\n\nSecond line  ", 20), "First line Second li");
+    }
+
+    #[test]
+    fn parses_byte_ranges_for_video_streaming() {
+        assert_eq!(parse_range("bytes=0-9", 100), Some((0, 9)));
+        assert_eq!(parse_range("bytes=10-", 100), Some((10, 99)));
+        assert_eq!(parse_range("bytes=-15", 100), Some((85, 99)));
+        assert_eq!(parse_range("bytes=50-500", 100), Some((50, 99)));
+        assert_eq!(parse_range("bytes=100-", 100), None);
+        assert_eq!(parse_range("bytes=20-10", 100), None);
+        assert_eq!(parse_range("bytes=0-0", 0), None);
     }
 }

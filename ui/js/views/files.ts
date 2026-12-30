@@ -58,9 +58,28 @@ export function tile(mail: Mail, n: number, size = 96) {
 }
 export const fileCard = (m: Mail) =>
   `<button class="file-card card hoverable" data-key="${esc(m.id)}" data-act="openMail" data-id="${esc(m.id)}">${m.files?.length ? badge(m.files[0]!) : `<span class="file-ic" style="--c:var(--indigo)">${icon("file-text")}</span>`}<span class="fc-meta"><b>${esc(m.title)}</b><small>${esc(agent(m.fromId)?.name || m.from)} · ${ago(m.at)}</small></span></button>`;
+function showRemoteMedia(file: { url: string; mime?: string; name?: string }) {
+  const mime = file.mime || "";
+  const title = esc(file.name || "Preview");
+  const body = mime.startsWith("image/")
+    ? `<div class="rm-frame"><img src="${file.url}" alt="${title}"></div>`
+    : mime.startsWith("video/")
+      ? `<div class="rm-frame"><video src="${file.url}" controls autoplay playsinline></video></div>`
+      : mime.startsWith("audio/")
+        ? `<div class="rm-frame rm-frame--pad"><audio src="${file.url}" controls autoplay></audio></div>`
+        : `<iframe class="rm-pdf" src="${file.url}" title="${title}"></iframe>`;
+  sheet(
+    `<div class="sheet-body rm-sheet"><h3>${title}</h3>${body}</div><div class="sheet-foot"><a class="btn btn--pill" href="${file.url}" download="${title}">Save Copy</a><button class="btn btn--pill btn--primary" data-close>Done</button></div>`,
+    { cls: "glass rm-dialog", label: file.name || "Preview" },
+  );
+}
+async function openFileAct(op: string, args: Record<string, unknown>) {
+  const res = await call<{ url?: string; mime?: string; name?: string } | null>(op, args);
+  if (res?.url) showRemoteMedia(res as { url: string; mime?: string; name?: string });
+}
 act({
-  openFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n) }),
-  lookFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n), look: true }),
+  openFile: (t) => openFileAct("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n) }),
+  lookFile: (t) => openFileAct("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n), look: true }),
   shareMail: (t) => call("shareMailFiles", { id: t.dataset.id, count: Number(t.dataset.n) }),
   revealFile: (t) => call("openMailFile", { id: t.dataset.id, n: Number(t.dataset.n), reveal: true }),
 });

@@ -522,7 +522,7 @@ impl Desk {
             if data.is_empty() || !mime.starts_with("image/") {
                 return Ok("null".into());
             }
-            return Ok(quoted(&format!("data:{mime};base64,{data}")));
+            return Ok(json!({ "url": format!("data:{mime};base64,{data}") }).to_string());
         }
         let found = if string(args, "mail").is_empty() {
             self.fetch(
@@ -871,19 +871,69 @@ impl Desk {
         Ok(false)
     }
 
-    fn open_file(&self, op: &str, args: &Value) -> Result<(), String> {
+    fn open_file(&self, op: &str, args: &Value) -> Answer {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        if self.load_remote().is_some() {
+            if truthy(args, "reveal") {
+                return Err("That file lives on the host computer.".into());
+            }
+            let bytes_op = if op == "mailFile" {
+                "mailFileBytes"
+            } else {
+                "previewFileBytes"
+            };
+            let remote = self.fetch(bytes_op, args)?;
+            let mime = string(&remote, "mime");
+            let data = string(&remote, "data");
+            let name = string(&remote, "name");
+            if data.is_empty() {
+                return Err("That file is missing or over 25 MB. Open it on the host computer or via the mobile link.".into());
+            }
+            if mime.starts_with("image/")
+                || mime.starts_with("video/")
+                || mime.starts_with("audio/")
+                || mime == "application/pdf"
+            {
+                return Ok(json!({
+                    "url": format!("data:{mime};base64,{data}"),
+                    "mime": mime,
+                    "name": name,
+                })
+                .to_string());
+            }
+            let decoded = STANDARD.decode(data).map_err(text)?;
+            let safe: String = name
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let dir = std::env::temp_dir().join("blackseal-remote");
+            fs::create_dir_all(&dir).map_err(text)?;
+            let target = dir.join(if safe.is_empty() { "file" } else { &safe });
+            fs::write(&target, decoded).map_err(text)?;
+            tauri_plugin_opener::open_path(target, None::<&str>).map_err(text)?;
+            return Ok("null".into());
+        }
         let file = self.fetch(op, args)?;
         let path = string(&file, "path");
         if path.is_empty() || file.get("exists") == Some(&Value::Bool(false)) {
             return Err(GONE.into());
         }
         if truthy(args, "look") {
-            return preview(path);
+            preview(path)?;
+            return Ok("null".into());
         }
         if truthy(args, "reveal") || !truthy(&file, "opens") {
-            return tauri_plugin_opener::reveal_item_in_dir(path).map_err(text);
+            tauri_plugin_opener::reveal_item_in_dir(path).map_err(text)?;
+            return Ok("null".into());
         }
-        tauri_plugin_opener::open_path(path, None::<&str>).map_err(text)
+        tauri_plugin_opener::open_path(path, None::<&str>).map_err(text)?;
+        Ok("null".into())
     }
 
     fn choose_files(&self, args: &Value) -> Answer {
@@ -988,8 +1038,8 @@ impl Desk {
             "chooseFolder" => self.choose_folder(&x),
             "chooseFiles" => self.choose_files(&x),
             "dropFiles" => self.call("attach", args),
-            "openMailFile" => self.open_file("mailFile", &x).map(done),
-            "openPreviewFile" => self.open_file("previewFile", &x).map(done),
+            "openMailFile" => self.open_file("mailFile", &x),
+            "openPreviewFile" => self.open_file("previewFile", &x),
             "revealFolder" => {
                 let dir = string(&x, "path");
                 if !Path::new(dir).is_dir() {
