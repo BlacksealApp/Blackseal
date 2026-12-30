@@ -3627,7 +3627,8 @@ mod tests {
         let token = remote::new_token();
         let token_hash = remote::hash_token(&token);
         let jobs = PeerJobs::default();
-        let env = Arc::new(Environment::new(&data, &local, BTreeMap::new()));
+        let inherited: Env = std::env::vars_os().collect();
+        let env = Arc::new(Environment::new(&data, &local, inherited));
         let (inbox, rx) = mpsc::channel::<Step>();
         let work_dir = root.clone();
         let host_jobs = jobs.clone();
@@ -3773,7 +3774,11 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(text(&finished, "state"), "succeeded");
+        assert_eq!(
+            text(&finished, "state"),
+            "succeeded",
+            "job failed: {finished}"
+        );
         assert!(text(&finished, "stdout").contains("peer-ok"));
 
         let slow = peer_rpc(
@@ -3975,7 +3980,11 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(text(&finished, "state"), "succeeded");
+        assert_eq!(
+            text(&finished, "state"),
+            "succeeded",
+            "job failed: {finished}"
+        );
         assert!(text(&finished, "stdout").contains("reverse-worker-ok"));
 
         handle.stop();
