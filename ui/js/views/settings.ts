@@ -128,9 +128,7 @@ const PAGES = {
         const switchBtn = !form.remoteConnected && !isIsolated
           ? `<button type="button" class="btn btn--pill" data-act="switchHost" data-id="${esc(p.id)}" data-name="${esc(p.name)}"${form.switchingHost ? " disabled" : ""}>${form.switchingHost ? "Switching…" : "Make Host"}</button>`
           : "";
-        const buttons = isWorker
-          ? `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}`
-          : `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}<button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
+        const buttons = `<button type="button" class="btn btn--pill" data-act="testPeer" data-id="${esc(p.id)}">Test</button>${switchBtn}<button type="button" class="btn btn--pill btn--danger" data-act="removePeer" data-id="${esc(p.id)}" data-name="${esc(p.name)}">Remove</button>`;
         const status = isIsolated ? "Isolated worker" : isOnline ? "Connected" : "Paired";
         const hw = p.gpu || osLabel(p.os);
         const note = [hw, status].filter(Boolean).join(" · ");

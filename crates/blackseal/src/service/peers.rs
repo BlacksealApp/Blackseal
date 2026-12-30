@@ -497,6 +497,23 @@ impl WorkerHub {
         count
     }
 
+    pub(super) fn disconnect_one(&self, id: &str) -> bool {
+        let control = {
+            let mut state = lock(&self.state);
+            let removed = state.workers.remove(id);
+            if removed.is_some() {
+                state.pending.retain(|_, (wid, _)| wid != id);
+            }
+            removed.map(|worker| worker.control)
+        };
+        if let Some(control) = control {
+            lock(&control).shutdown(Shutdown::Both).ok();
+            true
+        } else {
+            false
+        }
+    }
+
     fn update_info(&self, id: &str, session: u64, info: Value) {
         let mut state = lock(&self.state);
         if let Some(worker) = state.workers.get_mut(id)
@@ -523,9 +540,19 @@ impl WorkerHub {
 
     fn list_public(&self) -> Vec<Value> {
         let state = lock(&self.state);
+        let isolated_names: std::collections::HashSet<String> = state
+            .workers
+            .values()
+            .filter(|worker| worker.info.get("isolated") == Some(&Value::Bool(true)))
+            .map(|worker| worker.name.to_ascii_lowercase())
+            .collect();
         let mut rows: Vec<Value> = state
             .workers
             .values()
+            .filter(|worker| {
+                worker.info.get("isolated") == Some(&Value::Bool(true))
+                    || !isolated_names.contains(&worker.name.to_ascii_lowercase())
+            })
             .map(|worker| {
                 let gpu = trim(text(&worker.info, "gpu"));
                 let os = trim(text(&worker.info, "os"));
@@ -551,9 +578,19 @@ impl WorkerHub {
 
     fn list_targets(&self) -> Vec<(PeerTarget, Value)> {
         let state = lock(&self.state);
+        let isolated_names: std::collections::HashSet<String> = state
+            .workers
+            .values()
+            .filter(|worker| worker.info.get("isolated") == Some(&Value::Bool(true)))
+            .map(|worker| worker.name.to_ascii_lowercase())
+            .collect();
         let mut rows: Vec<(PeerTarget, Value)> = state
             .workers
             .values()
+            .filter(|worker| {
+                worker.info.get("isolated") == Some(&Value::Bool(true))
+                    || !isolated_names.contains(&worker.name.to_ascii_lowercase())
+            })
             .map(|worker| {
                 (
                     PeerTarget::Worker {
@@ -3338,15 +3375,24 @@ impl Desk {
     }
 
     pub(super) fn remove_peer(&mut self, id: &str) -> Outcome {
-        update_peers(&self.data, |peers| {
+        let disconnected = self.workers.disconnect_one(id);
+        let mut removed_saved = false;
+        let res = update_peers(&self.data, |peers| {
             let before = peers.len();
             peers.retain(|peer| peer.id != id && !peer.name.eq_ignore_ascii_case(id));
-            if peers.len() == before {
-                return Err("Paired computer not found.".into());
-            }
+            removed_saved = peers.len() < before;
             Ok(())
-        })?;
-        Ok(json!({ "removed": true }))
+        });
+        if let Err(error) = res
+            && !disconnected
+        {
+            return Err(error.into());
+        }
+        if !disconnected && !removed_saved {
+            return fail("Paired computer not found.");
+        }
+        self.sync();
+        Ok(json!({ "removed": true, "disconnected": disconnected }))
     }
 
     pub(super) fn test_peer(&mut self, id: &str, answer: Answer) {
@@ -4035,5 +4081,28 @@ mod tests {
         assert!(guard_auto_job("powershell", &["-EncodedCommand".into(), "AAAA".into()], "", true).is_err());
         assert!(guard_auto_job("", &[], "[System.Security.Cryptography.ProtectedData]::Unprotect; CryptUnprotectData", true).is_err());
         assert!(guard_auto_job("", &[], "reg save HKLM\\SAM sam.hive", false).is_err());
+    }
+
+    #[test]
+    fn isolated_worker_shadows_non_isolated_same_name_and_disconnect_one_works() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let a_cli = TcpStream::connect(addr).unwrap();
+        let (a_srv, _) = listener.accept().unwrap();
+        let b_cli = TcpStream::connect(addr).unwrap();
+        let (b_srv, _) = listener.accept().unwrap();
+        let hub = WorkerHub::default();
+        hub.register("user-1".into(), "DASHPC".into(), "100.98.65.98".into(), json!({"isolated": false}), Arc::new(Mutex::new(a_srv)));
+        hub.register("iso-1".into(), "DASHPC".into(), "100.98.65.98".into(), json!({"isolated": true, "gpu": "RTX 5070"}), Arc::new(Mutex::new(b_srv)));
+        let public = hub.list_public();
+        assert_eq!(public.len(), 1);
+        assert_eq!(text(&public[0], "id"), "iso-1");
+        assert_eq!(public[0].get("isolated"), Some(&Value::Bool(true)));
+        assert_eq!(text(&public[0], "gpu"), "RTX 5070");
+        assert!(hub.disconnect_one("user-1"));
+        assert!(!hub.disconnect_one("missing"));
+        assert_eq!(hub.list_public().len(), 1);
+        drop(a_cli);
+        drop(b_cli);
     }
 }
