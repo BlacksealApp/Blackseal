@@ -173,6 +173,7 @@ const PAGES = {
       ? hostCardRow +
         peerRows +
         activeJobsRow +
+        isolatedRow +
         `<div class="li set-form"><details class="set-more"><summary>Advanced</summary><div class="set-more-list">${advancedComputerRows}</div></details></div>`
       : hostCardRow +
         peerRows +
