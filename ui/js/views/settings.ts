@@ -968,14 +968,18 @@ function openPairPeer() {
     submit();
   });
 }
-function openRemoteJoin() {
+export function openRemoteJoin(presetAddr = "") {
+  const isoOption = WINDOWS
+    ? `<label style="display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:400;color:var(--label-2)"><input type="checkbox" name="isolated"><span>Run as isolated background worker (1-click Admin prompt)</span></label>`
+    : "";
   const s = sheet(
     `<form class="sheet-body bot-sheet peer-form" data-remote-connect>
       <h2>View Another Computer</h2>
-      <p class="lead">Switch this Blackseal window to another computer’s team, Docket, and Brain.</p>
-      <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" value="${esc(form.remoteAddr || "")}" placeholder="100.x.x.x or dashpc.ts.net" required></span></label>
-      <label>6-Digit Code or Token<span class="field"><input name="token" type="password" placeholder="482-917 or bsr_…" autocomplete="off" required></span></label>
-      <span class="bot-note">On the host computer, turn on Share This Computer and click Show 6-Digit Code (or paste a bsr_ token).</span>
+      <p class="lead">Switch this Blackseal window to your host computer’s team, Docket, and Brain.</p>
+      <label>Host Address (Tailscale or Wi-Fi)<span class="field"><input name="addr" value="${esc(presetAddr || form.remoteAddr || "")}" placeholder="100.x.x.x:48195 or mac.ts.net" required></span></label>
+      <label>6-Digit Code from Host<span class="field"><input name="token" type="password" placeholder="482-917 or bsr_…" autocomplete="off" required></span></label>
+      ${isoOption}
+      <span class="bot-note">On your host computer, turn on Share This Computer and click Show 6-Digit Code…</span>
     </form>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn btn--primary" data-submit>Connect</button></div>`,
   );
@@ -986,8 +990,15 @@ function openRemoteJoin() {
     attempt(async () => {
       const addr = $<HTMLInputElement>("input[name='addr']", f)!.value.trim();
       const token = $<HTMLInputElement>("input[name='token']", f)!.value.trim();
+      const isolated = !!$<HTMLInputElement>("input[name='isolated']", f)?.checked;
       go.disabled = true;
       try {
+        if (isolated) {
+          await call("setupIsolatedWorker", { addr, code: token });
+          s.close();
+          toast("Approve the Windows prompt to finish isolated worker setup.", { icon: "check", stay: 8000 });
+          return;
+        }
         const res = await call<{ addr?: string }>("remoteConnect", { addr, token });
         form.remoteConnected = true;
         form.remoteAddr = res?.addr || addr;

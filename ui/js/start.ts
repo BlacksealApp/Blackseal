@@ -1,6 +1,6 @@
-import { toast } from "./overlay.js";
+import { attempt, toast } from "./overlay.js";
 import { $, icon } from "./dom.js";
-import { checkLatestRelease, connect, desk, on } from "./store.js";
+import { call, checkLatestRelease, connect, desk, on } from "./store.js";
 import "./glass.js";
 import "./backdrop.js";
 import "./caption.js";
@@ -13,7 +13,7 @@ import "./views/notes.js";
 import "./views/usage.js";
 import "./views/workspace.js";
 import { showSidebar } from "./views/sidebar.js";
-import { openSettings } from "./views/settings.js";
+import { openRemoteJoin, openSettings } from "./views/settings.js";
 import "./views/toolbar.js";
 import "./views/navigation.js";
 import "./views/inspector.js";
@@ -22,18 +22,49 @@ import "./views/docket.js";
 
 on("fullscreen", (on: boolean) => document.documentElement.classList.toggle("fullscreen", on));
 const banner = $("#connection")!;
-const retry = $("button", banner)!;
+const retry = $("[data-conn-retry]", banner)!;
+const repair = $("[data-conn-pair]", banner)!;
+const useLocal = $("[data-conn-local]", banner)!;
+let remoteAddr = "";
+let checkingRemote = false;
+function showRemoteRecovery(failed: boolean) {
+  if (!failed) {
+    repair.hidden = true;
+    useLocal.hidden = true;
+    return;
+  }
+  if (checkingRemote) return;
+  checkingRemote = true;
+  call<{ connected?: boolean; addr?: string }>("remoteStatus")
+    .then((info) => {
+      const onRemote = !!info?.connected;
+      remoteAddr = info?.addr || "";
+      repair.hidden = !onRemote || banner.hidden;
+      useLocal.hidden = !onRemote || banner.hidden;
+    })
+    .catch(() => {})
+    .finally(() => {
+      checkingRemote = false;
+    });
+}
 function status(message: string, failed?: boolean) {
   banner.hidden = !message;
   $(".window")!.inert = !desk.connected;
   $("span", banner)!.textContent = message || "";
   retry.hidden = !failed;
+  showRemoteRecovery(!!failed);
 }
 function start() {
   status("Connecting to Blackseal…");
   connect().catch((error) => status(error.message, true));
 }
 retry.onclick = start;
+repair.onclick = () => openRemoteJoin(remoteAddr);
+useLocal.onclick = () =>
+  attempt(async () => {
+    await call("remoteDisconnect");
+    await call("restartApp");
+  });
 on("change", ({ connection }: { connection?: boolean }) => {
   if (connection) status(desk.connected ? "" : desk.error || "Reconnecting to Blackseal…", !!desk.error);
 });

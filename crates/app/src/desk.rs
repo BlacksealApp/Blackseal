@@ -470,6 +470,90 @@ impl Desk {
         json!({ "connected": false, "addr": "", "restartRequired": true })
     }
 
+    #[cfg(windows)]
+    fn find_worker_script(&self) -> Option<PathBuf> {
+        let rel = Path::new("scripts").join("setup-worker-account.ps1");
+        if let Ok(exe) = std::env::current_exe() {
+            for dir in exe.ancestors().take(5) {
+                let candidate = dir.join(&rel);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        if let Ok(known) = self.fetch("updateFolder", &json!({}))
+            && let Some(folder) = known.as_str()
+        {
+            let candidate = Path::new(folder).join(&rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            let candidate = cwd.join(&rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        if let Ok(res) = self.app.path().resource_dir() {
+            let candidate = res.join(&rel);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+
+    #[cfg(windows)]
+    fn setup_isolated_worker(&self, args: &Value) -> Result<Value, String> {
+        let raw_addr = string(args, "addr").trim().to_owned();
+        let raw_secret = string(args, "code").trim().to_owned();
+        if raw_addr.is_empty() || raw_secret.is_empty() {
+            return Err("Enter both the host address and 6-digit code.".into());
+        }
+        let addr = blackseal::service::worker::normalize_addr(&raw_addr)?;
+        let is_code = blackseal::service::worker::is_pair_code(&raw_secret);
+        let is_token = raw_secret.starts_with("bsr_")
+            && raw_secret.len() >= 20
+            && raw_secret
+                .bytes()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == b'_');
+        if !is_code && !is_token {
+            return Err("Enter the 6-digit pairing code shown on the host computer.".into());
+        }
+        let script = self
+            .find_worker_script()
+            .ok_or_else(|| "Could not locate scripts/setup-worker-account.ps1.".to_owned())?;
+        let script_str = script.to_string_lossy().replace('\'', "''");
+        let addr_esc = addr.replace('\'', "''");
+        let secret_flag = if is_code { "-Code" } else { "-Token" };
+        let secret_esc = raw_secret.replace('\'', "''");
+        let mut extra = String::new();
+        let bin = daemon_program();
+        if bin.is_file() {
+            let bin_esc = bin.to_string_lossy().replace('\'', "''");
+            extra = format!(" -BinaryPath '{bin_esc}'");
+        }
+        let inner = format!(
+            "-NoProfile -ExecutionPolicy Bypass -File '{script_str}' -HostAddr '{addr_esc}' {secret_flag} '{secret_esc}'{extra}"
+        );
+        let inner_esc = inner.replace('\'', "''");
+        let launch = format!(
+            "Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList '{inner_esc}'"
+        );
+        Command::new("powershell.exe")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &launch])
+            .spawn()
+            .map_err(|error| format!("Could not launch Windows setup prompt: {error}"))?;
+        Ok(json!({ "started": true, "addr": addr }))
+    }
+
+    #[cfg(not(windows))]
+    fn setup_isolated_worker(&self, _args: &Value) -> Result<Value, String> {
+        let _ = self;
+        Err("Isolated Windows worker setup is only available on Windows.".into())
+    }
+
     fn connect(&self) -> Result<(), String> {
         let remote = self.load_remote();
         if let Some(target) = &remote {
@@ -1146,6 +1230,7 @@ impl Desk {
                 .map(|protocol| json!({ "ok": true, "protocol": protocol }).to_string()),
             "remoteConnect" => self.remote_connect(&x).map(|v| v.to_string()),
             "remoteDisconnect" => Ok(self.remote_disconnect().to_string()),
+            "setupIsolatedWorker" => self.setup_isolated_worker(&x).map(|v| v.to_string()),
             "restartApp" => {
                 self.app.restart();
             }
