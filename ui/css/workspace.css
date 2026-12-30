@@ -7,7 +7,23 @@
   padding-top: var(--toolbar-h);
   background: var(--bg-2);
 }
-.closed-tray { padding-top: 0; padding-bottom: 8px; }
+.closed-tray { padding-top: 0; padding-bottom: 6px; }
+.ct-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 4px;
+  border-radius: 7px;
+  color: var(--label-3);
+  flex: none;
+  cursor: pointer;
+  transition: background var(--dur-fade), color var(--dur-fade);
+}
+.ct-toggle:hover { background: var(--fill-4); color: var(--label-2); }
+.ct-toggle .lucide { width: 12px; height: 12px; flex: none; }
+.ct-toggle .ct-lbl { padding-left: 0; color: inherit; }
+.ct-count { font: var(--t-caption); font-variant-numeric: tabular-nums; color: var(--label-3); }
 .side {
   flex: 1;
   min-height: 0;
@@ -46,6 +62,23 @@
 .tile-head > * { flex: none; }
 .tile-head > b { flex: 0 1 auto; min-width: 0; }
 .tile-head > .flex { flex: 1; }
+.tile-head > .tile-kbd,
+.tile-head > .ib {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fade);
+}
+.tile:hover .tile-head > .tile-kbd,
+.tile:hover .tile-head > .ib,
+.tile:focus-within .tile-head > .tile-kbd,
+.tile:focus-within .tile-head > .ib,
+.tile:has(.composer.has-text) .tile-head > .tile-kbd,
+.tile:has(.composer.has-text) .tile-head > .ib,
+.tile:has(.composer .dict-bar) .tile-head > .tile-kbd,
+.tile:has(.composer .dict-bar) .tile-head > .ib {
+  opacity: 1;
+  pointer-events: auto;
+}
 
 .ws-handles { position: absolute; inset: 0; pointer-events: none; }
 .ws-gutter, .ws-corner {
@@ -202,8 +235,28 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .tile-body .q-card { margin-bottom: 0; }
 .tile-empty { margin: 4px 0 0; font: var(--t-body); color: var(--label-3); }
 
-.tile > .composer { position: relative; inset: auto; width: auto; flex: none; margin: 8px 10px 10px; transform: none; }
-.tile > .composer .mode-chip { display: none; }
+.tile-foot {
+  flex: none;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition: grid-template-rows var(--spring-quick-ms) var(--spring-quick), opacity var(--dur-fade);
+}
+.tile-foot-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.tile-foot .composer { position: relative; inset: auto; width: auto; flex: none; margin: 4px 10px 10px; transform: none; }
+.tile-foot .composer .mode-chip { display: none; }
+.tile:hover .tile-foot,
+.tile:focus-within .tile-foot,
+.tile:has(.composer.has-text) .tile-foot,
+.tile:has(.composer .dict-bar) .tile-foot {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
 
 .ws-host { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-2); }
 .dk {

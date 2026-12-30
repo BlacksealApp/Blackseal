@@ -28,17 +28,19 @@ interface State {
   now: Layout | null;
   before: string[] | null;
   active: string;
+  closedOpen: boolean;
 }
 
 const valid = (l?: Layout | null) => Array.isArray(l?.boxes) && l!.boxes.every((b) => b.id && b.w > 0 && b.h > 0);
 function load() {
-  const start: State = { auto: fresh(), split: fresh(true), saved: [], now: null, before: null, active: "auto" };
+  const start: State = { auto: fresh(), split: fresh(true), saved: [], now: null, before: null, active: "auto", closedOpen: false };
   try {
     const was: Partial<State> = JSON.parse(localStorage.getItem(KEY)!) || {};
     if (valid(was.auto)) start.auto = was.auto!;
     if (valid(was.split)) start.split = was.split!;
     start.saved = (was.saved || []).filter((l) => l.id && l.name && valid(l.layout));
     if (was.active === "split" || start.saved.some((l) => l.id === was.active)) start.active = was.active!;
+    if (typeof was.closedOpen === "boolean") start.closedOpen = was.closedOpen;
   } catch {}
   return start;
 }
@@ -46,8 +48,8 @@ let ws = load();
 const saved = (id = ws.active) => ws.saved.find((l) => l.id === id);
 const live = (): Layout => (saved() ? (ws.now ||= copyOf(saved()!.layout)) : ws[ws.active as "auto"]);
 function save() {
-  const { auto, split, saved: list, active } = ws;
-  localStorage.setItem(KEY, JSON.stringify({ auto, split, saved: list, active }));
+  const { auto, split, saved: list, active, closedOpen } = ws;
+  localStorage.setItem(KEY, JSON.stringify({ auto, split, saved: list, active, closedOpen }));
   remember();
 }
 const calm = () => document.documentElement.dataset.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -75,7 +77,7 @@ function tile(box: Box, n: number) {
   return `<section class="tile card" data-key="tile-${a.id}" data-tile="${a.id}" aria-label="${esc(a.name)}" style="--x:${box.x};--y:${box.y};--w:${box.w};--h:${box.h}">
     <div class="tile-head" data-ctx="agent" data-agent="${a.id}">${avatar(a, "avatar--sm")}<b>${esc(a.name)}</b>${state}<span class="flex"></span>${n < 9 && slot >= 0 && slot < 9 ? `<kbd class="tile-kbd">${symbols("Cmd+")}${slot + 1}</kbd>` : ""}${terminal ? "" : `<button class="ib" data-act="newChat" data-id="${a.id}" data-tip="New Conversation" aria-label="New conversation with ${esc(a.name)}">${icon("square-pen")}</button>`}<button class="ib" data-act="openAgent" data-id="${a.id}" data-tip="Full Screen" aria-label="Open ${esc(a.name)} full screen">${icon("maximize-2")}</button><button class="ib" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></div>
     <div class="tile-body scroll" data-live data-key="${a.id}-${terminal ? "term" : "chat"}" data-kind="${terminal ? "terminal" : "chat"}"></div>
-    ${terminal ? "" : composer(a)}
+    ${terminal ? "" : `<div class="tile-foot"><div class="tile-foot-inner">${composer(a)}</div></div>`}
   </section>`;
 }
 const opener = (a: Agent, cls: string, extra = "") => `<button class="${cls}" data-act="openBeside" data-id="${a.id}" aria-label="Open ${esc(a.name)}">${avatar(a, "avatar--xs", { still: true })}${extra || `<span>${esc(a.name)}</span>`}</button>`;
@@ -90,7 +92,7 @@ function canvas() {
   ui.panels = fit(l, ids, canvasSize());
   const screens = l.scroll ? Math.max(1, l.rows / 2) : 1;
   const tray = closed.length
-    ? `<div class="closed-tray"><span class="ct-lbl">Closed</span><div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div></div>`
+    ? `<div class="closed-tray${ws.closedOpen ? " is-open" : ""}"><button type="button" class="ct-toggle" data-act="toggleWsClosed" aria-expanded="${ws.closedOpen}">${icon(ws.closedOpen ? "chevron-down" : "chevron-right")}<span class="ct-lbl">Closed</span><span class="ct-count">${closed.length}</span></button>${ws.closedOpen ? `<div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div>` : ""}</div>`
     : "";
   return `<div class="side-wrap${closed.length ? " has-closed" : ""}">${tray}<div class="side"><div class="ws-canvas${screens > 1 ? " ws-canvas--more" : ""}" style="--screens:${screens};--minh:${crowd(l.boxes, "y") * 180}px;--minw:${crowd(l.boxes, "x") * 240}px">${[...l.boxes].sort((a, b) => (a.id < b.id ? -1 : 1)).map(tile).join("")}<div class="ws-handles">${handles(l.boxes)}</div></div></div></div>`;
 }
@@ -229,7 +231,16 @@ toolbarFor("workspace", () => {
   const idle = idleOpenAgents().length;
   return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="closeIdlePanels" data-tip="${idle ? `Close ${count(idle, "Idle Agent")}` : "No Idle Agents Open"}" aria-label="Close Idle Agents"${idle ? "" : " disabled"}>${icon("moon")}</button><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button></div>`;
 });
-act({ layout: (t) => setLayout(t.dataset.v!), saveLayout, openAgent: (t) => go("agent", t.dataset.id!) });
+act({
+  layout: (t) => setLayout(t.dataset.v!),
+  saveLayout,
+  openAgent: (t) => go("agent", t.dataset.id!),
+  toggleWsClosed: () => {
+    ws.closedOpen = !ws.closedOpen;
+    save();
+    draw();
+  },
+});
 
 function commit() {
   live().custom = true;
