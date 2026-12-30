@@ -13,6 +13,8 @@ A local-first desktop workspace for a team of AI agents. Run **Claude Code**, **
 - **Auto-isolated Git worktrees.** Parallel write delegations automatically get their own local Git worktree so teammates never stomp on the same checkout, while read-only reviews stay in place.
 - **Repo-first diff, commit, push & PR review.** Review colored inline diffs across a repository, click line numbers to send feedback straight to an agent, undo individual files, switch or create branches, commit, push to GitHub, and open pull requests in one live-updating drawer.
 - **External Bot & Daemon Bridge.** Connect existing headless bots (Grok bots, Python scripts, n8n, Zapier, Slack/Discord bots) as teammates using the local `blackseal bot` CLI or the optional, off-by-default token-protected HTTP API — keeping all their existing automations and integrations intact.
+- **Paired Computers & Isolated Workers.** Pair another Mac or Windows PC over Tailscale/LAN to run compute jobs and SHA-256-verified file transfers with zero SSH via the `computer` MCP tool. On Windows, optional 1-click setup isolates remote jobs under a non-admin `blacksealworker` account.
+- **Mobile Web View & Media Streaming.** Monitor agents, reply, and view Inbox images, videos, audio, PDFs, and HTML previews from your phone over Tailscale Serve or LAN — streamed directly from disk with HTTP `Range` support and zero duplicate copies.
 - **Shared Docket & Markdown Brain.** Organize tasks into movable **Docket** folders that both you and agents can manage. Keep briefs, roles, and project knowledge in local Markdown **Notes** with linked views.
 - **Background daemon.** Keeps agents running when you close or quit the window client. Team settings control automatic wakes, concurrency (up to uncapped), usage reserves, and handoffs.
 
@@ -63,9 +65,11 @@ npx --yes @tauri-apps/cli@2 build --config tauri.windows.conf.json --no-sign --b
 
 On first launch, open **Settings → Connections**, then add an agent with **+** beside Team. For setup, shortcuts, privacy, packaging, and updates, read the [user guide](docs/GUIDE.md). For contributions and validation, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+> **Beta builds:** Pre-release macOS DMGs are not Apple-notarized yet and Windows installers are unsigned (`--no-sign`), so Gatekeeper (macOS) and SmartScreen (Windows) may show an unrecognized-developer warning on first launch.
+
 ## Security and privacy
 
-Settings, chat records, and the Brain live on your computer. Blackseal has no account or hosted relay; your chosen providers and MCP tools receive prompts and tool output under their own terms. External Bot tokens (`bsb_...`) are stored only as SHA-256 hashes, and the optional HTTP API is off by default and binds to loopback (`127.0.0.1`).
+Settings, chat records, and the Brain live on your computer. Blackseal has no account or hosted relay; your chosen providers and MCP tools receive prompts and tool output under their own terms. External bot (`bsb_...`), remote daemon (`bsr_...`), and mobile (`bsm_...`) tokens are stored only as SHA-256 hashes. Keep remote sharing (`48195`) and mobile access (`48196`) on Tailscale or a trusted local network.
 
 Mac Control uses macOS Accessibility and requires an explicit, temporary grant. See [SECURITY.md](SECURITY.md) and the [privacy and Mac Control details](docs/GUIDE.md#mac-control).
 

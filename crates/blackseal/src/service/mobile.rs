@@ -672,8 +672,8 @@ function renderHome() {
   const hostsDrawer = hostsOpen ? '<div class="card" style="margin-top:8px">' +
     '<div class="meta"><span>Backup Host URL</span></div>' +
     '<div class="stack">' +
-      '<input id="hostUrlInput" class="field" placeholder="https://dashpc.tail598f9b.ts.net" autocomplete="off" spellcheck="false">' +
-      '<input id="hostNameInput" class="field" placeholder="Label (optional, e.g. DASHPC)">' +
+      '<input id="hostUrlInput" class="field" placeholder="https://workstation.tailnet.ts.net" autocomplete="off" spellcheck="false">' +
+      '<input id="hostNameInput" class="field" placeholder="Label (optional, e.g. Workstation)">' +
       '<div class="actions"><button class="btn sm primary" type="button" data-add-host="1">Add Host</button><button class="btn sm" type="button" data-toggle-hosts="1">Done</button></div>' +
     '</div>' +
     (otherHosts.length ? '<div class="stack" style="margin-top:10px">' + otherHosts.map((h) => '<div class="row"><span class="sub">' + esc(h.name || h.url) + '</span><button class="btn sm bad" type="button" data-rm-host="' + esc(h.url) + '">Remove</button></div>').join("") + '</div>' : "") +
@@ -1685,6 +1685,14 @@ fn resolve_mail_file(token: &str, id: String, n: u64, inbox: &Sender<Step>) -> R
         .unwrap_or(Err((504, "Blackseal took too long to respond.")))
 }
 
+fn mail_file_csp(mime: &str, download: bool) -> &'static str {
+    if !download && (mime.starts_with("text/html") || mime == "image/svg+xml") {
+        "Content-Security-Policy: sandbox allow-scripts\r\n"
+    } else {
+        ""
+    }
+}
+
 fn stream_mail_file(stream: &mut TcpStream, req: &HttpRequest, inbox: &Sender<Step>) {
     let token = if req.token.is_empty() {
         query_param(&req.query, "token")
@@ -1736,8 +1744,9 @@ fn stream_mail_file(stream: &mut TcpStream, req: &HttpRequest, inbox: &Sender<St
     } else {
         ("200 OK", 0, total, String::new())
     };
+    let csp = mail_file_csp(mime, download);
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\n{range_hdr}{disp}Cache-Control: private, max-age=300\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\n{range_hdr}{disp}{csp}Cache-Control: private, max-age=300\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
     );
     if stream.write_all(header.as_bytes()).is_err() {
         return;
@@ -2497,5 +2506,17 @@ mod tests {
         assert_eq!(parse_range("bytes=100-", 100), None);
         assert_eq!(parse_range("bytes=20-10", 100), None);
         assert_eq!(parse_range("bytes=0-0", 0), None);
+    }
+
+    #[test]
+    fn sandboxes_html_and_svg_mail_file_responses() {
+        let html_csp = mail_file_csp("text/html; charset=utf-8", false);
+        assert!(html_csp.contains("sandbox allow-scripts"));
+        assert!(!html_csp.contains("allow-same-origin"));
+        let svg_csp = mail_file_csp("image/svg+xml", false);
+        assert!(svg_csp.contains("sandbox allow-scripts"));
+        assert_eq!(mail_file_csp("text/html; charset=utf-8", true), "");
+        assert_eq!(mail_file_csp("video/mp4", false), "");
+        assert_eq!(mail_file_csp("image/png", false), "");
     }
 }

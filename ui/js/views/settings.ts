@@ -960,7 +960,7 @@ function openPairPeer() {
     `<form class="sheet-body bot-sheet peer-form" data-peer-pair>
       <h2>Pair Computer</h2>
       <p class="lead">Let your agents copy files and run jobs on another Blackseal computer without SSH.</p>
-      <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" placeholder="100.x.x.x or dashpc.ts.net" required></span></label>
+      <label>Tailscale or Wi-Fi Address<span class="field"><input name="addr" placeholder="100.x.x.x or my-pc.ts.net" required></span></label>
       <label>6-Digit Code or Token${secretField("token", "482-917 or bsr_…", "required")}</label>
       <label>Name <small>(optional — filled automatically)</small><span class="field"><input name="name" placeholder="PC"></span></label>
       <span class="bot-note">On the other computer, click Show 6-Digit Code under Share This Computer (or paste a long bsr_ token).</span>

@@ -66,7 +66,7 @@ fs.copyFileSync("build/Blackseal.icns", path.join(resources, "Blackseal.icns"));
 const save = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
 save(path.join(resources, "package.json"), { name: "blackseal", version });
 save(path.join(resources, "update.json"), {
-  source: option("source") || process.cwd(),
+  source: process.argv.includes("--public") ? "" : (option("source") ?? process.cwd()),
   commit: option("commit") || git("rev-parse", "HEAD"),
   branch: option("branch") || git("rev-parse", "--abbrev-ref", "HEAD"),
   version,

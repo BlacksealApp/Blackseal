@@ -3598,16 +3598,16 @@ mod tests {
 
     #[test]
     fn normalize_addr_handles_ports_and_tailscale_detection() {
-        assert_eq!(normalize_addr("100.126.6.53").unwrap(), "100.126.6.53:48195");
-        assert_eq!(normalize_addr("dashpc.tail598f9b.ts.net").unwrap(), "dashpc.tail598f9b.ts.net:48195");
+        assert_eq!(normalize_addr("100.64.0.10").unwrap(), "100.64.0.10:48195");
+        assert_eq!(normalize_addr("workstation.tailnet.ts.net").unwrap(), "workstation.tailnet.ts.net:48195");
         assert_eq!(normalize_addr("192.168.1.50:49000").unwrap(), "192.168.1.50:49000");
         assert!(normalize_addr("127.0.0.1:80").is_err());
         assert!(normalize_addr("[::1]:80").is_err());
         assert_eq!(normalize_addr("[::1]:49000").unwrap(), "[::1]:49000");
-        assert!(normalize_addr("http://100.126.6.53:48195").is_err());
+        assert!(normalize_addr("http://100.64.0.10:48195").is_err());
         assert!(normalize_addr("[not-ipv6]:48195").is_err());
-        assert!(looks_tailscale("100.126.6.53:48195"));
-        assert!(looks_tailscale("dashpc.tail598f9b.ts.net:48195"));
+        assert!(looks_tailscale("100.64.0.10:48195"));
+        assert!(looks_tailscale("workstation.tailnet.ts.net:48195"));
         assert!(looks_tailscale("fd7a:115c:a1e0::1"));
         assert!(looks_tailscale("[fd7a:115c:a1e0::1]:48195"));
         assert!(!looks_tailscale("192.168.1.50:48195"));
@@ -3928,14 +3928,14 @@ mod tests {
             data_dir: data.clone(),
             work_dir: root.clone(),
             max_jobs: 2,
-            id: "dashpc-test".into(),
-            name: "DASHPC-Test".into(),
+            id: "workstation-test".into(),
+            name: "Workstation-Test".into(),
             headless: false,
         });
 
         let mut found = None;
         for _ in 0..100 {
-            if let Ok(target) = find_target(&data, &workers, "DASHPC-Test") {
+            if let Ok(target) = find_target(&data, &workers, "Workstation-Test") {
                 found = Some(target);
                 break;
             }
@@ -4001,8 +4001,8 @@ mod tests {
         let data = temp_dir("hub-shadow");
         let saved = SavedPeer {
             id: "old-id".into(),
-            name: "DashPC".into(),
-            addr: "100.98.65.98:48195".into(),
+            name: "Workstation".into(),
+            addr: "100.64.0.20:48195".into(),
             token: remote::new_token(),
         };
         save_peers_unlocked(&data, &[saved]).unwrap();
@@ -4017,26 +4017,26 @@ mod tests {
 
         let sess1 = workers.register(
             "w1".into(),
-            "DASHPC".into(),
-            "100.98.65.98".into(),
-            json!({ "name": "DASHPC" }),
+            "WORKSTATION".into(),
+            "100.64.0.20".into(),
+            json!({ "name": "WORKSTATION" }),
             Arc::new(Mutex::new(s1)),
         );
-        let target = find_target(&data, &workers, "dashpc").unwrap();
+        let target = find_target(&data, &workers, "workstation").unwrap();
         assert!(target.is_worker());
         assert_eq!(target.id(), "w1");
         assert!(find_target(&data, &workers, "").unwrap().is_worker());
 
         let sess2 = workers.register(
             "w1".into(),
-            "DASHPC".into(),
-            "100.98.65.98".into(),
-            json!({ "name": "DASHPC" }),
+            "WORKSTATION".into(),
+            "100.64.0.20".into(),
+            json!({ "name": "WORKSTATION" }),
             Arc::new(Mutex::new(s2)),
         );
         assert_ne!(sess1, sess2);
         assert!(!workers.unregister("w1", sess1));
-        assert!(find_target(&data, &workers, "DASHPC").unwrap().is_worker());
+        assert!(find_target(&data, &workers, "WORKSTATION").unwrap().is_worker());
 
         let hub_wait = workers.clone();
         let waiter = thread::spawn(move || hub_wait.open_stream("w1", Duration::from_secs(5)));
@@ -4047,7 +4047,7 @@ mod tests {
         assert!(!err.is_empty());
         assert!(start.elapsed() < Duration::from_secs(2));
 
-        assert!(!find_target(&data, &workers, "dashpc").unwrap().is_worker());
+        assert!(!find_target(&data, &workers, "workstation").unwrap().is_worker());
 
         drop(c1);
         drop(c2);
@@ -4079,7 +4079,7 @@ mod tests {
         assert!(guard_auto_job("", &[], "ffmpeg -i in.mp4 -c:v libx264 out.mp4", false).is_ok());
         assert!(guard_auto_job("", &[], "cargo build --release", false).is_ok());
 
-        assert!(guard_auto_job("", &[], r"type C:\Users\Dash\AppData\Local\Google\Chrome\User Data\Default\Login Data", false).is_err());
+        assert!(guard_auto_job("", &[], r"type C:\Users\Example\AppData\Local\Google\Chrome\User Data\Default\Login Data", false).is_err());
         assert!(guard_auto_job("", &[], r"Get-Content C:\ProgramData\BlacksealWorker\worker.token", false).is_err());
         assert!(guard_auto_job("", &[], "cat ~/.ssh/id_rsa", false).is_err());
         assert!(guard_auto_job("", &[], "cat ~/.aws/credentials", false).is_err());
@@ -4101,13 +4101,13 @@ mod tests {
         let b_cli = TcpStream::connect(addr).unwrap();
         let (b_srv, _) = listener.accept().unwrap();
         let hub = WorkerHub::default();
-        hub.register("user-1".into(), "DASHPC".into(), "100.98.65.98".into(), json!({"isolated": false}), Arc::new(Mutex::new(a_srv)));
-        hub.register("iso-1".into(), "DASHPC".into(), "100.98.65.98".into(), json!({"isolated": true, "gpu": "RTX 5070"}), Arc::new(Mutex::new(b_srv)));
+        hub.register("user-1".into(), "WORKSTATION".into(), "100.64.0.20".into(), json!({"isolated": false}), Arc::new(Mutex::new(a_srv)));
+        hub.register("iso-1".into(), "WORKSTATION".into(), "100.64.0.20".into(), json!({"isolated": true, "gpu": "Sample GPU"}), Arc::new(Mutex::new(b_srv)));
         let public = hub.list_public();
         assert_eq!(public.len(), 1);
         assert_eq!(text(&public[0], "id"), "iso-1");
         assert_eq!(public[0].get("isolated"), Some(&Value::Bool(true)));
-        assert_eq!(text(&public[0], "gpu"), "RTX 5070");
+        assert_eq!(text(&public[0], "gpu"), "Sample GPU");
         assert!(hub.disconnect_one("user-1"));
         assert!(!hub.disconnect_one("missing"));
         assert_eq!(hub.list_public().len(), 1);
