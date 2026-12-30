@@ -11,7 +11,7 @@
   "productName": "Blackseal",
   "version": "0.5.4",
   "private": true,
-  "description": "A local-first desktop workspace for a team of AI agents",
+  "description": "Local-first Rust + Tauri workspace for AI agent teams — Claude, Codex, Gemini, OpenRouter, local models, external bots, cross-PC GPU workers, and mobile media streaming.",
   "author": "Blackseal",
   "devDependencies": {
     "prettier": "3.10.2",

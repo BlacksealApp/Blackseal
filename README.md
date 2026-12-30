@@ -1,6 +1,6 @@
 # Blackseal
 
-A local-first desktop workspace for a team of AI agents. Run **Claude Code**, **Codex CLI**, **Gemini (Antigravity)**, and external bots together in one Rust + Tauri v2 app — with native subagent viewing, auto-isolated Git worktrees, inline diff & PR review, shared notes, and a background daemon.
+A local-first **Rust + Tauri v2** workspace for a full team of AI agents. Run **Claude Code**, **Codex CLI**, **Gemini (Antigravity)**, **OpenRouter**, **local model servers**, **shell agents**, and **external bots** together — backed by a persistent Rust daemon, cross-computer GPU workers, native subagent viewing, auto-isolated Git worktrees, inline diff & PR review, shared notes, and zero-duplication mobile media streaming.
 
 ![Blackseal Workspace with three agent conversations open together](docs/screenshots/workspace.png)
 
@@ -8,15 +8,17 @@ A local-first desktop workspace for a team of AI agents. Run **Claude Code**, **
 
 ## Why Blackseal
 
-- **Multi-provider team in one app.** Work with Claude, Codex, Gemini, OpenRouter, local model servers, shell agents, and custom external bots side by side. Organize agents into collapsible sidebar folders and keep your open/closed layout saved across restarts.
-- **Native subagent viewer.** Watch subagents spawned directly by Claude (`Agent`), Codex (`SubAgentActivity`), and Gemini (`invoke_subagent`) with live status, steps, and inline output inspection — separate from teammate delegations.
+Most multi-agent control centers (like T3 Code) stop at wrapping local coding CLIs on a single machine. Blackseal is built as a lightweight, persistent **team workspace and compute mesh**:
+
+- **Every provider — including OpenRouter & local models.** Run Claude Code, Codex CLI, and Gemini (Antigravity) alongside **OpenRouter** (with budget tracking) and **local model servers** through supported harnesses, plus **shell/command agents** and **external bots**. Keep your existing subscriptions, local weights, and billing.
+- **Native Rust + Tauri v2 + background daemon.** Fast, small (~12 MB) desktop app backed by a separate Rust daemon (`crates/blackseal`) that keeps agents, terminals, worktrees, and automatic wakes running even after you close the window.
+- **Multi-computer compute mesh (zero SSH).** Pair another Mac or Windows PC over Tailscale/LAN so agents can offload heavy builds, tests, or GPU renders (Blender, Unreal, ffmpeg) with SHA-256-verified file transfers via the `computer` MCP tool — plus optional 1-click isolated Windows worker setup under a non-admin `blacksealworker` account.
+- **Native subagent viewer & real team coordination.** Watch native subagents spawned directly by Claude (`Agent`), Codex (`SubAgentActivity`), and Gemini (`invoke_subagent`) with live status and inline output — separate from cross-agent delegations, automatic wakes, concurrency controls, and handoffs.
+- **External Bot & Daemon Bridge.** Connect existing headless bots (Grok bots, Python scripts, n8n, Zapier, Slack/Discord bots) as teammates using the local `blackseal bot` CLI or the optional, off-by-default token-protected HTTP API — keeping all their existing automations and integrations intact.
+- **Zero-duplication Mobile Web View & Taildrop.** Monitor agents, reply, and stream Inbox images, videos, audio, PDFs, 3D renders, and sandboxed HTML previews straight from disk over Tailscale Serve or LAN using HTTP `Range` requests — no cloud relay and no duplicate copies. Send files straight to your phone or other devices with Taildrop.
 - **Auto-isolated Git worktrees.** Parallel write delegations automatically get their own local Git worktree so teammates never stomp on the same checkout, while read-only reviews stay in place.
 - **Repo-first diff, commit, push & PR review.** Review colored inline diffs across a repository, click line numbers to send feedback straight to an agent, undo individual files, switch or create branches, commit, push to GitHub, and open pull requests in one live-updating drawer.
-- **External Bot & Daemon Bridge.** Connect existing headless bots (Grok bots, Python scripts, n8n, Zapier, Slack/Discord bots) as teammates using the local `blackseal bot` CLI or the optional, off-by-default token-protected HTTP API — keeping all their existing automations and integrations intact.
-- **Paired Computers & Isolated Workers.** Pair another Mac or Windows PC over Tailscale/LAN to run compute jobs and SHA-256-verified file transfers with zero SSH via the `computer` MCP tool. On Windows, optional 1-click setup isolates remote jobs under a non-admin `blacksealworker` account.
-- **Mobile Web View & Media Streaming.** Monitor agents, reply, and view Inbox images, videos, audio, PDFs, and HTML previews from your phone over Tailscale Serve or LAN — streamed directly from disk with HTTP `Range` support and zero duplicate copies.
-- **Shared Docket & Markdown Brain.** Organize tasks into movable **Docket** folders that both you and agents can manage. Keep briefs, roles, and project knowledge in local Markdown **Notes** with linked views.
-- **Background daemon.** Keeps agents running when you close or quit the window client. Team settings control automatic wakes, concurrency (up to uncapped), usage reserves, and handoffs.
+- **Shared Docket & Markdown Brain.** Organize tasks into movable **Docket** folders that both you and agents can manage. Keep briefs, roles, and project knowledge in local Markdown **Notes** with linked views and semantic/keyword conversation recall.
 
 | Focused conversation & subagents | Git diff, commit & PR review |
 | --- | --- |
@@ -26,11 +28,11 @@ A local-first desktop workspace for a team of AI agents. Run **Claude Code**, **
 | --- | --- |
 | ![Home showing agents needing approval, working now, and ready to review](docs/screenshots/home.png) | ![Inbox with a completed benchmark summary and file cards](docs/screenshots/inbox.png) |
 
-## Providers and tools
+## Providers, local models, and tools
 
-Use **Claude Code**, **Codex CLI**, or **Antigravity** (for Gemini). OpenRouter and local model servers run through a supported Claude Code or Codex harness. You can also connect **command**, **shell**, and **External Bot** agents. Provider access, authentication, and billing stay with your chosen services.
+Use **Claude Code**, **Codex CLI**, or **Antigravity** (for Gemini) with your existing subscriptions. Plug in **OpenRouter** (with optional budget tracking) or **local model servers** (Ollama, LM Studio, vLLM, or any compatible endpoint) through a supported Claude Code or Codex harness. You can also connect **command**, **shell**, and **External Bot** agents. Provider access, authentication, and billing stay with your chosen services.
 
-Connect MCP servers in **Settings → Tools and Servers**, choose which agents can use them, and assign shared or per-agent project folders.
+Connect MCP servers in **Settings → Tools and Servers**, check their health and auth status, choose which agents can use them, and assign shared or per-agent project folders.
 
 ## Run from source
 
