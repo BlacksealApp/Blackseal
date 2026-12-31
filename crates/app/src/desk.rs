@@ -284,6 +284,8 @@ impl Desk {
         if let Ok(theme) = window.theme() {
             window.set_background_color(Some(solid_bg(theme))).ok();
         }
+        window.show().ok();
+        window.set_focus().ok();
         Ok(())
     }
 
@@ -294,6 +296,8 @@ impl Desk {
     }
 
     pub fn show(&self) {
+        #[cfg(target_os = "macos")]
+        self.app.show().ok();
         if let Ok(window) = self.window() {
             window.unminimize().ok();
             window.show().ok();

@@ -85,6 +85,7 @@ save(plist, {
   CFBundleShortVersionString: version,
   CFBundleVersion: version,
   LSApplicationCategoryType: "public.app-category.developer-tools",
+  LSMinimumSystemVersion: "12.0",
   NSHighResolutionCapable: true,
   NSMicrophoneUsageDescription: "Use your microphone when you start dictation.",
   NSSpeechRecognitionUsageDescription: "Turn speech into editable text on this Mac.",

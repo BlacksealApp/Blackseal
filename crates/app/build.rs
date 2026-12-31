@@ -32,8 +32,14 @@ fn main() -> io::Result<()> {
     println!("cargo::rerun-if-changed=../../native/Desk.swift");
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "macos") {
         fs::create_dir_all(root.join("build"))?;
+        let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+        let target = if arch == "aarch64" {
+            "arm64-apple-macos12.0"
+        } else {
+            "x86_64-apple-macos12.0"
+        };
         let helper = Command::new("swiftc")
-            .args(["-O", "native/Desk.swift", "-o", "build/desk"])
+            .args(["-target", target, "-O", "native/Desk.swift", "-o", "build/desk"])
             .current_dir(root)
             .status()?;
         if !helper.success() {

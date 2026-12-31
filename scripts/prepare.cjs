@@ -13,9 +13,10 @@ const digest = (files) => {
   }
   return hash.digest("hex");
 };
+const swiftTarget = process.arch === "arm64" ? "arm64-apple-macos12.0" : "x86_64-apple-macos12.0";
 const buildSwift = (cacheDir, name, inputs, args) => {
   const out = path.join("build", name);
-  const key = digest(inputs);
+  const key = digest(inputs) + ":" + swiftTarget;
   const cached = path.join(cacheDir, name);
   const stamp = path.join(cacheDir, name + ".sha256");
   if (fs.existsSync(cached) && fs.existsSync(stamp) && fs.readFileSync(stamp, "utf8").trim() === key) {
@@ -23,7 +24,7 @@ const buildSwift = (cacheDir, name, inputs, args) => {
     fs.chmodSync(out, 0o755);
     return;
   }
-  run("swiftc", args);
+  run("swiftc", ["-target", swiftTarget, ...args]);
   fs.mkdirSync(cacheDir, { recursive: true });
   fs.copyFileSync(out, cached);
   fs.writeFileSync(stamp, key);
