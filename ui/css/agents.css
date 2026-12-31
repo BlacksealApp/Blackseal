@@ -39,13 +39,13 @@
 .avatar.unit-badge .unit-orbit {
   display: none;
   position: absolute;
-  inset: -2.5px;
-  padding: 1.5px;
-  border-radius: 30%;
+  inset: -3px;
+  padding: 1.75px;
+  border-radius: 28%;
   overflow: hidden;
   color: var(--unit-ink, var(--accent));
   pointer-events: none;
-  opacity: 0.9;
+  opacity: 0.88;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
@@ -58,9 +58,9 @@
 }
 .avatar.unit-badge .unit-orbit i {
   position: absolute;
-  inset: -25%;
-  background: conic-gradient(from 0deg, color-mix(in srgb, currentColor 20%, transparent) 0% 56%, currentColor 86%, color-mix(in srgb, currentColor 20%, transparent) 100%);
-  animation: turn 2.2s linear infinite;
+  inset: -21%;
+  background: conic-gradient(transparent 70%, currentColor 80% 99%, transparent);
+  animation: turn 2.4s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .avatar.unit-badge .unit-orbit i { animation: none; background: currentColor; opacity: 0.5; }
@@ -314,8 +314,8 @@
 .sa-tree-list { display: flex; flex-direction: column; border-top: 0.5px solid var(--separator); padding: 4px 6px 6px; gap: 2px; }
 .sa-child { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; }
 .sa-child:hover { background: var(--fill-4); }
-.sa-child-mark { flex: none; width: 14px; height: 14px; display: grid; place-items: center; color: var(--label-3); }
-.sa-child-mark .lucide { width: 12px; height: 12px; }
+.sa-child-mark { flex: none; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center; color: var(--label-3); }
+.sa-child-mark .lucide { width: 12px; height: 12px; display: block; flex: none; }
 .sa-child--needs-you .sa-child-mark, .sa-child--error .sa-child-mark { color: var(--warn); }
 .sa-child--done .sa-child-mark { color: var(--ok, var(--label-3)); }
 .sa-child-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

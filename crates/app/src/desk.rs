@@ -23,7 +23,7 @@ use tauri::{
 };
 #[cfg(target_os = "macos")]
 use tauri::{ActivationPolicy, LogicalPosition, TitleBarStyle, Wry, menu::MenuItem};
-use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 
@@ -1245,6 +1245,7 @@ try {{\r\n\
     }
 
     fn choose_files(&self, args: &Value) -> Answer {
+        self.show();
         let Some(files) = self
             .app
             .dialog()
@@ -1255,7 +1256,36 @@ try {{\r\n\
         else {
             return Ok("[]".into());
         };
-        let paths: Vec<String> = files.iter().map(FilePath::to_string).collect();
+        if self.load_remote().is_some() {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            const MAX_BYTES: u64 = 50 * 1024 * 1024;
+            let mut blobs = Vec::with_capacity(files.len());
+            for file in files {
+                let path = file.into_path().map_err(text)?;
+                let meta = fs::metadata(&path).map_err(text)?;
+                if !meta.is_file() {
+                    return Err("Folders can't be attached. Choose files.".into());
+                }
+                if meta.len() > MAX_BYTES {
+                    return Err("Files must be under 50 MB.".into());
+                }
+                let bytes = fs::read(&path).map_err(text)?;
+                let name = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                blobs.push(json!({ "name": name, "data": STANDARD.encode(bytes) }));
+            }
+            return self.call(
+                "attach",
+                &json!({ "id": args.get("id"), "paths": [], "blobs": blobs }).to_string(),
+            );
+        }
+        let mut paths = Vec::with_capacity(files.len());
+        for file in files {
+            paths.push(file.into_path().map_err(text)?.to_string_lossy().into_owned());
+        }
         self.call(
             "attach",
             &json!({ "id": args.get("id"), "paths": paths }).to_string(),

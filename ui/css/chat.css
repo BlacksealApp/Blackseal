@@ -3,7 +3,6 @@
 .composer { flex-direction: column; align-items: stretch; gap: 0; padding: 7px; }
 .c-row { display: flex; align-items: flex-end; gap: 4px; }
 .composer .c-row > .ib { border-radius: var(--r-pill); }
-.composer .c-row > .ib:first-child { margin-left: 1px; }
 
 .composer.working:not(.has-text) .send.go { display: none; }
 .composer.working.has-text .send.stop { display: none; }
@@ -22,24 +21,24 @@
 .todo-list li { display: flex; align-items: center; gap: 10px; padding: 5px 4px; font: var(--t-callout); color: var(--label); }
 .todo-list li.done { color: var(--label-3); }
 .todo-list li.done > span:nth-child(2) { text-decoration: line-through; text-decoration-color: var(--label-4); }
-.todo-mark { width: 16px; height: 16px; flex: none; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.25px var(--label-4); }
+.todo-mark { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 50%; box-shadow: inset 0 0 0 1.25px var(--label-4); }
 .todo-list li.done .todo-mark { box-shadow: none; background: var(--fill-2); color: var(--label-2); }
 .todo-list li.doing .todo-mark { box-shadow: none; }
-.todo-mark .lucide { width: 11px; height: 11px; stroke-width: 2.6; }
+.todo-mark .lucide { width: 11px; height: 11px; stroke-width: 2.6; display: block; flex: none; }
 .todo-mark .spin { width: 12px; height: 12px; }
 .todo-by { margin-left: auto; font: var(--t-sub); color: var(--label-3); }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 4px 10px; }
 .att { position: relative; display: inline-flex; align-items: center; gap: 9px; height: 44px; max-width: 260px; padding: 5px 12px 5px 5px; border-radius: 12px; background: var(--bg-3); box-shadow: 0 0 0 0.5px var(--separator-strong), var(--lift-1); animation: att-in var(--spring-snappy-ms) var(--spring-snappy) both; }
 @keyframes att-in { from { opacity: 0; transform: scale(0.92); } }
-.att-ic { width: 34px; height: 34px; flex: none; border-radius: 8px; display: grid; place-items: center; background: var(--fill-3); color: var(--label-2); }
-.att-ic .lucide { width: 16px; height: 16px; }
+.att-ic { width: 34px; height: 34px; flex: none; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--fill-3); color: var(--label-2); }
+.att-ic .lucide { width: 16px; height: 16px; display: block; flex: none; }
 .att-t { display: flex; flex-direction: column; min-width: 0; }
 .att-t b { font: var(--t-callout); font-weight: 500; color: var(--label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-t small { font: var(--t-sub); color: var(--label-3); }
-.att-x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--label-2); color: var(--bg); opacity: 0; transition: opacity var(--dur-fade); }
+.att-x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; line-height: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--label-2); color: var(--bg); opacity: 0; transition: opacity var(--dur-fade); }
 .att:hover .att-x, .att-x:focus-visible { opacity: 1; }
-.att-x .lucide { width: 10px; height: 10px; stroke-width: 3; }
+.att-x .lucide { width: 10px; height: 10px; stroke-width: 3; display: block; flex: none; }
 .att--quote { height: auto; min-height: 36px; max-width: 100%; padding: 7px 14px 7px 12px; }
 .att--quote::before { content: ""; align-self: stretch; width: 3px; flex: none; border-radius: 2px; background: var(--fill-1); }
 .att-q { font: var(--t-callout); color: var(--label-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -98,9 +97,9 @@
 .dz-card b { font: var(--t-title3); }
 .dz-card span { font: var(--t-callout); color: var(--label-2); }
 
-.jump { position: absolute; left: 50%; bottom: 100px; z-index: 9; width: 34px; height: 34px; margin-left: -17px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-3); color: var(--label-2); box-shadow: var(--lift-2), 0 0 0 0.5px var(--separator-strong); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity var(--dur-fade), transform var(--spring-quick-ms) var(--spring-quick); }
+.jump { position: absolute; left: 50%; bottom: 100px; z-index: 9; width: 34px; height: 34px; padding: 0; line-height: 0; margin-left: -17px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--bg-3); color: var(--label-2); box-shadow: var(--lift-2), 0 0 0 0.5px var(--separator-strong); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity var(--dur-fade), transform var(--spring-quick-ms) var(--spring-quick); }
 .jump.show { opacity: 1; transform: none; pointer-events: auto; }
-.jump .lucide { width: 16px; height: 16px; }
+.jump .lucide { width: 16px; height: 16px; display: block; flex: none; }
 
 .past-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 10; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 64px); padding: 6px 6px 6px 16px; border-radius: 22px; }
 .past-bar > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font: var(--t-callout); color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 6px; }

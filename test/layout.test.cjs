@@ -78,6 +78,9 @@ test("icon containers and settings controls avoid grid-centering and width regre
     ["agents .secret-eye", cssBlock(agents, /^\.secret-eye\s*\{/m)],
     ["sheets .ct-plus", cssBlock(sheets, /^\.ct-plus\s*\{/m)],
     ["sheets .ct-head .avatar", cssBlock(sheets, /^\.ct-head \.avatar\s*\{/m)],
+    ["components .sq-icon", cssBlock(components, /^\.sq-icon\s*\{/m)],
+    ["pages .send", cssBlock(pages, /^\.send\s*\{/m)],
+    ["pages .composer .ib", cssBlock(pages, /^\.composer \.ib\s*\{/m)],
   ];
   for (const [label, body] of flexRules) {
     assert.match(body, /display:\s*(inline-)?flex;/, `${label} must use flex centering`);
@@ -93,6 +96,26 @@ test("icon containers and settings controls avoid grid-centering and width regre
   const setNumSpan = cssBlock(settings, /^\.set-number > span\s*\{/m);
   assert.doesNotMatch(setNumSpan, /min-width:/);
   assert.doesNotMatch(setNumSpan, /text-align:\s*left/);
+
+  const orbit = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit\s*\{/m);
+  const orbitArc = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit i\s*\{/m);
+  assert.match(orbit, /inset:\s*-3px;/);
+  assert.match(orbit, /padding:\s*1\.75px;/);
+  assert.match(orbit, /border-radius:\s*28%;/);
+  assert.match(orbitArc, /conic-gradient\(transparent 70%, currentColor 80% 99%, transparent\)/);
+  assert.match(orbitArc, /animation:\s*turn 2\.4s linear infinite;/);
+
+  const allowedGridCenter = new Set([".drop-zone", ".ws-gutter, .ws-corner", ".ws-drop"]);
+  for (const file of fs.readdirSync(path.join(UI, "css")).filter((f) => f.endsWith(".css"))) {
+    const css = read(`ui/css/${file}`);
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const sel = m[1].trim();
+      const body = m[2];
+      if (/place-items:\s*center/.test(body) && /display:\s*(inline-)?grid/.test(body) && !allowedGridCenter.has(sel)) {
+        assert.fail(`${file} uses grid place-items centering on "${sel}"`);
+      }
+    }
+  }
 });
 
 test("rendered geometry stays centered and aligned across themes and platforms", async (t) => {
@@ -143,7 +166,7 @@ test("rendered geometry stays centered and aligned across themes and platforms",
 </style></head>
 <body>
 <div class="settings-window glass--strong">
-  <nav class="sw-side"><div class="sw-nav"><button class="row sel"><span class="name">General</span></button></div></nav>
+  <nav class="sw-side"><div class="sw-nav"><button class="row sel"><span id="sq-ic" class="sq-icon" style="--c:var(--blue)">${ic("settings")}</span><span class="name">General</span></button></div></nav>
   <section class="sw-main">
     <header class="sw-head"><h1>General</h1><button id="sw-close" class="ib sw-close">${ic("x")}</button></header>
     <div class="sw-body">
@@ -173,6 +196,29 @@ test("rendered geometry stays centered and aligned across themes and platforms",
         <div id="av-md">${av(1, "gemini", "avatar--md", true)}</div>
         <div id="av-lg">${av(2, "codex", "avatar--lg", true)}</div>
       </div>
+      <form id="comp" class="composer glass" style="position:relative;left:auto;bottom:auto;transform:none;width:420px;margin-top:12px;">
+        <div class="c-row">
+          <button type="button" id="clip-btn" class="ib">${ic("paperclip")}</button>
+          <textarea rows="1" placeholder="Message Vesta"></textarea>
+          <button type="button" id="modes-btn" class="ib modes-btn">${ic("sliders-horizontal")}</button>
+          <button type="submit" id="send-btn" class="send go">${ic("arrow-up")}</button>
+        </div>
+      </form>
+      <form id="hm-comp" class="hm-dispatch" style="position:relative;width:420px;margin:12px 0 0;">
+        <textarea rows="1" placeholder="Ask your team…"></textarea>
+        <button type="submit" id="hm-send" class="send">${ic("arrow-up")}</button>
+      </form>
+      <div style="display:flex;gap:12px;margin-top:12px;">
+        <span id="att-ic" class="att-ic">${ic("file-text")}</span>
+        <button id="att-x" class="att-x" style="position:relative;inset:auto;opacity:1;">${ic("x")}</button>
+        <button id="jump-btn" class="jump" style="position:relative;inset:auto;margin:0;opacity:1;transform:none;">${ic("arrow-down")}</button>
+        <span id="sa-mark" class="sa-child-mark">${ic("check")}</span>
+        <button id="dk-chk" class="dk-check">${ic("check")}</button>
+        <span id="w-mark" class="m-work" style="margin:0;"><span id="w-mark-i" class="w-mark">${ic("check")}</span></span>
+        <span id="todo-mk" class="todo-mark">${ic("check")}</span>
+        <button id="na-ref" class="na-refresh" style="position:relative;inset:auto;">${ic("refresh-cw")}</button>
+        <button id="ban-x" class="banner" style="position:relative;padding:0;width:auto;min-height:0;box-shadow:none;background:none;animation:none;"><span id="ban-x-i" class="x" style="opacity:1;">${ic("x")}</span></button>
+      </div>
     </div>
   </section>
 </div>
@@ -184,10 +230,26 @@ const delta = (p, c) => {
   return { dx: +((b.left + b.width / 2) - (a.left + a.width / 2)).toFixed(2), dy: +((b.top + b.height / 2) - (a.top + a.height / 2)).toFixed(2) };
 };
 const r = {};
-for (const id of ["sw-close", "peer-more", "secret-eye"]) {
+for (const id of ["sw-close", "peer-more", "secret-eye", "sq-ic", "clip-btn", "modes-btn", "send-btn", "hm-send", "att-ic", "att-x", "jump-btn", "sa-mark", "dk-chk", "w-mark-i", "todo-mk", "na-ref", "ban-x-i"]) {
   const el = document.getElementById(id);
   r[id] = delta(el, el.querySelector("svg"));
 }
+const hmR = document.getElementById("hm-comp").getBoundingClientRect();
+const hmSendR = document.getElementById("hm-send").getBoundingClientRect();
+r.hmGaps = {
+  right: +(hmR.right - hmSendR.right).toFixed(2),
+  top: +(hmSendR.top - hmR.top).toFixed(2),
+  bottom: +(hmR.bottom - hmSendR.bottom).toFixed(2),
+};
+const compR = document.getElementById("comp").getBoundingClientRect();
+const clipR = document.getElementById("clip-btn").getBoundingClientRect();
+const sendR = document.getElementById("send-btn").getBoundingClientRect();
+r.composerGaps = {
+  left: +(clipR.left - compR.left).toFixed(2),
+  right: +(compR.right - sendR.right).toFixed(2),
+  top: +(clipR.top - compR.top).toFixed(2),
+  bottom: +(compR.bottom - clipR.bottom).toFixed(2),
+};
 const tb = document.getElementById("test-btn").getBoundingClientRect();
 const pm = document.getElementById("peer-more").getBoundingClientRect();
 r.testMore = { hDelta: +(tb.height - pm.height).toFixed(2), dy: +((tb.top + tb.height / 2) - (pm.top + pm.height / 2)).toFixed(2) };
@@ -253,9 +315,11 @@ document.getElementById("out").textContent = JSON.stringify(r);
       const r = JSON.parse(m[1]);
       const ctx = `${theme}/${platform}`;
 
-      for (const id of ["sw-close", "peer-more", "secret-eye"]) {
+      for (const id of ["sw-close", "peer-more", "secret-eye", "sq-ic", "clip-btn", "modes-btn", "send-btn", "hm-send", "att-ic", "att-x", "jump-btn", "sa-mark", "dk-chk", "w-mark-i", "todo-mk", "na-ref", "ban-x-i"]) {
         assert.ok(Math.abs(r[id].dx) <= 0.5 && Math.abs(r[id].dy) <= 0.5, `${ctx} ${id} off-center: ${JSON.stringify(r[id])}`);
       }
+      assert.ok(Math.abs(r.hmGaps.top - r.hmGaps.bottom) <= 0.5, `${ctx} home dispatch send gaps asymmetric: ${JSON.stringify(r.hmGaps)}`);
+      assert.ok(Math.abs(r.composerGaps.left - r.composerGaps.right) <= 0.5 && Math.abs(r.composerGaps.top - r.composerGaps.bottom) <= 0.5, `${ctx} composer gaps asymmetric: ${JSON.stringify(r.composerGaps)}`);
       assert.ok(Math.abs(r.testMore.hDelta) <= 0.5 && Math.abs(r.testMore.dy) <= 0.5, `${ctx} Test/More mismatch: ${JSON.stringify(r.testMore)}`);
       assert.equal(r.switches.w1, 34, `${ctx} switch1 width`);
       assert.equal(r.switches.h1, 20, `${ctx} switch1 height`);

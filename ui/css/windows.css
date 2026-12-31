@@ -70,8 +70,10 @@
   border-radius: 0;
   background: transparent;
   color: var(--label);
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
   transition: background-color 100ms ease, color 100ms ease;
 }
 .caption button:hover { background: color-mix(in srgb, var(--label) 9%, transparent); }

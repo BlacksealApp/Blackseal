@@ -406,8 +406,11 @@ body.is-dragging-tile * {
   position: absolute;
   right: -9px;
   bottom: -3px;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  line-height: 0;
   width: 26px;
   height: 26px;
   border-radius: 50%;
@@ -416,7 +419,7 @@ body.is-dragging-tile * {
   box-shadow: var(--lift-2);
   cursor: pointer;
 }
-.na-refresh svg { width: 14px; height: 14px; }
+.na-refresh svg { width: 14px; height: 14px; display: block; flex: none; }
 .na-refresh:hover { filter: brightness(1.12); }
 
 .sheet--na .li.na-glyph-picker {

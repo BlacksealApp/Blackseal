@@ -304,8 +304,9 @@
   height: 38px;
   border-radius: 9px;
   position: relative;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font: 700 calc(10px * var(--ts))/1 var(--font-mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;

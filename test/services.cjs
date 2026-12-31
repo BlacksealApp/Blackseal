@@ -5,7 +5,7 @@ const fs = require("node:fs"),
 const { fakeHome, fakeClaude, until } = require("./fakes.cjs"),
   { frames, send } = require("./wire.cjs");
 
-const PROGRAM = path.join(__dirname, "../build/blackseal");
+const PROGRAM = path.join(__dirname, process.platform === "win32" ? "../build/blackseal.exe" : "../build/blackseal");
 if (!fs.existsSync(PROGRAM)) throw Error("Build the service first: node scripts/prepare.cjs");
 
 function launch(data, token) {

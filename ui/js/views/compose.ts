@@ -127,8 +127,8 @@ const asChip = (f: PickedFile): Chip => ({ kind: /\.(png|jpe?g|gif|webp)$/i.test
 const agentFor = (id: string) => (id === TASK ? ui.task.to : id);
 export async function pickFiles(id: string) {
   const key = draftKey(id);
-  const files = await call<PickedFile[]>("chooseFiles", { id: agentFor(id) });
-  if (files.length) attach(id, files.map(asChip), key);
+  const files = await attempt(() => call<PickedFile[]>("chooseFiles", { id: agentFor(id) }));
+  if (files?.length) attach(id, files.map(asChip), key);
 }
 export async function addFiles(id: string, list: File[]) {
   const key = draftKey(id);
