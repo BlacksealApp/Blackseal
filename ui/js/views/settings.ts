@@ -20,6 +20,13 @@ interface Form {
   server?: string;
   recording?: string | null;
   update?: string;
+  updater?: {
+    phase: "downloading" | "verifying" | "installing" | "restarting" | "error";
+    downloaded?: number;
+    total?: number | null;
+    percent?: number | null;
+    message?: string;
+  } | null;
   role?: boolean;
   bot?: boolean;
   resumeOpen?: boolean;
@@ -347,26 +354,46 @@ const PAGES = {
     ) + `<p class="set-note">${WINDOWS ? "Uses Windows Speech Recognition." : "Uses built-in macOS dictation."}</p>`,
   updates() {
     const r = releaseInfo;
-    const status = form.update
-      ? form.update
-      : r?.available
-        ? `Update available: ${r.latest}${r.prerelease ? " (beta)" : ""}.`
-        : r?.error
-          ? r.error
-          : r?.checked
-            ? "Up to date."
-            : "Check GitHub for updates.";
-    const download = r?.available && r.assetUrl
+    const u = form.updater;
+    const busy = !!u && u.phase !== "error";
+    const pct = u?.percent != null ? Math.max(0, Math.min(100, u.percent)) : null;
+    const mb = (n: number) => (n / 1_048_576).toFixed(1) + " MB";
+    const status = u
+      ? u.phase === "downloading"
+        ? `Downloading update${pct !== null ? ` (${pct}%)` : ""}${u.downloaded ? ` · ${mb(u.downloaded)}${u.total ? ` of ${mb(u.total)}` : ""}` : ""}…`
+        : u.phase === "verifying"
+          ? "Verifying signature…"
+          : u.phase === "installing"
+            ? "Installing update…"
+            : u.phase === "restarting"
+              ? "Restarting Blackseal…"
+              : u.message || "Update failed."
+      : form.update
+        ? form.update
+        : r?.available
+          ? `Update available: ${r.latest}${r.prerelease ? " (beta)" : ""}.`
+          : r?.error
+            ? r.error
+            : r?.checked
+              ? "Up to date."
+              : "Check GitHub for updates.";
+    const bar = busy
+      ? `<div class="upd-progress" role="progressbar"${pct !== null ? ` aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"` : ""}><i style="width:${pct ?? 100}%"></i></div>`
+      : "";
+    const install = r?.available && r.canInstall
+      ? `<button type="button" class="btn btn--pill btn--primary" data-set="installUpdate"${busy ? " disabled" : ""}>${busy ? "Updating…" : "Install update"}</button>`
+      : "";
+    const download = !install && r?.available && r.assetUrl
       ? `<button type="button" class="btn btn--pill btn--primary" data-link="${esc(r.assetUrl)}">Download ${esc(r.assetName || "installer")}</button>`
       : "";
     const notes = r?.url
       ? `<button type="button" class="btn btn--pill" data-link="${esc(r.url)}">Release notes</button>`
       : "";
     const sourceBtn = !WINDOWS
-      ? `<button type="button" class="btn btn--pill" data-set="update">Build from source</button>`
+      ? `<button type="button" class="btn btn--pill" data-set="update"${busy ? " disabled" : ""}>Build from source</button>`
       : "";
-    return `<div class="group"><div class="upd card"><span class="app-icon-sm"></span><div><b>Blackseal ${esc(desk.version || "")}</b><p>${esc(status)}</p></div><button type="button" class="btn btn--pill" data-set="checkGithub">Check now</button></div></div>` +
-      `<div class="set-actions">${download}${notes}${sourceBtn}</div>`;
+    return `<div class="group"><div class="upd card"><span class="app-icon-sm"></span><div><b>Blackseal ${esc(desk.version || "")}</b><p>${esc(status)}</p>${bar}</div><button type="button" class="btn btn--pill" data-set="checkGithub"${busy ? " disabled" : ""}>Check now</button></div></div>` +
+      `<div class="set-actions">${install}${download}${notes}${sourceBtn}</div>`;
   },
 };
 const steps = () => group(`<div class="li set-guide set-steps"><ol>
@@ -424,6 +451,11 @@ on("update", (u: { step?: string } | null) => {
   form.update = u?.step || "";
   show();
   if (!win && u?.step) toast(u.step, { icon: "refresh-cw" });
+});
+on("updater", (u: NonNullable<Form["updater"]> | null) => {
+  form.updater = u || null;
+  show();
+  if (u?.phase === "error" && u.message) toast(u.message, { icon: "triangle-alert", alert: true });
 });
 on("navigate", (to: { page?: string; section?: string }) => to.page === "settings" && openSettings(to.section || "general"));
 
@@ -729,11 +761,17 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
   resetKeys: () => call("resetKeybinds", {}),
   update: () => call("checkForUpdates"),
   checkGithub: async () => {
+    form.updater = null;
     form.update = "Checking GitHub…";
     show();
     await checkLatestRelease(true);
     form.update = undefined;
     show();
+  },
+  installUpdate: () => {
+    form.updater = { phase: "downloading", downloaded: 0, total: null, percent: 0 };
+    show();
+    return call("installUpdate");
   },
 };
 function clicked(e: Event): Promise<unknown> | void {

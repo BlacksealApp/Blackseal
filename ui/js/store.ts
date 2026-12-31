@@ -380,6 +380,8 @@ export interface ReleaseInfo {
   current: string;
   latest: string;
   available: boolean;
+  canInstall?: boolean;
+  body?: string;
   url: string;
   assetName: string;
   assetUrl: string;

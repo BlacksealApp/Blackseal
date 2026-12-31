@@ -3,14 +3,168 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use serde_json::{Value, json};
+use tauri::{AppHandle, Url};
+use tauri_plugin_updater::{Updater, UpdaterExt};
 
 const FOLDERS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 const RELEASES_LATEST: &str = "https://api.github.com/repos/BlacksealApp/Blackseal/releases/latest";
 const RELEASES_LIST: &str = "https://api.github.com/repos/BlacksealApp/Blackseal/releases?per_page=1";
 const RELEASES_PAGE: &str = "https://github.com/BlacksealApp/Blackseal/releases";
+const UPDATER_ENDPOINT: &str =
+    "https://github.com/BlacksealApp/Blackseal/releases/latest/download/latest.json";
+
+pub fn updater_pubkey(app: &AppHandle) -> Option<String> {
+    if let Some(key) = option_env!("BLACKSEAL_UPDATER_PUBKEY") {
+        let trimmed = key.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_owned());
+        }
+    }
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|value| value.get("pubkey"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn updater_endpoints(app: &AppHandle) -> Result<Vec<Url>, String> {
+    let configured: Vec<String> = app
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|value| value.get("endpoints"))
+        .and_then(Value::as_array)
+        .map_or_default(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        });
+    let list = if configured.is_empty() {
+        vec![UPDATER_ENDPOINT.to_owned()]
+    } else {
+        configured
+    };
+    list.into_iter()
+        .map(|raw| Url::parse(&raw).map_err(|error| error.to_string()))
+        .collect()
+}
+
+fn build_updater(app: &AppHandle, pubkey: &str) -> Result<Updater, String> {
+    let endpoints = updater_endpoints(app)?;
+    app.updater_builder()
+        .pubkey(pubkey)
+        .endpoints(endpoints)
+        .map_err(|error| error.to_string())?
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+pub fn check_updater(app: &AppHandle, current: &str) -> Value {
+    let Ok(updater) = build_updater(app, updater_pubkey(app).as_deref().unwrap_or_default()) else {
+        return check_latest_release(current);
+    };
+    match tauri::async_runtime::block_on(updater.check()) {
+        Ok(Some(update)) => {
+            let tag = if update.version.starts_with(['v', 'V']) {
+                update.version.clone()
+            } else {
+                format!("v{}", update.version)
+            };
+            json!({
+                "current": current,
+                "latest": tag,
+                "available": true,
+                "canInstall": true,
+                "body": update.body.unwrap_or_default(),
+                "url": format!("{RELEASES_PAGE}/tag/{tag}"),
+                "assetName": "",
+                "assetUrl": "",
+                "prerelease": update.version.contains('-'),
+                "checked": true,
+            })
+        }
+        Ok(None) => json!({
+            "current": current,
+            "latest": current,
+            "available": false,
+            "canInstall": true,
+            "url": RELEASES_PAGE,
+            "assetName": "",
+            "assetUrl": "",
+            "prerelease": false,
+            "checked": true,
+        }),
+        Err(_) => check_latest_release(current),
+    }
+}
+
+pub fn install_updater(
+    app: &AppHandle,
+    pubkey: &str,
+    emit: impl Fn(&str, &str),
+    shutdown: impl FnOnce(),
+) -> Result<(), String> {
+    let updater = build_updater(app, pubkey)?;
+    let Some(update) = tauri::async_runtime::block_on(updater.check())
+        .map_err(|error| format!("Could not check for updates: {error}"))?
+    else {
+        return Err("Blackseal is already up to date.".into());
+    };
+    emit(
+        "updater",
+        &json!({ "phase": "downloading", "downloaded": 0, "total": Value::Null, "percent": 0 })
+            .to_string(),
+    );
+    let received = AtomicU64::new(0);
+    let last_pct = AtomicU64::new(u64::MAX);
+    let bytes = tauri::async_runtime::block_on(update.download(
+        |chunk, total| {
+            let added = u64::try_from(chunk).unwrap_or(0);
+            let done = received.fetch_add(added, Ordering::Relaxed).saturating_add(added);
+            let pct = total
+                .filter(|size| *size > 0)
+                .and_then(|size| done.saturating_mul(100).checked_div(size))
+                .map(|value| value.min(100));
+            let mark = pct.unwrap_or(done / 262_144);
+            if last_pct.swap(mark, Ordering::Relaxed) != mark {
+                emit(
+                    "updater",
+                    &json!({
+                        "phase": "downloading",
+                        "downloaded": done,
+                        "total": total,
+                        "percent": pct,
+                    })
+                    .to_string(),
+                );
+            }
+        },
+        || {
+            emit("updater", &json!({ "phase": "verifying" }).to_string());
+        },
+    ))
+    .map_err(|error| format!("Update download or signature check failed: {error}"))?;
+    emit("updater", &json!({ "phase": "installing" }).to_string());
+    shutdown();
+    update
+        .install(bytes)
+        .map_err(|error| format!("Could not install update: {error}"))?;
+    emit("updater", &json!({ "phase": "restarting" }).to_string());
+    Ok(())
+}
 
 fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
     let trimmed = raw.trim().trim_start_matches(['v', 'V']);

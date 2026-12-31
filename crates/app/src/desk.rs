@@ -925,6 +925,37 @@ try {{\r\n\
             .blocking_show();
     }
 
+    fn install_update(&self) -> Result<(), String> {
+        self.installed()?;
+        let pubkey = update::updater_pubkey(&self.app)
+            .ok_or_else(|| "Automatic updates aren't enabled in this build yet. Use Download instead.".to_owned())?;
+        if self.updating.swap(true, Ordering::Relaxed) {
+            return Ok(());
+        }
+        let result = update::install_updater(
+            &self.app,
+            &pubkey,
+            |kind, payload| self.emit(kind, payload),
+            || self.close(),
+        );
+        self.updating.store(false, Ordering::Relaxed);
+        match result {
+            Ok(()) => {
+                #[cfg(not(target_os = "windows"))]
+                self.app.restart();
+                #[cfg(target_os = "windows")]
+                Ok(())
+            }
+            Err(problem) => {
+                self.emit(
+                    "updater",
+                    &json!({ "phase": "error", "message": &problem }).to_string(),
+                );
+                Err(problem)
+            }
+        }
+    }
+
     fn update(&self) -> Result<(), String> {
         self.installed()?;
         if self.updating.swap(true, Ordering::Relaxed) {
@@ -1355,8 +1386,12 @@ try {{\r\n\
             "checkForUpdates" => self.update().map(done),
             "latestRelease" => {
                 let version = self.app.package_info().version.to_string();
+                if update::updater_pubkey(&self.app).is_some() && self.installed().is_ok() {
+                    return Ok(update::check_updater(&self.app, &version).to_string());
+                }
                 Ok(update::check_latest_release(&version).to_string())
             }
+            "installUpdate" => self.install_update().map(done),
             "remoteStatus" => Ok(self.remote_status().to_string()),
             "remoteTest" => test_remote(string(&x, "addr"), string(&x, "token"))
                 .map(|protocol| json!({ "ok": true, "protocol": protocol }).to_string()),

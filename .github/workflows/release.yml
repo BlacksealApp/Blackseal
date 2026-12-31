@@ -1,0 +1,221 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: true
+
+      - name: Install JS dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Blackseal service (Windows)
+        run: cargo build --release --locked -p blackseal --target-dir target
+
+      - name: Stage Windows sidecar binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          Copy-Item target/release/blackseal.exe build/blackseal-x86_64-pc-windows-msvc.exe -Force
+          Copy-Item target/release/blackseal.exe build/blackseal.exe -Force
+
+      - name: Prepare web assets
+        env:
+          SKIP_CARGO: "1"
+        run: node scripts/prepare.cjs
+
+      - name: Build and sign Windows installers
+        shell: pwsh
+        env:
+          RUSTFLAGS: --cap-lints warn
+          BLACKSEAL_UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "Set TAURI_SIGNING_PRIVATE_KEY secret first." }
+          if (-not $env:BLACKSEAL_UPDATER_PUBKEY) { throw "Set TAURI_SIGNING_PUBLIC_KEY secret first." }
+          $cfg = Get-Content crates/app/tauri.updater.conf.json -Raw | ConvertFrom-Json
+          $cfg.plugins.updater | Add-Member -NotePropertyName pubkey -NotePropertyValue $env:BLACKSEAL_UPDATER_PUBKEY -Force
+          $cfg | ConvertTo-Json -Depth 6 | Set-Content crates/app/tauri.updater.conf.json -Encoding UTF8
+          New-Item -ItemType Directory -Force crates/app/dist | Out-Null
+          Push-Location crates/app
+          npx --yes @tauri-apps/cli@2 build --config tauri.windows.conf.json --config tauri.updater.conf.json --bundles nsis,msi
+          $rc = $LASTEXITCODE
+          Pop-Location
+          if ($rc -ne 0) { exit $rc }
+
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-assets/windows | Out-Null
+          Copy-Item target/release/bundle/nsis/*-setup.exe release-assets/windows/
+          Copy-Item target/release/bundle/nsis/*-setup.exe.sig release-assets/windows/
+          Copy-Item target/release/bundle/msi/*.msi release-assets/windows/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/windows
+
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: true
+
+      - name: Install JS dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Prepare helpers and web assets
+        env:
+          SKIP_CARGO: "1"
+        run: node scripts/prepare.cjs
+
+      - name: Build Blackseal service (macOS arm64)
+        run: cargo build --release --locked -p blackseal --target-dir target
+
+      - name: Stage macOS sidecar binary
+        run: |
+          mkdir -p build
+          cp target/release/blackseal build/blackseal-aarch64-apple-darwin
+          cp target/release/blackseal build/blackseal
+
+      - name: Build and sign macOS bundles
+        env:
+          BLACKSEAL_UPDATER_PUBKEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then echo "Set TAURI_SIGNING_PRIVATE_KEY secret first."; exit 1; fi
+          if [ -z "$BLACKSEAL_UPDATER_PUBKEY" ]; then echo "Set TAURI_SIGNING_PUBLIC_KEY secret first."; exit 1; fi
+          node -e '
+            const fs = require("node:fs");
+            const file = "crates/app/tauri.updater.conf.json";
+            const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+            cfg.plugins.updater.pubkey = process.env.BLACKSEAL_UPDATER_PUBKEY;
+            fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+          '
+          node -e '
+            const fs = require("node:fs");
+            const file = "crates/app/tauri.macos.conf.json";
+            fs.writeFileSync(file, JSON.stringify({
+              productName: "Blackseal",
+              identifier: "dev.blackseal.workspace",
+              bundle: {
+                active: true,
+                targets: ["app", "dmg"],
+                icon: ["../../ui/assets/icon.png"],
+                resources: {
+                  "../../build/blackseal": "build/blackseal",
+                  "../../build/desk": "build/desk",
+                  "../../build/control": "build/control",
+                  "../../build/dictation": "build/dictation",
+                  "../../build/search": "build/search"
+                }
+              }
+            }, null, 2));
+          '
+          cd crates/app
+          npx --yes @tauri-apps/cli@2 build --config tauri.macos.conf.json --config tauri.updater.conf.json --bundles app,dmg
+
+      - name: Collect macOS artifacts
+        run: |
+          mkdir -p release-assets/macos
+          cp target/release/bundle/dmg/*.dmg release-assets/macos/Blackseal-arm64.dmg
+          cp target/release/bundle/macos/*.app.tar.gz release-assets/macos/Blackseal-arm64.app.tar.gz
+          cp target/release/bundle/macos/*.app.tar.gz.sig release-assets/macos/Blackseal-arm64.app.tar.gz.sig
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets/macos
+
+  publish:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Generate latest.json
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const tag = process.env.TAG;
+            const version = tag.replace(/^v/i, "");
+            const base = `https://github.com/${process.env.REPO}/releases/download/${tag}`;
+            const winDir = "artifacts/release-windows";
+            const macDir = "artifacts/release-macos";
+            const exe = fs.readdirSync(winDir).find((f) => f.endsWith("-setup.exe"));
+            if (!exe) throw new Error("Missing Windows setup exe");
+            const winSig = fs.readFileSync(path.join(winDir, exe + ".sig"), "utf8").trim();
+            const macSig = fs.readFileSync(path.join(macDir, "Blackseal-arm64.app.tar.gz.sig"), "utf8").trim();
+            const manifest = {
+              version,
+              notes: `Blackseal ${tag}`,
+              pub_date: new Date().toISOString(),
+              platforms: {
+                "windows-x86_64": { signature: winSig, url: `${base}/${exe}` },
+                "darwin-aarch64": { signature: macSig, url: `${base}/Blackseal-arm64.app.tar.gz` }
+              }
+            };
+            fs.mkdirSync("publish", { recursive: true });
+            for (const f of fs.readdirSync(winDir)) {
+              if (!f.endsWith(".sig")) fs.copyFileSync(path.join(winDir, f), path.join("publish", f));
+            }
+            for (const f of fs.readdirSync(macDir)) {
+              if (!f.endsWith(".sig")) fs.copyFileSync(path.join(macDir, f), path.join("publish", f));
+            }
+            fs.writeFileSync("publish/latest.json", JSON.stringify(manifest, null, 2));
+          '
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" publish/* --clobber
+          else
+            gh release create "$TAG" publish/* --title "Blackseal $TAG" --generate-notes
+          fi
