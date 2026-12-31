@@ -231,7 +231,7 @@ const PAGES = {
       const used = agents().filter((a) => a.kind === kind).length;
       const open = form.setup === kind;
       const state = ready
-        ? `<span class="chip chip--ok">${icon("check")}Connected</span>`
+        ? `<span class="chip chip--ok">${icon("check")}<span>Connected</span></span>`
         : `<button class="btn btn--primary set-disc" data-set="setup" data-v="${kind}" aria-expanded="${open}"><span>Set up</span>${icon("chevron-down", "chev")}</button>`;
       if (WINDOWS && !ready) return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(p.via)}</small></span><button class="btn btn--plain" data-link="${SETUP[kind]!.link}">Instructions</button></div>${commands(kind, true)}`;
       return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(dots(p.via, used ? count(used, "agent") : ""))}</small></span>${state}</div>${WINDOWS ? used ? "" : commands(kind, false) : open && !ready ? guide(kind) : ""}`;
@@ -251,14 +251,14 @@ const PAGES = {
       (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
       group((["claude", "codex", "gemini"] as Kind[]).map(row).join("")) +
       group(
-        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved" : "One key, pay as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}Connected</span>` : ""}<button class="btn" data-set="openKey">${key ? "Change" : "Add key"}</button></div>${keyRow}` +
+        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved" : "One key, pay as you go"}</small></span><span class="peer-row-end">${key ? `<span class="chip chip--ok">${icon("check")}<span>Connected</span></span>` : ""}<button class="btn" data-set="openKey">${key ? "Change" : "Add key"}</button></span></div>${keyRow}` +
           (key ? li("Spending limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget")) + li("Remove key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
           server,
         "Other models",
       ) +
       group(
         (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add external bot</button></div>`) +
-          more("bots", "Advanced", botApiRows, !!s.botApiEnabled),
+          more("bots", "Advanced", botApiRows),
         "External bots",
       ) +
       group(
@@ -328,7 +328,7 @@ const PAGES = {
     const actions = form.server ? "" : `<div class="set-actions"><button class="btn btn--primary" data-set="addServer">Add server</button>${free.length ? `<button class="btn" data-set="importMenu" aria-haspopup="menu">Import</button>` : ""}</div>`;
     const empty = servers.length || form.server ? "" : li("No servers yet", "");
     const nodeOpen = form.setup === "node";
-    const node = `<div class="li with-icon"><span class="sq-icon" style="--c:var(--green)">${icon("square-terminal")}</span><span class="label"><b>Node.js</b><small>Needed for npx servers</small></span>${installed.node ? `<span class="chip chip--ok">${icon("check")}Installed</span>` : `<button class="btn set-disc" data-set="setup" data-v="node" aria-expanded="${nodeOpen}"><span>Set up</span>${icon("chevron-down", "chev")}</button>`}</div>${nodeOpen && !installed.node ? guide("node") : ""}`;
+    const node = `<div class="li with-icon"><span class="sq-icon" style="--c:var(--green)">${icon("square-terminal")}</span><span class="label"><b>Node.js</b><small>Needed for npx servers</small></span>${installed.node ? `<span class="chip chip--ok">${icon("check")}<span>Installed</span></span>` : `<button class="btn set-disc" data-set="setup" data-v="node" aria-expanded="${nodeOpen}"><span>Set up</span>${icon("chevron-down", "chev")}</button>`}</div>${nodeOpen && !installed.node ? guide("node") : ""}`;
     return `<p class="set-intro">Connect extra tools via MCP.</p>${group(empty + list + add)}${actions}${group(node)}`;
   },
   keyboard() {
@@ -404,8 +404,8 @@ export function openSettings(to = "general") {
   }
   form = {};
   win = sheet(
-    `<nav class="sw-side"><div class="sw-top"><button class="ib sw-close" data-close aria-label="Close Settings" data-tip="Close">${icon("x")}</button></div><div class="field sw-search">${icon("search")}<input type="search" data-field="search" placeholder="Search" aria-label="Search settings"></div><div class="sw-nav"></div></nav>
-    <section class="sw-main"><header class="sw-head"><h1></h1></header><div class="sw-body scroll"></div></section>`,
+    `<nav class="sw-side"><div class="field sw-search">${icon("search")}<input type="search" data-field="search" placeholder="Search" aria-label="Search settings"></div><div class="sw-nav"></div></nav>
+    <section class="sw-main"><header class="sw-head"><h1></h1><button class="ib sw-close" data-close aria-label="Close Settings" data-tip="Close">${icon("x")}</button></header><div class="sw-body scroll"></div></section>`,
     { cls: "=settings-window glass--strong", label: "Settings", recording: () => !!form.recording, autoFocus: false, onClose: () => (win = null) },
   );
   show();

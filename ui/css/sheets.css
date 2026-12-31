@@ -94,13 +94,15 @@ button:disabled, [aria-disabled="true"] {
 .ct-head {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   height: 30px;
-  padding: 0 11px 0 6px;
+  padding: 0 6px;
   border-radius: var(--r-pill);
   background: var(--bg);
   color: var(--label);
   font: var(--t-callout);
+  line-height: 1;
   box-shadow: 0 0 0 0.5px var(--separator-strong), 0 1px 3px rgb(12 24 46 / 0.05);
   white-space: nowrap;
   flex: none;
@@ -114,21 +116,39 @@ button:disabled, [aria-disabled="true"] {
   background: var(--bg-3);
   box-shadow: 0 0 0 0.5px var(--separator-strong), 0 2px 6px rgb(0 0 0 / 0.28);
 }
+.ct-head .avatar {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  line-height: 0;
+}
+.ct-head .avatar .unit-svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
 .ct-head b {
   font-weight: 600;
   font-size: calc(12px * var(--ts));
-}
-.ct-plus {
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
+}
+.ct-plus {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  line-height: 0;
   border-radius: var(--r-pill);
   color: var(--label-3);
   transition: color var(--spring-quick-ms), background var(--spring-quick-ms);
 }
-.ct-plus .lucide { width: 12px; height: 12px; }
+.ct-plus .lucide { width: 12px; height: 12px; display: block; }
 .ct-head:hover {
   box-shadow: 0 0 0 0.5px var(--accent-border), var(--lift-1);
   transform: translateY(-1px);

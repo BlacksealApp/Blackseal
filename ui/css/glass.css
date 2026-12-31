@@ -1,3 +1,4 @@
+@keyframes turn { to { transform: rotate(360deg); } }
 .bs-orbit { width: 100%; height: 100%; display: block; color: inherit; animation: turn 1.35s linear infinite; }
 .bs-orbit-track { opacity: .20; }
 

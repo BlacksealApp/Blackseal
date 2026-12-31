@@ -13,18 +13,19 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
-  padding: 0 6px 0 8px;
-  border-radius: 8px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-pill);
+  line-height: 1;
   color: var(--label-3);
   flex: none;
   cursor: pointer;
   transition: background var(--dur-fade), color var(--dur-fade);
 }
 .ct-toggle:hover { background: var(--fill-4); color: var(--label-2); }
-.ct-toggle .lucide { width: 12px; height: 12px; flex: none; }
-.ct-toggle .ct-lbl { padding-left: 0; color: inherit; }
-.ct-count { font: var(--t-caption); font-variant-numeric: tabular-nums; color: var(--label-3); }
+.ct-toggle .lucide { width: 12px; height: 12px; flex: none; display: block; }
+.ct-toggle .ct-lbl { padding-left: 0; color: inherit; line-height: 1; display: inline-flex; align-items: center; }
+.ct-count { font: var(--t-caption); line-height: 1; font-variant-numeric: tabular-nums; color: var(--label-3); display: inline-flex; align-items: center; }
 .ct-drawer {
   flex: 0 1 auto;
   min-width: 0;
@@ -301,6 +302,7 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
 .dk-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; font: var(--t-headline); }
 .dk-head > span { flex: 1; font: var(--t-sub); color: var(--label-3); }
 .dk-head .ib { width: 24px; height: 24px; }
+.dk-head .ib .lucide { width: 14px; height: 14px; }
 .dk-add { flex: none; margin: 0 10px 8px; }
 .dk-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
 .dk-list { list-style: none; margin: 0; padding: 0; }

@@ -28,8 +28,11 @@
 .btn--wide { min-width: 120px; }
 
 .ib {
+  flex: none;
   width: 28px;
   height: 28px;
+  padding: 0;
+  line-height: 0;
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-pill);
@@ -40,7 +43,7 @@
 .ib:hover { background: var(--fill-3); color: var(--label); }
 .ib:active { transform: scale(0.92); }
 .ib.on { color: var(--accent-text); }
-.ib .lucide { width: 17px; height: 17px; }
+.ib .lucide { width: 17px; height: 17px; display: block; }
 
 .capsule {
   display: inline-flex;
@@ -266,8 +269,8 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18p
 }
 button.li { width: 100%; text-align: left; }
 .li--col { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 10px; padding-bottom: 10px; }
-.li + .li::before { content: ""; position: absolute; top: 0; left: 12px; right: 0; height: 0.5px; background: var(--separator); }
-.li.with-icon + .li.with-icon::before { left: 46px; }
+.li + .li::before { content: ""; position: absolute; top: 0; left: 12px; right: 12px; height: 0.5px; background: var(--separator); }
+.li.with-icon + .li.with-icon::before { left: 46px; right: 12px; }
 .li .label { flex: 1; min-width: 0; }
 .li .label b { display: block; font: var(--t-body); font-weight: 400; color: var(--label); }
 .li .label small { display: block; font: var(--t-callout); color: var(--label-2); margin-top: 1px; }

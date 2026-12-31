@@ -36,16 +36,11 @@
 .avatar.unit-badge .unit-orbit {
   display: none;
   position: absolute;
-  inset: -2.5px;
-  padding: 1.5px;
+  inset: -3px;
   border-radius: 30%;
-  overflow: hidden;
   color: var(--unit-ink, var(--accent));
   pointer-events: none;
-  opacity: 0.9;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 28%, transparent);
 }
 .sidebar .avatar.unit-badge .unit-orbit,
 .side .avatar.unit-badge .unit-orbit,
@@ -55,15 +50,30 @@
 }
 .avatar.unit-badge .unit-orbit i {
   position: absolute;
-  inset: -25%;
-  background: conic-gradient(from 0deg, color-mix(in srgb, currentColor 20%, transparent) 0% 56%, currentColor 86%, color-mix(in srgb, currentColor 20%, transparent) 100%);
-  animation: turn 2.2s linear infinite;
+  inset: -1px;
+  border-radius: 31%;
+  box-shadow:
+    0 0 0 1.25px color-mix(in srgb, currentColor 48%, transparent),
+    0 0 10px -1px color-mix(in srgb, currentColor 28%, transparent);
+  transform-origin: center;
+  animation: unit-breathe 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
-@keyframes turn { to { transform: rotate(360deg); } }
+:root[data-theme="dark"] .avatar.unit-badge .unit-orbit {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 36%, transparent);
+}
+:root[data-theme="dark"] .avatar.unit-badge .unit-orbit i {
+  box-shadow:
+    0 0 0 1.25px color-mix(in srgb, currentColor 58%, transparent),
+    0 0 12px -1px color-mix(in srgb, currentColor 36%, transparent);
+}
+@keyframes unit-breathe {
+  0%, 100% { opacity: 0.25; transform: scale(0.985); }
+  50% { opacity: 0.92; transform: scale(1.045); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .avatar.unit-badge .unit-orbit i { animation: none; background: currentColor; opacity: 0.5; }
+  .avatar.unit-badge .unit-orbit i { animation: none; opacity: 0.6; transform: none; }
 }
-:root[data-motion="reduce"] .avatar.unit-badge .unit-orbit i { animation: none; background: currentColor; opacity: 0.5; }
+:root[data-motion="reduce"] .avatar.unit-badge .unit-orbit i { animation: none; opacity: 0.6; transform: none; }
 
 .avatar.unit-badge.is-needs::after {
   display: none !important;
@@ -209,6 +219,7 @@
   height: 22px;
   opacity: 0.55;
 }
+.uh-title .ib .lucide { width: 12px; height: 12px; }
 .uh-title .ib:hover { opacity: 1; }
 .uh-sub {
   margin: 0;
@@ -364,9 +375,9 @@
 .bot-api-fields { display: flex; align-items: center; gap: 8px; width: 100%; }
 .bot-api-fields .field { flex: 1; min-width: 0; margin: 0; }
 .bot-api-fields .bot-port { flex: 0 0 110px; }
-.peer-row-end { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.peer-row-end { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
 .peer-row-end .value { font: var(--t-sub); font-variant-numeric: tabular-nums; color: var(--label-3); margin-right: 2px; }
-.peer-row-end .btn { height: var(--control-h); padding: 0 11px; font: var(--t-callout); font-weight: 500; }
+.peer-row-end .btn { display: inline-flex; align-items: center; justify-content: center; height: var(--control-h); padding: 0 11px; line-height: 1; font: var(--t-callout); font-weight: 500; }
 .peer-name { display: inline-flex; align-items: center; gap: 7px; }
 .peer-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--label-4); flex: none; }
 .peer-dot--on { background: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 22%, transparent); }
@@ -379,6 +390,7 @@
 .peer-form label { display: flex; flex-direction: column; gap: 4px; font: var(--t-sub); font-weight: 500; color: var(--label-2); }
 .peer-form .field { width: 100%; margin: 0; }
 .unit-head .uh-top > .ib { align-self: flex-start; width: 24px; height: 24px; margin: -2px -2px 0 0; }
+.unit-head .uh-top > .ib .lucide { width: 14px; height: 14px; }
 .inspector .li.link { width: 100%; }
 .inspector .li.link .label { flex: 1; text-align: left; }
 .inspector .li.link .li-ic { width: 15px; height: 15px; flex: none; color: var(--label-2); }

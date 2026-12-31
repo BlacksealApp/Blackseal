@@ -1,4 +1,4 @@
-import type { Todo } from "../transcript.js";
+import type { Todo, Transcript } from "../transcript.js";
 import type { Align } from "../overlay.js";
 import type { Agent, Models } from "../model.js";
 import type { Chip } from "../store.js";
@@ -8,9 +8,9 @@ import { act, draw, go, placeThumb, run } from "../app.js";
 import { avatar } from "../avatar.js";
 import { chatOf, draftKey, draftOf, hasDraft, newChat, openChat, resume, send, setPlan, toBottom } from "../chats.js";
 import { convoAt } from "../convo.js";
-import { compact, extension, size, when } from "../format.js";
+import { compact, extension, money, size, when } from "../format.js";
 import { hint, kbd } from "../keys.js";
-import { attempt, copy, menu, popover, sheet, toast } from "../overlay.js";
+import { attempt, closeLayers, copy, menu, popover, sheet, toast } from "../overlay.js";
 import { agent, agents, call, current, desk, on, pathFor, rememberDrafts, ui } from "../store.js";
 
 interface PickedFile {
@@ -19,7 +19,7 @@ interface PickedFile {
   size?: number;
 }
 
-import { effortName, effortOf, effectiveModelId, formatModelId, LEVEL_SUFFIX, levelsOf, modelChoices, modelDisplayName, modelLevel, modelOf, modelsFor, modelSummary } from "../models.js";
+import { effortName, effortOf, effectiveModelId, formatModelId, LEVEL_SUFFIX, levelsOf, modelChoices, modelDisplayName, modelLevel, modelOf, modelsFor } from "../models.js";
 export { effortName, effortOf, levelsOf, modelDisplayName, modelLevel, modelOf, modelsFor };
 const LONG_PASTE = 1500;
 const LONG_LINES = 25;
@@ -87,10 +87,6 @@ export function composer(a: Agent) {
   const placeholder = busy ? `Add to what ${a.name} is doing` : `Message ${a.name}`;
   const share = contextShare(a);
   const modes = [planning && `<button type="button" class="mode-chip" data-act="planFirst" data-id="${a.id}" data-tip="Turn off Plan first">${icon("list-checks")}Plan first</button>`, fast && `<button type="button" class="mode-chip" data-act="fast" data-id="${a.id}" data-tip="Turn off Fast">${icon("zap")}Fast</button>`];
-  const meta = `<div class="c-meta">
-    <button type="button" class="c-meta-btn" data-act="modelMenu" data-id="${a.id}" aria-haspopup="menu">${esc(modelSummary(a))}</button>
-    ${share === null ? "" : `<button type="button" class="c-meta-ctx" data-go="usage" aria-label="Context ${share}% full. Open Usage"><span>Context</span><span class="c-meta-bar"><i style="width:${share}%"></i></span><b>${share}%</b></button>`}
-  </div>`;
   return `<form class="composer glass${busy ? " working" : ""}${ready ? " has-text" : ""}" data-form="sendMessage" data-id="${a.id}">
     ${waiting ? resuming(a, waiting) : stopped(a)}${dictation(a.id)}${plan(a.id)}${chips(a.id)}
     <div class="c-row">
@@ -98,12 +94,11 @@ export function composer(a: Agent) {
       <textarea rows="1" data-grow="220" data-input="draft" data-id="${a.id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(d.text)}</textarea>
       ${modes.filter(Boolean).join("")}
       ${desk.settings.usagePilot && ui.taskModes[a.id] ? `<span class="chip">${taskModes[ui.taskModes[a.id]!]}</span>` : ""}
-      <button type="button" class="ib modes-btn${share !== null && share >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model and modes" aria-label="Model and modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>
+      <button type="button" class="ib modes-btn${share !== null && share >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model, context and modes" aria-label="Model, context and modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>
       ${micButton(a.id)}
       <button type="submit" class="send go" aria-label="Send" data-tip="${busy ? `Send now. ${esc(a.name)} reads it at the next step.` : "Send"}"${ready ? "" : " disabled"}>${icon("arrow-up")}</button>
       ${busy ? `<button type="button" class="send stop" data-act="stop" data-id="${a.id}" aria-label="Stop" data-tip="Stop"${hint("stop")}>${icon("square")}</button>` : ""}
     </div>
-    ${meta}
   </form>`;
 }
 
@@ -243,6 +238,26 @@ export function modelMenu(t: HTMLElement, a: Agent, align: Align = "end") {
   ], align);
 }
 const taskModes: Record<string, string> = { quick: "Quick fix", standard: "Standard", deep: "Deep work" };
+function contextRow(a: Agent, always = false) {
+  const chat = chatOf(a.id),
+    use = (chat?.t.usage || a.context) as Transcript["usage"],
+    share = contextShare(a);
+  const ctxSummary = use?.used
+    ? `${compact(use.used)}${use.window ? " of " + compact(use.window) : ""} tokens${use.cost ? " · about " + money(use.cost) : ""}`
+    : "";
+  const showCtx = always || share !== null || !!use?.used || canContinue(a);
+  if (!showCtx) return "";
+  const ctxActs = [
+    canContinue(a) ? `<button type="button" class="btn btn--pill${share !== null && share >= 80 ? " btn--primary" : ""}" data-act="focusedHandoff" data-id="${a.id}">Hand off</button>` : "",
+    use?.used ? `<button type="button" class="btn btn--pill" data-act="newChat" data-id="${a.id}">New conversation</button>` : "",
+  ].filter(Boolean).join("");
+  return `<div class="li li--col modes-ctx">
+    <div class="modes-ctx-head"><b>Context</b>${share !== null ? `<span class="modes-ctx-val${share >= 80 ? " warn" : ""}">${share}%</span>` : ctxSummary ? `<span class="modes-ctx-note">${ctxSummary}</span>` : ""}</div>
+    ${share !== null ? `<div class="modes-ctx-bar${share >= 80 ? " warn" : ""}"><i style="width:${share}%"></i></div>` : ""}
+    ${share !== null && ctxSummary ? `<span class="modes-ctx-note">${ctxSummary}</span>` : !ctxSummary ? `<span class="modes-ctx-note">Not used yet. Context fills as you chat.</span>` : ""}
+    ${ctxActs ? `<div class="modes-ctx-acts">${ctxActs}</div>` : ""}
+  </div>`;
+}
 function modesHtml(a: Agent) {
   const chat = chatOf(a.id),
     levels = levelsOf(a),
@@ -257,16 +272,25 @@ function modesHtml(a: Agent) {
     ${effortRow}
     ${gemini ? "" : `<div class="li"><span class="label"><b>Plan first</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan first" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
     <div class="li"><span class="label"><b>Fast</b><small>Quicker replies that use your limit faster.</small></span>${kbd("fastMode") ? `<kbd>${kbd("fastMode")}</kbd>` : ""}<button class="switch" role="switch" data-act="fast" data-id="${a.id}" aria-label="Fast" aria-checked="${!!ui.fast[a.id]}"></button></div>`}
+    ${contextRow(a)}
   </div>`;
 }
-let openModes: { el: HTMLElement; id: string } | null = null;
+const contextHtml = (a: Agent) => `<div class="modes">${contextRow(a, true)}</div>`;
+let openModes: { el: HTMLElement; id: string; kind: "modes" | "context" } | null = null;
 function modes(t: HTMLElement) {
   const a = agent(t.dataset.id);
   if (!a) return;
   const el = popover(t, modesHtml(a), "end", "pop-modes");
   if (!el) return;
-  openModes = { el, id: a.id };
+  openModes = { el, id: a.id, kind: "modes" };
   $$(".seg", el).forEach(placeThumb);
+}
+function contextMenu(t: HTMLElement) {
+  const a = agent(t.dataset.id);
+  if (!a) return;
+  const el = popover(t, contextHtml(a), "end", "pop-modes");
+  if (!el) return;
+  openModes = { el, id: a.id, kind: "context" };
 }
 function refreshModes() {
   if (!openModes?.el.isConnected) {
@@ -274,7 +298,7 @@ function refreshModes() {
     return;
   }
   const a = agent(openModes.id),
-    next = a && element(`<div>${modesHtml(a)}</div>`);
+    next = a && element(`<div>${openModes.kind === "context" ? contextHtml(a) : modesHtml(a)}</div>`);
   if (!next) return;
   patchChildren(openModes.el, next);
   $$(".seg", openModes.el).forEach(placeThumb);
@@ -332,7 +356,11 @@ act({
   },
   modelMenu: (t) => modelMenu(t, agent(t.dataset.id)!),
   modes,
-  focusedHandoff: (t) => continueChat(agent(t.dataset.id)!),
+  contextMenu,
+  focusedHandoff: (t) => {
+    closeLayers();
+    return continueChat(agent(t.dataset.id)!);
+  },
   taskMode: (t) => {
     const { id, v } = t.dataset as { id: string; v: string };
     if (ui.taskModes[id] === v) delete ui.taskModes[id];
@@ -369,7 +397,10 @@ act({
   showEarlier: (t) => convoAt(t)!.earlier(),
   permit: (t) => call("permit", { id: t.dataset.id, ask: t.dataset.ask, allow: !!t.dataset.allow, keep: t.dataset.keep }),
   jump: (t) => toBottom(t.dataset.id!),
-  newChat: (t) => startNew(t.dataset.id!),
+  newChat: (t) => {
+    closeLayers();
+    return startNew(t.dataset.id!);
+  },
   "key:newChat": () => current() && startNew(current()!.id),
   "key:stop": (): Promise<unknown> | void => {
     const a = composing();

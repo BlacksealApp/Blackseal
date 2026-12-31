@@ -119,7 +119,7 @@ region(".inspector", () => {
   const model = a.chatty ? modelSummary(a) : "";
   const sub = model && model.toLowerCase().includes(provider.toLowerCase()) ? model : dots(provider, model);
   return `<div class="insp-head unit-head"><div class="uh-top">${avatar(a, "avatar--lg")}<div class="uh-meta"><div class="uh-title"><h2>${esc(a.name)}</h2><button class="ib" data-act="editAgent" data-id="${id}" data-tip="Edit agent" aria-label="Edit agent">${icon("pencil")}</button></div><p class="uh-sub">${esc(sub)}</p></div><button class="ib" data-act="inspector" data-tip="Close" aria-label="Close agent info">${icon("x")}</button></div>
-    ${a.chatty ? `<button class="uh-ctx" type="button" data-go="usage" aria-label="Context window. Open Usage"><span class="uh-ctx-row"><span>Context window</span><b>${share ? share + "% · " + compact(use!.used!) : "Not used yet"}</b></span><span class="uh-ctx-bar"><i style="width:${share}%"></i></span></button>` : ""}
+    ${a.chatty ? `<button class="uh-ctx" type="button" data-act="contextMenu" data-id="${id}" aria-haspopup="dialog" aria-label="Context and handoff"><span class="uh-ctx-row"><span>Context window</span><b>${share ? share + "% · " + compact(use!.used!) : "Not used yet"}</b></span><span class="uh-ctx-bar"><i style="width:${share}%"></i></span></button>` : ""}
     ${seg("insp-tab", "inspTab", [["info", "Agent"], ["files", "Setup"]], tab, "insp-seg", "Agent info")}</div>
     <div class="insp-body scroll"><div class="insp-tab-body" data-key="${id}-${tab}">${tab === "info" ? facts(a, id) : setup(a, id)}</div></div>`;
 });
