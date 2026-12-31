@@ -19,7 +19,7 @@ function fixture(file) {
     call: async (op, args) => { calls.push({ op, ...args }); return chats; },
   };
   const source = fs.readFileSync(path.join(__dirname, "../ui/js/views", file), "utf8")
-    .replace(/^import .*;\n/gm, "").replace(/^export /gm, "");
+    .replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
   vm.runInNewContext(source, context);
   return { actions, calls, menus, confirmations, opened, state, chats };
 }

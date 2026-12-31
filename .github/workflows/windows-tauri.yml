@@ -40,7 +40,7 @@ jobs:
           REQUIRE_BROWSER: "1"
         run: |
           node scripts/icons.mjs
-          node --test test/types.test.cjs test/styles.test.cjs test/motion.test.cjs test/no-comments.test.cjs test/glyphs.test.cjs test/layout.test.cjs test/renderer.test.cjs test/conversation-menu.test.cjs test/keybinds.test.cjs test/growing.test.cjs test/startup.test.cjs
+          node --test test/types.test.cjs test/styles.test.cjs test/motion.test.cjs test/no-comments.test.cjs test/layout.test.cjs test/renderer.test.cjs test/conversation-menu.test.cjs test/keybinds.test.cjs test/growing.test.cjs test/startup.test.cjs
 
       - name: Run Clippy on Blackseal service
         run: cargo clippy --locked -p blackseal --lib
@@ -54,6 +54,9 @@ jobs:
           New-Item -ItemType Directory -Force build | Out-Null
           Copy-Item target/release/blackseal.exe build/blackseal-x86_64-pc-windows-msvc.exe -Force
           Copy-Item target/release/blackseal.exe build/blackseal.exe -Force
+
+      - name: Run glyph service tests
+        run: node --test test/glyphs.test.cjs
 
       - name: Run Clippy on Blackseal app
         run: cargo clippy --locked -p blackseal-app --bins
