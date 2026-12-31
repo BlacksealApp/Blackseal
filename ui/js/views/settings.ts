@@ -172,7 +172,7 @@ const PAGES = {
       li("Manual pair", `<button type="button" class="btn btn--pill" data-act="openPairPeer">Pair</button>`) +
       (s.remoteEnabled
         ? li("Connection key", `<button type="button" class="btn btn--pill" data-act="rotateRemoteToken">${s.remoteHasToken ? "New key" : "Create key"}</button>`, s.remoteHasToken ? "Disconnects all devices." : "") +
-          `<form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(rHost)}" placeholder="0.0.0.0" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(rPort)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form>`
+          `<div class="li"><form class="bot-api-fields" data-save="remoteApi"><label class="field"><input name="host" value="${esc(rHost)}" placeholder="0.0.0.0" aria-label="Host IP"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(rPort)}" aria-label="Port"></label><button class="btn btn--pill btn--primary">Save</button></form></div>`
         : "") +
       li("Tailscale", `<button type="button" class="btn btn--pill" data-link="https://tailscale.com/download">Get Tailscale</button>`);
     const computerRows = form.remoteConnected
@@ -191,6 +191,7 @@ const PAGES = {
     return group(
       li("Project folder", `<button type="button" class="popup" data-act="folderMenu" aria-haspopup="menu">${icon("folder")}<span>${esc(baseName(workspace.folder))}</span>${icon("chevrons-up-down")}</button>`, esc(short(workspace.folder))) +
         toggle("Open at login", desk.login, "login"),
+      "Workspace",
     ) +
       group(computerRows, "Other computers") +
       group(
@@ -222,10 +223,11 @@ const PAGES = {
       own = ownAccent();
     const look = (id: string, name: string) => `<button class="look${theme === id ? " sel" : ""}" data-set="theme" data-v="${id}" aria-pressed="${theme === id}"><span class="look-pic look-${id}"><i></i><i></i><i></i></span><span>${name}</span></button>`;
     const swatches = `<div class="accent-swatches" role="group" aria-label="Accent color">${ACCENTS.map(([id, name, hex]) => `<button class="swatch" data-set="accent" data-v="${id}" aria-pressed="${accent === id}" aria-label="${name}" title="${name}" style="background:${hex}"></button>`).join("")}<button class="swatch swatch--wheel${own ? " has-own" : ""}"${own ? ` style="--own:${own}"` : ""} data-set="ownAccent" data-accent-pick="custom" aria-pressed="${accent === "custom"}" aria-haspopup="dialog" aria-label="Custom color" title="Custom color"></button></div>`;
-    return `<div class="group"><div class="list"><div class="li looks">${look("light", "Light")}${look("dark", "Dark")}${look("auto", "Automatic")}</div></div></div>` +
+    return group(`<div class="li looks">${look("light", "Light")}${look("dark", "Dark")}${look("auto", "Automatic")}</div>`, "Theme") +
       group(
         li("Accent color", swatches) +
           li("Text size", seg("size", "textSize", [["small", "Small"], ["default", "Default"], ["large", "Large"]], size, "", "Text size")),
+        "Color and text",
       );
   },
   accounts() {
@@ -252,11 +254,11 @@ const PAGES = {
       toggle("HTTP API", !!s.botApiEnabled, "botApiEnabled") +
       (s.botApiEnabled
         ? li("Listen address", `<span class="value">${esc(s.botApiRunning ? "http://" + s.botApiRunning : "Not running")}</span>`, s.botApiHost && s.botApiHost !== "127.0.0.1" ? "Exposed — keep behind Tailscale or TLS." : "Loopback only.") +
-          `<form class="bot-api-fields" data-save="botApi"><label class="field"><input name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"></label><button class="btn btn--pill btn--primary">Apply</button></form>`
+          `<div class="li"><form class="bot-api-fields" data-save="botApi"><label class="field"><input name="host" value="${esc(s.botApiHost || "127.0.0.1")}" placeholder="127.0.0.1" aria-label="Bot API host"></label><label class="field bot-port"><input name="port" type="number" min="1024" max="65535" value="${esc(s.botApiPort || 48190)}" aria-label="Bot API port"></label><button class="btn btn--pill btn--primary">Apply</button></form></div>`
         : "");
     return `${desk.agents.length ? "" : `<p class="set-intro">Connect an account to add your first agent. ${ADDRESS}</p>`}` +
       (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
-      group((["claude", "codex", "gemini"] as Kind[]).map(row).join("")) +
+      group((["claude", "codex", "gemini"] as Kind[]).map(row).join(""), "Providers") +
       group(
         `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved" : "One key, pay as you go"}</small></span><span class="peer-row-end">${key ? `<span class="chip chip--ok">${icon("check")}<span>Connected</span></span>` : ""}<button class="btn" data-set="openKey">${key ? "Change" : "Add key"}</button></span></div>${keyRow}` +
           (key ? li("Spending limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget")) + li("Remove key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
@@ -282,7 +284,7 @@ const PAGES = {
       { concurrent, plan } = s.wakeLimits;
     const chatty = agents().filter((a) => a.chatty);
     const resuming = chatty.filter((a) => a.resumes).length;
-    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
+    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><span>${unit}</span><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"></span>`;
     const advancedTeamRows =
       toggle("Task modes pilot", s.usagePilot, "usagePilot") +
       toggle("Claude coding tools", s.claudeCodingTools, "claudeCodingTools") +
@@ -301,6 +303,7 @@ const PAGES = {
             (form.resumeOpen ? chatty.map((a) => li(esc(a.name), `<button class="switch" role="switch" data-set="resumeFor" data-v="${a.id}" aria-label="Continue ${esc(a.name)} after usage resets" aria-checked="${switchChecked("resumeFor:" + a.id, a.resumes)}"></button>`, "", "", "sw-res-" + a.id)).join("") : "")
           : "") +
         toggle("Second opinions", s.consults, "consults"),
+      "Autonomy",
     ) +
       group(
         li("Auto-close finished agents", popup(s.autoCloseIdleMinutes ? `After ${s.autoCloseIdleMinutes} minutes` : "Off", "autoCloseIdleMenu")) +
@@ -336,7 +339,7 @@ const PAGES = {
     const empty = servers.length || form.server ? "" : li("No servers yet", "");
     const nodeOpen = form.setup === "node";
     const node = `<div class="li with-icon"><span class="sq-icon" style="--c:var(--green)">${icon("square-terminal")}</span><span class="label"><b>Node.js</b><small>Needed for npx servers</small></span>${installed.node ? `<span class="chip chip--ok">${icon("check")}<span>Installed</span></span>` : `<button class="btn set-disc" data-set="setup" data-v="node" aria-expanded="${nodeOpen}"><span>Set up</span>${icon("chevron-down", "chev")}</button>`}</div>${nodeOpen && !installed.node ? guide("node") : ""}`;
-    return `<p class="set-intro">Connect extra tools via MCP.</p>${group(empty + list + add)}${actions}${group(node)}`;
+    return `<p class="set-intro">Connect extra tools via MCP.</p>${group(empty + list + add, "MCP servers")}${actions}${group(node, "Runtime")}`;
   },
   keyboard() {
     const { keybinds = {}, keybindDefs = [] } = desk.settings,
@@ -345,12 +348,13 @@ const PAGES = {
     for (const [scope, title] of KEY_GROUPS) groups.set(title, [...(groups.get(title) || []), ...keybindDefs.filter((d) => d.scope === scope)]);
     const rows = (defs: Keybind[]) => defs.filter((d) => (d.label + " " + symbols(keybinds[d.id])).toLowerCase().includes(q)).map((d) => li(esc(d.label), `<span class="kb-acts">${keybinds[d.id] ? `<button class="ib kb-clear" data-set="clearKey" data-v="${d.id}" aria-label="Clear shortcut for ${esc(d.label)}" data-tip="Clear">${icon("x")}</button>` : ""}<button class="kbd-rec${form.recording === d.id ? " rec" : ""}" data-set="record" data-v="${d.id}"${form.recording === d.id ? " data-recording" : ""} aria-label="Shortcut for ${esc(d.label)}">${form.recording === d.id ? "Press keys…" : esc(symbols(keybinds[d.id]) || "Not set")}</button></span>`, "", " kb-row")).join("");
     const shown = [...groups].map(([title, defs]) => [title, rows(defs)]).filter(([, html]) => html);
-    return `${group(toggle("Esc stops replies", desk.settings.escStops, "escStops", "Keep agents running on Esc when off."))}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd class="shortcut-key">${symbols("Cmd+1")}</kbd> to <kbd class="shortcut-key">${symbols("Cmd+9")}</kbd>`) + li("Close panel", `<kbd class="shortcut-key">${symbols("Cmd+W")}</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore defaults</button>`;
+    return `${group(toggle("Esc stops replies", desk.settings.escStops, "escStops", "Keep agents running on Esc when off."), "Behavior")}<div class="field kb-search">${icon("search")}<input type="search" data-field="find" value="${esc(form.find || "")}" placeholder="Search shortcuts" aria-label="Search shortcuts"></div>${shown.map(([title, html]) => group(html, title)).join("") || `<p class="set-note">No matching shortcuts.</p>`}${group(li("Switch to an agent", `<kbd class="shortcut-key">${symbols("Cmd+1")}</kbd> to <kbd class="shortcut-key">${symbols("Cmd+9")}</kbd>`) + li("Close panel", `<kbd class="shortcut-key">${symbols("Cmd+W")}</kbd>`), "Fixed")}<button class="btn" data-set="resetKeys">Restore defaults</button>`;
   },
   dictation: () =>
     group(
       li("Shortcut", `<kbd class="shortcut-key">${esc(symbols(desk.settings.keybinds?.dictate) || "Not set")}</kbd>`, "Change in Keyboard.") +
         toggle("Send after speaking", desk.prefs.sendAfterDictation, "pref:sendAfterDictation", "Review text first when off."),
+      "Voice input",
     ) + `<p class="set-note">${WINDOWS ? "Uses Windows Speech Recognition." : "Uses built-in macOS dictation."}</p>`,
   updates() {
     const r = releaseInfo;

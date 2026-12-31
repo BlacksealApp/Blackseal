@@ -35,8 +35,12 @@ jobs:
       - name: Install JS dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Run JS and type checks
-        run: node --test test/types.test.cjs test/styles.test.cjs test/no-comments.test.cjs test/renderer.test.cjs test/startup.test.cjs
+      - name: Run JS, layout, and type checks
+        env:
+          REQUIRE_BROWSER: "1"
+        run: |
+          node scripts/icons.mjs
+          node --test test/types.test.cjs test/styles.test.cjs test/motion.test.cjs test/no-comments.test.cjs test/glyphs.test.cjs test/layout.test.cjs test/renderer.test.cjs test/conversation-menu.test.cjs test/keybinds.test.cjs test/growing.test.cjs test/startup.test.cjs
 
       - name: Run Clippy on Blackseal service
         run: cargo clippy --locked -p blackseal --lib
@@ -55,7 +59,9 @@ jobs:
         run: cargo clippy --locked -p blackseal-app --bins
 
       - name: Run Rust unit tests
-        run: cargo test --locked -p blackseal --lib
+        run: |
+          cargo test --locked -p blackseal --lib
+          cargo test --locked -p blackseal-app
 
       - name: Build Blackseal Tauri app and installers (Windows)
         env:
@@ -65,6 +71,12 @@ jobs:
           Set-Location crates/app
           npx --yes @tauri-apps/cli@2 build --config tauri.windows.conf.json --no-sign --bundles nsis,msi
         shell: pwsh
+
+      - name: Verify built app startup
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "target/release/blackseal-app.exe" -ArgumentList "--verify-startup" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "blackseal-app.exe --verify-startup failed with exit code $($p.ExitCode)" }
 
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4

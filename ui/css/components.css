@@ -33,8 +33,9 @@
   height: 28px;
   padding: 0;
   line-height: 0;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--r-pill);
   color: var(--label-2);
   transition: background var(--spring-quick-ms) var(--spring-quick), color var(--dur-fade), transform var(--dur-press);
@@ -134,8 +135,9 @@
   width: var(--size, var(--avatar));
   height: var(--size, var(--avatar));
   border-radius: 50%;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font: 600 calc(var(--size, var(--avatar)) * 0.42) / 1 var(--font-rounded);
   letter-spacing: -0.01em;
   color: var(--avatar-ink);
@@ -223,9 +225,13 @@ textarea.field { height: auto; padding: 8px 10px; resize: none; font: var(--t-bo
 
 .switch {
   position: relative;
-  flex: none;
+  flex: 0 0 34px;
+  align-self: center;
   width: 34px;
   height: 20px;
+  padding: 0;
+  margin: 0;
+  line-height: 0;
   border-radius: 999px;
   background: var(--fill-1);
   transition: background-color 180ms var(--ease-out);
@@ -263,8 +269,8 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 18p
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 6px 12px;
+  min-height: 44px;
+  padding: 8px 12px;
   position: relative;
 }
 button.li { width: 100%; text-align: left; }
@@ -273,7 +279,7 @@ button.li { width: 100%; text-align: left; }
 .li.with-icon + .li.with-icon::before { left: 46px; right: 12px; }
 .li .label { flex: 1; min-width: 0; }
 .li .label b { display: block; font: var(--t-body); font-weight: 400; color: var(--label); }
-.li .label small { display: block; font: var(--t-callout); color: var(--label-2); margin-top: 1px; }
+.li .label small { display: block; font: var(--t-callout); line-height: 1.35; color: var(--label-2); margin-top: 2px; }
 .li .value { color: var(--label-2); font: var(--t-body); display: inline-flex; align-items: center; gap: 6px; }
 .li.link:hover { background: var(--fill-4); }
 .li .chev { color: var(--label-3); width: 13px; height: 13px; }

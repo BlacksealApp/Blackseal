@@ -52,10 +52,11 @@ fn seen(desk: State<'_, Arc<Desk>>, on: bool) {
     desk.seen(on);
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let context = tauri::generate_context!();
-    let live = context.config().identifier == desk::LIVE;
-    let data = std::env::var_os("BLACKSEAL_DATA")
+fn resolve_data(live: bool, verify_only: bool) -> Result<PathBuf, Box<dyn Error>> {
+    if verify_only {
+        return Ok(std::env::temp_dir().join("blackseal-verify-startup"));
+    }
+    std::env::var_os("BLACKSEAL_DATA")
         .map(PathBuf::from)
         .or_else(|| {
             if !live {
@@ -73,11 +74,26 @@ fn main() -> Result<(), Box<dyn Error>> {
                 std::env::home_dir().map(|home| home.join("Library/Application Support/Blackseal"))
             }
         })
-        .ok_or("Set BLACKSEAL_DATA to a test folder. This preview never opens live data.")?;
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .ok_or_else(|| {
+            "Set BLACKSEAL_DATA to a test folder. This preview never opens live data.".into()
+        })
+}
+
+fn build_app(
+    context: tauri::Context<tauri::Wry>,
+    data: PathBuf,
+    single_instance: bool,
+) -> Result<tauri::App<tauri::Wry>, tauri::Error> {
+    let updater_enabled = update::config_pubkey(context.config()).is_some();
+    let builder = tauri::Builder::default();
+    let builder = if single_instance {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             app.state::<Arc<Desk>>().show();
         }))
+    } else {
+        builder
+    };
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
@@ -113,7 +129,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 _ => {}
             }
         });
-    let builder = if update::config_pubkey(context.config()).is_some() {
+    let builder = if updater_enabled {
         builder.plugin(tauri_plugin_updater::Builder::new().build())
     } else {
         builder
@@ -124,7 +140,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::thread::spawn(move || desk.crashed());
         page.reload().ok();
     });
-    let app = builder.build(context)?;
+    builder.build(context)
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let verify_only = std::env::args_os().any(|arg| arg == "--verify-startup");
+    let context = tauri::generate_context!();
+    let live = context.config().identifier == desk::LIVE;
+    let data = resolve_data(live, verify_only)?;
+    let app = build_app(context, data, !verify_only)?;
+    if verify_only {
+        return Ok(());
+    }
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => app.state::<Arc<Desk>>().show(),

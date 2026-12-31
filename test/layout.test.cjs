@@ -1,0 +1,282 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  os = require("node:os"),
+  path = require("node:path"),
+  { execFileSync } = require("node:child_process");
+
+const ROOT = path.join(__dirname, "..");
+const UI = path.join(ROOT, "ui");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+function findBrowser() {
+  const candidates = process.platform === "darwin"
+    ? [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+      ]
+    : process.platform === "win32"
+      ? [
+          path.join(process.env["ProgramFiles(x86)"] || "", "Microsoft/Edge/Application/msedge.exe"),
+          path.join(process.env.ProgramFiles || "", "Microsoft/Edge/Application/msedge.exe"),
+          path.join(process.env.ProgramFiles || "", "Google/Chrome/Application/chrome.exe"),
+          path.join(process.env["ProgramFiles(x86)"] || "", "Google/Chrome/Application/chrome.exe"),
+          path.join(process.env.LOCALAPPDATA || "", "Google/Chrome/Application/chrome.exe"),
+        ]
+      : [
+          "/usr/bin/google-chrome",
+          "/usr/bin/chromium",
+          "/usr/bin/chromium-browser",
+          "/usr/bin/microsoft-edge",
+        ];
+  for (const bin of candidates) {
+    if (bin && fs.existsSync(bin)) return bin;
+  }
+  return null;
+}
+
+function cssBlock(css, selectorPattern) {
+  const m = selectorPattern.exec(css);
+  assert.ok(m, `missing CSS rule: ${selectorPattern}`);
+  const start = m.index + m[0].length;
+  const end = css.indexOf("}", start);
+  assert.ok(end > start, `unclosed CSS rule: ${selectorPattern}`);
+  return css.slice(start, end);
+}
+
+test("settings tabs keep titled opening groups and wrapped form rows", () => {
+  const settings = read("ui/js/views/settings.ts");
+  assert.doesNotMatch(
+    settings,
+    /return\s+`<div class="group"><div class="list">/,
+    "Settings tabs must use titled group() helper rather than an untitled raw group",
+  );
+  const forms = [...settings.matchAll(/<form class="bot-api-fields"[\s\S]*?<\/form>/g)];
+  assert.ok(forms.length >= 2, "expected remoteApi and botApi forms in settings.ts");
+  for (const m of forms) {
+    const before = settings.slice(Math.max(0, m.index - 24), m.index);
+    const after = settings.slice(m.index + m[0].length, m.index + m[0].length + 12);
+    assert.match(before, /<div class="li">$/, "bot-api-fields form must be wrapped inside <div class=\"li\">");
+    assert.match(after, /^<\/div>/, "bot-api-fields form must close its <div class=\"li\"> wrapper");
+  }
+});
+
+test("icon containers and settings controls avoid grid-centering and width regressions", () => {
+  const components = read("ui/css/components.css");
+  const agents = read("ui/css/agents.css");
+  const pages = read("ui/css/pages.css");
+  const settings = read("ui/css/settings.css");
+  const sheets = read("ui/css/sheets.css");
+
+  const flexRules = [
+    ["components .ib", cssBlock(components, /^\.ib\s*\{/m)],
+    ["components .avatar", cssBlock(components, /^\.avatar\s*\{/m)],
+    ["pages .sw-close", cssBlock(pages, /^\.sw-close\s*\{/m)],
+    ["settings .peer-more", cssBlock(settings, /^\.peer-more\s*\{/m)],
+    ["agents .secret-eye", cssBlock(agents, /^\.secret-eye\s*\{/m)],
+    ["sheets .ct-plus", cssBlock(sheets, /^\.ct-plus\s*\{/m)],
+    ["sheets .ct-head .avatar", cssBlock(sheets, /^\.ct-head \.avatar\s*\{/m)],
+  ];
+  for (const [label, body] of flexRules) {
+    assert.match(body, /display:\s*(inline-)?flex;/, `${label} must use flex centering`);
+    assert.doesNotMatch(body, /display:\s*(inline-)?grid;/, `${label} must not use grid centering`);
+  }
+
+  const sw = cssBlock(components, /^\.switch\s*\{/m);
+  assert.match(sw, /flex:\s*0 0 34px;/);
+  assert.match(sw, /align-self:\s*center;/);
+  assert.match(sw, /width:\s*34px;/);
+  assert.match(sw, /height:\s*20px;/);
+
+  const setNumSpan = cssBlock(settings, /^\.set-number > span\s*\{/m);
+  assert.doesNotMatch(setNumSpan, /min-width:/);
+  assert.doesNotMatch(setNumSpan, /text-align:\s*left/);
+});
+
+test("rendered geometry stays centered and aligned across themes and platforms", async (t) => {
+  const browser = findBrowser();
+  if (!browser) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("No Chromium-based browser found for layout verification");
+    t.skip("No Chromium-based browser installed");
+    return;
+  }
+
+  const indexHtml = read("ui/index.html");
+  const cssLinks = [...indexHtml.matchAll(/href="(css\/[^"]+\.css)"/g)].map(
+    (m) => `<link rel="stylesheet" href="file://${path.join(UI, m[1])}" />`,
+  );
+  assert.ok(cssLinks.length >= 10, "expected stylesheet links in ui/index.html");
+
+  const iconsJs = read("ui/js/icons.js");
+  const icons = {};
+  for (const m of iconsJs.matchAll(/"([a-z0-9-]+)":\s*"((?:\\.|[^"])*)"/g)) {
+    icons[m[1]] = JSON.parse('"' + m[2] + '"');
+  }
+  const ic = (name, cls = "") =>
+    `<svg class="lucide${cls ? " " + cls : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${icons[name] || ""}</svg>`;
+
+  const glyphsMod = await import(`file://${path.join(UI, "js/glyphs.js")}`);
+  const gEntries = Object.entries(glyphsMod.GLYPHS);
+  const av = (i, color, size = "avatar--xs", working = false) =>
+    `<span class="avatar unit-badge prov--${color} ${size}${working ? " working" : ""}">${working ? `<span class="unit-orbit"><i></i></span>` : ""}<svg class="unit-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${gEntries[i % gEntries.length][1]}</svg></span>`;
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blackseal-layout-"));
+  try {
+    const glyphSvgs = gEntries
+      .map(([k, v]) => `<svg class="glyph-check" data-k="${k}" width="24" height="24" viewBox="0 0 24 24">${v}</svg>`)
+      .join("");
+
+    const modes = [
+      { theme: "dark", platform: "macos" },
+      { theme: "light", platform: "macos" },
+      { theme: "dark", platform: "windows" },
+      { theme: "light", platform: "windows" },
+    ];
+
+    for (const { theme, platform } of modes) {
+      const html = `<!doctype html><html lang="en" data-theme="${theme}" data-platform="${platform}" data-accent="cobalt" data-text-size="default">
+<head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>
+.settings-window{position:relative;left:auto;top:auto;transform:none;animation:none !important;opacity:1 !important;width:780px;height:auto;}
+.sw-body{overflow:visible !important;}
+</style></head>
+<body>
+<div class="settings-window glass--strong">
+  <nav class="sw-side"><div class="sw-nav"><button class="row sel"><span class="name">General</span></button></div></nav>
+  <section class="sw-main">
+    <header class="sw-head"><h1>General</h1><button id="sw-close" class="ib sw-close">${ic("x")}</button></header>
+    <div class="sw-body">
+      <div class="group"><div class="group-title">Other computers</div><div class="list">
+        <div class="li"><span class="label"><b><span class="peer-name"><span class="peer-dot peer-dot--on"></span>DASHPC</span></b><small>RTX 5070 · Connected</small></span><span class="peer-row-end"><button id="test-btn" class="btn btn--pill">Test</button><button id="peer-more" class="ib peer-more">${ic("ellipsis")}</button></span></div>
+        <div class="li set-more-row"><details class="set-more" open><summary>${ic("chevron-right", "chev")}<span>Advanced</span></summary><div class="set-more-list">
+          <div class="li"><span class="label"><b>Allow remote jobs</b></span><button class="switch" role="switch" aria-checked="true"></button></div>
+          <div class="li"><form class="bot-api-fields"><label class="field"><input value="0.0.0.0"/></label><label class="field bot-port"><input value="48195"/></label><button class="btn btn--pill btn--primary">Save</button></form></div>
+          <div class="li" id="tailscale-row"><span class="label"><b>Tailscale</b></span><button class="btn btn--pill">Get Tailscale</button></div>
+        </div></details></div>
+      </div></div>
+      <div class="group"><div class="group-title">Autonomy</div><div class="list">
+        <div class="li" id="num-1"><span class="label"><b>At the same time</b></span><span class="set-number"><span>agents</span><input type="number" value="4"/></span></div>
+        <div class="li" id="num-2"><span class="label"><b>Keep for you</b></span><span class="set-number"><span>% of plan</span><input type="number" value="25"/></span></div>
+        <div class="li" id="num-3"><span class="label"><b>Start fresh at</b><small>Fixed at 160K tokens.</small></span><span class="set-number"><span>% full</span><input type="number" value="80"/></span></div>
+        <div class="li" id="sw-1"><span class="label"><b>Notify me</b></span><button class="switch" role="switch" aria-checked="true"></button></div>
+        <div class="li" id="sw-2"><span class="label"><b>Keep this Mac awake</b><small>While agents work.</small></span><button class="switch" role="switch" aria-checked="false"></button></div>
+        <div class="li"><span class="field secret-field"><input value="123456"/><button id="secret-eye" class="secret-eye">${ic("eye")}</button></span></div>
+      </div></div>
+      <div class="closed-tray is-open">
+        <button id="ct-a" class="ct-head">${av(0, "claude", "avatar--xs")}<b>Opus</b><span class="ct-plus">${ic("plus")}</span></button>
+        <button id="ct-b" class="ct-head">${av(1, "gemini", "avatar--xs")}<b>Vesta</b><span class="ct-plus">${ic("plus")}</span></button>
+        <button id="ct-c" class="ct-head">${av(2, "codex", "avatar--xs")}<b>Oberon</b><span class="ct-plus">${ic("plus")}</span></button>
+      </div>
+      <div class="sidebar" style="position:relative;inset:auto;">
+        <div id="av-sm">${av(0, "claude", "avatar--sm", true)}</div>
+        <div id="av-md">${av(1, "gemini", "avatar--md", true)}</div>
+        <div id="av-lg">${av(2, "codex", "avatar--lg", true)}</div>
+      </div>
+    </div>
+  </section>
+</div>
+<div style="position:absolute;left:-9999px;">${glyphSvgs}</div>
+<pre id="out"></pre>
+<script>
+const delta = (p, c) => {
+  const a = p.getBoundingClientRect(), b = c.getBoundingClientRect();
+  return { dx: +((b.left + b.width / 2) - (a.left + a.width / 2)).toFixed(2), dy: +((b.top + b.height / 2) - (a.top + a.height / 2)).toFixed(2) };
+};
+const r = {};
+for (const id of ["sw-close", "peer-more", "secret-eye"]) {
+  const el = document.getElementById(id);
+  r[id] = delta(el, el.querySelector("svg"));
+}
+const tb = document.getElementById("test-btn").getBoundingClientRect();
+const pm = document.getElementById("peer-more").getBoundingClientRect();
+r.testMore = { hDelta: +(tb.height - pm.height).toFixed(2), dy: +((tb.top + tb.height / 2) - (pm.top + pm.height / 2)).toFixed(2) };
+
+const s1r = document.querySelector("#sw-1 .switch").getBoundingClientRect();
+const s2r = document.querySelector("#sw-2 .switch").getBoundingClientRect();
+const l1r = document.getElementById("sw-1").getBoundingClientRect();
+const l2r = document.getElementById("sw-2").getBoundingClientRect();
+r.switches = {
+  w1: +s1r.width.toFixed(2), h1: +s1r.height.toFixed(2),
+  w2: +s2r.width.toFixed(2), h2: +s2r.height.toFixed(2),
+  rightDelta: +(s1r.right - s2r.right).toFixed(2),
+  dy1: +((s1r.top + s1r.height / 2) - (l1r.top + l1r.height / 2)).toFixed(2),
+  dy2: +((s2r.top + s2r.height / 2) - (l2r.top + l2r.height / 2)).toFixed(2),
+};
+
+const rights = ["num-1", "num-2", "num-3"].map((id) => document.querySelector("#" + id + " input").getBoundingClientRect().right);
+r.numSpread = +(Math.max(...rights) - Math.min(...rights)).toFixed(2);
+
+const tsBefore = getComputedStyle(document.getElementById("tailscale-row"), "::before");
+r.tailscaleDivider = { content: tsBefore.content, left: parseFloat(tsBefore.left), right: parseFloat(tsBefore.right), height: parseFloat(tsBefore.height) };
+
+r.tray = ["ct-a", "ct-b", "ct-c"].map((id) => {
+  const pill = document.getElementById(id);
+  const pr = pill.getBoundingClientRect();
+  const avEl = pill.querySelector(".avatar");
+  const ar = avEl.getBoundingClientRect();
+  const plEl = pill.querySelector(".ct-plus");
+  const plr = plEl.getBoundingClientRect();
+  return {
+    id,
+    avSvg: delta(avEl, avEl.querySelector("svg")),
+    plSvg: delta(plEl, plEl.querySelector("svg")),
+    edgeDelta: +((ar.left - pr.left) - (pr.right - plr.right)).toFixed(2),
+    rowDy: +((ar.top + ar.height / 2) - (plr.top + plr.height / 2)).toFixed(2),
+  };
+});
+
+r.avatars = ["av-sm", "av-md", "av-lg"].map((id) => {
+  const avEl = document.querySelector("#" + id + " .avatar");
+  const orbit = avEl.querySelector(".unit-orbit");
+  return { id, svg: delta(avEl, avEl.querySelector("svg")), orbitShown: getComputedStyle(orbit).display !== "none" };
+});
+
+r.offCenterGlyphs = [];
+for (const s of document.querySelectorAll("svg.glyph-check")) {
+  const b = s.getBBox();
+  const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+  if (Math.abs(cx - 12) > 0.75 || Math.abs(cy - 12) > 0.75) r.offCenterGlyphs.push(s.dataset.k);
+}
+document.getElementById("out").textContent = JSON.stringify(r);
+</script></body></html>`;
+
+      const file = path.join(tmp, `${theme}-${platform}.html`);
+      fs.writeFileSync(file, html);
+      const dom = execFileSync(
+        browser,
+        ["--headless=new", "--disable-gpu", "--dump-dom", `file://${file}`],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+      );
+      const m = dom.match(/<pre id="out">([\s\S]*?)<\/pre>/);
+      assert.ok(m, `missing geometry output for ${theme}/${platform}`);
+      const r = JSON.parse(m[1]);
+      const ctx = `${theme}/${platform}`;
+
+      for (const id of ["sw-close", "peer-more", "secret-eye"]) {
+        assert.ok(Math.abs(r[id].dx) <= 0.5 && Math.abs(r[id].dy) <= 0.5, `${ctx} ${id} off-center: ${JSON.stringify(r[id])}`);
+      }
+      assert.ok(Math.abs(r.testMore.hDelta) <= 0.5 && Math.abs(r.testMore.dy) <= 0.5, `${ctx} Test/More mismatch: ${JSON.stringify(r.testMore)}`);
+      assert.equal(r.switches.w1, 34, `${ctx} switch1 width`);
+      assert.equal(r.switches.h1, 20, `${ctx} switch1 height`);
+      assert.equal(r.switches.w2, 34, `${ctx} switch2 width`);
+      assert.equal(r.switches.h2, 20, `${ctx} switch2 height`);
+      assert.ok(Math.abs(r.switches.rightDelta) <= 0.5, `${ctx} switch rightDelta: ${r.switches.rightDelta}`);
+      assert.ok(Math.abs(r.switches.dy1) <= 0.5 && Math.abs(r.switches.dy2) <= 0.5, `${ctx} switch vertical center: ${JSON.stringify(r.switches)}`);
+      assert.ok(r.numSpread <= 0.5, `${ctx} team number inputs not right-aligned: ${r.numSpread}`);
+      assert.ok(r.tailscaleDivider.height > 0 && r.tailscaleDivider.left > 0 && r.tailscaleDivider.right > 0, `${ctx} tailscale divider missing: ${JSON.stringify(r.tailscaleDivider)}`);
+      for (const item of r.tray) {
+        assert.ok(Math.abs(item.avSvg.dx) <= 0.5 && Math.abs(item.avSvg.dy) <= 0.5, `${ctx} ${item.id} avatar SVG off-center`);
+        assert.ok(Math.abs(item.plSvg.dx) <= 0.5 && Math.abs(item.plSvg.dy) <= 0.5, `${ctx} ${item.id} plus SVG off-center`);
+        assert.ok(Math.abs(item.edgeDelta) <= 0.5 && Math.abs(item.rowDy) <= 0.5, `${ctx} ${item.id} tray pill asymmetry: ${JSON.stringify(item)}`);
+      }
+      for (const avItem of r.avatars) {
+        assert.ok(Math.abs(avItem.svg.dx) <= 0.5 && Math.abs(avItem.svg.dy) <= 0.5, `${ctx} ${avItem.id} SVG off-center: ${JSON.stringify(avItem.svg)}`);
+        assert.equal(avItem.orbitShown, true, `${ctx} ${avItem.id} spinning orbit ring hidden`);
+      }
+      assert.deepEqual(r.offCenterGlyphs, [], `${ctx} off-center glyphs`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

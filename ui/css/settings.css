@@ -228,8 +228,8 @@
 .mcp-agent-row { display: flex; align-items: center; gap: 8px; }
 .mcp-agent-row > span:nth-child(2) { flex: 1; min-width: 0; }
 
-.set-number { display: inline-flex; align-items: center; gap: 8px; color: var(--label-2); white-space: nowrap; }
-.set-number > span { min-width: 68px; text-align: left; }
+.set-number { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; color: var(--label-2); white-space: nowrap; }
+.set-number > span { font: var(--t-callout); text-align: right; }
 .set-number input {
   width: 56px;
   height: 26px;
@@ -287,7 +287,6 @@
 .set-more-list { position: relative; border-top: 0; }
 .set-more-list::before { content: ""; position: absolute; top: 0; left: 12px; right: 12px; height: 0.5px; background: var(--separator); }
 .set-more-list > .li { padding-inline: 12px; }
-.set-more-list > .bot-api-fields { padding: 10px 12px 12px; }
 .sw-body .popup {
   height: var(--control-h);
   padding: 0 9px 0 11px;
@@ -305,8 +304,9 @@
 }
 .peer-more {
   flex: none;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: var(--control-h);
   height: var(--control-h);
   padding: 0;

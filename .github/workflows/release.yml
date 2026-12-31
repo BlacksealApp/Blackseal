@@ -65,6 +65,12 @@ jobs:
           Pop-Location
           if ($rc -ne 0) { exit $rc }
 
+      - name: Verify built Windows app startup
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "target/release/blackseal-app.exe" -ArgumentList "--verify-startup" -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "blackseal-app.exe --verify-startup failed with exit code $($p.ExitCode)" }
+
       - name: Collect Windows artifacts
         shell: pwsh
         run: |
@@ -149,6 +155,9 @@ jobs:
           '
           cd crates/app
           npx --yes @tauri-apps/cli@2 build --config tauri.macos.conf.json --config tauri.updater.conf.json --bundles app,dmg
+
+      - name: Verify built macOS app startup
+        run: target/release/bundle/macos/Blackseal.app/Contents/MacOS/blackseal-app --verify-startup
 
       - name: Collect macOS artifacts
         run: |

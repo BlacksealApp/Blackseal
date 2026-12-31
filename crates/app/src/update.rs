@@ -427,6 +427,12 @@ read answer; echo "{\"show\":{\"step\":\"$answer\"}}"; echo '{"show":null}'; ech
         use serde_json::json;
         let mut config = tauri::Config::default();
         assert_eq!(config_pubkey(&config), None);
+        let raw_overlay: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.updater.conf.json")).unwrap_or_default();
+        if let Some(updater) = raw_overlay.get("plugins").and_then(|p| p.get("updater")) {
+            config.plugins.0.insert("updater".to_owned(), updater.clone());
+            assert_eq!(config_pubkey(&config), None);
+        }
         config
             .plugins
             .0
