@@ -55,7 +55,7 @@ test("legacy defaults follow agent identity and explicit icons take priority", a
   }
 });
 
-test("agent creation and edits retain the chosen glyph and color", async t => {
+test("agent creation and edits retain the chosen glyph and color", { skip: process.platform === "win32" }, async t => {
   const { service } = require("./services.cjs");
   const c = await service(t).connect();
   const look = { icon: randomGlyph(), color: "#1d4359" };

@@ -263,6 +263,7 @@
 .set-intro { margin: 0 12px var(--s4); font: var(--t-callout); color: var(--label-2); line-height: 1.45; }
 .set-note { margin: 6px 12px 0; font: var(--t-sub); color: var(--label-3); line-height: 1.45; }
 .sw-body .chip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: var(--control-h); padding: 0 10px; line-height: 1; font: var(--t-callout); font-weight: 500; white-space: nowrap; }
+.sw-body .chip--ok { background: transparent; padding: 0 2px; color: var(--ok); }
 .sw-body .chip .lucide { width: 12px; height: 12px; display: block; flex: none; }
 .set-disc .chev { width: 13px; height: 13px; color: currentColor; opacity: 0.8; transition: transform 160ms var(--ease-out); }
 .set-disc[aria-expanded="true"] .chev { transform: rotate(180deg); }

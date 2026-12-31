@@ -260,8 +260,8 @@ const PAGES = {
       (WINDOWS && (["claude", "codex", "gemini"] as Kind[]).some((kind) => !installed[PROVIDERS[kind].install!]) ? steps() : "") +
       group((["claude", "codex", "gemini"] as Kind[]).map(row).join(""), "Providers") +
       group(
-        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved" : "One key, pay as you go"}</small></span><span class="peer-row-end">${key ? `<span class="chip chip--ok">${icon("check")}<span>Connected</span></span>` : ""}<button class="btn" data-set="openKey">${key ? "Change" : "Add key"}</button></span></div>${keyRow}` +
-          (key ? li("Spending limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget")) + li("Remove key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
+        `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved" : "One key, pay as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}<span>Connected</span></span>` : `<button class="btn" data-set="openKey">Add key</button>`}</div>${keyRow}` +
+          (key ? li("API key", `<button class="btn" data-set="openKey">Change</button>`) + li("Spending limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget")) + li("Remove key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
           server,
         "Other models",
       ) +
