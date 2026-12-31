@@ -157,9 +157,12 @@ impl Vault {
 mod tests {
     #[cfg(target_os = "macos")]
     use security_framework::passwords::delete_generic_password;
+    #[cfg(target_os = "macos")]
     use serde_json::json;
 
-    use super::{Vault, open, seal, stretch};
+    #[cfg(target_os = "macos")]
+    use super::Vault;
+    use super::{open, seal, stretch};
 
     const FROM_ELECTRON: [(&str, &str); 3] = [
         ("sk-or-test", "djEw1BIlHiYdtJFPvh99VUuSnA=="),

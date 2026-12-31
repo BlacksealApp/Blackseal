@@ -119,9 +119,14 @@ fn build_app(
         .on_window_event(|window, event| {
             let desk = window.state::<Arc<Desk>>();
             match event {
+                #[cfg(target_os = "macos")]
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     window.hide().ok();
+                    desk.hush();
+                }
+                #[cfg(not(target_os = "macos"))]
+                WindowEvent::CloseRequested { .. } => {
                     desk.hush();
                 }
                 WindowEvent::Resized(_) => desk.sync_fullscreen(),

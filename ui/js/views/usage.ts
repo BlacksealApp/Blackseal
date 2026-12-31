@@ -163,22 +163,6 @@ function account(kind: Kind) {
   const badge = windows.some(w => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : '<span class="ua-sub-pill">Quota API</span>';
   return accountCard(kind, body, badge);
 }
-function hasEstimatedCost() {
-  const days = new Set(Array.from({ length: RANGES[ui.usage.range]![1] }, (_, i) => dayKey(Date.now() - i * DAY_MS)));
-  return Object.entries(desk.spend || {}).some(([day, list]) => days.has(day) && Object.values(list).some((v) => (v.cost || 0) > 0));
-}
-function coverageNote() {
-  const recorded = ["Claude, Codex & Gemini transcripts"];
-  if (credit?.summary) recorded.push("OpenRouter API");
-  const gaps: string[] = [];
-  const missing = PLANS.filter((k) => !hasWindows(k)).map((k) => PROVIDERS[k].name);
-  if (missing.length) gaps.push("No quota snapshot yet for " + missing.join(", "));
-  if (!desk.settings.keys?.openrouter) gaps.push("OpenRouter key not set");
-  else if (credit?.error) gaps.push("OpenRouter balance unavailable");
-  if (agents().some((a) => a.endpoint?.kind === "local")) gaps.push("Local models lack quota windows");
-  if (hasEstimatedCost()) gaps.push("Dollar amounts are estimated");
-  return `<div class="u-claude-usage">${esc(dots("Coverage", "Recorded: " + recorded.join(", "), ...gaps))}</div>`;
-}
 function openrouter() {
   const { color } = PROVIDERS.openrouter,
     s = credit?.summary;
@@ -235,7 +219,7 @@ page("usage", {
       liveCards = live.map(account).join("") + openrouter(),
       quietList = quiet.length ? `<div class="u-acc-quiet-list">${quiet.map(quietAccount).join("")}</div>` : "";
     return `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading">${shimmer(`Reading usage on this ${DEVICE}…`)}</div>`}
-    <h2 class="list-h">Accounts</h2>${liveCards ? `<div class="u-accounts-v2">${liveCards}</div>` : ""}${quietList}${coverageNote()}${team()}${taskUsage()}${background()}</div>`;
+    <h2 class="list-h">Accounts</h2>${liveCards ? `<div class="u-accounts-v2">${liveCards}</div>` : ""}${quietList}${team()}${taskUsage()}${background()}</div>`;
   },
   enter: () => refresh(true),
 });

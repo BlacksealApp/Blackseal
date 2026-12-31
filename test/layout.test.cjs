@@ -61,6 +61,18 @@ test("settings tabs keep titled opening groups and wrapped form rows", () => {
     assert.match(before, /<div class="li">$/, "bot-api-fields form must be wrapped inside <div class=\"li\">");
     assert.match(after, /^<\/div>/, "bot-api-fields form must close its <div class=\"li\"> wrapper");
   }
+  const usage = read("ui/js/views/usage.ts");
+  assert.doesNotMatch(usage, /coverageNote\(/, "Usage screen must not render the misaligned Coverage footer line");
+  const format = read("ui/js/format.ts");
+  assert.match(format, /if \(n >= 1e9\) return \(n \/ 1e9\)\.toFixed\(2\) \+ "B";/);
+});
+
+test("compact formats billions with two decimals", async () => {
+  const { compact } = await import(`file://${path.join(UI, "js/format.js")}`);
+  assert.equal(compact(999_000_000), "999M");
+  assert.equal(compact(1_000_000_000), "1.00B");
+  assert.equal(compact(1_234_567_890), "1.23B");
+  assert.equal(compact(12_340_000_000), "12.34B");
 });
 
 test("icon containers and settings controls avoid grid-centering and width regressions", () => {
@@ -219,6 +231,21 @@ test("rendered geometry stays centered and aligned across themes and platforms",
         <button id="na-ref" class="na-refresh" style="position:relative;inset:auto;">${ic("refresh-cw")}</button>
         <button id="ban-x" class="banner" style="position:relative;padding:0;width:auto;min-height:0;box-shadow:none;background:none;animation:none;"><span id="ban-x-i" class="x" style="opacity:1;">${ic("x")}</span></button>
       </div>
+      <div class="capsule glass" style="margin-top:12px;">
+        <div class="seg seg--glass" id="tb-seg">
+          <span class="thumb" id="tb-thumb"></span>
+          <button type="button" role="tab" id="tb-chat" aria-selected="true">${ic("message-circle")}</button>
+          <button type="button" role="tab" id="tb-term" aria-selected="false">${ic("square-terminal")}</button>
+        </div>
+        <span class="cap-sep"></span>
+        <button class="ib" id="tb-diff">${ic("git-compare")}</button>
+        <button class="ib" id="tb-ws">${ic("layout-grid")}</button>
+        <button class="ib" id="tb-info">${ic("info")}</button>
+        <button class="ib" id="tb-more">${ic("ellipsis")}</button>
+      </div>
+      <div id="all-icons" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:12px;">
+        ${Object.keys(icons).map((name) => `<button type="button" class="ib" data-icon-name="${name}">${ic(name)}</button>`).join("")}
+      </div>
     </div>
   </section>
 </div>
@@ -230,9 +257,20 @@ const delta = (p, c) => {
   return { dx: +((b.left + b.width / 2) - (a.left + a.width / 2)).toFixed(2), dy: +((b.top + b.height / 2) - (a.top + a.height / 2)).toFixed(2) };
 };
 const r = {};
-for (const id of ["sw-close", "peer-more", "secret-eye", "sq-ic", "clip-btn", "modes-btn", "send-btn", "hm-send", "att-ic", "att-x", "jump-btn", "sa-mark", "dk-chk", "w-mark-i", "todo-mk", "na-ref", "ban-x-i"]) {
+const tbThumb = document.getElementById("tb-thumb");
+const tbChat = document.getElementById("tb-chat");
+tbThumb.style.width = tbChat.offsetWidth + "px";
+tbThumb.style.transform = "translateX(" + (tbChat.offsetLeft - (parseFloat(getComputedStyle(tbThumb).left) || 0)) + "px)";
+r.tbThumbSvg = delta(tbThumb, tbChat.querySelector("svg"));
+r.tbThumbSize = { w: +tbThumb.getBoundingClientRect().width.toFixed(2), h: +tbThumb.getBoundingClientRect().height.toFixed(2) };
+for (const id of ["sw-close", "peer-more", "secret-eye", "sq-ic", "clip-btn", "modes-btn", "send-btn", "hm-send", "att-ic", "att-x", "jump-btn", "sa-mark", "dk-chk", "w-mark-i", "todo-mk", "na-ref", "ban-x-i", "tb-chat", "tb-term", "tb-diff", "tb-ws", "tb-info", "tb-more"]) {
   const el = document.getElementById(id);
   r[id] = delta(el, el.querySelector("svg"));
+}
+r.offCenterIcons = [];
+for (const btn of document.querySelectorAll("#all-icons > button")) {
+  const d = delta(btn, btn.querySelector("svg"));
+  if (Math.abs(d.dx) > 0.5 || Math.abs(d.dy) > 0.5) r.offCenterIcons.push({ name: btn.dataset.iconName, ...d });
 }
 const hmR = document.getElementById("hm-comp").getBoundingClientRect();
 const hmSendR = document.getElementById("hm-send").getBoundingClientRect();
@@ -315,9 +353,13 @@ document.getElementById("out").textContent = JSON.stringify(r);
       const r = JSON.parse(m[1]);
       const ctx = `${theme}/${platform}`;
 
-      for (const id of ["sw-close", "peer-more", "secret-eye", "sq-ic", "clip-btn", "modes-btn", "send-btn", "hm-send", "att-ic", "att-x", "jump-btn", "sa-mark", "dk-chk", "w-mark-i", "todo-mk", "na-ref", "ban-x-i"]) {
+      for (const id of ["sw-close", "peer-more", "secret-eye", "sq-ic", "clip-btn", "modes-btn", "send-btn", "hm-send", "att-ic", "att-x", "jump-btn", "sa-mark", "dk-chk", "w-mark-i", "todo-mk", "na-ref", "ban-x-i", "tb-chat", "tb-term", "tb-diff", "tb-ws", "tb-info", "tb-more"]) {
         assert.ok(Math.abs(r[id].dx) <= 0.5 && Math.abs(r[id].dy) <= 0.5, `${ctx} ${id} off-center: ${JSON.stringify(r[id])}`);
       }
+      assert.ok(Math.abs(r.tbThumbSvg.dx) <= 0.5 && Math.abs(r.tbThumbSvg.dy) <= 0.5, `${ctx} tb-thumb SVG off-center: ${JSON.stringify(r.tbThumbSvg)}`);
+      assert.equal(r.tbThumbSize.w, 32, `${ctx} tb-thumb width`);
+      assert.equal(r.tbThumbSize.h, 32, `${ctx} tb-thumb height`);
+      assert.deepEqual(r.offCenterIcons, [], `${ctx} off-center circle icons`);
       assert.ok(Math.abs(r.hmGaps.top - r.hmGaps.bottom) <= 0.5, `${ctx} home dispatch send gaps asymmetric: ${JSON.stringify(r.hmGaps)}`);
       assert.ok(Math.abs(r.composerGaps.left - r.composerGaps.right) <= 0.5 && Math.abs(r.composerGaps.top - r.composerGaps.bottom) <= 0.5, `${ctx} composer gaps asymmetric: ${JSON.stringify(r.composerGaps)}`);
       assert.ok(Math.abs(r.testMore.hDelta) <= 0.5 && Math.abs(r.testMore.dy) <= 0.5, `${ctx} Test/More mismatch: ${JSON.stringify(r.testMore)}`);

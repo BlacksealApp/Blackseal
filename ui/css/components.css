@@ -55,7 +55,7 @@
   gap: 2px;
 }
 .capsule .ib { width: 32px; height: 32px; border-radius: var(--r-pill); color: var(--label); }
-.capsule .ib .lucide, .capsule .seg--glass button .lucide { width: 16px; height: 16px; }
+.capsule .ib .lucide, .capsule .seg--glass button .lucide { width: 16px; height: 16px; display: block; flex: none; }
 .capsule .ib:hover { background: var(--fill-3); }
 .capsule .ib.on { color: var(--accent-text); }
 
@@ -523,8 +523,8 @@ button.li { width: 100%; text-align: left; }
 input:focus-visible, textarea:focus-visible { outline: none; }
 
 .capsule .seg--glass { height: 32px; padding: 0; gap: 2px; background: transparent; box-shadow: none; }
-.capsule .seg--glass button { min-width: 32px; padding: 0 10px; }
-.capsule .seg--glass button:has(> .lucide:only-child) { width: 32px; padding: 0; }
+.capsule .seg--glass button { height: 32px; min-width: 32px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; }
+.capsule .seg--glass button:has(> .lucide:only-child) { width: 32px; height: 32px; padding: 0; line-height: 0; }
 .capsule .seg--glass .thumb { top: 0; bottom: 0; left: 0; }
 .cap-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--separator-strong); flex: none; }
 .sec-acts { display: inline-flex; gap: 2px; }

@@ -22,6 +22,7 @@ export function agoPhrase(at: number | null | undefined) {
 }
 export const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 export function compact(n: number) {
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
   if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
   return n >= 1e3 ? Math.round(n / 1e3) + "K" : String(Math.round(n || 0));
 }
