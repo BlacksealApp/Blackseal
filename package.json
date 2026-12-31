@@ -9,7 +9,7 @@
   },
   "name": "blackseal",
   "productName": "Blackseal",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "private": true,
   "description": "One unified, local-first Rust + Tauri workspace across Mac, Windows PC, and mobile via Tailscale — Claude, Codex, Gemini, OpenRouter, local models, external bots, GPU workers, and live Inbox streaming to your phone.",
   "author": "Blackseal",
