@@ -1,14 +1,14 @@
-import type { Todo, Transcript } from "../transcript.js";
+import type { Todo } from "../transcript.js";
 import type { Align } from "../overlay.js";
 import type { Agent, Models } from "../model.js";
 import type { Chip } from "../store.js";
-import { DEVICE, WINDOWS } from "../system.js";
+import { DEVICE } from "../system.js";
 import { $, $$, element, esc, icon, patchChildren, spinner } from "../dom.js";
 import { act, draw, go, placeThumb, run } from "../app.js";
 import { avatar } from "../avatar.js";
 import { chatOf, draftKey, draftOf, hasDraft, newChat, openChat, resume, send, setPlan, toBottom } from "../chats.js";
 import { convoAt } from "../convo.js";
-import { compact, extension, money, size, when } from "../format.js";
+import { compact, extension, size, when } from "../format.js";
 import { hint, kbd } from "../keys.js";
 import { attempt, copy, menu, popover, sheet, toast } from "../overlay.js";
 import { agent, agents, call, current, desk, on, pathFor, rememberDrafts, ui } from "../store.js";
@@ -19,7 +19,7 @@ interface PickedFile {
   size?: number;
 }
 
-import { effortName, effortOf, effectiveModelId, formatModelId, LEVEL_SUFFIX, levelsOf, modelChoices, modelDisplayName, modelLevel, modelOf, modelsFor } from "../models.js";
+import { effortName, effortOf, effectiveModelId, formatModelId, LEVEL_SUFFIX, levelsOf, modelChoices, modelDisplayName, modelLevel, modelOf, modelsFor, modelSummary } from "../models.js";
 export { effortName, effortOf, levelsOf, modelDisplayName, modelLevel, modelOf, modelsFor };
 const LONG_PASTE = 1500;
 const LONG_LINES = 25;
@@ -58,7 +58,7 @@ function resumeAt(id: string) {
   return times.length ? Math.min(...(times as number[])) : null;
 }
 const resuming = (a: Agent, at: number) =>
-  `<div class="stopped-bar" role="status">${icon("clock")}<span>Usage limit reached. Continues ${when(at)}.</span><button type="button" class="btn btn--pill" data-act="cancelResume" data-id="${a.id}">Don’t Continue</button></div>`;
+  `<div class="stopped-bar" role="status">${icon("clock")}<span>Usage limit reached. Continues ${when(at)}.</span><button type="button" class="btn btn--pill" data-act="cancelResume" data-id="${a.id}">Don’t continue</button></div>`;
 const stopped = (a: Agent) =>
   a.status === "stopped" && !isBusy(a)
     ? `<div class="stopped-bar" role="status">${icon("circle-pause")}<span>${esc(a.name)} stopped before finishing.</span><button type="button" class="btn btn--pill btn--primary" data-act="resume" data-id="${a.id}">Resume</button></div>`
@@ -85,20 +85,25 @@ export function composer(a: Agent) {
     planning = chatOf(a.id)?.plan ?? a.plan,
     fast = ui.fast[a.id];
   const placeholder = busy ? `Add to what ${a.name} is doing` : `Message ${a.name}`;
-  const modes = [planning && `<button type="button" class="mode-chip" data-act="modes" data-id="${a.id}">${icon("list-checks")}Plan First</button>`, fast && `<button type="button" class="mode-chip" data-act="modes" data-id="${a.id}">${icon("zap")}Fast</button>`];
+  const share = contextShare(a);
+  const modes = [planning && `<button type="button" class="mode-chip" data-act="planFirst" data-id="${a.id}" data-tip="Turn off Plan first">${icon("list-checks")}Plan first</button>`, fast && `<button type="button" class="mode-chip" data-act="fast" data-id="${a.id}" data-tip="Turn off Fast">${icon("zap")}Fast</button>`];
+  const meta = `<div class="c-meta">
+    <button type="button" class="c-meta-btn" data-act="modelMenu" data-id="${a.id}" aria-haspopup="menu">${esc(modelSummary(a))}</button>
+    ${share === null ? "" : `<button type="button" class="c-meta-ctx" data-go="usage" aria-label="Context ${share}% full. Open Usage"><span>Context</span><span class="c-meta-bar"><i style="width:${share}%"></i></span><b>${share}%</b></button>`}
+  </div>`;
   return `<form class="composer glass${busy ? " working" : ""}${ready ? " has-text" : ""}" data-form="sendMessage" data-id="${a.id}">
     ${waiting ? resuming(a, waiting) : stopped(a)}${dictation(a.id)}${plan(a.id)}${chips(a.id)}
     <div class="c-row">
       <button type="button" class="ib" data-act="attachMenu" data-id="${a.id}" data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${icon("paperclip")}</button>
       <textarea rows="1" data-grow="220" data-input="draft" data-id="${a.id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(d.text)}</textarea>
       ${modes.filter(Boolean).join("")}
-      ${desk.settings.usagePilot && ui.taskModes[a.id] ? `<button type="button" class="btn btn--plain" data-act="modes" data-id="${a.id}">${taskModes[ui.taskModes[a.id]!]}</button>` : ""}
-      ${contextShare(a) != null ? `<button type="button" class="btn btn--plain" data-act="modes" data-id="${a.id}" aria-label="Context ${contextShare(a)}% full">${contextShare(a)}%</button>` : ""}
-      <button type="button" class="ib modes-btn${contextShare(a)! >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model and Modes" aria-label="Model and Modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>
+      ${desk.settings.usagePilot && ui.taskModes[a.id] ? `<span class="chip">${taskModes[ui.taskModes[a.id]!]}</span>` : ""}
+      <button type="button" class="ib modes-btn${share !== null && share >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model and modes" aria-label="Model and modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>
       ${micButton(a.id)}
       <button type="submit" class="send go" aria-label="Send" data-tip="${busy ? `Send now. ${esc(a.name)} reads it at the next step.` : "Send"}"${ready ? "" : " disabled"}>${icon("arrow-up")}</button>
       ${busy ? `<button type="button" class="send stop" data-act="stop" data-id="${a.id}" aria-label="Stop" data-tip="Stop"${hint("stop")}>${icon("square")}</button>` : ""}
     </div>
+    ${meta}
   </form>`;
 }
 
@@ -146,11 +151,9 @@ const quote = (text: string) => ({ kind: "quote", text: text.length > QUOTE ? te
 async function attachMenu(t: HTMLElement) {
   const { id } = t.dataset as { id: string };
   menu(t, [
-    { icon: "paperclip", label: "Add Files…", kbd: kbd("attach"), run: () => pickFiles(id) },
-    { icon: "notebook", label: "Add a Note…", run: () => noteMenu(t, id) },
-    { icon: "layers", label: "Context Bundle…", run: () => bundleSheet(id) },
-    !WINDOWS && id !== TASK && "-",
-    !WINDOWS && id !== TASK && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => run("allowControlFor", t) },
+    { icon: "paperclip", label: "Add files", kbd: kbd("attach"), run: () => pickFiles(id) },
+    { icon: "notebook", label: "Add a note", run: () => noteMenu(t, id) },
+    { icon: "layers", label: "Context bundle", run: () => bundleSheet(id) },
   ]);
 }
 async function noteMenu(t: HTMLElement, id: string) {
@@ -165,8 +168,8 @@ async function bundleSheet(id: string) {
   const picked = new Set<string>();
   let query = "";
   const s = sheet(
-    `<div class="sheet-body">${`<div class="field">${icon("search")}<input type="search" data-bundle-q placeholder="Filter Brain notes" aria-label="Filter Brain notes"></div>`}<div data-bundle-list class="list" style="margin-top:12px;max-height:280px;overflow-y:auto"></div><div data-bundle-preview style="margin-top:12px;font:var(--t-callout);color:var(--label-2)"></div></div><div class="sheet-foot"><span data-bundle-sum style="margin-right:auto;font:var(--t-callout);color:var(--label-2)">0 selected</span><button type="button" class="btn btn--pill" data-close>Cancel</button><button type="button" class="btn btn--pill btn--primary" data-bundle-go disabled>Attach Bundle</button></div>`,
-    { cls: "glass", label: "Context Bundle" },
+    `<div class="sheet-body">${`<div class="field">${icon("search")}<input type="search" data-bundle-q placeholder="Filter Brain notes" aria-label="Filter Brain notes"></div>`}<div data-bundle-list class="list" style="margin-top:12px;max-height:280px;overflow-y:auto"></div><div data-bundle-preview style="margin-top:12px;font:var(--t-callout);color:var(--label-2)"></div></div><div class="sheet-foot"><span data-bundle-sum style="margin-right:auto;font:var(--t-callout);color:var(--label-2)">0 selected</span><button type="button" class="btn btn--pill" data-close>Cancel</button><button type="button" class="btn btn--pill btn--primary" data-bundle-go disabled>Attach bundle</button></div>`,
+    { cls: "glass", label: "Context bundle" },
   );
   const listEl = $("[data-bundle-list]", s)!;
   const sumEl = $("[data-bundle-sum]", s)!;
@@ -239,27 +242,21 @@ export function modelMenu(t: HTMLElement, a: Agent, align: Align = "end") {
     ...choices.map((m) => ({ label: m.label, check: m.selected, run: () => pick(m.id) })),
   ], align);
 }
-const taskModes: Record<string, string> = { quick: "Quick Fix", standard: "Standard", deep: "Deep Work" };
+const taskModes: Record<string, string> = { quick: "Quick fix", standard: "Standard", deep: "Deep work" };
 function modesHtml(a: Agent) {
   const chat = chatOf(a.id),
-    use = (chat?.t.usage || a.context) as Transcript["usage"],
-    share = contextShare(a),
     levels = levelsOf(a),
     effort = effortOf(a);
   const gemini = a.kind === "gemini";
   const effortRow = levels.length ? `<div class="li li--col"><span class="label"><b>Effort</b><small>More effort thinks longer and uses more of your limit.</small></span>
       <div class="seg" role="tablist" aria-label="Effort"><span ${levels.includes(effort) ? "" : "hidden"} class="thumb" data-own="style"></span>${levels.map((l) => `<button role="tab" data-act="effort" data-id="${a.id}" data-v="${l}" aria-selected="${effort === l}">${effortName(l)}</button>`).join("")}</div></div>` : "";
   return `<div class="modes">
-    ${desk.settings.usagePilot ? `<div class="li li--col"><span class="label"><b>Next request</b><small>Quick Fix aims for 3 files or 150 lines. Standard aims for 8 or 500. Deep Work has no target. Native reads are unmeasured. Effort stays unchanged.</small></span>
+    ${desk.settings.usagePilot ? `<div class="li li--col"><span class="label"><b>Next request</b><small>Quick fix aims for 3 files or 150 lines. Standard aims for 8 or 500. Deep work has no target. Native reads are unmeasured. Effort stays unchanged.</small></span>
       <div class="seg" role="tablist" aria-label="Task mode"><span ${ui.taskModes[a.id] ? "" : "hidden"} class="thumb" data-own="style"></span>${Object.entries(taskModes).map(([key, label]) => `<button role="tab" data-act="taskMode" data-id="${a.id}" data-v="${key}" aria-selected="${ui.taskModes[a.id] === key}">${label}</button>`).join("")}</div></div>` : ""}
     <div class="li"><span class="label"><b>Model</b></span><button class="popup" data-act="modelMenu" data-id="${a.id}"><span>${esc(modelDisplayName(a))}</span>${icon("chevrons-up-down")}</button></div>
     ${effortRow}
-    ${gemini ? "" : `<div class="li"><span class="label"><b>Plan First</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan First" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
+    ${gemini ? "" : `<div class="li"><span class="label"><b>Plan first</b><small>${esc(a.name)} shows a plan before changing files.</small></span>${kbd("plan") ? `<kbd>${kbd("plan")}</kbd>` : ""}<button class="switch" role="switch" data-act="planFirst" data-id="${a.id}" aria-label="Plan first" aria-checked="${!!(chat?.plan ?? a.plan)}"></button></div>
     <div class="li"><span class="label"><b>Fast</b><small>Quicker replies that use your limit faster.</small></span>${kbd("fastMode") ? `<kbd>${kbd("fastMode")}</kbd>` : ""}<button class="switch" role="switch" data-act="fast" data-id="${a.id}" aria-label="Fast" aria-checked="${!!ui.fast[a.id]}"></button></div>`}
-    ${canContinue(a) ? `<div class="li"><span class="label"><b>Fresh Conversation</b><small>Saves a handoff summary and continues cleanly.</small></span><button type="button" class="btn btn--pill" data-act="focusedHandoff" data-id="${a.id}">Hand Off…</button></div>` : ""}
-    <div class="ctx"><div class="ctx-head"><b>Context</b><span>${share === null ? "Not measured yet" : share + "% full"}</span></div>
-      <div class="ctx-bar${share! >= 80 ? " full" : ""}"><i style="width:${share || 0}%"></i></div>
-      ${use?.used ? `<div class="ctx-foot"><span>${compact(use.used)}${use.window ? " of " + compact(use.window) : ""} tokens${use.cost ? " · about " + money(use.cost) : ""}</span><button class="btn btn--plain" data-act="newChat" data-id="${a.id}">New Conversation</button></div>` : ""}</div>
   </div>`;
 }
 let openModes: { el: HTMLElement; id: string } | null = null;
@@ -289,7 +286,7 @@ async function togglePlan(a: Agent) {
   if (btn) btn.setAttribute("aria-checked", String(next));
   try {
     await setPlan(a.id, next);
-    toast("Plan First " + (next ? "on" : "off") + " for " + a.name, { icon: "list-checks" });
+    toast("Plan first " + (next ? "on" : "off") + " for " + a.name, { icon: "list-checks" });
   } catch (err) {
     if (btn) btn.setAttribute("aria-checked", String(!next));
     throw err;
@@ -313,7 +310,7 @@ const quoteOf = (t: Element) => {
 export const canContinue = (a: Agent) => a.chatty && !isBusy(a) && !chatOf(a.id)?.t.asks?.length && !!chatOf(a.id)?.t.items.length;
 export const continueItem = (a: Agent) => ({
   icon: "arrow-right",
-  label: "Continue in New Conversation",
+  label: "Continue in new conversation",
   sub: a.name + " writes a handoff first",
   run: () => continueChat(a),
 });
@@ -390,9 +387,11 @@ act({
 let draftTimer = 0;
 
 addEventListener("beforeunload", rememberDrafts);
+const isSuggestField = (field: HTMLElement | null) =>
+  !!field?.matches?.("textarea[data-input=draft], textarea[data-input=taskText], textarea[data-input=homeDraft]");
 document.addEventListener("keydown", (e) => {
   const field = e.target as HTMLTextAreaElement;
-  if (!field.matches?.("textarea[data-input=draft], textarea[data-input=taskText]") || e.isComposing) return;
+  if (!isSuggestField(field) || e.isComposing) return;
   if (suggest && suggestKey(e)) return;
   if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
@@ -534,8 +533,10 @@ function showSuggest(field: HTMLTextAreaElement) {
   const el = element(`<div class="menu glass suggest" role="listbox">${list.map((c, i) => `<button type="button" class="mi" role="option" aria-selected="${i === at}" data-i="${i}">${c.art}<span class="mi-body"><span class="t">${esc(c.label)}</span></span></button>`).join("")}</div>`);
   $("#layer")!.append(el);
   const r = field.getBoundingClientRect();
-  el.style.left = r.left + "px";
-  el.style.top = Math.max(8, r.top - el.offsetHeight - 10) + "px";
+  el.style.left = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, r.left)) + "px";
+  const above = r.top - el.offsetHeight - 10;
+  const below = r.bottom + 8;
+  el.style.top = (above >= 8 ? above : Math.min(innerHeight - el.offsetHeight - 8, below)) + "px";
   suggest = { el, field, list, at, from: field.selectionStart - m[1]!.length - m[2]!.length };
   el.addEventListener("mousedown", (e) => {
     e.preventDefault();
@@ -562,7 +563,7 @@ function suggestKey(e: KeyboardEvent) {
   return true;
 }
 document.addEventListener("input", async (e) => {
-  if (!fieldId(e.target as HTMLElement)) return;
+  if (!isSuggestField(e.target as HTMLElement)) return;
   if ((e.target as HTMLTextAreaElement).value.endsWith("[[")) noteNames = (await call<{ name: string }[]>("notes").catch(() => [])).map((n) => n.name);
   showSuggest(e.target as HTMLTextAreaElement);
 });

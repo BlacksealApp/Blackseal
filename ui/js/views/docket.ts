@@ -81,15 +81,15 @@ export function docketPanel() {
     done = of("done").sort((a, b) => b.doneAt! - a.doneAt!);
   const folderHtml = allFolders.map((f) => folderSection(f, inFolder(f.id))).join("");
   const rootHtml = doing.length || open.length
-    ? section("In Progress", doing, "", "root") + section("Up Next", open, "", "root")
+    ? section("In progress", doing, "", "root") + section("Up next", open, "", "root")
     : allFolders.length
       ? `<div class="dk-root-drop" data-dk-drop="root"></div>`
       : "";
   const empty = !totalLeft && !allFolders.length
-    ? `<p class="dk-empty">${done.length ? "Everything is done." : "Add what needs doing. Agents add their work here and check it off too."}</p>`
+    ? `<p class="dk-empty">${done.length ? "Everything is done." : "Add tasks to track here. Agents add and complete items here too."}</p>`
     : "";
   return `<aside class="dk card" data-key="docket" aria-label="Docket">
-    <div class="dk-head"><b>Docket</b><span>${totalLeft ? totalLeft + " left" : ""}</span><button type="button" class="ib" data-act="docketFolderAdd" data-tip="New Folder" aria-label="New Folder">${icon("folder-plus")}</button><button type="button" class="ib" data-act="docketToggle" aria-label="Close Docket" data-tip="Close">${icon("x")}</button></div>
+    <div class="dk-head"><b>Docket</b><span>${totalLeft ? totalLeft + " left" : ""}</span><button type="button" class="ib" data-act="docketFolderAdd" data-tip="New folder" aria-label="New folder">${icon("folder-plus")}</button><button type="button" class="ib" data-act="docketToggle" aria-label="Close Docket" data-tip="Close">${icon("x")}</button></div>
     <form class="field dk-add" data-form="docketAdd">${icon("plus")}<input data-input="docketDraft" value="${esc(draft)}" placeholder="Add an item" aria-label="Add an item" maxlength="${MAX_TEXT}" autocomplete="off"></form>
     <div class="dk-scroll scroll" data-dk-drop="root">
       ${folderHtml}${rootHtml}${empty}
@@ -254,8 +254,8 @@ act({
     const f = folderById(t.dataset.id);
     if (!f) return;
     menu(t, [
-      { icon: "plus", label: "Add item here…", run: () => quickAddPrompt(t, f) },
-      { icon: "pencil", label: "Rename…", run: () => folderPrompt(t, "Folder name", f.name, "docketFolderRenameSave", f.id) },
+      { icon: "plus", label: "Add item here", run: () => quickAddPrompt(t, f) },
+      { icon: "pencil", label: "Rename", run: () => folderPrompt(t, "Folder name", f.name, "docketFolderRenameSave", f.id) },
       "-",
       { icon: "trash-2", label: "Delete folder", danger: true, run: () => call("docketFolderRemove", { id: f.id }) },
     ], "end");
@@ -269,8 +269,8 @@ act({
       d.folder ? { icon: "arrow-up", label: "Move out of folder", run: () => call("docketMove", { id: d.id, folder: null }) } : false,
     ];
     const items: MenuEntry[] = [
-      d.state !== "done" && { icon: "clock", label: d.state === "doing" ? "Mark Not Started" : "Mark In Progress", run: () => call("docketMark", { id: d.id, to: d.state === "doing" ? "open" : "doing" }) },
-      { icon: "pencil", label: "Edit…", run: () => edit(t, d) },
+      d.state !== "done" && { icon: "clock", label: d.state === "doing" ? "Mark not started" : "Mark in progress", run: () => call("docketMark", { id: d.id, to: d.state === "doing" ? "open" : "doing" }) },
+      { icon: "pencil", label: "Edit", run: () => edit(t, d) },
       ...(moveItems.some(Boolean) ? (["-", ...moveItems] as MenuEntry[]) : []),
       "-",
       { icon: "trash-2", label: "Delete", danger: true, run: () => call("docketRemove", { id: d.id }) },

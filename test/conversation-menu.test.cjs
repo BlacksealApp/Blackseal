@@ -70,8 +70,10 @@ test("agent menus contain agent actions and leave conversation actions on the co
   for (const action of ["agentMenu", "agentMore"]) {
     f.actions[action]({ dataset: { id: "agent" } });
     const labels = f.menus.at(-1).map(item => item.label).filter(Boolean);
-    assert.ok(labels.includes("Edit Agent…"));
-    assert.ok(labels.includes("Delete Agent…"));
-    assert.ok(!labels.some(label => /Conversation/.test(label)));
+    assert.ok(labels.includes("Edit agent"));
+    assert.ok(labels.includes("Delete agent"));
+    assert.ok(!labels.includes("Agent info"));
+    assert.ok(!labels.some(label => /Mac Control/i.test(label)));
+    assert.ok(!labels.some(label => /Conversation/i.test(label)));
   }
 });

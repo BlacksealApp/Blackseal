@@ -36,7 +36,8 @@ export function placeThumb(seg: Element) {
   const first = !thumb.style.width;
   if (first) thumb.style.transition = "none";
   thumb.style.width = chosen.offsetWidth + "px";
-  thumb.style.transform = `translateX(${chosen.offsetLeft - 2}px)`;
+  const inset = parseFloat(getComputedStyle(thumb).left) || 0;
+  thumb.style.transform = `translateX(${chosen.offsetLeft - inset}px)`;
   if (first) requestAnimationFrame(() => (thumb.style.transition = ""));
 }
 export const seg = (name: string, act: string, options: [value: unknown, text: string, extra?: string][], chosen: unknown, cls = "", label = "") =>

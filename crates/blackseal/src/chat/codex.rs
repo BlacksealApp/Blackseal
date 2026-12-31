@@ -645,7 +645,7 @@ impl Codex {
         let id = field(item, "id").to_owned();
         let whole = |text: &str| Event::Text {
             id: id.clone(),
-            part: Part::Whole(text.to_owned()),
+            part: Part::Whole(crate::history::strip_reminders(text)),
         };
         let place = &self.setup.place;
         let over = if done { Status::Done } else { Status::Running };

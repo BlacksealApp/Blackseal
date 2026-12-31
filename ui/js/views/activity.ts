@@ -13,6 +13,7 @@ import { modelSummary } from "../models.js";
 import { markdown, plain } from "../markdown.js";
 import { confirm, menu, toast } from "../overlay.js";
 import { agent, agents, call, desk, ui } from "../store.js";
+import { toolbarFor } from "./toolbar.js";
 
 const ROWS = 120;
 const KINDS: Record<string, string> = { remind: "scheduled a reminder for", continue: "scheduled a retry for", task: "assigned", result: "sent a result to", message: "messaged", answer: "answered", handoff: "continued in a new conversation", wrapup: "was asked to hand off" };
@@ -45,7 +46,7 @@ function detail({ m, results, state }: Entry) {
     ${m.reason ? `<p class="act-why">${icon("sparkle")}<span><b>Why ${esc(to?.name || m.toName)}</b>${esc(m.reason)}</span></p>` : ""}
     ${m.kind === "continue" ? `<p class="act-meta">Interrupted turn — check its outcome above before repeating any action.</p>` : ""}
     ${results.map((result: Mail) => `<div class="act-result card"><div class="act-handoff">${avatar(agent(result.fromId), "avatar--xs", { still: true })}<b>${esc(result.from)} finished</b><span class="act-metric">${duration(result.at - m.at)}</span></div><div class="act-detail-text md selectable">${markdown(result.body)}</div></div>`).join("")}
-    <div class="act-drawer-foot">${held ? `<span class="act-metric">${esc(m.held)}</span>` : ""}${held ? `<button class="btn btn--pill" data-act="releaseMessage" data-id="${esc(m.id)}">Send Now</button>` : ""}${m.kind === "task" && m.user && !results.length && !m.reassigned ? `<button class="btn btn--pill" data-act="reassign" data-id="${esc(m.id)}" aria-haspopup="menu">Move to…</button>` : ""}${to ? `<button class="btn btn--pill btn--primary" data-agent="${to.id}">Open ${esc(to.name)}</button>` : ""}</div></div>`;
+    <div class="act-drawer-foot">${held ? `<span class="act-metric">${esc(m.held)}</span>` : ""}${held ? `<button class="btn btn--pill" data-act="releaseMessage" data-id="${esc(m.id)}">Send now</button>` : ""}${m.kind === "task" && m.user && !results.length && !m.reassigned ? `<button class="btn btn--pill" data-act="reassign" data-id="${esc(m.id)}" aria-haspopup="menu">Move to</button>` : ""}${to ? `<button class="btn btn--pill btn--primary" data-agent="${to.id}">Open ${esc(to.name)}</button>` : ""}</div></div>`;
 }
 function item(entry: Entry) {
   const { m, state } = entry,
@@ -72,7 +73,7 @@ page("activity", {
       for (const { state } of entries) counts[state]!++;
       const summary = dots(count(entries.length, "event"), counts.done + " completed", counts.working && counts.working + " in progress", counts.waiting && counts.waiting + " waiting", counts.moved && counts.moved + " moved");
       const heading = isPast
-        ? `<div class="act-head" style="margin-top:28px"><h2 class="list-h">Past</h2><button type="button" class="btn btn--pill" data-act="clearPastActivity" data-before="${midnight}">Clear…</button></div>`
+        ? `<div class="act-head" style="margin-top:28px"><h2 class="list-h">Past</h2><button type="button" class="btn btn--pill" data-act="clearPastActivity" data-before="${midnight}">Clear</button></div>`
         : `<h2 class="list-h" style="margin-top:${remindersHtml ? "28px" : "0"}">Today</h2>`;
       return `${heading}<p class="act-meta">${summary}</p><div class="list">${rows.map(item).join("")}</div>`;
     };
@@ -82,7 +83,7 @@ page("activity", {
       .filter((t) => t.kind === "remind" && (!q || [t.body, agent(t.toId)?.name].join(" ").toLowerCase().includes(q)))
       .sort((a, b) => a.at - b.at);
     const remindersHtml = reminders.length
-      ? `<h2 class="list-h">Scheduled Reminders</h2><div class="list" style="margin-bottom:8px">${reminders.map((t) => {
+      ? `<h2 class="list-h">Scheduled reminders</h2><div class="list" style="margin-bottom:8px">${reminders.map((t) => {
           const to = agent(t.toId);
           return `<div class="li sa-row">${avatar(to, "avatar--sm", { still: true })}<span class="label"><b>${esc(plain(t.body || "Reminder", 110))}</b><small>${esc(dots(to?.name || "Agent", when(t.at)))}</small></span><button type="button" class="ib" data-act="cancelReminder" data-id="${esc(t.id)}" data-tip="Delete reminder" aria-label="Delete reminder">${icon("x")}</button></div>`;
         }).join("")}</div>`
@@ -90,9 +91,10 @@ page("activity", {
     const body = found.length
       ? group(today, false, 0) + group(earlier, true, today.length)
       : scope || remindersHtml ? "" : `<div class="empty"><div class="e-icon">${icon("arrow-left-right")}</div><h3>${q ? "No matches" : "No activity yet"}</h3><p>${q ? "Try another search." : "Tasks, results and messages between agents show up here."}</p></div>`;
-    return `<div class="narrow"><div class="act-head"><h2 class="list-h">Activity</h2><div class="field">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search Activity" aria-label="Search Activity"></div></div>${remindersHtml}${scope}${body}</div>`;
+    return `<div class="narrow">${remindersHtml}${scope}${body}</div>`;
   },
 });
+toolbarFor("activity", () => `<div class="field act-tb-search">${icon("search")}<input type="search" data-input="activitySearch" value="${esc(ui.activity.search)}" placeholder="Search activity" aria-label="Search activity"></div>`);
 act({
   openActivity: (t) => {
     ui.activity.open = ui.activity.open === t.dataset.id ? null : t.dataset.id!;
@@ -115,7 +117,7 @@ act({
       text: "Removes completed activity events from before today. Inbox deliveries, questions, scheduled reminders, and active tasks stay safe.",
       actions: [
         {
-          label: "Clear Past",
+          label: "Clear past",
           style: "btn--danger btn--filled",
           run: async () => {
             const res = await call<{ cleared?: number }>("clearActivity", { before });

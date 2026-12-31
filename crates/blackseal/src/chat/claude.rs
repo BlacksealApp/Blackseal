@@ -383,7 +383,8 @@ impl Claude {
                     base.children.step(parent, "claude", &step, now);
                 }
                 "text" if first_text.is_none() => {
-                    let text = one_line(field(block, "text"), 120);
+                    let clean = crate::history::strip_reminders(field(block, "text"));
+                    let text = one_line(&clean, 120);
                     if !text.is_empty() {
                         first_text = Some(text);
                     }
@@ -401,7 +402,9 @@ impl Claude {
     fn child_user(base: &mut Base, parent: &str, message: &Value, now: i64) {
         for block in list(message, "content") {
             if field(block, "type") == "tool_result" && set(block, "is_error").is_some() {
-                let out = result_text(block.get("content").filter(|c| !c.is_null()));
+                let out = crate::history::strip_reminders(&result_text(
+                    block.get("content").filter(|c| !c.is_null()),
+                ));
                 let note = one_line(&out, 100);
                 if !note.is_empty() {
                     base.children
@@ -425,9 +428,10 @@ impl Claude {
             let finals = &mut self.turn.finals;
             match kind_of(block) {
                 "text" => {
+                    let cleaned = crate::history::strip_reminders(field(block, "text"));
                     base.emit(Event::Text {
                         id: numbered(&id, "text", finals),
-                        part: Part::Whole(field(block, "text").to_owned()),
+                        part: Part::Whole(cleaned),
                     });
                     self.turn.streamed = true;
                 }
@@ -520,7 +524,7 @@ impl Claude {
             let name = running.as_ref().map_or("", |running| &running.name);
             let failed = set(block, "is_error").is_some();
             let content = block.get("content").filter(|content| !content.is_null());
-            let out = result_text(content);
+            let out = crate::history::strip_reminders(&result_text(content));
             if name == DELEGATE
                 && !failed
                 && let Some(receipt) = receipt(&Value::String(out.clone()))
@@ -572,12 +576,12 @@ impl Claude {
             base.emit(Event::Asked { id });
         }
         let failed = set(line, "is_error").is_some();
-        let words = field(line, "result");
+        let words = crate::history::strip_reminders(field(line, "result"));
         if !self.turn.streamed && !failed && !words.is_empty() {
             let id = set(line, "uuid").map_or_else(|| now.to_string(), |id| string(Some(id)));
             base.emit(Event::Text {
                 id: format!("result:{id}"),
-                part: Part::Whole(words.to_owned()),
+                part: Part::Whole(words.clone()),
             });
         }
         let name = self.model.strip_suffix("[1m]").unwrap_or(&self.model);
@@ -625,7 +629,7 @@ impl Claude {
                 .map(|error| super::rows::plain(Some(error)))
                 .collect();
             let errors = errors.join(" ");
-            let reason = [words, &errors, REJECTED];
+            let reason = [words.as_str(), &errors, REJECTED];
             let reason = reason.into_iter().find(|reason| !reason.is_empty());
             one_line(reason.unwrap_or_default(), 600)
         });

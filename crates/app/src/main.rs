@@ -92,6 +92,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             {
                 app.set_menu(menu::build(app.handle())?)?;
                 app.on_menu_event(menu::chosen);
+                if let Ok(status) = menu::build_tray(app.handle()) {
+                    desk.set_tray_status(status);
+                }
             }
             desk.create()?;
             desk.guard();

@@ -5,12 +5,11 @@ import { $, esc, icon, spinner } from "../dom.js";
 import { act, draw, go, page, run } from "../app.js";
 import { chatOf, draftOf, mount, newChat, openChat, send } from "../chats.js";
 import { emptyState } from "../convo.js";
-import { ago, baseName } from "../format.js";
+import { ago, capital } from "../format.js";
 import { hint, kbd } from "../keys.js";
 import { confirm, menu, sheet, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, desk, remember, ui } from "../store.js";
 import { canContinue, composer, continueItem, showDraft } from "./compose.js";
-import { modelSummary } from "../models.js";
 import { mountTerminal } from "./terminal.js";
 import { viewOf } from "./toolbar.js";
 
@@ -25,19 +24,6 @@ let shown: { key: string; host: HTMLElement; close: () => unknown } | null = nul
 const starters = (a: Agent) =>
   `<div class="starters">${STARTERS.map(([art, text]) => `<button class="btn btn--pill" data-act="starter" data-id="${a.id}" data-text="${esc(text)}">${icon(art!)}${esc(text)}</button>`).join("")}</div>`;
 
-function strip(a: Agent) {
-  const use = chatOf(a.id)?.t.usage || a.context,
-    share = use?.used && use?.window ? Math.min(100, Math.round((use.used / use.window) * 100)) : null;
-  const place = a.worktree
-    ? `<button class="us-btn us-branch" data-act="changes" data-id="${a.id}" title="Review this agent’s separate copy">${icon("git-branch")}<span>${esc(a.worktree.branch || "Separate copy")}</span></button>`
-    : `<button class="us-btn" data-act="agentFolder" data-id="${a.id}" title="${esc(a.folder.path)}">${icon("folder")}<span>${esc(a.folder.missing ? "Folder missing" : baseName(a.folder.path))}</span></button>`;
-  return `<div class="unit-strip">
-    ${a.role ? `<span class="us-item us-role">${esc(a.role)}</span><span class="us-sep" aria-hidden="true"></span>` : ""}
-    <button class="us-btn" data-act="modes" data-id="${a.id}">${esc(modelSummary(a))}</button>
-    <span class="us-sep" aria-hidden="true"></span>${place}<span class="us-spacer"></span>
-    ${share === null ? "" : `<button class="us-ctx" data-act="modes" data-id="${a.id}" aria-label="Context ${share}% full"><span>Context</span><span class="us-bar"><i style="width:${share}%"></i></span><b>${share}%</b></button>`}
-  </div>`;
-}
 const SOURCE_LABEL: Record<string, string> = {
   claude: "Claude",
   codex: "Codex",
@@ -59,7 +45,7 @@ function subagentTree(a: Agent) {
               ? icon("circle-check")
               : icon("clock");
       const badge = native ? `<span class="sa-child-badge">${esc(SOURCE_LABEL[c.source!] || c.source!)}</span>` : "";
-      const model = c.model ? `<span class="sa-child-badge">${esc(c.model)}</span>` : "";
+      const model = c.model ? `<span class="sa-child-badge">${esc(/^[a-z]/.test(c.model) ? capital(c.model) : c.model)}</span>` : "";
       const branch = c.branch
         ? `<button type="button" class="sa-child-branch" data-act="changes" data-id="${esc(c.id)}" title="${c.autoWorktree ? "Auto-isolated worktree" : "Separate copy"}">${icon("git-branch")}<span>${esc(c.branch)}</span></button>`
         : "";
@@ -88,16 +74,18 @@ function subagentTree(a: Agent) {
     })
     .join("");
   const label = `${children.length} subagent${children.length === 1 ? "" : "s"}`;
-  const count = working ? `<em>${working} running</em>` : "";
-  const isOpen = !ui.subagentsClosed[a.id];
+  const lead = children.find((c) => c.status === "working") || children.find((c) => c.status === "needs-you" || c.status === "error") || children[0];
+  const leadText = lead ? `${lead.name}${lead.step ? " — " + lead.step : lead.task ? " — " + lead.task : ""}` : "";
+  const count = working && children.length > 1 ? `<em>${working} running</em>` : "";
+  const isOpen = ui.subagentsClosed[a.id] === false;
   return `<details class="sa-tree" data-key="sa-${esc(a.id)}-${isOpen ? 1 : 0}"${isOpen ? " open" : ""}>
-    <summary class="sa-tree-head" data-act="toggleSubagentTree" data-id="${esc(a.id)}">${working ? spinner() : icon("git-branch")}<span>${label}</span>${count}</summary>
+    <summary class="sa-tree-head" data-act="toggleSubagentTree" data-id="${esc(a.id)}">${working ? spinner() : icon("git-branch")}<b>${label}</b>${leadText ? `<span class="sa-tree-live">· ${esc(leadText)}</span>` : ""}${count}${icon("chevron-right", "sa-tree-chev")}</summary>
     <div class="sa-tree-list">${rows}</div>
   </details>`;
 }
 
 const pastBar = (a: Agent, chat: ChatRecord) =>
-  `<div class="past-bar glass"><span>${icon("clock")}${esc(chat.title)} · ${ago(chat.at)}, with ${esc(PROVIDERS[(chat.provider === "antigravity" ? "gemini" : chat.provider) as Kind]?.name || chat.provider)}</span><button class="btn btn--pill btn--primary" data-act="newChat" data-id="${a.id}">New Conversation</button></div>`;
+  `<div class="past-bar glass"><span>${icon("clock")}${esc(chat.title)} · ${ago(chat.at)}, with ${esc(PROVIDERS[(chat.provider === "antigravity" ? "gemini" : chat.provider) as Kind]?.name || chat.provider)}</span><button class="btn btn--pill btn--primary" data-act="newChat" data-id="${a.id}">New conversation</button></div>`;
 
 function botView(a: Agent) {
   const b = a.bot;
@@ -111,7 +99,7 @@ function botView(a: Agent) {
   return `<div class="bot-panel scroll" data-key="bot-${esc(a.id)}">
     <div class="bot-head">
       <div><h2>${esc(a.name)}</h2><span class="bot-meta">${esc(state)} · Last seen ${esc(seen)}${b?.note ? ` · ${esc(b.note)}` : ""}</span></div>
-      <button type="button" class="btn btn--pill" data-act="rotateBotToken" data-id="${esc(a.id)}">New Token…</button>
+      <button type="button" class="btn btn--pill" data-act="rotateBotToken" data-id="${esc(a.id)}">New token</button>
     </div>
     <form class="bot-send" data-form="sendBotTask" data-id="${esc(a.id)}">
       <label class="field"><input name="text" placeholder="Send a task or message to ${esc(a.name)}…" aria-label="Message for bot" autocomplete="off"></label>
@@ -127,11 +115,11 @@ page("agent", {
     if (a.provider === "bot") return botView(a);
     if (viewOf(a) === "terminal") return `<div class="term-host" data-key="term-${a.id}" data-live></div>`;
     const chat = chatOf(a.id)?.chat;
-    return `<div class="convo-wrap" data-key="chat-${a.id}" data-own="style">${strip(a)}${subagentTree(a)}
+    return `<div class="convo-wrap" data-key="chat-${a.id}" data-own="style">${subagentTree(a)}
       <div class="convo scroll" data-live></div>
-      <button class="jump" data-own="class style" data-act="jump" data-id="${a.id}" aria-label="Jump to Latest" data-tip="Jump to Latest"${hint("jump")}>${icon("arrow-down")}</button>
+      <button class="jump" data-own="class style" data-act="jump" data-id="${a.id}" aria-label="Jump to latest" data-tip="Jump to latest"${hint("jump")}>${icon("arrow-down")}</button>
       ${chat?.readOnly ? pastBar(a, chat) : composer(a)}
-      <button class="edge-plus glass" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("plus")}</button>
+      <button class="edge-plus glass" data-act="addPanel" data-tip="Open another agent" aria-label="Open another agent">${icon("plus")}</button>
     </div>`;
   },
   update(host) {
@@ -196,15 +184,15 @@ async function history(t: HTMLElement, scroll?: number | Event) {
     return removeChat(a.id, chat, instant, () => current()?.id === a.id && history(t.isConnected === false ? $(".conv-title")! : t, top));
   };
   const shown = menu(t, [
-    { icon: "square-pen", label: "New Conversation", kbd: kbd("newChat"), run: () => run("newChat", { dataset: { id: a.id } } as unknown as EventTarget) },
-    { icon: "notebook", label: "New Conversation from " + a.name + "’s Brief", run: () => fromBrief(a.id) },
+    { icon: "square-pen", label: "New conversation", kbd: kbd("newChat"), run: () => run("newChat", { dataset: { id: a.id } } as unknown as EventTarget) },
+    { icon: "notebook", label: "New conversation from " + a.name + "’s Brief", run: () => fromBrief(a.id) },
     "-",
     { header: "Conversations" },
-    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id), action: { icon: "trash-2", label: `Remove “${c.title}”…`, danger: true, instant: true, run: (e: MouseEvent) => removeHere(c, e?.shiftKey) } })),
+    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id), action: { icon: "trash-2", label: `Remove “${c.title}”`, danger: true, instant: true, run: (e: MouseEvent) => removeHere(c, e?.shiftKey) } })),
     open && "-",
     open && !open.readOnly && canContinue(a) && continueItem(a),
-    open && { icon: "pencil", label: "Rename Conversation…", run: () => renameChat(a.id, open) },
-    open && { icon: "trash-2", label: "Remove Conversation…", danger: true, run: () => removeHere(open) },
+    open && { icon: "pencil", label: "Rename conversation", run: () => renameChat(a.id, open) },
+    open && { icon: "trash-2", label: "Remove conversation", danger: true, run: () => removeHere(open) },
   ]);
   if (typeof scroll === "number" && shown?.style) {
     shown.style.animation = "none";
@@ -218,7 +206,7 @@ async function fromBrief(id: string) {
 }
 function renameChat(id: string, chat: ChatRecord) {
   const s = sheet(
-    `<form class="sheet-body"><h2>Rename Conversation</h2><div class="field"><input name="title" value="${esc(chat.title)}" maxlength="80" aria-label="Name"></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-save>Rename</button></div>`,
+    `<form class="sheet-body"><h2>Rename conversation</h2><div class="field"><input name="title" value="${esc(chat.title)}" maxlength="80" aria-label="Name"></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-save>Rename</button></div>`,
   );
   const save = async () => {
     await call("renameChat", { id, chat: chat.id, title: $<HTMLInputElement>("input", s)!.value });
@@ -281,11 +269,10 @@ act({
   toggleSubagentTree: (t, e) => {
     e?.preventDefault();
     const id = t.dataset.id!;
-    const nextClosed = !ui.subagentsClosed[id];
-    if (nextClosed) ui.subagentsClosed[id] = true;
-    else delete ui.subagentsClosed[id];
+    const isOpen = ui.subagentsClosed[id] === false;
+    ui.subagentsClosed[id] = isOpen ? true : false;
     const details = t.closest("details");
-    if (details) details.open = !nextClosed;
+    if (details) details.open = !isOpen;
     remember();
     draw();
   },

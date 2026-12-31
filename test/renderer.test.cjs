@@ -104,8 +104,8 @@ test("docket renders In Progress, Up Next and Done sections with quick-remove bu
     { id: 3, text: "Ship release", state: "done", doneBy: null, doneAt: Date.now() },
   ];
   const html = docketPanel();
-  assert.ok(html.includes("<span>In Progress</span>"));
-  assert.ok(html.includes("<span>Up Next</span>"));
+  assert.ok(html.includes("<span>In progress</span>"));
+  assert.ok(html.includes("<span>Up next</span>"));
   assert.ok(html.includes("<span>Done</span>"));
   assert.match(html, /class="dk-acts"[\s\S]*data-act="docketMenu" data-id="1"[\s\S]*data-act="docketRemove" data-id="1"/);
   assert.equal((html.match(/data-act="docketRemove"/g) || []).length, 3);
@@ -130,9 +130,9 @@ test("docket groups foldered items, shows empty folders, and tags done items", a
   assert.ok(html.includes('data-dk-folder="df-1"'));
   assert.ok(html.includes('<span class="dk-fname">Bugs</span>'));
   assert.ok(html.includes("Drag items here"));
-  assert.ok(html.includes("<span>Up Next</span>"));
+  assert.ok(html.includes("<span>Up next</span>"));
   assert.ok(html.includes("· Bugs</small>"));
-  assert.equal(html.includes("<span>In Progress</span>"), false);
+  assert.equal(html.includes("<span>In progress</span>"), false);
   ui.docket = false;
   desk.docket = [];
   desk.docketFolders = [];

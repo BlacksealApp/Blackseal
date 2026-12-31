@@ -73,7 +73,7 @@ function accentRules(hex: string, dark: boolean) {
   const fill = legible(hex, background, 1.25, direction);
   const [h, s, l] = toHsl(fill);
   const hover = toHex(h, s, clamp(l + (l > 0.2 && !dark ? -0.07 : 0.07), 0, 1));
-  const ink = contrast(fill, "#ffffff") >= 3 ? "#ffffff" : "#0e1015";
+  const ink = contrast(fill, "#ffffff") >= contrast(fill, "#0e1015") ? "#ffffff" : "#0e1015";
   return `--accent:${fill};--accent-hover:${hover};--accent-ink:${ink};--accent-text:${legible(fill, background, 4.5, direction)}`;
 }
 export const ownAccent = () => {
@@ -129,7 +129,7 @@ export function openColorPicker(anchor: Anchor, { hex: from, onInput }: { hex?: 
       <span class="cw-knob cw-knob--ring" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100"></span>
       <span class="cw-knob cw-knob--disc" role="slider" tabindex="0" aria-label="Color" aria-valuemin="0" aria-valuemax="359"></span>
     </div>
-    <label class="field cw-hex"><i></i><input maxlength="9" aria-label="Hex Code" placeholder="#007AFF" spellcheck="false" autocomplete="off"></label>`,
+    <label class="field cw-hex"><i></i><input maxlength="9" aria-label="Hex code" placeholder="#007AFF" spellcheck="false" autocomplete="off"></label>`,
     "center",
     "pop-color",
   );

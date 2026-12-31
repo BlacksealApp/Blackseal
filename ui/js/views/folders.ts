@@ -28,11 +28,11 @@ function folderMenu(t: HTMLElement) {
   menu(t, [
     ...folderItems(desk.workspace.folder, useFolder),
     "-",
-    { icon: "folder-open", label: "Choose Folder…", run: async () => {
+    { icon: "folder-open", label: "Choose folder", run: async () => {
       const path = await choose("Choose a project folder");
       if (path) await useFolder(path);
     } },
-    { icon: "git-branch", label: "Clone from GitHub…", run: cloneSheet },
+    { icon: "git-branch", label: "Clone from GitHub", run: cloneSheet },
     { icon: "folder-search", label: REVEAL, run: () => call("revealFolder", { path: desk.workspace.folder }) },
   ]);
 }
@@ -42,11 +42,11 @@ async function setAgentFolder(id: string, path: string | null) {
 }
 export function chooseFolderMenu(t: HTMLElement, current: string | null | undefined, pick: (path: string | null) => unknown, align: Align = "start") {
   menu(t, [
-    { label: "Team Folder", sub: short(desk.workspace.folder), check: !current, run: () => pick(null) },
+    { label: "Team folder", sub: short(desk.workspace.folder), check: !current, run: () => pick(null) },
     "-",
     ...folderItems(current, pick),
     "-",
-    { icon: "folder-open", label: "Choose Folder…", run: async () => {
+    { icon: "folder-open", label: "Choose folder", run: async () => {
       const path = await choose("Choose a folder");
       if (path) await pick(path);
     } },
@@ -94,4 +94,4 @@ act({
     chooseFolderMenu(t, agent(id)!.ownFolder, (path) => setAgentFolder(id!, path), t.closest(".inspector") ? "end" : "start");
   },
 });
-export const folderName = (path?: string | null) => (path ? baseName(path) : "Team Folder");
+export const folderName = (path?: string | null) => (path ? baseName(path) : "Team folder");

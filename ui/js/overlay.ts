@@ -205,7 +205,7 @@ document.addEventListener(
   true,
 );
 
-export function sheet(html: string, { cls = "", label = "", onClose, recording, role = "dialog", clear = false }: { cls?: string; label?: string; onClose?: () => unknown; recording?: () => unknown; role?: string; clear?: boolean } = {}) {
+export function sheet(html: string, { cls = "", label = "", onClose, recording, role = "dialog", clear = false, autoFocus = true }: { cls?: string; label?: string; onClose?: () => unknown; recording?: () => unknown; role?: string; clear?: boolean; autoFocus?: boolean } = {}) {
   closeLayers();
   const before = document.activeElement as HTMLElement | null;
   const scrim = element(`<div class="scrim${clear ? " scrim--clear" : ""}"></div>`);
@@ -238,6 +238,11 @@ export function sheet(html: string, { cls = "", label = "", onClose, recording, 
   el.close = close;
   requestAnimationFrame(() => {
     if (!el.isConnected || el.contains(document.activeElement)) return;
+    if (!autoFocus) {
+      el.setAttribute("tabindex", "-1");
+      el.focus({ preventScroll: true });
+      return;
+    }
     ($("[autofocus], input, textarea", el) || $(".btn--primary", el) || $("button", el))?.focus({ preventScroll: true });
   });
   return el;

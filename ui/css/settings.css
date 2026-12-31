@@ -63,32 +63,37 @@
 .accent-swatches {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
 }
 
 .accent-swatches .swatch {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  border-radius: var(--r-pill);
-  border: 1.5px solid rgb(0 0 0 / 0.14);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14);
   cursor: pointer;
   transition:
-    transform var(--spring-quick-ms) var(--spring-quick),
-    box-shadow var(--spring-quick-ms) var(--spring-quick);
+    transform 140ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
 }
 
 :root[data-theme="dark"] .accent-swatches .swatch {
-  border-color: rgb(255 255 255 / 0.18);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
 }
 
 .accent-swatches .swatch:hover {
-  transform: scale(1.1);
+  transform: scale(1.06);
 }
 
 .accent-swatches .swatch[aria-pressed="true"] {
-  box-shadow: 0 0 0 2px var(--bg-3), 0 0 0 3.5px var(--accent);
-  transform: scale(1.1);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14), 0 0 0 2px var(--bg-3), 0 0 0 4px var(--accent);
+  transform: none;
+}
+
+:root[data-theme="dark"] .accent-swatches .swatch[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18), 0 0 0 2px var(--bg-2), 0 0 0 4px var(--accent);
 }
 
 .mcp-prov-badge {
@@ -136,16 +141,6 @@
 
 .settings-window input[type="range"][data-s="dailyLimit"]:active::-webkit-slider-thumb {
   transform: scale(1.12);
-}
-
-.settings-window .switch {
-  transition: background 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.settings-window .switch::after {
-  transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .kb-search {
@@ -234,6 +229,7 @@
 .mcp-agent-row > span:nth-child(2) { flex: 1; min-width: 0; }
 
 .set-number { display: inline-flex; align-items: center; gap: 8px; color: var(--label-2); white-space: nowrap; }
+.set-number > span { min-width: 68px; text-align: left; }
 .set-number input {
   width: 56px;
   height: 26px;
@@ -250,10 +246,11 @@
 .set-number input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .set-number input:focus { box-shadow: 0 0 0 2.5px var(--focus-ring); }
 .set-guide { flex-wrap: wrap; gap: 10px; }
-.set-guide ol { flex: 1 0 100%; margin: 0; display: grid; gap: 12px; }
+.set-guide ol { flex: 1 0 100%; margin: 0; padding-left: 18px; display: grid; gap: 12px; }
 .set-guide li > span { display: block; }
-.set-guide code { display: inline-block; max-width: calc(100% - 76px); margin: 6px 8px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--fill-3); overflow-wrap: anywhere; vertical-align: middle; }
-.set-guide li .btn { margin-top: 6px; vertical-align: middle; }
+.set-cmd-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.set-cmd-row code { flex: 1; min-width: 0; display: block; padding: 7px 10px; border-radius: 8px; background: var(--fill-3); overflow-wrap: anywhere; }
+.set-cmd-row .btn { flex: none; }
 .set-actions + .group { margin-top: 18px; }
 .set-commands { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; }
 .set-commands > span { color: var(--label-2); }
@@ -263,8 +260,86 @@
 .qr-frame { padding: 10px; border-radius: 12px; background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / 0.14); line-height: 0; }
 .qr-frame svg { width: 172px; height: 172px; display: block; }
 .qr-pair p { margin: 0; font: var(--t-sub); color: var(--label-2); text-align: center; max-width: 280px; }
+.set-intro { margin: 0 0 var(--s4); font: var(--t-callout); color: var(--label-2); line-height: 1.45; }
+.set-note { margin: var(--s2) 2px 0; font: var(--t-callout); color: var(--label-2); line-height: 1.45; }
+.sw-body .chip { font: var(--t-callout); font-weight: 500; height: 24px; padding: 0 9px; }
+.set-disc .chev { width: 13px; height: 13px; color: currentColor; opacity: 0.8; transition: transform 160ms var(--ease-out); }
+.set-disc[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.li.set-more-row { padding: 0; display: block; }
 .set-more { width: 100%; }
-.set-more summary { font: var(--t-sub); color: var(--label-3); cursor: pointer; }
-.set-more[open] summary { margin-bottom: 8px; }
-.set-more-list > .li { padding-inline: 0; border-top: 0.5px solid var(--separator); }
-.set-more-list > .bot-api-fields { padding-top: 10px; border-top: 0.5px solid var(--separator); }
+.set-more > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 12px;
+  font: var(--t-body);
+  color: var(--label-2);
+  cursor: pointer;
+  user-select: none;
+}
+.set-more > summary::-webkit-details-marker { display: none; }
+.set-more > summary:hover { background: var(--fill-4); color: var(--label); }
+.set-more > summary .chev { width: 13px; height: 13px; color: var(--label-3); transition: transform 160ms var(--ease-out); }
+.set-more[open] > summary .chev { transform: rotate(90deg); }
+.set-more-list { border-top: 0.5px solid var(--separator); }
+.set-more-list > .li { padding-inline: 12px; }
+.set-more-list > .bot-api-fields { padding: 10px 12px 12px; }
+.sw-body .popup {
+  height: var(--control-h);
+  padding: 0 9px 0 11px;
+  border-radius: var(--r-pill);
+}
+.sw-body .popup .lucide:first-child {
+  width: 13px;
+  height: 13px;
+  color: var(--label-2);
+}
+.sw-body .seg,
+.sw-body .seg button,
+.sw-body .seg .thumb {
+  border-radius: var(--r-pill);
+}
+.peer-more {
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--r-pill);
+  color: var(--label-2);
+}
+.peer-more .lucide {
+  width: 15px;
+  height: 15px;
+}
+.kb-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.kb-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-pill);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-fade),
+    background var(--spring-quick-ms) var(--spring-quick),
+    color var(--dur-fade);
+}
+.kb-clear .lucide {
+  width: 13px;
+  height: 13px;
+}
+.kb-row:hover .kb-clear,
+.kb-row:focus-within .kb-clear {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .kb-clear {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

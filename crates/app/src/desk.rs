@@ -22,7 +22,7 @@ use tauri::{
     window::Color,
 };
 #[cfg(target_os = "macos")]
-use tauri::{LogicalPosition, TitleBarStyle};
+use tauri::{ActivationPolicy, LogicalPosition, TitleBarStyle, Wry, menu::MenuItem};
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
@@ -64,6 +64,10 @@ pub struct Desk {
     sounds: AtomicBool,
     #[cfg(target_os = "macos")]
     zoom: Mutex<f64>,
+    #[cfg(target_os = "macos")]
+    tray_status: Mutex<Option<MenuItem<Wry>>>,
+    #[cfg(target_os = "macos")]
+    working_agents: Mutex<std::collections::BTreeSet<String>>,
     media: Media,
     mac: Mac,
     updating: AtomicBool,
@@ -239,6 +243,10 @@ impl Desk {
             sounds: AtomicBool::new(true),
             #[cfg(target_os = "macos")]
             zoom: Mutex::new(0.0),
+            #[cfg(target_os = "macos")]
+            tray_status: Mutex::new(None),
+            #[cfg(target_os = "macos")]
+            working_agents: Mutex::new(std::collections::BTreeSet::new()),
         }
     }
 
@@ -255,7 +263,7 @@ impl Desk {
         .min_inner_size(860.0, 580.0)
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(18.0, 36.0));
+        .traffic_light_position(LogicalPosition::new(19.0, 28.0));
         #[cfg(not(target_os = "macos"))]
         let builder = WebviewWindowBuilder::new(
             &self.app,
@@ -297,11 +305,101 @@ impl Desk {
 
     pub fn show(&self) {
         #[cfg(target_os = "macos")]
-        self.app.show().ok();
+        {
+            self.app
+                .set_activation_policy(ActivationPolicy::Regular)
+                .ok();
+            self.app.show().ok();
+        }
         if let Ok(window) = self.window() {
             window.unminimize().ok();
             window.show().ok();
             window.set_focus().ok();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn hide_to_tray(&self) {
+        self.hush();
+        if let Ok(window) = self.window() {
+            window.hide().ok();
+        }
+        self.app
+            .set_activation_policy(ActivationPolicy::Accessory)
+            .ok();
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn set_tray_status(&self, item: MenuItem<Wry>) {
+        *lock(&self.tray_status) = Some(item);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn refresh_tray(&self, connected: Option<bool>) {
+        let count = lock(&self.working_agents).len();
+        let label = match connected {
+            Some(false) => "Blackseal service offline".to_owned(),
+            _ if count == 1 => "1 agent working".to_owned(),
+            _ if count > 1 => format!("{count} agents working"),
+            _ => "Blackseal service running".to_owned(),
+        };
+        if let Some(item) = lock(&self.tray_status).as_ref() {
+            item.set_text(&label).ok();
+        }
+        if let Some(tray) = self.app.tray_by_id(crate::menu::TRAY_ID) {
+            tray.set_tooltip(Some(&label)).ok();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sync_tray_event(&self, event: &str, value: &Value) {
+        match event {
+            "connection" => {
+                let on = truthy(value, "connected");
+                if !on {
+                    lock(&self.working_agents).clear();
+                } else if let Some(live) = value
+                    .get("state")
+                    .and_then(|state| state.get("live"))
+                    .and_then(Value::as_object)
+                {
+                    let mut set = lock(&self.working_agents);
+                    set.clear();
+                    for (id, entry) in live {
+                        if string(entry, "status") == "working" {
+                            set.insert(id.clone());
+                        }
+                    }
+                }
+                self.refresh_tray(Some(on));
+            }
+            "state" => {
+                if let Some(live) = value.get("live").and_then(Value::as_object) {
+                    let mut set = lock(&self.working_agents);
+                    set.clear();
+                    for (id, entry) in live {
+                        if string(entry, "status") == "working" {
+                            set.insert(id.clone());
+                        }
+                    }
+                    drop(set);
+                    self.refresh_tray(Some(true));
+                }
+            }
+            "live" => {
+                let id = string(value, "agent");
+                if !id.is_empty() {
+                    let mut set = lock(&self.working_agents);
+                    if string(value, "status") == "working" {
+                        set.insert(id.to_owned());
+                    } else {
+                        set.remove(id);
+                    }
+                    drop(set);
+                    self.refresh_tray(Some(true));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -618,7 +716,7 @@ try {{\r\n\
             if !self.confirm(
                 "Stop all running agents?",
                 &detail,
-                "Stop and Quit",
+                "Stop and quit",
                 "Cancel",
             ) {
                 return;
@@ -632,7 +730,7 @@ try {{\r\n\
         if !self.confirm(
             "Blackseal can't reach its running agents.",
             "The key that connects this window to them changed. Restarting stops what they are doing now; their chats are kept.",
-            "Restart Agents",
+            "Restart agents",
             "Cancel",
         ) {
             return;
@@ -972,20 +1070,25 @@ try {{\r\n\
                 "{receiver} receives this and may keep it in its history.\n\n{}",
                 string(&details, "preview")
             ),
-            "Keep Private",
-            "Share Once",
+            "Keep private",
+            "Share once",
         );
         Ok((!private).to_string())
     }
 
     fn heard(&self, event: &str, value: &str) {
         self.emit(event, value);
-        if !matches!(event, "arrived" | "finished" | "state" | "connection") {
+        if !matches!(event, "arrived" | "finished" | "state" | "connection" | "live") {
             return;
         }
         let Ok(value) = serde_json::from_str::<Value>(value) else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        self.sync_tray_event(event, &value);
+        if event == "live" {
+            return;
+        }
         let revoked = event == "state" && value.get("control") == Some(&Value::Null);
         if revoked || (event == "connection" && !truthy(&value, "connected")) {
             self.mac.stop();

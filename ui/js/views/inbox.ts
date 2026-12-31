@@ -56,15 +56,15 @@ function list(items: Mail[], chosen: Mail | null) {
   if (filter !== "all") return section(FILTERS.find(([id]) => id === filter)![1], items, chosen);
   const files = items.filter((m) => m.kind === "delivery"),
     asked = items.filter((m) => m.kind === "question");
-  return section("Finished Work", files, chosen) + section("Questions", asked, chosen, files.length);
+  return section("Finished work", files, chosen) + section("Questions", asked, chosen, files.length);
 }
-const openThread = (m: Mail) => (agent(m.fromId) ? `<button class="btn btn--pill" data-agent="${m.fromId}">Open Conversation</button>` : "");
+const openThread = (m: Mail) => (agent(m.fromId) ? `<button class="btn btn--pill" data-agent="${m.fromId}">Open conversation</button>` : "");
 const foot = (m: Mail) =>
-  `<div class="rd-foot"><button class="btn btn--plain" data-act="copyMail" data-id="${esc(m.id)}">Copy Text</button>${m.files?.length ? `<button class="btn btn--plain" data-act="shareMail" data-id="${esc(m.id)}" data-n="${m.files.length}">Share…</button>` : ""}${m.archived ? `<button class="btn btn--plain" data-act="restoreMail" data-id="${esc(m.id)}">Restore</button><button class="btn btn--plain btn--danger" data-act="deleteMail" data-id="${esc(m.id)}">Delete…</button>` : `<button class="btn btn--plain" data-act="archiveMail" data-id="${esc(m.id)}">Archive</button>`}</div>`;
+  `<div class="rd-foot"><button class="btn btn--plain" data-act="copyMail" data-id="${esc(m.id)}">Copy text</button>${m.files?.length ? `<button class="btn btn--plain" data-act="shareMail" data-id="${esc(m.id)}" data-n="${m.files.length}">Share</button>` : ""}${m.archived ? `<button class="btn btn--plain" data-act="restoreMail" data-id="${esc(m.id)}">Restore</button><button class="btn btn--plain btn--danger" data-act="deleteMail" data-id="${esc(m.id)}">Delete</button>` : `<button class="btn btn--plain" data-act="archiveMail" data-id="${esc(m.id)}">Archive</button>`}</div>`;
 function question(m: Mail) {
   const a = agent(m.fromId);
   return `<article class="inb-reader" data-key="${esc(m.id)}"><header class="art-head">${a ? avatar(a, "avatar--lg", { still: true }) : ""}<div class="art-head-meta"><h2>${esc(a?.name || m.from)} asked</h2><p>${dots(agoPhrase(m.at), m.blocking && !m.answer ? "waiting for you" : "")}</p></div>${openThread(m)}</header>
-    ${waiting(m) ? questionCard(m, { full: true }) : `<div class="rd-text md selectable">${markdown(m.body)}</div><div class="answered">${icon("check")} ${m.answer ? "You answered “" + esc(m.answer) + "”" : "No longer waiting"}</div>`}${foot(m)}</article>`;
+    ${waiting(m) ? questionCard(m, { full: true, bare: true }) : `<div class="rd-text md selectable">${markdown(m.body)}</div><div class="answered">${icon("check")} ${m.answer ? "You answered “" + esc(m.answer) + "”" : "No longer waiting"}</div>`}${foot(m)}</article>`;
 }
 function fileRow(m: Mail, file: string, n: number) {
   const kind = extension(file),
@@ -91,7 +91,8 @@ page("inbox", {
       chosen = items.find((m) => m.id === selected) || null,
       asked = questions(),
       stored = desk.mail.filter((m) => shows(m) && m.archived).length;
-    const quick = asked.length && filter === "all" && !search ? `<section class="inb-qstrip" aria-label="Waiting for you"><div class="inb-qs-head"><span class="inb-qs-title">Waiting for you</span><span class="inb-qs-count">${asked.length}</span></div><div class="inb-qs-row">${asked.slice(0, 6).map((q) => questionCard(q, { compact: true })).join("")}</div></section>` : "";
+    const otherAsked = asked.filter((q) => q.id !== chosen?.id);
+    const quick = otherAsked.length && filter === "all" && !search ? `<section class="inb-qstrip" aria-label="Waiting for you"><div class="inb-qs-head"><span class="inb-qs-title">Waiting for you</span><span class="inb-qs-count">${otherAsked.length}</span></div><div class="inb-qs-row">${otherAsked.slice(0, 6).map((q) => questionCard(q, { compact: true })).join("")}</div></section>` : "";
     const tabs = FILTERS.map(([id, label]): [string, string] => [id, id === "archived" && stored ? `${label} <span class="inb-tab-cnt">${stored}</span>` : label]);
     return `<div class="inb-wrap">${quick}<div class="split inb-split">
       <div class="split-list scroll"><div class="inb-list-head">${seg("inbox", "mailFilter", tabs, filter, "", "Show")}</div>

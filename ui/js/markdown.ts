@@ -23,9 +23,11 @@ function inline(source: unknown, wiki: boolean | undefined): string {
   s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, code) => hold("<code>" + esc(code.replace(/^ (.*) $/, "$1")) + "</code>"));
   s = s.replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, (_, c) => hold(esc(c)));
   if (wiki)
-    s = s.replace(/\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/g, (_, name, shown) =>
-      hold(`<button type="button" class="wikilink" data-act="openNoteNamed" data-name="${esc(name.trim())}">${esc((shown || name).trim())}</button>`),
-    );
+    s = s.replace(/\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/g, (_, name, shown) => {
+      const target = name.trim();
+      const label = shown ? shown.trim() : target.split("/").pop() || target;
+      return hold(`<button type="button" class="wikilink" data-act="openNoteNamed" data-name="${esc(target)}">${esc(label)}</button>`);
+    });
   s = s.replace(/!?\[([^\]\n]*)\]\((?:<([^>\n]+)>|([^)\s>]+))(?:\s+"[^"]*")?\)/g, (_, label, angled, plain) => {
     const url = angled || plain || "";
     return hold(link(url, esc(label || url)));
@@ -196,13 +198,16 @@ export function withTags(source: string | null | undefined, tags: string[]) {
   const inner = [rest, line].filter(Boolean).join("\n");
   return (inner ? "---\n" + inner + "\n---\n\n" : "") + text.slice(m[0].length);
 }
-export const plain = (source: string | null | undefined, length = 160) =>
-  frontmatter(source)
+export function plain(source: string | null | undefined, length = 160) {
+  const text = frontmatter(source)
     .body.replace(/```[\s\S]*?```/g, " ")
     .replace(/^#{1,6}\s+.*$/m, "")
     .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, "")
     .replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/gm, "")
     .replace(/[#>*_`[\]|]/g, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, length);
+    .trim();
+  if (text.length <= length) return text;
+  const cut = text.slice(0, length).replace(/\s+\S*$/, "").trimEnd();
+  return (cut || text.slice(0, length).trimEnd()) + "…";
+}

@@ -150,14 +150,17 @@ function hasWindows(kind: Kind) {
   const limits = desk.usage?.[kind as "claude"]?.limits as { primary?: LimitWindow; secondary?: LimitWindow } | undefined;
   return !!(limits?.primary || limits?.secondary);
 }
+function quietAccount(kind: Kind) {
+  const { name, icon: art, color } = PROVIDERS[kind];
+  const filter = providers().includes(kind), selected = ui.usage.provider === kind;
+  return `<button type="button" class="u-acc-quiet${selected ? " active" : ui.usage.provider ? " dim" : ""}" style="--pc:${color}"${filter ? ` data-act="usageOnly" data-v="${kind}" aria-pressed="${selected}"` : " disabled"}><span class="sq-icon" style="--c:${color}">${icon(art)}</span><b>${name}</b><span>Limits show after first message</span></button>`;
+}
 function account(kind: Kind) {
   const { color } = PROVIDERS[kind],
     limits = desk.usage?.[kind as "claude"]?.limits as { primary?: LimitWindow; secondary?: LimitWindow } | undefined,
     windows = [limits?.primary, limits?.secondary].filter(Boolean) as LimitWindow[];
-  const body = windows.length
-    ? `<div class="ua-meters">${windows.map((w) => meter(w.window_minutes <= 300 ? "5-hour" : "Weekly", w, color, kind)).join("")}</div>`
-    : `<p class="ua-none">No quota snapshot yet. Limits show after the first message.</p>`;
-  const badge = windows.some(w => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : windows.length ? '<span class="ua-sub-pill">Quota API</span>' : "";
+  const body = `<div class="ua-meters">${windows.map((w) => meter(w.window_minutes <= 300 ? "5-hour" : "Weekly", w, color, kind)).join("")}</div>`;
+  const badge = windows.some(w => w.used_percent >= 100) ? '<span class="ua-limit-pill">At limit</span>' : '<span class="ua-sub-pill">Quota API</span>';
   return accountCard(kind, body, badge);
 }
 function hasEstimatedCost() {
@@ -212,7 +215,7 @@ function elsewhere(counted: number) {
   const all = slots(ui.usage.range).bars.reduce((n, b) => n + sumOf(b.values), 0),
     rest = all - counted;
   if (rest < Math.max(1000, all * 0.01)) return "";
-  return `<div class="li with-icon u-agent-row" data-key="elsewhere"><span class="sq-icon" style="--c:var(--gray)">${icon("monitor")}</span><span class="label"><b>Everything Else</b><small class="u-agent-sub">Terminals, apps outside Blackseal, deleted agents and work before this update</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(rest)} tokens</b></span></div>`;
+  return `<div class="li with-icon u-agent-row" data-key="elsewhere"><span class="sq-icon" style="--c:var(--gray)">${icon("monitor")}</span><span class="label"><b>Everything else</b><small class="u-agent-sub">Terminals, apps outside Blackseal, deleted agents and work before this update</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(rest)} tokens</b></span></div>`;
 }
 function background() {
   const week = (desk.wakeLog || []).filter((w) => w.at > Date.now() - 7 * DAY_MS);
@@ -223,11 +226,17 @@ function background() {
     kinds.set(w.kind, { turns: k.turns + 1, fresh: k.fresh + w.fresh, most: Math.max(k.most, w.fresh) });
   }
   const rows = [...kinds].sort((a, b) => b[1].fresh - a[1].fresh).map(([kind, k]) => `<tr><td><b>${WAKES[kind] || esc(kind)}</b></td><td>${k.turns}</td><td>${compact(k.fresh / k.turns)}</td><td>${compact(k.most)}</td></tr>`);
-  return `<details class="card u-bg-details"><summary><span>Background Work This Week</span><span class="u-bg-sum">${count(week.length, "turn")} · ${compact(week.reduce((n, w) => n + w.fresh, 0))} tokens</span></summary><table class="u-bg-table"><thead><tr><th>Started by</th><th>Turns</th><th>Average</th><th>Largest</th></tr></thead><tbody>${rows.join("")}</tbody></table></details>`;
+  return `<details class="card u-bg-details"><summary><span>Background work this week</span><span class="u-bg-sum">${count(week.length, "turn")} · ${compact(week.reduce((n, w) => n + w.fresh, 0))} tokens</span></summary><table class="u-bg-table"><thead><tr><th>Started by</th><th>Turns</th><th>Average</th><th>Largest</th></tr></thead><tbody>${rows.join("")}</tbody></table></details>`;
 }
 page("usage", {
-  html: () => `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading">${shimmer(`Reading usage on this ${DEVICE}…`)}</div>`}
-    <h2 class="list-h">Accounts</h2><div class="u-accounts-v2">${PLANS.map(account).join("")}${openrouter()}</div>${coverageNote()}${team()}${taskUsage()}${background()}</div>`,
+  html: () => {
+    const live = PLANS.filter(hasWindows),
+      quiet = PLANS.filter((k) => !hasWindows(k)),
+      liveCards = live.map(account).join("") + openrouter(),
+      quietList = quiet.length ? `<div class="u-acc-quiet-list">${quiet.map(quietAccount).join("")}</div>` : "";
+    return `<div class="narrow usage">${trend ? chart() : `<div class="u-hero-v2 card u-loading">${shimmer(`Reading usage on this ${DEVICE}…`)}</div>`}
+    <h2 class="list-h">Accounts</h2>${liveCards ? `<div class="u-accounts-v2">${liveCards}</div>` : ""}${quietList}${coverageNote()}${team()}${taskUsage()}${background()}</div>`;
+  },
   enter: () => refresh(true),
 });
 on("finished", () => ui.page === "usage" && refresh());

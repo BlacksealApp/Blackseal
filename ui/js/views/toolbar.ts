@@ -20,7 +20,7 @@ function controlPill() {
   const c = desk.control;
   if (!c) return "";
   const who = c.scope === "organization" ? "Your team" : agent(c.agent)?.name;
-  return `<button class="control-pill glass" data-act="stopControl" data-tip="Stop Mac Control" data-kbd="⇧⌘Esc">${icon("mouse-pointer-2")}<span>${esc(who || "An agent")} can use your Mac</span><time data-until="${c.until}">${timeLeft(c.until)}</time></button>`;
+  return `<button class="control-pill glass" data-act="stopControl" data-tip="Stop Mac control" data-kbd="⇧⌘Esc">${icon("mouse-pointer-2")}<span>${esc(who || "An agent")} can use your Mac</span><time data-until="${c.until}">${timeLeft(c.until)}</time></button>`;
 }
 setInterval(() => {
   const time = $(".control-pill time");
@@ -30,8 +30,11 @@ setInterval(() => {
 function agentTitle(a: Agent) {
   const title = chatOf(a.id)?.chat.title || "New conversation";
   const sub = ["needs-you", "stopped"].includes(a.status) ? dots(a.role, stateWord(a)) : a.role || modelSummary(a);
+  const branch = a.worktree
+    ? `<button class="chip toolbar-branch" data-act="changes" data-id="${a.id}" data-tip="Review separate copy">${icon("git-branch")}<span>${esc(a.worktree.branch || "Separate copy")}</span></button>`
+    : "";
   return `<button class="title-btn" data-key="title-${esc(a.id)}" data-act="agentMenu" data-id="${a.id}" aria-haspopup="menu">${avatar(a, "avatar--sm")}<span class="stack"><h1>${esc(a.name)}</h1><span class="sub">${esc(sub)}</span></span></button>
-    ${a.chatty ? `<button class="popup popup--plain conv-title" data-act="history" data-tip="Conversations" aria-haspopup="menu"${hint("chats")}><span>${esc(title)}</span>${icon("chevron-down")}</button>` : ""}`;
+    ${a.chatty ? `<button class="popup popup--plain conv-title" data-act="history" data-tip="Conversations" aria-haspopup="menu"${hint("chats")}><span>${esc(title)}</span>${icon("chevron-down")}</button>` : ""}${branch}`;
 }
 function agentTools(a: Agent) {
   const view = viewOf(a);
@@ -39,9 +42,9 @@ function agentTools(a: Agent) {
     ? seg("view", "view", [["chat", icon("message-circle"), 'data-tip="Conversation" aria-label="Conversation"'], ["terminal", icon("square-terminal"), `data-tip="Terminal" aria-label="Terminal"${hint("terminal")}`]], view, "seg--glass", "View") + '<span class="cap-sep"></span>'
     : "";
   return `<div class="capsule glass">${views}
-    ${a.chatty ? `<button class="ib" data-act="changes" data-id="${a.id}" data-tip="Review Changes" aria-label="Review Changes">${icon("git-compare")}</button>` : ""}
-    <button class="ib" data-go="workspace" data-tip="Show in Workspace" aria-label="Show in Workspace"${hint("grid")}>${icon("minimize-2")}</button>
-    <button class="ib${ui.inspector ? " on" : ""}" data-act="inspector" data-tip="Agent Info" aria-label="Agent Info" aria-pressed="${ui.inspector}"${hint("inspector")}>${icon("info")}</button>
+    ${a.chatty ? `<button class="ib" data-act="changes" data-id="${a.id}" data-tip="Review changes" aria-label="Review changes">${icon("git-compare")}</button>` : ""}
+    <button class="ib" data-go="workspace" data-tip="Show in Workspace" aria-label="Show in Workspace"${hint("grid")}>${icon("layout-grid")}</button>
+    <button class="ib${ui.inspector ? " on" : ""}" data-act="inspector" data-tip="Agent info" aria-label="Agent info" aria-pressed="${ui.inspector}"${hint("inspector")}>${icon("info")}</button>
     <button class="ib" data-act="agentMore" data-id="${a.id}" data-tip="More" aria-label="More" aria-haspopup="menu">${icon("ellipsis")}</button>
   </div>`;
 }

@@ -12,8 +12,6 @@
 .title-btn h1, .title-btn .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .conv-title { min-width: 0; max-width: 240px; overflow: hidden; }
 .conv-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-search { justify-content: flex-start; }
-.side-search span { flex: 1; }
 
 :root[data-text-size="small"] { --ts: 0.9; }
 :root[data-text-size="large"] { --ts: 1.14; }
@@ -59,7 +57,7 @@
   margin-bottom: 12px;
 }
 .act-head .list-h { margin: 0; }
-.act-head .field { width: 240px; }
+.act-head .field { width: 100%; max-width: 280px; }
 .act-meta { color: var(--label-3); font-size: calc(12px * var(--ts)); margin: 0 0 16px; }
 
 .insp-body > * { flex-shrink: 0; }
@@ -113,10 +111,9 @@
   background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-text);
 }
 
-.ctl-hero .privacy-icon { flex-shrink: 0; }
 
 .wikilink {
-  display: inline; padding: 1px 6px; border-radius: 5px;
+  display: inline; padding: 1px 5px; border-radius: 5px;
   background: var(--accent-soft); color: var(--accent-text);
   font-weight: 500; text-decoration: none;
 }
@@ -124,7 +121,7 @@
 .note-backlinks {
   margin-top: 28px; padding-top: 14px; border-top: .5px solid var(--separator);
 }
-.note-backlinks h4 { margin: 0 0 8px; font-size: calc(11.5px * var(--ts)); font-weight: 600; color: var(--label-3); text-transform: uppercase; letter-spacing: .04em; }
+.note-backlinks h4 { margin: 0 0 8px; font: var(--t-sub); font-weight: 600; color: var(--label-3); }
 .note-backlinks .bl-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .graph-sheet { width: min(680px, 92vw); }
 
@@ -182,10 +179,9 @@
   bottom: 0;
   left: 0;
   width: calc(var(--sidebar-w) + var(--inset));
-  padding-left: 2px;
   border-radius: 0;
 }
-.sidebar .sidebar-foot { padding: 8px 10px 14px; }
+.sidebar .sidebar-foot { padding: 8px 10px 10px; }
 
 .content {
   top: var(--inset);
@@ -202,7 +198,12 @@
 }
 
 .window.sidebar-hidden .content {
-  left: var(--inset);
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: var(--right);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .content .toolbar {
@@ -211,7 +212,7 @@
 
 .content .toolbar { transition: padding-left var(--spring-smooth-ms) var(--spring-smooth); }
 .window.sidebar-hidden .content .toolbar {
-  padding-left: calc(var(--toggle-left) + var(--toggles-w) + 14px - var(--inset));
+  padding-left: calc(var(--toggle-left) + var(--toggles-w) + 14px);
 }
 
 #layer { z-index: 220 !important; }
@@ -325,12 +326,16 @@
 
 kbd,
 .kbd,
-.mi .kbd,
-.u-big b,
-.u-bg-table td:not(:first-child) {
-  font-family: var(--font-mono);
+.mi .kbd {
+  font-family: var(--font);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+}
+.u-big b {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+}
+.u-bg-table td:not(:first-child) {
+  font-variant-numeric: tabular-nums;
 }
 .act-row .value time {
   font-family: var(--font);
@@ -389,6 +394,10 @@ kbd,
 @media (max-width: 1120px) {
   :root { --sidebar-w: 228px; --inspector-w: 272px; }
 }
+@media (max-width: 1160px) {
+  .window.inspecting .title-btn { min-width: 112px; }
+  .window.inspecting .conv-title { max-width: 132px; }
+}
 
 .toolbar-title { min-width: 102px; }
 .toolbar-title .sub {
@@ -418,9 +427,6 @@ kbd,
   overflow: hidden;
 }
 .sw-body .btn { border-radius: var(--r-pill); }
-.accent-swatches .swatch {
-  box-shadow: 0 0 0 0.5px var(--separator-strong), var(--lift-1);
-}
 
 button, a, input, select, textarea, summary, [role="button"], [role="menuitem"] {
   -webkit-app-region: no-drag;
@@ -451,9 +457,8 @@ button, a, input, select, textarea, summary, [role="button"], [role="menuitem"] 
 }
 .menu .mh {
   padding: 6px 10px 4px;
-  font: var(--t-caption);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font: var(--t-sub);
+  font-weight: 600;
   color: var(--label-3);
 }
 .menu .mi {
@@ -495,8 +500,8 @@ button, a, input, select, textarea, summary, [role="button"], [role="menuitem"] 
   margin-left: auto;
   padding: 2px 6px;
   border-radius: 5px;
-  font: 500 calc(10.5px * var(--ts))/1.2 var(--font-mono);
-  letter-spacing: 0.03em;
+  font: 500 calc(11px * var(--ts))/1.2 var(--font);
+  letter-spacing: 0.02em;
   background: var(--fill-4);
   color: var(--label-2);
   box-shadow: inset 0 0 0 0.5px var(--separator);
@@ -504,7 +509,7 @@ button, a, input, select, textarea, summary, [role="button"], [role="menuitem"] 
   white-space: nowrap;
 }
 .mi:hover kbd {
-  background: rgb(255 255 255 / 0.16);
+  background: color-mix(in srgb, var(--accent-ink) 16%, transparent);
   color: inherit;
   box-shadow: none;
 }

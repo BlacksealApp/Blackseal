@@ -7,10 +7,10 @@
 .swatch--wheel.has-own::after {
   content: "";
   position: absolute;
-  inset: 2.5px;
+  inset: 3px;
   border-radius: 50%;
   background: var(--own);
-  box-shadow: 0 0 0 1.5px var(--bg-3);
+  box-shadow: 0 0 0 1px var(--bg-3);
 }
 
 .popover.pop-color { padding: 14px; border-radius: 22px; }

@@ -360,7 +360,7 @@ impl Antigravity {
         {
             base.emit(Event::Receipt(receipt));
         }
-        let words = over.then(|| plain(out));
+        let words = over.then(|| crate::history::strip_reminders(&plain(out)));
         let written = out.and_then(Value::as_str);
         base.emit(Event::Tool(Box::new(Tool {
             id,

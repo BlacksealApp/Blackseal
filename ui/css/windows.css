@@ -26,7 +26,7 @@
 :root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles .ib {
   width: 28px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--r-pill);
   color: var(--label);
 }
 :root[data-platform="windows"]:not(.fullscreen) .window > .window-toggles .ib:hover {

@@ -73,7 +73,7 @@ function tagBar(n: Note) {
   const chips = tags.map((t) => `<span class="yaml-tag-wrap"><button type="button" class="yaml-chip yaml-chip--tag" data-act="filterTag" data-tag="${esc(t)}" aria-pressed="${ui.notes.tag === t}" title="Show notes tagged ${esc(t)}">#${esc(t)}</button><button type="button" class="yaml-tag-x" data-act="removeTag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${icon("x")}</button></span>`);
   const add = ui.notes.tagging
     ? `<form class="yaml-add-wrap" data-form="addTag"><span class="yaml-hash">#</span><input class="yaml-tag-input" name="tag" maxlength="40" autocomplete="off" aria-label="New tag"></form>`
-    : `<button type="button" class="yaml-chip yaml-chip--add" data-act="startTag">${icon("plus")}<span>Add Tag</span></button>`;
+    : `<button type="button" class="yaml-chip yaml-chip--add" data-act="startTag">${icon("plus")}<span>Add tag</span></button>`;
   return `<div class="note-yaml">${chips.join("")}${add}</div>`;
 }
 function detail(n: Note) {
@@ -83,14 +83,14 @@ function detail(n: Note) {
     back = notes.filter((x) => x !== n && linksOf(x.text).some((l) => l === n.name.toLowerCase() || l.split("/").pop() === base));
   const text = body.replace(/^\s*#\s+(.+)\n?/, (all, title: string) => (title.trim().toLowerCase() === base ? "" : all));
   return `<header class="note-vault-head"><div class="note-vault-top"><span class="note-vault-meta">${esc(folderOf(n))} · ${editing?.dirty ? "Saving…" : "Updated " + agoPhrase(n.at)}</span>
-      <div class="note-vault-acts"><button type="button" class="btn btn--pill note-send-btn" data-act="sendNote" aria-haspopup="menu">${icon("send")}<span>Send to Agent…</span></button>
+      <div class="note-vault-acts"><button type="button" class="btn btn--pill note-send-btn" data-act="sendNote" aria-haspopup="menu">${icon("send")}<span>Send to agent</span></button>
         <button type="button" class="btn btn--pill note-source-toggle${source ? " on" : ""}" data-act="editNote" aria-pressed="${source}">${icon(source ? "check" : "pencil")}<span>${source ? "Done" : "Edit"}</span></button>
         <button type="button" class="ib" data-act="copyNote" data-tip="Copy Markdown" aria-label="Copy Markdown">${icon("copy")}</button>
         <button type="button" class="ib" data-act="noteMore" data-tip="More" aria-label="More" aria-haspopup="menu">${icon("ellipsis")}</button></div></div>${tagBar(n)}</header>
     <div class="note-body-host" data-key="${esc(n.name)}-${source ? "edit" : "read"}"><div class="note-editor-shell">
       <h1 class="note-title-inp">${esc(titleOf(n))}</h1>
       ${source ? `<textarea class="note-source-edit" data-live spellcheck="true" aria-label="Note text"></textarea>` : `<article class="note-page md selectable">${text.trim() ? markdown(text, { wiki: true }) : `<p class="note-blank">Empty. Choose Edit to start writing.</p>`}</article>`}
-      ${back.length && !source ? `<div class="note-backlinks"><h4>Linked From</h4><div class="bl-row">${back.slice(0, 20).map((b) => `<button type="button" class="btn btn--pill" data-act="openNote" data-name="${esc(b.name)}">${icon("file-text")}${esc(titleOf(b))}</button>`).join("")}</div></div>` : ""}
+      ${back.length && !source ? `<div class="note-backlinks"><h4>Linked from</h4><div class="bl-row">${back.slice(0, 20).map((b) => `<button type="button" class="btn btn--pill" data-act="openNote" data-name="${esc(b.name)}">${icon("file-text")}${esc(titleOf(b))}</button>`).join("")}</div></div>` : ""}
     </div></div>`;
 }
 page("notes", {
@@ -100,7 +100,7 @@ page("notes", {
       n = chosen();
     const blank = !loaded ? "" : `<div class="empty"><div class="e-icon">${icon(search ? "search" : "notebook")}</div><h3>${search || tag ? "No matches" : "No notes here"}</h3><p>${search || tag ? "Try another search." : "Notes are shared with every agent."}</p></div>`;
     return `<div class="split"><div class="split-list scroll">
-        <div class="notes-list-bar"><button class="popup popup--plain" data-act="noteFolders" aria-haspopup="menu">${icon(ICONS[folder] || "folder")}<span>${esc(folder === "All" ? "All Notes" : folder)}</span>${icon("chevrons-up-down")}</button></div>
+        <div class="notes-list-bar"><button class="popup popup--plain" data-act="noteFolders" aria-haspopup="menu">${icon(ICONS[folder] || "folder")}<span>${esc(folder === "All" ? "All notes" : folder)}</span>${icon("chevrons-up-down")}</button></div>
         <div class="list-search notes-search"><div class="field">${icon("search")}<input type="search" data-input="noteSearch" value="${esc(search)}" placeholder="Search all notes" aria-label="Search notes"></div></div>
         ${tag ? `<div class="notes-tag-filter"><span class="ntf-lbl">Tag</span><button type="button" class="ntf-chip" data-act="filterTag" data-tag="${esc(tag)}" aria-label="Clear tag ${esc(tag)}"><span>${esc(tag)}</span>${icon("x")}</button></div>` : ""}
         ${items.slice(0, ROWS).map(row).join("") || blank}</div>
@@ -193,7 +193,7 @@ export async function newNote() {
   });
 }
 function renameSheet(n: Note, then?: () => unknown) {
-  const s = sheet(`<form class="sheet-body"><h2>Name This Note</h2><div class="field"><input name="name" maxlength="80" value="${esc(titleOf(n))}" aria-label="Note name" autocomplete="off"></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-save>Save</button></div>`, { onClose: then });
+  const s = sheet(`<form class="sheet-body"><h2>Name this note</h2><div class="field"><input name="name" maxlength="80" value="${esc(titleOf(n))}" aria-label="Note name" autocomplete="off"></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-save>Save</button></div>`, { onClose: then });
   const input = $<HTMLInputElement>("input", s)!;
   input.select();
   const go = () =>
@@ -252,14 +252,14 @@ function map() {
     full[size] = min;
   }
   let view = { ...full };
-  const s = sheet(`<div class="sheet-body"><div class="graph-bar"><h2>Vault Map</h2><span class="graph-count">${count(all.length, "note")} · ${count(pairs.length, "link")}</span></div>
+  const s = sheet(`<div class="sheet-body"><div class="graph-bar"><h2>Vault map</h2><span class="graph-count">${count(all.length, "note")} · ${count(pairs.length, "link")}</span></div>
     <div class="field">${icon("search")}<input type="search" placeholder="Filter notes…" aria-label="Filter vault map"></div>
     <div class="vg-wrap"><div class="vg-bar"><div class="vg-tools"><div class="vg-zoom-grp" role="group" aria-label="Zoom">
       <button class="ib vg-zbtn" data-zoom="out" aria-label="Zoom out">${icon("minus")}</button><span class="vg-zpct"></span>
       <button class="ib vg-zbtn" data-zoom="in" aria-label="Zoom in">${icon("plus")}</button></div>
-      <button class="btn btn--pill" data-fit>Fit View</button></div></div>
+      <button class="btn btn--pill" data-fit>Fit view</button></div></div>
       <div class="vg-canvas"><div class="vg-hover-card" aria-hidden="true"></div></div></div></div>
-    <div class="sheet-foot"><button class="btn btn--pill btn--primary btn--wide" data-close>Done</button></div>`, { cls: "graph-sheet glass" });
+    <div class="sheet-foot"><button class="btn btn--pill btn--primary btn--wide" data-close>Done</button></div>`, { cls: "graph-sheet glass", autoFocus: false });
   const colors: Record<string, string> = { Notes: "var(--accent)", Briefs: "var(--indigo)", Deliveries: "var(--teal)", Roles: "var(--purple)" };
   const color = (p: Point) => colors[folderOf(p)] || "var(--mint)";
   const edge = ([a, b]: [Point, Point]) => {
@@ -356,7 +356,12 @@ function map() {
     open((e.target as Element).closest<SVGElement>("g")!);
   };
 }
-toolbarFor("notes", () => `<div class="capsule glass"><button class="ib" data-act="noteMap" data-tip="Vault Map" aria-label="Vault Map">${icon("network")}</button><button class="ib" data-act="newNote" data-tip="New Note" aria-label="New Note"${hint("newNote")}>${icon("square-pen")}</button>${chosen() ? `<button class="ib" data-act="shareNote" data-tip="Share" aria-label="Share">${icon("share")}</button>` : ""}</div>`);
+toolbarFor("notes", () => `<div class="capsule glass"><button class="ib" data-act="noteMap" data-tip="Vault map" aria-label="Vault map">${icon("network")}</button><button class="ib" data-act="newNote" data-tip="New note" aria-label="New note"${hint("newNote")}>${icon("square-pen")}</button></div>`);
+const shareNote = async () => {
+  await finishEditing();
+  draw();
+  await call("shareNote", { name: chosen()!.name });
+};
 const useFolder = async (folder: string) => {
   Object.assign(ui.notes, { folder, tag: null, search: "" });
   await select(listed()[0]?.name || null);
@@ -366,11 +371,7 @@ act({
   newNote,
   "key:newNote": newNote,
   noteMap: map,
-  shareNote: async () => {
-    await finishEditing();
-    draw();
-    await call("shareNote", { name: chosen()!.name });
-  },
+  shareNote,
   openNote: (t) => openNamed(t.dataset.name!),
   openNoteNamed: (t) => openNamed(t.dataset.name!),
   noteSearch: (t) => {
@@ -379,11 +380,11 @@ act({
   },
   noteFolders: (t) =>
     menu(t, [
-      { label: "All Notes", sub: count(notes.length, "note"), check: ui.notes.folder === "All", run: () => useFolder("All") },
+      { label: "All notes", sub: count(notes.length, "note"), check: ui.notes.folder === "All", run: () => useFolder("All") },
       "-",
       ...folders().map((f) => ({ label: f, sub: count(notes.filter((n) => folderOf(n) === f).length, "note"), check: ui.notes.folder === f, run: () => useFolder(f) })),
       "-",
-      { icon: "hard-drive", label: "Change Vault Folder…", sub: short(desk.workspace.brain), run: changeVault },
+      { icon: "hard-drive", label: "Change vault folder", sub: short(desk.workspace.brain), run: changeVault },
       { icon: "folder-search", label: REVEAL, run: () => call("revealFolder", { path: desk.workspace.brain }) },
     ]),
   editNote: async () => {
@@ -412,9 +413,10 @@ act({
   noteMore: (t) => {
     const n = chosen()!;
     menu(t, [
-      { icon: "pencil", label: "Rename…", run: async () => (await finishEditing(), renameSheet(chosen()!)) },
+      { icon: "pencil", label: "Rename", run: async () => (await finishEditing(), renameSheet(chosen()!)) },
+      { icon: "share", label: "Share", run: shareNote },
       "-",
-      { icon: "trash-2", label: "Delete Note", danger: true, run: () => remove(n.name) },
+      { icon: "trash-2", label: "Delete note", danger: true, run: () => remove(n.name) },
     ], "end");
   },
 });
@@ -425,6 +427,6 @@ async function changeVault() {
   confirm({
     title: "Use this folder for shared notes?",
     text: short(path) + " becomes the notes every agent reads and writes. Your current notes stay where they are.",
-    actions: [{ label: "Use Folder", style: "btn--primary", run: async () => (await call("setBrain", { path }), refresh()) }, { label: "Cancel" }],
+    actions: [{ label: "Use folder", style: "btn--primary", run: async () => (await call("setBrain", { path }), refresh()) }, { label: "Cancel" }],
   });
 }

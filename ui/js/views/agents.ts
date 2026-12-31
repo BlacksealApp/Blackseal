@@ -25,7 +25,7 @@ interface Form {
   copy?: boolean;
   glyphGroup?: number;
 }
-import { WINDOWS, primary } from "../system.js";
+import { primary } from "../system.js";
 import { $, esc, icon, paint, settingRow as li } from "../dom.js";
 import { act, draw, go } from "../app.js";
 import { SIGILS, SWATCHES, avatar, colorOf, sigilOf } from "../avatar.js";
@@ -40,10 +40,10 @@ import { chooseFolderMenu, folderName } from "./folders.js";
 import { promptFolder } from "./sidebar.js";
 
 export const RULES: [id: string, name: string, about: string][] = [
-  ["any", "Any Agent", "All levels, including higher ones"],
-  ["same", "Same or Lower", "Peers and agents below this level"],
-  ["below", "Agents Below", "Only lower levels"],
-  ["solo", "Works Solo", "Doesn’t assign tasks to other agents"],
+  ["any", "Any agent", "All levels, including higher ones"],
+  ["same", "Same or lower", "Peers and agents below this level"],
+  ["below", "Agents below", "Only lower levels"],
+  ["solo", "Works solo", "Doesn’t assign tasks to other agents"],
 ];
 export const LEVELS: [level: number, name: string, about: string][] = [
   [3, "Top", "Plans and hard work"],
@@ -53,10 +53,10 @@ export const LEVELS: [level: number, name: string, about: string][] = [
 const PRESETS: [id: string, name: string, url: string][] = [
   ["ollama", "Ollama", "http://127.0.0.1:11434"],
   ["llamacpp", "llama.cpp", "http://127.0.0.1:8080"],
-  ["other", "Another Server", "http://127.0.0.1:8080"],
+  ["other", "Another server", "http://127.0.0.1:8080"],
 ];
 const ORDER = Object.keys(PROVIDERS) as Kind[];
-export const ruleName = (rule: string | null | undefined) => RULES.find(([id]) => id === rule)?.[1] || "Team Setting";
+export const ruleName = (rule: string | null | undefined) => RULES.find(([id]) => id === rule)?.[1] || "Team setting";
 export const roleName = (role: string) => capital(role).replace(/-/g, " ");
 export function connected(kind: Kind) {
   const { installed = {} as Partial<Tools["installed"]> } = desk.tools;
@@ -69,7 +69,7 @@ function rolesMenu(t: HTMLElement, now: () => string[], save: (roles: string[]) 
   const item = (label: string, sub: string, on: () => boolean, next: () => string[]) => ({ label, sub, check: on(), keep: on, run: () => save(next()) });
   const toggled = (r: string) => (now().includes(r) ? now().filter((x) => x !== r) : [...now(), r]);
   const listed = [...desk.roles!].sort((a, b) => ((b === "lead") as unknown as number) - ((a === "lead") as unknown as number));
-  menu(t, [{ header: "Choose one or more" }, ...listed.map((r) => item(roleName(r), r === "lead" ? "Plans and hands out work" : "", () => now().includes(r), () => toggled(r))), "-", item("No Role", "Takes any kind of work", () => !now().length, () => [])], "end");
+  menu(t, [{ header: "Choose one or more" }, ...listed.map((r) => item(roleName(r), r === "lead" ? "Plans and hands out work" : "", () => now().includes(r), () => toggled(r))), "-", item("No role", "Takes any kind of work", () => !now().length, () => [])], "end");
 }
 const isChat = (kind: string) => !["command", "shell"].includes(kind);
 const popup = (field: string, text: string, plain = "") =>
@@ -82,7 +82,7 @@ function badgeRows(draft: Form) {
     sigil = sigilOf(draft),
     own = isHex(color);
   return `<div class="li na-color-li"><span class="label"><b>Color</b><small>${esc(own ? "Custom" : SWATCHES.find(([id]) => id === color)?.[1] || "")}</small></span>
-      <div class="na-swatches" role="radiogroup" aria-label="Color">${SWATCHES.map(([id, name, hex]) => `<button type="button" role="radio" class="na-swatch" data-color="${id}" style="background:${hex};--swatch-c:${hex}" aria-checked="${id === color}" aria-pressed="${id === color}" aria-label="${name}" title="${name}"></button>`).join("")}<button type="button" class="na-swatch swatch--wheel${own ? " has-own" : ""}" data-field="ownColor"${own ? ` style="--own:${color};--swatch-c:${color}"` : ""} aria-pressed="${own}" aria-haspopup="dialog" aria-label="Custom Color" title="Custom Color"></button></div></div>
+      <div class="na-swatches" role="radiogroup" aria-label="Color">${SWATCHES.map(([id, name, hex]) => `<button type="button" role="radio" class="na-swatch" data-color="${id}" style="background:${hex};--swatch-c:${hex}" aria-checked="${id === color}" aria-pressed="${id === color}" aria-label="${name}" title="${name}"></button>`).join("")}<button type="button" class="na-swatch swatch--wheel${own ? " has-own" : ""}" data-field="ownColor"${own ? ` style="--own:${color};--swatch-c:${color}"` : ""} aria-pressed="${own}" aria-haspopup="dialog" aria-label="Custom color" title="Custom color"></button></div></div>
     ${glyphPicker(sigil, draft.glyphGroup)}
     ${iconRow("Classic icons", SIGILS, sigil)}`;
 }
@@ -114,7 +114,7 @@ const modelLabel = (d: Form) => {
   return d.model ? formatModelId(d.model, d.kind) : "Default";
 };
 function providerRows(d: Form) {
-  const rows = [li("Provider", popup("kind", PROVIDERS[d.kind].name), connected(d.kind) ? "" : "Not connected yet. Open Settings, Accounts.")];
+  const rows = [li("Provider", popup("kind", PROVIDERS[d.kind].name), connected(d.kind) ? "" : "Not connected yet. Open Settings, Connections.")];
   if (["claude", "codex", "gemini"].includes(d.kind)) {
     rows.push(li("Model", popup("model", modelLabel(d))));
     if (d.custom) rows.push(textRow("Model ID", "model", d.model, "Exact model ID"));
@@ -125,7 +125,7 @@ function providerRows(d: Form) {
   if (d.kind === "openrouter") rows.push(textRow("Model ID", "model", d.model, "maker/model-name", "Copy it from the model’s page on OpenRouter"));
   if (d.kind === "local")
     rows.push(
-      li("Server", popup("preset", PRESETS.find(([id]) => id === d.preset)?.[1] || "Another Server")),
+      li("Server", popup("preset", PRESETS.find(([id]) => id === d.preset)?.[1] || "Another server")),
       textRow("Address", "url", d.url, "http://127.0.0.1:8080"),
       textRow("Model", "model", d.model, "Model name on the server", "Optional"),
       textRow("Start command", "serve", d.serve, "ollama serve", "Optional. Runs if the server is off."),
@@ -135,17 +135,17 @@ function providerRows(d: Form) {
   return rows.join("");
 }
 const form = (d: Form, fresh: boolean | undefined) => `<div class="na-top"><div class="na-avatar">${avatar(d, "avatar--xxl", { still: true })}<button type="button" class="na-refresh" data-field="refreshGlyph" title="Random glyph" aria-label="Random glyph">${icon("refresh-cw")}</button></div>
-    <div class="field field--lg na-name"><input data-text="name" value="${esc(d.name)}" aria-label="Agent name" maxlength="40" spellcheck="false">${fresh ? `<button type="button" class="ib" data-field="shuffle" data-tip="Suggest a Name" aria-label="Suggest a Name">${icon("dices")}</button>` : ""}</div></div>
+    <div class="field field--lg na-name"><input data-text="name" value="${esc(d.name)}" aria-label="Agent name" maxlength="40" spellcheck="false">${fresh ? `<button type="button" class="ib" data-field="shuffle" data-tip="Suggest a name" aria-label="Suggest a name">${icon("dices")}</button>` : ""}</div></div>
   <div class="list">${providerRows(d)}</div>
   <div class="list">${li("Role", popup("role", d.roles.map(roleName).join(", ") || "None"), "Optional")}${fresh ? li("Folder", popup("folder", folderName(d.folder), icon("folder"))) : ""}</div>
-  <details class="li-more"${fresh ? "" : " open"}><summary class="li link"><span class="label"><b>More Options</b></span>${icon("chevron-right", "chev")}</summary><div class="li-more-body">
+  <details class="li-more"${fresh ? "" : " open"}><summary class="li link"><span class="label"><b>More options</b></span>${icon("chevron-right", "chev")}</summary><div class="li-more-body">
     ${badgeRows(d)}
-    ${isChat(d.kind) ? li("Team level", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the Model"), "Affects which tasks this agent can give and receive") + li("Can assign to", popup("assign", ruleName(d.assign)), "Choose which teammates can receive tasks from this agent") : ""}
+    ${isChat(d.kind) ? li("Team level", popup("tier", LEVELS.find(([n]) => n === d.tier)?.[1] || "From the model"), "Affects which tasks this agent can give and receive") + li("Can assign to", popup("assign", ruleName(d.assign)), "Choose which teammates can receive tasks from this agent") : ""}
     ${fresh && isChat(d.kind) ? li("Work on a separate copy", `<button type="button" class="switch" role="switch" data-field="copy" aria-checked="${!!d.copy}" aria-label="Work on a separate copy"></button>`, "Needs a Git project. You review and merge the changes.") : ""}
   </div></details>`;
 
 function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (form: Form) => Promise<unknown>; label: string }) {
-  const s = sheet(`<div class="sheet-body na"></div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--wide" data-close>Cancel</button><button type="button" class="btn btn--pill btn--primary btn--wide" data-save>${label}</button></div>`, { cls: "sheet--na glass", label: fresh ? "New Agent" : "Edit Agent" });
+  const s = sheet(`<div class="sheet-body na"></div><div class="sheet-foot"><button type="button" class="btn btn--pill btn--wide" data-close>Cancel</button><button type="button" class="btn btn--pill btn--primary btn--wide" data-save>${label}</button></div>`, { cls: "sheet--na glass", label: fresh ? "New agent" : "Edit agent" });
   const body = $(".sheet-body", s);
   const draw = () => {
     paint(body, form(d, fresh));
@@ -166,7 +166,7 @@ function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (for
         { label: "Default", sub: "Follows the provider", check: !d.model && !d.custom, run: () => set({ model: "", custom: false, ...(d.kind === "gemini" ? { effort: "" } : {}) }) },
         ...choices.map((m) => ({ label: m.label, check: !d.custom && m.selected, run: () => set({ model: m.id, custom: false, ...(d.kind === "gemini" ? { effort: modelLevel(m.id) } : !d.effort || !m.levels.length || m.levels.includes(d.effort) ? {} : { effort: "" }) }) })),
         "-",
-        { label: "Custom Model ID…", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s)!.focus()) },
+        { label: "Custom model ID", check: d.custom, run: () => (set({ custom: true, model: "" }), $('[data-text="model"]', s)!.focus()) },
       ], "end");
     },
     preset: (t: HTMLElement) => menu(t, PRESETS.map(([id, name, url]) => ({ label: name, sub: url, check: d.preset === id, run: () => set({ preset: id, url }) })), "end"),
@@ -181,8 +181,8 @@ function openForm(d: Form, { fresh, save, label }: { fresh?: boolean; save: (for
       }
       set({ effort: l });
     } })), "end"),
-    tier: (t: HTMLElement) => menu(t, [{ label: "From the Model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
-    assign: (t: HTMLElement) => menu(t, [{ label: "Team Setting", check: !d.assign, run: () => set({ assign: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: d.assign === id, run: () => set({ assign: id }) }))], "end"),
+    tier: (t: HTMLElement) => menu(t, [{ label: "From the model", check: !d.tier, run: () => set({ tier: null }) }, "-", ...LEVELS.map(([n, name, sub]) => ({ label: name, sub, check: d.tier === n, run: () => set({ tier: n }) }))], "end"),
+    assign: (t: HTMLElement) => menu(t, [{ label: "Team setting", check: !d.assign, run: () => set({ assign: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: d.assign === id, run: () => set({ assign: id }) }))], "end"),
     copy: () => set({ copy: !d.copy }),
     refreshGlyph: () => set({ glyphGroup: undefined, look: { ...d.look, icon: randomGlyph(sigilOf(d)) } }),
     shuffle: async () => set({ name: await call("suggestName", {}) }),
@@ -232,7 +232,7 @@ export async function newAgent({ kind }: { kind?: Kind } = {}) {
   const d: Form = { name: await call<string>("suggestName", {}), kind: first, provider: ENGINE[first] || first, harness: "claude", model: "", effort: "", preset: "ollama", url: PRESETS[0]![2], serve: "", command: "", roles: [], folder: null, tier: null, assign: null, look: { icon: randomGlyph() }, copy: false };
   return openForm(d, {
     fresh: true,
-    label: "Create Agent",
+    label: "Create agent",
     save: async (x) => {
       const { id } = await call<{ id: string }>("addAgent", { ...settingsOf(x), name: x.name, roles: x.roles, tier: x.tier, assign: x.assign, look: x.look, folder: x.folder });
       if (x.copy) await call("worktreeOn", { id }).catch(complain);
@@ -278,19 +278,10 @@ export function deleteAgent(a: Agent) {
     ],
   });
 }
-function allowControl(id: string) {
-  const a = agent(id);
-  confirm({
-    art: `<span class="privacy-icon">${icon("mouse-pointer-2")}</span>`,
-    title: `Allow ${a!.name} to use your Mac?`,
-    text: `${a!.name} can click and type in other apps for 10 minutes. Press ⌘⇧Esc at any time to stop it.`,
-    actions: [{ label: "Allow for 10 Minutes", style: "btn--primary", run: () => call("grant", { id }) }, { label: "Don’t Allow" }],
-  });
-}
 export function assignTask(to?: { id?: string } | null) {
   let target = to?.id || null;
   const s = sheet(
-    `<form class="sheet-body"><h2>Assign a Task</h2><textarea class="task-text" rows="5" maxlength="12000" placeholder="What needs doing?" aria-label="Task"></textarea><div class="list"><div class="li"><span class="label"><b>To</b></span><button type="button" class="popup" data-who><span></span>${icon("chevrons-up-down")}</button></div></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-send>Assign</button></div>`,
+    `<form class="sheet-body"><h2>Assign a task</h2><textarea class="task-text" rows="5" maxlength="12000" placeholder="What should this agent work on?" aria-label="Task"></textarea><div class="list"><div class="li"><span class="label"><b>To</b></span><button type="button" class="popup" data-who><span></span>${icon("chevrons-up-down")}</button></div></div></form><div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-send>Assign</button></div>`,
     { cls: "task-sheet" },
   );
   const who = $("[data-who]", s);
@@ -395,30 +386,29 @@ setInterval(() => {
     if (idleSince && idleSince <= cutoff) autoClosePanel(a.id, `idle ${mins}m`);
   }
 }, 30_000);
-const contextMenu = (a: Agent): MenuEntry[] => {
+const contextMenu = (a: Agent, includeInfo = true): MenuEntry[] => {
   const open = ui.panels.includes(a.id);
   const inFolder = folderOfAgent(a.id);
   const folderItems: MenuEntry[] = [
     { label: "None", check: !inFolder, run: () => (moveAgentToFolder(a.id, null), draw()) },
     ...ui.agentFolders.map((f) => ({ label: f.name, check: inFolder?.id === f.id, run: () => (moveAgentToFolder(a.id, f.id), draw()) })),
     "-",
-    { icon: "folder-plus", label: "New Folder…", run: () => promptFolder("New Folder", "", (name) => {
+    { icon: "folder-plus", label: "New folder", run: () => promptFolder("New folder", "", (name) => {
       const made = createAgentFolder(name);
       if (made) moveAgentToFolder(a.id, made.id);
     }) },
   ];
   return [
     { icon: "maximize-2", label: "Open", run: () => go("agent", a.id) },
-    { icon: open ? "x" : "plus", label: open ? "Close" : "Reopen in Sidebar", run: () => (open ? closePanel(a.id) : reopenAgent(a.id)) },
+    { icon: open ? "x" : "plus", label: open ? "Close" : "Reopen in sidebar", run: () => (open ? closePanel(a.id) : reopenAgent(a.id)) },
     { icon: "layout-grid", label: open ? "Show in Workspace" : "Open in Workspace", run: () => openBeside(a.id) },
-    { icon: "folder", label: "Move to Folder", sub: inFolder?.name || "", run: () => menu(at(lastCtxX, lastCtxY), folderItems) },
+    { icon: "folder", label: "Move to folder", sub: inFolder?.name || "", run: () => menu(at(lastCtxX, lastCtxY), folderItems) },
     "-",
-    a.chatty && { icon: "arrow-up-right", label: "Assign a Task…", run: () => assignTask(a) },
-    !WINDOWS && a.chatty && { icon: "mouse-pointer-2", label: "Allow Mac Control…", run: () => allowControl(a.id) },
+    a.chatty && { icon: "arrow-up-right", label: "Assign a task", run: () => assignTask(a) },
     "-",
-    { icon: "info", label: "Agent Info", kbd: kbd("inspector"), run: () => ((ui.inspector = true), go("agent", a.id)) },
-    { icon: "pencil", label: "Edit Agent…", run: () => editAgent(a) },
-    { icon: "trash-2", label: "Delete Agent…", danger: true, run: () => deleteAgent(a) },
+    includeInfo && { icon: "info", label: "Agent info", kbd: kbd("inspector"), run: () => ((ui.inspector = true), go("agent", a.id)) },
+    { icon: "pencil", label: "Edit agent", run: () => editAgent(a) },
+    { icon: "trash-2", label: "Delete agent", danger: true, run: () => deleteAgent(a) },
   ];
 };
 let lastCtxX = 0, lastCtxY = 0;
@@ -434,8 +424,8 @@ function moreMenu(t: HTMLElement, align: Align) {
   const a = agent(t.dataset.id),
     asked = questions(a!.id);
   menu(t, [
-    ...(asked.length ? [{ icon: "circle-help", label: `Answer ${a!.name}’s Question`, run: () => ((ui.mail.selected = asked[0]!.id), go("inbox")) }, "-"] : []) as MenuEntry[],
-    ...contextMenu(a!).slice(1),
+    ...(asked.length ? [{ icon: "circle-help", label: `Answer ${a!.name}’s question`, run: () => ((ui.mail.selected = asked[0]!.id), go("inbox")) }, "-"] : []) as MenuEntry[],
+    ...contextMenu(a!, false).slice(1),
   ], align);
 }
 act({
@@ -453,7 +443,7 @@ act({
   },
   assignMenu: (t) => {
     const a = agent(t.dataset.id);
-    menu(t, [{ label: "Team Setting", check: !a!.assign, run: () => call("assignRule", { id: a!.id, rule: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: a!.assign === id, run: () => call("assignRule", { id: a!.id, rule: id }) }))], "end");
+    menu(t, [{ label: "Team setting", check: !a!.assign, run: () => call("assignRule", { id: a!.id, rule: null }) }, "-", ...RULES.map(([id, name, sub]) => ({ label: name, sub, check: a!.assign === id, run: () => call("assignRule", { id: a!.id, rule: id }) }))], "end");
   },
   newAgent: () => newAgent(),
   "key:newAgent": () => newAgent(),
@@ -461,13 +451,12 @@ act({
   deleteAgent: (t) => deleteAgent(agent(t.dataset.id)!),
   agentMenu: (t) => moreMenu(t, "start"),
   agentMore: (t) => moreMenu(t, "end"),
-  allowControlFor: (t) => allowControl(t.dataset.id!),
   openBeside: (t) => openBeside(t.dataset.id!),
   reopenAgent: (t) => reopenAgent(t.dataset.id!),
   closePanel: (t) => closePanel(t.dataset.id!),
   closeIdlePanels: () => closeIdlePanels(),
   addPanel: (t) => {
     const others = agents().filter((a) => !ui.panels.includes(a.id));
-    menu(t, [{ header: "Open in Workspace" }, ...others.map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || modelSummary(a), run: () => openBeside(a.id) })), others.length && "-", { icon: "user-round-plus", label: "New Agent…", kbd: kbd("newAgent"), run: () => newAgent() }], "end");
+    menu(t, [{ header: "Open in Workspace" }, ...others.map((a) => ({ avatar: avatar(a, "avatar--xs", { still: true }), label: a.name, sub: a.role || modelSummary(a), run: () => openBeside(a.id) })), others.length && "-", { icon: "user-round-plus", label: "New agent", kbd: kbd("newAgent"), run: () => newAgent() }], "end");
   },
 });

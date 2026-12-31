@@ -156,10 +156,28 @@ enum Entry {
     Message(Message),
 }
 
-pub(crate) fn clean(whole: String) -> String {
+pub(crate) fn strip_reminders(raw: &str) -> String {
     const OPEN: &str = "<system-reminder>";
     const CLOSE: &str = "</system-reminder>";
-    if !whole.contains(OPEN) {
+    if !raw.contains(OPEN) {
+        return raw.to_owned();
+    }
+    let mut text = raw;
+    let mut kept = String::with_capacity(raw.len());
+    while let Some((before, rest)) = text.split_once(OPEN) {
+        kept.push_str(before);
+        let Some((_, after)) = rest.split_once(CLOSE) else {
+            text = "";
+            break;
+        };
+        text = after;
+    }
+    kept.push_str(text);
+    kept
+}
+
+pub(crate) fn clean(whole: String) -> String {
+    if !whole.contains("<system-reminder>") {
         let trimmed = trim(&whole);
         return if trimmed.len() == whole.len() {
             whole
@@ -167,17 +185,8 @@ pub(crate) fn clean(whole: String) -> String {
             trimmed.to_owned()
         };
     }
-    let mut text = whole.as_str();
-    let mut kept = String::new();
-    while let Some((before, (_, after))) = text
-        .split_once(OPEN)
-        .and_then(|(before, after)| Some((before, after.split_once(CLOSE)?)))
-    {
-        kept.push_str(before);
-        text = after;
-    }
-    kept.push_str(text);
-    trim(&kept).to_owned()
+    let stripped = strip_reminders(&whole);
+    trim(&stripped).to_owned()
 }
 
 pub(crate) fn noise(text: &str) -> bool {
@@ -1516,6 +1525,22 @@ mod tests {
             text.insert_str(0, &format!("{}{word}y", " ".repeat(space)));
         }
         (concepts, text)
+    }
+
+    #[test]
+    fn strip_reminders_removes_closed_and_unclosed_blocks() {
+        assert_eq!(
+            super::clean("hello\n<system-reminder>secret</system-reminder>\nworld".to_owned()),
+            "hello\n\nworld"
+        );
+        assert_eq!(
+            super::clean("hello\n<system-reminder>truncated reminder".to_owned()),
+            "hello"
+        );
+        assert_eq!(
+            super::strip_reminders("  keep indent<system-reminder>drop</system-reminder>"),
+            "  keep indent"
+        );
     }
 
     #[test]

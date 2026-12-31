@@ -50,7 +50,12 @@ const TOOL_WORDS: Record<string, string> = {
 };
 const toolName = (name: unknown) => TOOL_WORDS[name as string] || String(name || "Tool").replace(/^mcp__/, "").replace(/__/g, ".").replace(/^blackseal\./, "");
 
-const messageActions = `<div class="m-acts"><button type="button" class="ib grip" draggable="true" data-tip="Drag to Another Agent" aria-label="Drag to Another Agent">${icon("grip-vertical")}</button><button type="button" class="ib" data-act="quoteMessage" data-tip="Quote in Reply" aria-label="Quote in Reply">${icon("text-quote")}</button><button type="button" class="ib" data-act="copyMessage" data-tip="Copy" aria-label="Copy">${icon("copy")}</button></div>`;
+const REMINDER = /<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g;
+const stripReminders = (text: unknown) => {
+  const raw = String(text || "");
+  return raw.includes("<system-reminder>") ? raw.replace(REMINDER, "") : raw;
+};
+const messageActions = `<div class="m-acts"><button type="button" class="ib grip" draggable="true" data-tip="Drag to another agent" aria-label="Drag to another agent">${icon("grip-vertical")}</button><button type="button" class="ib" data-act="quoteMessage" data-tip="Quote in reply" aria-label="Quote in reply">${icon("text-quote")}</button><button type="button" class="ib" data-act="copyMessage" data-tip="Copy" aria-label="Copy">${icon("copy")}</button></div>`;
 
 const ATTACHED: Record<string, string> = { image: "image", note: "notebook", file: "file-text" };
 const attached = (f: Attachment) =>
@@ -121,7 +126,7 @@ function stepHtml(it: Item) {
     return it.text
       ? `<li class="step-think"><b>Thought</b> <span class="selectable">${esc(it.text.trim())}</span></li>`
       : "";
-  const output = String(it.output || "");
+  const output = stripReminders(it.output);
   const state = it.status === "running" ? spinner() : it.status === "error" || it.error ? `<span class="step-bad">failed</span>` : "";
   const head = `<b>${esc(toolName(it.name))}</b> <span>${esc(it.label || "")}</span>${diffBadge(it.diff)}${state}`;
   if (it.diff?.text) {
@@ -147,7 +152,7 @@ function workHtml(items: Item[], live: boolean | undefined, ms: number | null | 
   return `<details class="m m-work"><summary><span class="w-mark">${live ? spinner() : icon("check")}</span><span>${title}</span><span class="w-sum">${esc(summary)}</span>${icon("chevron-right", "w-chev")}</summary><ol>${steps}</ol></details>`;
 }
 const replyHtml = (it: Item) =>
-  `<div class="m m-agent"><div class="selectable md">${markdown(it.text)}</div>${it.streaming ? "" : messageActions}</div>`;
+  `<div class="m m-agent"><div class="selectable md">${markdown(stripReminders(it.text))}</div>${it.streaming ? "" : messageActions}</div>`;
 const noteHtml = (it: Item) => `<div class="m m-note"><span>${esc(it.text)}</span></div>`;
 const errorHtml = (it: Item) => `<div class="m m-error" role="alert">${icon("triangle-alert")}<span class="selectable">${esc(it.text)}</span></div>`;
 
@@ -179,7 +184,7 @@ function blockHtml(b: Block) {
 const keepHtml = (id: string, a: Ask, keep: string, label: string) =>
   a.keep?.includes(keep) ? `<button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1" data-keep="${keep}">${label}</button>` : "";
 const askHtml = (id: string, a: Ask) =>
-  `<div class="q-card card q-card--perm" data-key="ask-${esc(a.id)}">${avatar(agent(id), "avatar--md")}<div class="q-body"><div class="q-head"><b>${esc(agent(id)?.name)} wants to use ${esc(toolName(a.tool))}</b></div>${a.detail || a.label ? `<pre class="q-cmd selectable">${esc(a.detail || a.label)}</pre>` : ""}<div class="q-actions"><button type="button" class="btn btn--pill btn--primary" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1">Allow Once</button>${keepHtml(id, a, "session", "Allow for This Chat")}${keepHtml(id, a, "always", "Always Allow")}<button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}">Don’t Allow</button></div></div></div>`;
+  `<div class="q-card card q-card--perm" data-key="ask-${esc(a.id)}">${avatar(agent(id), "avatar--md")}<div class="q-body"><div class="q-head"><b>${esc(agent(id)?.name)} wants to use ${esc(toolName(a.tool))}</b></div>${a.detail || a.label ? `<pre class="q-cmd selectable">${esc(a.detail || a.label)}</pre>` : ""}<div class="q-actions"><button type="button" class="btn btn--pill btn--primary" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}" data-allow="1">Allow once</button>${keepHtml(id, a, "session", "Allow for this chat")}${keepHtml(id, a, "always", "Always allow")}<button type="button" class="btn btn--pill" data-act="permit" data-id="${id}" data-ask="${esc(a.id)}">Don’t allow</button></div></div></div>`;
 
 function scrollsItself(from: Element, host: Element, by: number) {
   for (let el: Element | null = from; el && el !== host; el = el.parentElement) {
@@ -269,7 +274,7 @@ export class Convo {
   }
   toEnd(smooth = false) {
     this.pinned = true;
-    const calm = !smooth || document.documentElement.dataset.motion === "reduce";
+    const calm = !smooth || reducedMotion();
     this.rest();
     this.host.scrollTo({ top: this.host.scrollHeight, behavior: calm ? "auto" : "smooth" });
   }
@@ -344,7 +349,7 @@ export class Convo {
     return node;
   }
   grow(node: Slot, it: Item) {
-    const text = it.text || "";
+    const text = stripReminders(it.text);
     if (!node.flow || !text.startsWith(node.flow.settled) || (node.flow.kept && text.includes("\r"))) {
       patchChildren(node, parse(replyHtml({ ...it, text: "" })));
       this.html.delete(it.key);
@@ -359,7 +364,7 @@ export class Convo {
     flow.settled = text.slice(0, next);
   }
   edge(hidden: number) {
-    this.more ??= element('<button type="button" class="btn btn--pill convo-more" data-act="showEarlier">Show Earlier Messages</button>');
+    this.more ??= element('<button type="button" class="btn btn--pill convo-more" data-act="showEarlier">Show earlier messages</button>');
     if (!hidden) {
       this.more.remove();
       return null;
@@ -391,7 +396,7 @@ export class Convo {
     if (this.foot !== next) this.inner.insertBefore(this.foot, next);
   }
   text(key: string) {
-    return this.t!.items.find((it) => it.key === key)?.text || "";
+    return stripReminders(this.t!.items.find((it) => it.key === key)?.text);
   }
   close() {
     this.wake();

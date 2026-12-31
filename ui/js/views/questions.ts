@@ -37,23 +37,26 @@ function accessCard(q: Mail, compact = false) {
       <label class="field ac-path"><input name="path" value="${esc(val)}" data-input="acPathCheck" placeholder="Paste folder path here…" aria-label="Folder path" autocomplete="off" spellcheck="false"></label>
       ${warn}
       <div class="q-actions">
-        <button type="submit" class="btn btn--pill btn--primary" name="mode" value="read">Allow Read-only</button>
-        <button type="submit" class="btn btn--pill" name="mode" value="write">Allow Read &amp; Write</button>
+        <button type="submit" class="btn btn--pill btn--primary" name="mode" value="read">Allow read-only</button>
+        <button type="submit" class="btn btn--pill" name="mode" value="write">Allow read and write</button>
         <button type="button" class="btn btn--pill btn--danger" data-act="denyAccess" data-id="${esc(q.id)}">Deny</button>
       </div>
     </form>
   </div></div>`;
 }
 
-export function questionCard(q: Mail, { compact = false, full = false } = {}) {
+export function questionCard(q: Mail, { compact = false, full = false, bare = false } = {}) {
   if (q.kind === "access") return accessCard(q, compact);
   const a = agent(q.fromId),
     options = q.options || [],
     shown = full ? options : options.slice(0, 2),
     typing = ui.replying[q.id] || !options.length;
   const more = `<button class="ib" data-act="questionMore" data-id="${esc(q.id)}" data-tip="More" aria-label="More" aria-haspopup="menu">${icon("ellipsis")}</button>`;
-  return `<div class="q-card card${compact ? " q-card--compact" : ""}" data-key="q-${esc(q.id)}">${avatar(a, compact ? "avatar--sm" : "avatar--md")}<div class="q-body">
-    <div class="q-head"><b>${esc(a?.name || q.from)}</b>${q.blocking ? '<span class="q-wait">waiting for you</span>' : ""}<time>${ago(q.at)}</time></div>
+  const head = bare
+    ? ""
+    : `<div class="q-head"><b>${esc(a?.name || q.from)}</b>${q.blocking ? '<span class="q-wait">waiting for you</span>' : ""}<time>${ago(q.at)}</time></div>`;
+  return `<div class="q-card${bare ? " q-card--bare" : " card"}${compact ? " q-card--compact" : ""}" data-key="q-${esc(q.id)}">${bare ? "" : avatar(a, compact ? "avatar--sm" : "avatar--md")}<div class="q-body">
+    ${head}
     <div class="q-text md selectable">${markdown(q.body)}</div>
     <div class="q-actions">${shown.map((o, i) => button(q, o, i)).join("")}${more}</div>
     ${typing ? `<form class="q-custom" data-form="answerText" data-id="${esc(q.id)}"><input name="text" autocomplete="off" placeholder="Write your own answer" aria-label="Your answer"><button type="submit" class="btn btn--pill btn--primary">Send</button></form>` : ""}
@@ -103,8 +106,8 @@ act({
     menu(t, [
       ...(full ? [] : (q.options || []).slice(2).map((o) => ({ label: o, run: () => answer(q.id, o) }))),
       !full && q.options?.length! > 2 && "-",
-      { icon: "pencil", label: "Write Your Own Answer", run: () => ownAnswer(q.id) },
-      { icon: "message-circle", label: "Open Conversation", run: () => go("agent", q.fromId) },
+      { icon: "pencil", label: "Write your own answer", run: () => ownAnswer(q.id) },
+      { icon: "message-circle", label: "Open conversation", run: () => go("agent", q.fromId) },
       "-",
       { icon: "archive", label: "Archive", run: () => call("archive", { ids: [q.id] }) },
     ], "end");

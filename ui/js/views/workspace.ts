@@ -75,7 +75,7 @@ function tile(box: Box, n: number) {
   const state = ["needs-you", "stopped"].includes(a.status) ? `<span class="tile-state">${stateWord(a)}</span>` : "";
   const slot = openAgents().findIndex((x) => x.id === a.id);
   return `<section class="tile card" data-key="tile-${a.id}" data-tile="${a.id}" aria-label="${esc(a.name)}" style="--x:${box.x};--y:${box.y};--w:${box.w};--h:${box.h}">
-    <div class="tile-head" data-ctx="agent" data-agent="${a.id}">${avatar(a, "avatar--sm")}<b>${esc(a.name)}</b>${state}<span class="flex"></span>${n < 9 && slot >= 0 && slot < 9 ? `<kbd class="tile-kbd">${symbols("Cmd+")}${slot + 1}</kbd>` : ""}${terminal ? "" : `<button class="ib" data-act="newChat" data-id="${a.id}" data-tip="New Conversation" aria-label="New conversation with ${esc(a.name)}">${icon("square-pen")}</button>`}<button class="ib" data-act="openAgent" data-id="${a.id}" data-tip="Full Screen" aria-label="Open ${esc(a.name)} full screen">${icon("maximize-2")}</button><button class="ib" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></div>
+    <div class="tile-head" data-ctx="agent" data-agent="${a.id}">${avatar(a, "avatar--sm")}<b>${esc(a.name)}</b>${state}<span class="flex"></span>${n < 9 && slot >= 0 && slot < 9 ? `<kbd class="tile-kbd">${symbols("Cmd+")}${slot + 1}</kbd>` : ""}${terminal ? "" : `<button class="ib" data-act="newChat" data-id="${a.id}" data-tip="New conversation" aria-label="New conversation with ${esc(a.name)}">${icon("square-pen")}</button>`}<button class="ib" data-act="openAgent" data-id="${a.id}" data-tip="Full screen" aria-label="Open ${esc(a.name)} full screen">${icon("maximize-2")}</button><button class="ib" data-act="closePanel" data-id="${a.id}" data-tip="Close" aria-label="Close ${esc(a.name)}">${icon("x")}</button></div>
     <div class="tile-body scroll" data-live data-key="${a.id}-${terminal ? "term" : "chat"}" data-kind="${terminal ? "terminal" : "chat"}"></div>
     ${terminal ? "" : `<div class="tile-foot"><div class="tile-foot-inner">${composer(a)}</div></div>`}
   </section>`;
@@ -87,12 +87,12 @@ function canvas() {
   const ids = ui.panels.filter((id) => agent(id)),
     closed = agents().filter((a) => !ids.includes(a.id));
   if (!ids.length)
-    return `<div class="empty"><div class="e-icon">${icon("layout-grid")}</div><h3>No open agents</h3><p>Open agents here to see them side by side.</p>${closed.length ? `<div class="reopen-inline">${closed.map((a) => opener(a, "btn btn--pill")).join("")}</div>` : `<button class="btn btn--primary" data-act="newAgent">New Agent…</button>`}</div>`;
+    return `<div class="empty"><div class="e-icon">${icon("layout-grid")}</div><h3>No open agents</h3><p>Open agents here to see them side by side.</p>${closed.length ? `<div class="reopen-inline">${closed.map((a) => opener(a, "btn btn--pill")).join("")}</div>` : `<button class="btn btn--pill btn--primary" data-act="newAgent">New agent</button>`}</div>`;
   const l = live();
   ui.panels = fit(l, ids, canvasSize());
   const screens = l.scroll ? Math.max(1, l.rows / 2) : 1;
   const tray = closed.length
-    ? `<div class="closed-tray${ws.closedOpen ? " is-open" : ""}"><button type="button" class="ct-toggle" data-act="toggleWsClosed" aria-expanded="${ws.closedOpen}" aria-label="${ws.closedOpen ? "Hide" : "Show"} closed agents"><span class="ct-lbl">Closed</span><span class="ct-count">${closed.length}</span>${icon(ws.closedOpen ? "chevron-left" : "chevron-right")}</button><div class="ct-drawer" aria-hidden="${!ws.closedOpen}"${ws.closedOpen ? "" : " inert"}><div class="ct-drawer-inner"><div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div></div></div></div>`
+    ? `<div class="closed-tray${ws.closedOpen ? " is-open" : ""}"><button type="button" class="ct-toggle" data-act="toggleWsClosed" aria-expanded="${ws.closedOpen}" aria-label="${ws.closedOpen ? "Hide" : "Show"} closed agents">${icon(ws.closedOpen ? "chevron-down" : "chevron-right")}<span class="ct-lbl">Closed</span><span class="ct-count">${closed.length}</span></button><div class="ct-drawer" aria-hidden="${!ws.closedOpen}"${ws.closedOpen ? "" : " inert"}><div class="ct-drawer-inner"><div class="ct-list">${closed.map((a) => opener(a, "ct-head", `<b>${esc(a.name)}</b><span class="ct-plus">${icon("plus")}</span>`)).join("")}</div></div></div></div>`
     : "";
   return `<div class="side-wrap${closed.length ? " has-closed" : ""}">${tray}<div class="side"><div class="ws-canvas${screens > 1 ? " ws-canvas--more" : ""}" style="--screens:${screens};--minh:${crowd(l.boxes, "y") * 180}px;--minw:${crowd(l.boxes, "x") * 240}px">${[...l.boxes].sort((a, b) => (a.id < b.id ? -1 : 1)).map(tile).join("")}<div class="ws-handles">${handles(l.boxes)}</div></div></div></div>`;
 }
@@ -203,14 +203,14 @@ function rename(id: string) {
 function layoutMenu(anchor: Anchor, id: string) {
   const l = saved(id);
   menu(anchor, [
-    { icon: "pencil", label: "Rename…", run: () => rename(id) },
-    ws.active === id && { icon: "check", label: "Update to Current Layout", run: () => {
+    { icon: "pencil", label: "Rename", run: () => rename(id) },
+    ws.active === id && { icon: "check", label: "Update to current layout", run: () => {
       l!.layout = { ...copyOf(live()), custom: true };
       save();
       toast("Updated " + l!.name);
     } },
     "-",
-    { icon: "trash-2", label: "Delete Layout", danger: true, run: () => {
+    { icon: "trash-2", label: "Delete layout", danger: true, run: () => {
       const undo = snapshot();
       if (ws.active === id) setLayout("auto");
       ws.saved = ws.saved.filter((x) => x.id !== id);
@@ -229,7 +229,7 @@ document.addEventListener("contextmenu", (e) => {
 toolbarFor("workspace", () => {
   const tabs: [string, string, string?][] = [["auto", "<span>Auto</span>", 'data-tip="Fits everyone on screen. Click again to reset."'], ["split", "<span>Split</span>", 'data-tip="Two by two. Scroll for more."'], ...ws.saved.map((l): [string, string, string?] => [l.id, `<span>${esc(l.name)}</span>`, 'data-ctx="layout" data-tip="Click again to restore. Right-click for more."'])];
   const idle = idleOpenAgents().length;
-  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="closeIdlePanels" data-tip="${idle ? `Close ${count(idle, "Idle Agent")}` : "No Idle Agents Open"}" aria-label="Close Idle Agents"${idle ? "" : " disabled"}>${icon("moon")}</button><button class="ib" data-act="saveLayout" data-tip="Save This Layout" aria-label="Save This Layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open Another Agent" aria-label="Open Another Agent">${icon("user-round-plus")}</button></div>`;
+  return `<div class="capsule glass ws-tabs">${seg("layout", "layout", tabs, ws.active, "seg--glass", "Layout")}<span class="cap-sep"></span><button class="ib" data-act="closeIdlePanels" data-tip="${idle ? `Close ${count(idle, "idle agent")}` : "No idle agents open"}" aria-label="Close idle agents"${idle ? "" : " disabled"}>${icon("circle-minus")}</button><button class="ib" data-act="saveLayout" data-tip="Save this layout" aria-label="Save this layout">${icon("plus")}</button><button class="ib" data-act="addPanel" data-tip="Open another agent" aria-label="Open another agent">${icon("user-round-plus")}</button></div>`;
 });
 act({
   layout: (t) => setLayout(t.dataset.v!),

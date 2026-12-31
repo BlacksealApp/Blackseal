@@ -2,10 +2,11 @@ import { $, esc, icon } from "../dom.js";
 import { act, go, seg, settle } from "../app.js";
 import { avatar, stateWord } from "../avatar.js";
 import { ago, baseName, dots } from "../format.js";
-import { kbd } from "../keys.js";
+import { kbd, symbols } from "../keys.js";
 import { attempt, closeLayers, confirm, menu, popover, sheet, toast, type Sheet } from "../overlay.js";
-import { agents, agent, call, desk, on } from "../store.js";
+import { agents, agent, call, desk, on, openAgents } from "../store.js";
 import { renderDiff } from "../convo.js";
+import { modelSummary } from "../models.js";
 import { attach } from "./compose.js";
 import { assignTask, newAgent } from "./agents.js";
 import { short } from "./folders.js";
@@ -16,14 +17,19 @@ import { PLACES } from "./sidebar.js";
 
 interface Target {
   page?: string;
+  section?: string;
   mail?: string;
   agent?: string;
 }
+type Group = "Team" | "Go to" | "Actions" | "Settings";
+const GROUPS: Group[] = ["Team", "Go to", "Actions", "Settings"];
 interface Entry {
+  group: Group;
   label: string;
   sub?: string;
   art: string;
   key?: string;
+  shortcut?: string;
   run: () => unknown;
 }
 interface Diff {
@@ -38,7 +44,7 @@ function navigate(target: Target) {
     destination = target;
     return;
   }
-  if (target.page === "settings") return openSettings();
+  if (target.page === "settings") return openSettings(target.section || "general");
   if (target.mail && openMail(target.mail)) return;
   if (agent(target.agent)) go("agent", target.agent);
   else toast("This item is no longer available.");
@@ -54,13 +60,30 @@ function palette() {
     { cls: "=spotlight glass", label: "Search", clear: true });
   const input = $<HTMLInputElement>("input", panel)!, results = $(".sp-results", panel)!;
   const pages: [string, string, string, string?][] = [...PLACES, ["activity", "arrow-left-right", "Activity"], ["workspace", "layout-grid", "Workspace", "grid"]];
+  const open = openAgents();
   const entries: Entry[] = [
-    ...agents().map((a) => ({ label: a.name, sub: dots(a.role, a.model, stateWord(a)), art: avatar(a, "avatar--sm"), run: () => go("agent", a.id) })),
-    ...pages.map(([id, art, label, key]) => ({ label, art: icon(art), key, run: () => go(id) })),
-    { label: "New Agent…", art: icon("user-round-plus"), key: "newAgent", run: newAgent },
-    { label: "New Note", art: icon("square-pen"), key: "newNote", run: newNote },
-    { label: "Assign a Task…", art: icon("arrow-up-right"), run: () => assignTask() },
-    ...SECTIONS.map(([id, label, art]) => ({ label, art: icon(art), sub: "Settings", run: () => openSettings(id) })),
+    ...agents().map((a) => {
+      const slot = open.findIndex((x) => x.id === a.id);
+      return {
+        group: "Team" as const,
+        label: a.name,
+        sub: dots(a.role, modelSummary(a), stateWord(a)),
+        art: avatar(a, "avatar--sm", { still: true }),
+        shortcut: slot >= 0 && slot < 9 ? symbols("Cmd+") + (slot + 1) : undefined,
+        run: () => go("agent", a.id),
+      };
+    }),
+    ...pages.map(([id, art, label, key]) => ({ group: "Go to" as const, label, art: icon(art), key, run: () => go(id) })),
+    { group: "Actions", label: "New agent", art: icon("user-round-plus"), key: "newAgent", run: newAgent },
+    { group: "Actions", label: "New note", art: icon("square-pen"), key: "newNote", run: newNote },
+    { group: "Actions", label: "Assign a task", art: icon("arrow-up-right"), run: () => assignTask() },
+    ...SECTIONS.map(([id, label, art]) => ({
+      group: "Settings" as const,
+      label,
+      art: icon(art),
+      shortcut: id === "general" ? symbols("Cmd+,") : undefined,
+      run: () => openSettings(id),
+    })),
   ];
   let selected: HTMLElement | null | undefined;
   function highlight(button: HTMLElement | null) {
@@ -76,31 +99,44 @@ function palette() {
   function search() {
     const query = input.value.trim().toLowerCase();
     results.replaceChildren();
-    for (const [i, entry] of entries.entries()) {
-      const { label, sub = "", art, key } = entry;
-      if (!(label + " " + sub).toLowerCase().includes(query)) continue;
-      const button = document.createElement("button");
-      button.id = "result-" + i;
-      button.role = "option";
-      button.tabIndex = -1;
-      button.className = "mi";
-      button.innerHTML = art + `<span class="t">${esc(label)}</span><span class="sub">${esc(sub)}</span><kbd>${esc(kbd(key!))}</kbd>`;
-      button.onclick = () => {
-        panel.close();
-        attempt(entry.run);
-      };
-      results.append(button);
+    let index = 0;
+    for (const group of GROUPS) {
+      const matched = entries.filter((entry) => entry.group === group && (entry.label + " " + (entry.sub || "") + " " + entry.group).toLowerCase().includes(query));
+      if (!matched.length) continue;
+      const head = document.createElement("div");
+      head.className = "sp-sec";
+      head.setAttribute("role", "presentation");
+      head.textContent = group;
+      results.append(head);
+      for (const entry of matched) {
+        const { label, sub = "", art, key } = entry;
+        const button = document.createElement("button");
+        button.id = "result-" + index++;
+        button.role = "option";
+        button.tabIndex = -1;
+        button.className = "mi";
+        const shortcut = entry.shortcut || (key ? kbd(key) : "");
+        button.innerHTML = art + `<span class="t">${esc(label)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}${shortcut ? `<kbd>${esc(shortcut)}</kbd>` : ""}`;
+        button.onclick = () => {
+          panel.close();
+          attempt(entry.run);
+        };
+        results.append(button);
+      }
     }
-    highlight(results.firstElementChild as HTMLElement | null);
+    highlight(results.querySelector<HTMLElement>("button.mi"));
     if (!selected) results.innerHTML = '<div class="sp-none">No results</div>';
   }
   input.oninput = search;
   input.onkeydown = (event) => {
     if (!selected || event.isComposing) return;
     if (event.key === "Enter") selected.click();
-    else if (event.key === "ArrowDown") highlight((selected.nextElementSibling || results.firstElementChild) as HTMLElement | null);
-    else if (event.key === "ArrowUp") highlight((selected.previousElementSibling || results.lastElementChild) as HTMLElement | null);
-    else return;
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const buttons = [...results.querySelectorAll<HTMLElement>("button.mi")];
+      const idx = buttons.indexOf(selected);
+      const next = event.key === "ArrowDown" ? (idx + 1) % buttons.length : (idx - 1 + buttons.length) % buttons.length;
+      highlight(buttons[next] || null);
+    } else return;
     event.preventDefault();
   };
   search();
@@ -402,7 +438,7 @@ function reviewHtml(state: ReviewState) {
     ? `<button type="button" class="btn btn--pill" data-act="rvOpenPr" data-id="${esc(id)}">${icon("git-pull-request")}<span>Open PR</span></button>`
     : "";
   const mergeBtn = review.worktree
-    ? `<button type="button" class="btn btn--pill${mergePrimary ? " btn--primary" : ""}" data-act="mergeCopy" data-id="${esc(id)}">Merge…</button>`
+    ? `<button type="button" class="btn btn--pill${mergePrimary ? " btn--primary" : ""}" data-act="mergeCopy" data-id="${esc(id)}">Merge</button>`
     : "";
 
   const footHtml = tab === "changes" && fileCount > 0
@@ -430,7 +466,7 @@ function reviewHtml(state: ReviewState) {
           ${headBadges}
         </div>
         <div class="rv-head-acts">
-          <button type="button" class="btn btn--pill rv-mini" data-act="agentFolder" data-id="${esc(id)}">Change folder…</button>
+          <button type="button" class="btn btn--pill rv-mini" data-act="agentFolder" data-id="${esc(id)}">Change folder</button>
           <button type="button" class="ib" data-close aria-label="Close">${icon("x")}</button>
         </div>
       </div>
@@ -446,7 +482,7 @@ function prHtml(id: string, review: Review) {
   const title = repoLabel(review);
   return `<form class="sheet-body rv-pr" data-form="rvCreatePr" data-id="${esc(id)}">
       <div class="rv-head">
-        <h2>Open Pull Request</h2>
+        <h2>Open pull request</h2>
         <button type="button" class="btn btn--pill" data-act="rvBack">Back</button>
       </div>
       <p class="rv-note">Push <b>${esc(review.branch)}</b> in <b>${esc(title)}</b>${review.base ? ` into <b>${esc(review.base)}</b>` : ""}.</p>
@@ -748,7 +784,7 @@ function rvBranchMenu(t: HTMLElement) {
     }),
     "-",
     {
-      label: "New branch…",
+      label: "New branch",
       icon: "plus",
       run: () => {
         const p = popover(
@@ -780,7 +816,7 @@ async function rvLeaveCopy(t: HTMLElement) {
     text: `${a?.name || "This agent"} will stop using the separate copy. Any work already saved stays safe on branch ${branch || "for this copy"}.`,
     actions: [
       {
-        label: "Switch Back",
+        label: "Switch back",
         style: "btn--primary",
         run: async () => {
           await call("worktreeOff", { id });

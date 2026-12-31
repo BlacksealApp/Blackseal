@@ -114,7 +114,7 @@ function head(view: View) {
   const chatting = a.running && !view.running;
   $(".tn-osc", view.root)!.textContent = view.running ? stateWord({ status: "working" }) : chatting ? "Working in the conversation" : "Not running";
   $(".tn-right", view.root)!.innerHTML = view.running
-    ? `<button class="btn btn--pill" data-act="endTerminal" data-id="${view.id}">End Session</button>`
+    ? `<button class="btn btn--pill" data-act="endTerminal" data-id="${view.id}">End session</button>`
     : `<button class="btn btn--pill btn--primary" data-act="startTerminal" data-id="${view.id}"${chatting ? " disabled" : ""}>Start</button>`;
 }
 const each = (id: string, fn: (view: View) => unknown) => open.get(id)?.forEach(fn);

@@ -5,8 +5,8 @@ import { $, esc, icon } from "../dom.js";
 import { act, draw, go, region } from "../app.js";
 import { avatar } from "../avatar.js";
 import { ago, baseName, count } from "../format.js";
-import { hint } from "../keys.js";
-import { at, menu, sheet, toast } from "../overlay.js";
+import { hint, kbd } from "../keys.js";
+import { at, closeLayers, menu, sheet, toast } from "../overlay.js";
 import { agents, call, createAgentFolder, deleteAgentFolder, desk, moveAgentToFolder, openAgents, releaseInfo, remember, renameAgentFolder, reorderAgent, reorderFolder, toggleAgentFolder, ui, unread } from "../store.js";
 
 const DRAG_TYPE = "application/x-blackseal-agent";
@@ -41,17 +41,29 @@ export const PLACES: [string, string, string, string][] = [
   ["notes", "notebook", "Notes", "brain"],
   ["usage", "chart-no-axes-column", "Usage", "usage"],
 ];
+const NAV: [string, string, string, string?][] = [
+  ["home", "house", "Home", "home"],
+  ["inbox", "inbox", "Inbox", "mail"],
+  ["workspace", "layout-grid", "Workspace", "grid"],
+  ["notes", "notebook", "Notes", "brain"],
+  ["activity", "arrow-left-right", "Activity"],
+  ["usage", "chart-no-axes-column", "Usage", "usage"],
+];
 region(".sidebar", () => {
-  const places = PLACES.map(([id, art, label, key]) => {
-    const n = id === "inbox" ? unread() : 0;
-    const chosen = ui.page === id;
-    return `<button class="arc-fav${chosen ? " sel" : ""}" data-go="${id}"${hint(key)}${chosen ? ' aria-current="page"' : ""}>${icon(art)}<span>${label}</span>${n ? `<span class="arc-badge" aria-label="${count(n, "new item")}">${n}</span>` : ""}</button>`;
-  }).join("");
   const team = agents(),
     live = team.filter((a) => a.status === "working").length,
     foldered = new Set(ui.agentFolders.flatMap((f) => f.agents)),
     closed = team.filter((a) => !ui.panels.includes(a.id) && !foldered.has(a.id)),
     closedNeeds = closed.filter((a) => a.status === "needs-you").length;
+  const nav = NAV.map(([id, art, label, key]) => {
+    const chosen = ui.page === id;
+    const badge = id === "inbox" && unread()
+      ? `<span class="arc-badge" aria-label="${count(unread(), "new item")}">${unread()}</span>`
+      : id === "activity" && live
+        ? `<span class="arc-live" aria-label="${count(live, "agent")} working">${live}</span>`
+        : "";
+    return `<button class="side-nav-row${chosen ? " sel" : ""}" data-go="${id}"${key ? hint(key) : ""}${chosen ? ' aria-current="page"' : ""}>${icon(art)}<span class="name">${label}</span>${badge}</button>`;
+  }).join("");
   const folderHtml = ui.agentFolders.map((f) => {
     const set = new Set(f.agents);
     return folderBlock(f, team.filter((a) => set.has(a.id)));
@@ -62,21 +74,21 @@ region(".sidebar", () => {
     ? `<button type="button" class="side-closed-toggle" data-act="toggleClosed" aria-expanded="${ui.closedOpen}">${icon(ui.closedOpen ? "chevron-down" : "chevron-right")}<span>Closed</span><span class="side-closed-count">${closed.length}</span>${closedNeeds ? `<span class="side-closed-dot" aria-label="${count(closedNeeds, "agent")} needs you"></span>` : ""}</button>${ui.closedOpen ? `<div class="side-closed-list">${closed.map(closedRow).join("")}</div>` : ""}`
     : "";
   const list = !team.length
-    ? `<button class="row" data-act="newAgent">${icon("plus")}<span class="name">New Agent…</span></button>`
+    ? `<button class="row" data-act="newAgent">${icon("plus")}<span class="name">New agent</span></button>`
     : folderHtml + ungrouped.map(row).join("");
+  const searchKey = kbd("commands");
   return `<div class="sidebar-top"></div>
     <div class="sidebar-scroll">
-      <button class="side-search" data-act="palette"${hint("commands")}>${icon("search")}<span>Search</span></button>
-      <div class="arc-favs">${places}</div>
-      <button class="row arc-activity${ui.page === "workspace" ? " sel" : ""}" data-go="workspace"${hint("grid")}${ui.page === "workspace" ? ' aria-current="page"' : ""}>${icon("layout-grid")}<span class="name">Workspace</span></button>
-      <button class="row arc-activity${ui.page === "activity" ? " sel" : ""}" data-go="activity">${icon("arrow-left-right")}<span class="name">Activity</span>${live ? `<span class="arc-live" aria-label="${count(live, "agent")} working">${live}</span>` : ""}</button>
-      <div class="side-section" data-drop="ungrouped"><span>Team</span><span class="sec-acts"><button class="ib" data-act="newAgentFolder" data-tip="New Folder" aria-label="New Folder">${icon("folder-plus")}</button><button class="ib" data-act="newAgent" data-tip="New Agent" aria-label="New Agent"${hint("newAgent")}>${icon("plus")}</button></span></div>
+      <button class="side-search" data-act="palette"${hint("commands")}>${icon("search")}<span>Search</span>${searchKey ? `<kbd>${esc(searchKey)}</kbd>` : ""}</button>
+      <div class="side-nav">${nav}</div>
+      <div class="side-div" aria-hidden="true"></div>
+      <div class="side-section" data-drop="ungrouped"><span>Team</span><span class="sec-acts"><button class="ib" data-act="newAgentFolder" data-tip="New folder" aria-label="New folder">${icon("folder-plus")}</button><button class="ib" data-act="newAgent" data-tip="New agent" aria-label="New agent"${hint("newAgent")}>${icon("plus")}</button></span></div>
       <div class="side-team-scroll scroll">${list}${closedBlock}</div>
     </div>
     <div class="sidebar-foot arc-foot">
-      <button class="arc-space-label" data-act="folderMenu" data-tip="Switch Working Folder">${icon("folder")}<span class="name">${esc(folder)}</span>${icon("chevrons-up-down", "chev-ud")}</button>
-      <button class="ib foot-awake${desk.prefs.keepAwake ? " on" : ""}" data-act="toggleAwake" data-tip="Keep Awake: ${desk.prefs.keepAwake ? "On" : "Off"}" aria-label="Keep This ${DEVICE} Awake" aria-pressed="${!!desk.prefs.keepAwake}">${icon("coffee")}</button>
-      <button class="ib foot-gear${releaseInfo?.available ? " has-update" : ""}" data-act="settings" data-tip="${releaseInfo?.available ? esc("Update Available: " + releaseInfo.latest) : "Settings"}" aria-label="${releaseInfo?.available ? "Settings, update available" : "Settings"}"${hint("settings")}>${icon("settings")}${releaseInfo?.available ? `<span class="upd-dot" aria-hidden="true"></span>` : ""}</button>
+      <button class="arc-space-label" data-act="folderMenu" data-tip="Switch working folder">${icon("folder")}<span class="name">${esc(folder)}</span>${icon("chevrons-up-down", "chev-ud")}</button>
+      <button class="ib foot-awake${desk.prefs.keepAwake ? " on" : ""}" data-act="toggleAwake" data-tip="Keep awake: ${desk.prefs.keepAwake ? "on" : "off"}" aria-label="Keep this ${DEVICE} awake" aria-pressed="${!!desk.prefs.keepAwake}">${icon("coffee")}</button>
+      <button class="ib foot-gear${releaseInfo?.available ? " has-update" : ""}" data-act="settings" data-tip="${releaseInfo?.available ? esc("Update available: " + releaseInfo.latest) : "Settings"}" aria-label="${releaseInfo?.available ? "Settings, update available" : "Settings"}"${hint("settings")}>${icon("settings")}${releaseInfo?.available ? `<span class="upd-dot" aria-hidden="true"></span>` : ""}</button>
     </div>`;
 });
 export function promptFolder(title: string, initial: string, onSave: (name: string) => void) {
@@ -99,9 +111,9 @@ export function promptFolder(title: string, initial: string, onSave: (name: stri
 }
 function folderCtxMenu(folder: AgentFolder, e: MouseEvent) {
   menu(at(e.clientX, e.clientY), [
-    { icon: "pencil", label: "Rename Folder…", run: () => promptFolder("Rename Folder", folder.name, (name) => renameAgentFolder(folder.id, name)) },
+    { icon: "pencil", label: "Rename folder", run: () => promptFolder("Rename folder", folder.name, (name) => renameAgentFolder(folder.id, name)) },
     "-",
-    { icon: "trash-2", label: "Delete Folder", danger: true, run: () => {
+    { icon: "trash-2", label: "Delete folder", danger: true, run: () => {
       deleteAgentFolder(folder.id);
       draw();
       toast(`Removed “${folder.name}”`, { icon: "trash-2" });
@@ -228,6 +240,7 @@ export function showSidebar() {
   document.querySelector(".window")!.classList.toggle("sidebar-hidden", ui.sidebarHidden);
 }
 function toggleSidebar() {
+  closeLayers();
   ui.sidebarHidden = !ui.sidebarHidden;
   remember();
   showSidebar();
@@ -236,9 +249,9 @@ act({
   async toggleAwake() {
     const on = !desk.prefs.keepAwake;
     await call("pref", { key: "keepAwake", value: on });
-    toast(on ? `Your ${DEVICE} stays awake while agents work` : "Keep Awake is off", { icon: "coffee" });
+    toast(on ? `Your ${DEVICE} stays awake while agents work` : "Keep awake is off", { icon: "coffee" });
   },
-  newAgentFolder: () => promptFolder("New Folder", "", (name) => createAgentFolder(name)),
+  newAgentFolder: () => promptFolder("New folder", "", (name) => createAgentFolder(name)),
   toggleAgentFolder: (t) => {
     toggleAgentFolder(t.dataset.folder!);
     draw();

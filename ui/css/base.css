@@ -61,18 +61,18 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 .window.inspecting { --right: calc(var(--inspector-w) + var(--inset)); }
 .window.docket-open { --right: calc(var(--docket-w, 272px) + var(--inset)); }
 
-.lights { position: absolute; top: 28px; left: 21px; display: flex; gap: 8px; z-index: 60; }
+.lights { position: absolute; top: 20px; left: 19px; display: flex; gap: 8px; z-index: 60; }
 .lights i { width: 12px; height: 12px; border-radius: 50%; background: var(--fill-1); box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.10); }
 .lights:hover i:nth-child(1), .window:hover > .lights i:nth-child(1) { background: #ff5f57; }
 .lights:hover i:nth-child(2), .window:hover > .lights i:nth-child(2) { background: #febc2e; }
 .lights:hover i:nth-child(3), .window:hover > .lights i:nth-child(3) { background: #28c840; }
 
-.window { --toggle-left: 86px; --toggle-size: 28px; --toggles-w: calc(var(--toggle-size) * 2 + 2px); }
+.window { --toggle-left: 88px; --toggle-size: 28px; --toggles-w: calc(var(--toggle-size) * 2 + 2px); }
 :root[data-platform="windows"] .window { --toggle-left: 12px; }
 .fullscreen .window { --toggle-left: 12px; }
 .window > .window-toggles {
   position: absolute;
-  top: calc(var(--inset) + (var(--toolbar-h) - var(--toggle-size)) / 2);
+  top: calc((var(--toolbar-h) - var(--toggle-size)) / 2);
   left: var(--toggle-left);
   display: flex;
   align-items: center;
@@ -97,8 +97,8 @@ html.theme-shift, html.theme-shift * { transition: background-color 280ms var(--
 .window.sidebar-hidden .sidebar { transform: translateX(calc(-100% - 16px)); opacity: 0; pointer-events: none; visibility: hidden; transition-delay: 0s, 0s, var(--spring-smooth-ms); }
 .sidebar > * { -webkit-app-region: no-drag; }
 .sidebar-top { height: var(--toolbar-h); flex: none; -webkit-app-region: drag; display: flex; align-items: center; justify-content: flex-end; padding: 0 var(--s2); }
-.sidebar-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--s1) var(--s2) 0; }
-.side-team-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: var(--s3); scrollbar-width: none; }
+.sidebar-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 2px 10px 0; }
+.side-team-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; padding: 2px 0 var(--s3); scrollbar-width: none; }
 .side-team-scroll::-webkit-scrollbar { display: none; }
 .sidebar-foot { flex: none; padding: var(--s2); }
 

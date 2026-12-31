@@ -8,7 +8,7 @@ import { ago, compact, dots, when } from "../format.js";
 import { closeLayers, confirm, menu, popover, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, desk, ui } from "../store.js";
 import { LEVELS, ruleName } from "./agents.js";
-import { effortName, effortOf, levelsOf, modelDisplayName, modelSummary } from "../models.js";
+import { formatModelId, modelSummary } from "../models.js";
 import { folderName, short } from "./folders.js";
 import { openNote } from "./notes.js";
 
@@ -18,13 +18,11 @@ const link = (art: string, label: string, action: string, id: string) => `<butto
 
 function facts(a: Agent, id: string) {
   const copy = a.worktree;
-  const model = a.chatty ? li("Model", popup(modelDisplayName(a), "modelMenu", id)) : "";
-  const effort = a.chatty && levelsOf(a).length ? li("Effort", popup(effortName(effortOf(a)), "effortMenu", id)) : "";
-  return `<div class="list">${model}${effort}
+  return `<div class="list">
       ${li(a.roles.length > 1 ? "Roles" : "Role", popup(a.role || "None", "roleMenu", id))}
       <div class="li"><span class="label"><b>Folder</b></span><button class="popup popup--plain" data-act="agentFolder" data-id="${id}" title="${esc(short(a.folder.path))}" aria-haspopup="menu">${icon("folder")}<span>${esc(folderName(a.ownFolder))}</span></button></div></div>
-    ${copy ? `<div class="list">${li("Separate Copy", `<span class="insp-pair"><button class="btn btn--pill" data-act="changes" data-id="${id}">Changes</button><button class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${id}">Merge…</button></span>`, esc(copy.branch || ""))}</div>` : ""}
-    <div class="list">${a.chatty ? link("notebook", "Brief", "openBrief", id) : ""}${link("image", "Recent Files", "recentFiles", id)}
+    ${copy ? `<div class="list">${li("Separate copy", `<span class="insp-pair"><button class="btn btn--pill" data-act="changes" data-id="${id}">Changes</button><button class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${id}">Merge</button></span>`, esc(copy.branch || ""), " li--col")}</div>` : ""}
+    <div class="list">${a.chatty ? link("notebook", "Brief", "openBrief", id) : ""}${link("image", "Recent files", "recentFiles", id)}
       ${a.handoffs ? li("Handoffs", `<span class="value">${a.handoffs}</span>`, a.lastHandoffAt ? "Latest " + ago(a.lastHandoffAt) : "") : ""}
       ${li("Account", `<span class="value">${esc(PROVIDERS[a.kind]?.via || "This " + DEVICE)}</span>`)}</div>${reminderList(id)}`;
 }
@@ -56,10 +54,10 @@ function subagentList(a: Agent, id: string) {
     return `<div class="li sa-row"><span class="label"><b>${esc(c.name)}</b><small>${esc(sub)}</small></span>${acts}</div>`;
   }).join("");
   const rows = items.map((s) => {
-    const meta = dots(s.role, s.model);
+    const meta = dots(s.role, s.model ? formatModelId(s.model, a.kind) : "");
     return `<div class="li sa-row"><span class="label"><b>${esc(s.name)}</b>${meta ? `<small>${esc(meta)}</small>` : ""}</span><span class="sa-acts"><button type="button" class="ib" data-act="editSubagent" data-id="${id}" data-sub="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">${icon("pencil")}</button><button type="button" class="ib" data-act="removeSubagent" data-id="${id}" data-sub="${esc(s.id)}" aria-label="Remove ${esc(s.name)}">${icon("x")}</button></span></div>`;
   }).join("");
-  return `<div class="list">${li("Subagent cap", popup(subagentCapLabel(a.maxSubagents), "subagentLimitMenu", id), "Subagents = temporary workers inside this chat. Delegate = sidebar teammate. Consult = quick second opinion.")}${liveRows}${rows}<button type="button" class="li link" data-act="addSubagent" data-id="${id}">${icon("plus", "li-ic")}<span class="label"><b>Add Subagent…</b></span></button></div>`;
+  return `<div class="list">${li("Subagent cap", popup(subagentCapLabel(a.maxSubagents), "subagentLimitMenu", id), "Maximum temporary workers inside this chat.")}${liveRows}${rows}<button type="button" class="li link" data-act="addSubagent" data-id="${id}">${icon("plus", "li-ic")}<span class="label"><b>Add subagent</b></span></button></div>`;
 }
 function customLimitPrompt(anchor: Element, a: Agent) {
   const current = typeof a.maxSubagents === "number" ? String(a.maxSubagents) : "";
@@ -97,7 +95,7 @@ function reminderList(id: string) {
 function accessList(a: Agent, id: string) {
   const grants = Array.isArray(a.accessGrants) ? a.accessGrants : [];
   if (!grants.length) return "";
-  const rows = grants.map((g) => `<div class="li sa-row"><span class="label"><b>${esc(g.target)}</b><small class="selectable">${esc(g.mode === "read" ? "Read-only" : "Read & Write")} · ${esc(g.path)}</small></span><button type="button" class="ib" data-act="revokeAccess" data-id="${id}" data-grant="${esc(g.id)}" aria-label="Revoke ${esc(g.target)}">${icon("x")}</button></div>`).join("");
+  const rows = grants.map((g) => `<div class="li sa-row"><span class="label"><b>${esc(g.target)}</b><small class="selectable">${esc(g.mode === "read" ? "Read-only" : "Read and write")} · ${esc(g.path)}</small></span><button type="button" class="ib" data-act="revokeAccess" data-id="${id}" data-grant="${esc(g.id)}" aria-label="Revoke ${esc(g.target)}">${icon("x")}</button></div>`).join("");
   return `<div class="list">${rows}</div>`;
 }
 function setup(a: Agent, id: string) {
@@ -107,8 +105,8 @@ function setup(a: Agent, id: string) {
       ${li("Can assign to", popup(ruleName(a.assign), "assignMenu", id))}
       ${li("Continue after usage resets", `<button class="switch" role="switch" data-act="resumeRule" data-id="${id}" aria-checked="${!!a.resumes}" aria-label="Continue after usage resets"></button>`, a.resumes ? "Starts again when the limit resets" : "Waits for you")}
       ${level ? li("Team level", `<span class="value">${level}</span>`) : ""}</div>${subagentList(a, id)}` : ""}${accessList(a, id)}
-    <div class="list">${link("pencil", "Name, Icon and Color", "editAgent", id)}</div>
-    <button class="btn btn--pill btn--danger insp-delete" data-act="deleteAgent" data-id="${id}">Delete Agent…</button>`;
+    <div class="list">${link("pencil", "Name, icon, and color", "editAgent", id)}</div>
+    <button class="btn btn--pill btn--danger insp-delete" data-act="deleteAgent" data-id="${id}">Delete agent</button>`;
 }
 region(".inspector", () => {
   const a = ui.inspector && current();
@@ -118,9 +116,11 @@ region(".inspector", () => {
     use = chatOf(a.id)?.t.usage || a.context,
     share = use?.used && use?.window ? Math.min(100, Math.round((use.used / use.window) * 100)) : 0;
   const provider = PROVIDERS[a.kind]?.name || a.kind;
-  return `<div class="insp-head unit-head"><div class="uh-top">${avatar(a, "avatar--lg")}<div class="uh-meta"><div class="uh-title"><h2>${esc(a.name)}</h2><button class="ib" data-act="editAgent" data-id="${id}" data-tip="Edit Agent" aria-label="Edit Agent">${icon("pencil")}</button></div><p class="uh-sub">${esc(dots(a.role, provider, a.chatty ? modelSummary(a) : ""))}</p></div><button class="ib" data-act="inspector" data-tip="Close" aria-label="Close Agent Info">${icon("x")}</button></div>
-    ${a.chatty ? `<button class="uh-ctx" type="button" data-go="usage" aria-label="Context window. Open Usage"><span class="uh-ctx-row"><span>Context Window</span><b>${share ? share + "% · " + compact(use!.used!) : "Not used yet"}</b></span><span class="uh-ctx-bar"><i style="width:${share}%"></i></span></button>` : ""}
-    ${seg("insp-tab", "inspTab", [["info", "Agent"], ["files", "Setup"]], tab, "insp-seg", "Agent Info")}</div>
+  const model = a.chatty ? modelSummary(a) : "";
+  const sub = model && model.toLowerCase().includes(provider.toLowerCase()) ? model : dots(provider, model);
+  return `<div class="insp-head unit-head"><div class="uh-top">${avatar(a, "avatar--lg")}<div class="uh-meta"><div class="uh-title"><h2>${esc(a.name)}</h2><button class="ib" data-act="editAgent" data-id="${id}" data-tip="Edit agent" aria-label="Edit agent">${icon("pencil")}</button></div><p class="uh-sub">${esc(sub)}</p></div><button class="ib" data-act="inspector" data-tip="Close" aria-label="Close agent info">${icon("x")}</button></div>
+    ${a.chatty ? `<button class="uh-ctx" type="button" data-go="usage" aria-label="Context window. Open Usage"><span class="uh-ctx-row"><span>Context window</span><b>${share ? share + "% · " + compact(use!.used!) : "Not used yet"}</b></span><span class="uh-ctx-bar"><i style="width:${share}%"></i></span></button>` : ""}
+    ${seg("insp-tab", "inspTab", [["info", "Agent"], ["files", "Setup"]], tab, "insp-seg", "Agent info")}</div>
     <div class="insp-body scroll"><div class="insp-tab-body" data-key="${id}-${tab}">${tab === "info" ? facts(a, id) : setup(a, id)}</div></div>`;
 });
 
@@ -149,7 +149,7 @@ act({
     confirm({
       title: "Stop using the separate copy?",
       text: `${a.name} goes back to the project folder. Unmerged changes stay on the branch ${a.worktree.branch || "it was using"}.`,
-      actions: [{ label: "Stop Using It", style: "btn--primary", run: () => call("worktreeOff", { id }) }, { label: "Cancel" }],
+      actions: [{ label: "Stop using it", style: "btn--primary", run: () => call("worktreeOff", { id }) }, { label: "Cancel" }],
     });
   },
   resumeRule: async (t) => {
@@ -171,7 +171,7 @@ act({
       ...[4, 16, 64, 256].map((n) => ({ label: String(n), check: a.maxSubagents === n, run: pick(n) })),
       { label: "Uncapped", check: a.maxSubagents === "max", run: pick("max") },
       "-",
-      { label: "Custom…", run: () => customLimitPrompt(t, a) },
+      { label: "Custom", run: () => customLimitPrompt(t, a) },
     ], "end");
   },
   subagentLimitSave: async (t) => {

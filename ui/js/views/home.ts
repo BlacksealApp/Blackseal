@@ -1,11 +1,27 @@
 import type { Agent, Mail } from "../model.js";
-import { esc, icon, spinner } from "../dom.js";
-import { act, page } from "../app.js";
+import { $, esc, icon, spinner } from "../dom.js";
+import { act, draw, go, page } from "../app.js";
 import { avatar } from "../avatar.js";
+import { draftOf, send } from "../chats.js";
 import { ago, agoPhrase, dots } from "../format.js";
 import { plain } from "../markdown.js";
-import { agent, agents, call, deliveries, questions } from "../store.js";
+import { menu } from "../overlay.js";
+import { agent, agents, call, deliveries, questions, rememberDrafts, ui } from "../store.js";
 import { modelSummary } from "../models.js";
+
+const LONG_OPTION = 34;
+let targetId: string | null = null,
+  homeDraft = "";
+
+function homeTarget(list: Agent[]) {
+  const chatty = list.filter((a) => a.chatty);
+  if (!chatty.length) return null;
+  const picked = targetId ? chatty.find((a) => a.id === targetId) : null;
+  if (picked) return picked;
+  const recent = ui.used.map((id) => chatty.find((a) => a.id === id)).find(Boolean);
+  if (recent) return recent;
+  return [...chatty].sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))[0] || null;
+}
 
 function greeting() {
   const hour = new Date().getHours();
@@ -25,12 +41,21 @@ function waitingRow(m: Mail) {
   const a = agent(m.fromId);
   const title = m.kind === "access" ? `Needs access to ${m.target || "a folder"}` : plain(m.body || m.title, 120);
   const sub = a ? dots(a.name, a.role) : m.from;
-  return `<div class="hm-row">
+  const isQuestion = m.kind === "question";
+  const opts = isQuestion && m.options?.length ? m.options.slice(0, 3) : [];
+  const replying = isQuestion && !!ui.replying[m.id];
+  const quick = !isQuestion
+    ? ""
+    : replying
+      ? `<form class="q-custom hm-q-custom" data-form="answerText" data-id="${esc(m.id)}"><input name="text" autocomplete="off" placeholder="Write your answer" aria-label="Your answer"><button type="submit" class="btn btn--pill btn--primary">Send</button><button type="button" class="btn btn--pill" data-act="homeReplyCancel" data-id="${esc(m.id)}">Cancel</button></form>`
+      : `<div class="hm-q-acts">${opts.map((opt, i) => `<button type="button" class="btn btn--pill${i === 0 ? " btn--primary" : ""}" data-act="answer" data-id="${esc(m.id)}" data-option="${esc(opt)}"${opt.length > LONG_OPTION ? ` title="${esc(opt)}"` : ""}>${esc(opt.length > LONG_OPTION ? opt.slice(0, LONG_OPTION - 1).trimEnd() + "…" : opt)}</button>`).join("")}<button type="button" class="btn btn--pill hm-reply-btn" data-act="homeReply" data-id="${esc(m.id)}" aria-expanded="false">${icon("pencil")}<span>Reply…</span></button></div>`;
+  return `<div class="hm-row${isQuestion ? " hm-row--ask" : ""}">
     <button type="button" class="hm-main" data-act="openMail" data-id="${esc(m.id)}">
       ${a ? avatar(a, "avatar--md", { still: true }) : `<span class="hm-ic">${icon("circle-alert")}</span>`}
       <span class="hm-text"><b>${esc(title)}</b>${sub ? `<span><i class="hm-dot hm-dot--warn"></i>${esc(sub)}</span>` : ""}</span>
       <time>${esc(agoPhrase(m.at))}</time>
     </button>
+    ${quick}
     <button type="button" class="ib hm-dismiss" data-act="archiveHomeMail" data-id="${esc(m.id)}" data-tip="Dismiss" aria-label="Dismiss">${icon("x")}</button>
   </div>`;
 }
@@ -62,6 +87,15 @@ function section(label: string, body: string) {
   const head = label ? `<header class="hm-sec-head"><span>${label}</span></header>` : "";
   return `<section class="hm-sec">${head}<div class="hm-list">${body}</div></section>`;
 }
+function dispatchBar(list: Agent[]) {
+  const target = homeTarget(list);
+  if (!target) return "";
+  return `<form class="hm-dispatch" data-form="homeSend" data-key="home-dispatch">
+    <button type="button" class="hm-to" data-act="homePickTarget" aria-haspopup="menu" aria-label="Send to ${esc(target.name)}">${avatar(target, "avatar--xs", { still: true })}<span>${esc(target.name)}</span>${icon("chevrons-up-down")}</button>
+    <textarea rows="1" data-grow="140" data-input="homeDraft" placeholder="Ask ${esc(target.name)} anything…" aria-label="Ask ${esc(target.name)} anything…">${esc(homeDraft)}</textarea>
+    <button type="submit" class="send" aria-label="Send"${homeDraft.trim() ? "" : " disabled"}>${icon("arrow-up")}</button>
+  </form>`;
+}
 page("home", {
   html() {
     const team = agents(),
@@ -82,15 +116,69 @@ page("home", {
         <div class="home-hero">
           <h1 class="hero-title">${greeting()}</h1>
           <p class="hero-sub">${pulseLine(working.length, asked.length, unreadDone.length)}</p>
-          ${team.length ? "" : `<button class="btn btn--primary btn--lg" data-act="newAgent">New Agent…</button>`}
+          ${team.length ? "" : `<button class="btn btn--primary btn--lg" data-act="newAgent">New agent</button>`}
         </div>
+        ${team.length ? dispatchBar(team) : ""}
         ${feed}
       </div>
     </div>`;
   },
 });
 
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.isComposing) return;
+  const form = (e.target as Element | null)?.closest?.<HTMLFormElement>(".hm-q-custom");
+  if (!form?.dataset.id) return;
+  e.preventDefault();
+  e.stopPropagation();
+  delete ui.replying[form.dataset.id];
+  draw();
+});
+
 act({
   readHomeMail: (t) => call("markRead", { ids: [t.dataset.id] }),
   archiveHomeMail: (t) => call("archive", { ids: [t.dataset.id], on: true }),
+  homeReply: (t) => {
+    const id = t.dataset.id!;
+    ui.replying[id] = true;
+    draw(() => $<HTMLInputElement>(`.hm-q-custom[data-id="${CSS.escape(id)}"] input`)?.focus());
+  },
+  homeReplyCancel: (t) => {
+    delete ui.replying[t.dataset.id!];
+    draw();
+  },
+  homeDraft: (t) => {
+    homeDraft = (t as HTMLTextAreaElement).value;
+    const btn = t.closest("form")?.querySelector<HTMLButtonElement>(".send");
+    if (btn) btn.disabled = !homeDraft.trim();
+  },
+  homePickTarget: (t) => {
+    const list = agents().filter((a) => a.chatty);
+    if (!list.length) return;
+    const active = homeTarget(list);
+    menu(t, [
+      { header: "Send to" },
+      ...list.map((a) => ({
+        avatar: avatar(a, "avatar--xs", { still: true }),
+        label: a.name,
+        sub: a.role || modelSummary(a),
+        check: active?.id === a.id,
+        run: () => {
+          targetId = a.id;
+          draw(() => $<HTMLTextAreaElement>('textarea[data-input="homeDraft"]')?.focus());
+        },
+      })),
+    ], "start");
+  },
+  homeSend: () => {
+    const target = homeTarget(agents());
+    const text = homeDraft.trim();
+    if (!target || !text) return;
+    homeDraft = "";
+    draftOf(target.id).text = text;
+    rememberDrafts();
+    const sending = send(target.id);
+    go("agent", target.id);
+    return sending;
+  },
 });

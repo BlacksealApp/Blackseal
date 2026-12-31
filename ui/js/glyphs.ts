@@ -183,10 +183,19 @@ const recipes: [string, number[]][] = [
   ["23-18-9", [59, 63, 46, 47, 26, 27, 28, 29]],
 ];
 
+const standaloneBases: Record<string, string> = {
+  "10": '<circle cx="54" cy="54" r="34" fill="none" stroke="currentColor" stroke-width="10"/>',
+  "15": '<path d="M-16 -28H16a12 12 0 0 1 12 12V16a12 12 0 0 1 -12 12H-16a12 12 0 0 1 -12 -12V-16a12 12 0 0 1 12 -12Z" transform="translate(54 54) rotate(45)" fill="none" stroke="currentColor" stroke-width="10"/>',
+  "21": '<g transform="translate(54 54) scale(2.35) translate(-54 -54)"><circle cx="54" cy="54" r="7.5"/></g>',
+  "23": '<path d="M54 54L90 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M54 54L79.5 79.5" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M54 54L54 90" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M54 54L28.5 79.5" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M54 54L18 54" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M54 54L28.5 28.5" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M54 54L54 18" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M54 54L79.5 28.5" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+  "24": '<path d="M20 46L46 20" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M46 88L20 62" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M88 62L62 88" stroke-linecap="round" stroke="currentColor" stroke-width="10"/><path d="M62 20L88 46" stroke-linecap="round" stroke="currentColor" stroke-width="10"/>',
+};
+
 export const glyphs = recipes.map(([recipe, indices]) => {
   const ids = recipe.split("-").map(Number);
   const title = ids.map(id => names[id - 1]!).join(" + ");
-  const art = `<g transform="scale(${24 / 108})" stroke="none" fill="currentColor">${indices.map(i => pieces[i]).join("")}</g>`;
+  const body = standaloneBases[recipe] || indices.map(i => pieces[i]).join("");
+  const art = `<g transform="scale(${24 / 108})" stroke="none" fill="currentColor">${body}</g>`;
   return { key: "glyph-grid-" + recipe, ids, title, art };
 });
 export const GLYPHS: Record<string, string> = Object.fromEntries(glyphs.map(({ key, art }) => [key, art]));

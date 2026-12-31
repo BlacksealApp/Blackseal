@@ -69,7 +69,7 @@ function showRemoteMedia(file: { url: string; mime?: string; name?: string }) {
         ? `<div class="rm-frame rm-frame--pad"><audio src="${file.url}" controls autoplay></audio></div>`
         : `<iframe class="rm-pdf" src="${file.url}" title="${title}"></iframe>`;
   sheet(
-    `<div class="sheet-body rm-sheet"><h3>${title}</h3>${body}</div><div class="sheet-foot"><a class="btn btn--pill" href="${file.url}" download="${title}">Save Copy</a><button class="btn btn--pill btn--primary" data-close>Done</button></div>`,
+    `<div class="sheet-body rm-sheet"><h3>${title}</h3>${body}</div><div class="sheet-foot"><a class="btn btn--pill" href="${file.url}" download="${title}">Save copy</a><button class="btn btn--pill btn--primary" data-close>Done</button></div>`,
     { cls: "glass rm-dialog", label: file.name || "Preview" },
   );
 }
@@ -88,7 +88,7 @@ act({
   async recentFiles(t) {
     if (gallery) return;
     const id = t.dataset.id!;
-    const panel = sheet(`<div class="sheet-body scroll"><h2>Recent Files</h2><div class="preview-gallery">Looking for files…</div></div><div class="sheet-foot"><button class="btn btn--pill" data-close>Done</button></div>`, {
+    const panel = sheet(`<div class="sheet-body scroll"><h2>Recent files</h2><div class="preview-gallery">Looking for files…</div></div><div class="sheet-foot"><button class="btn btn--pill" data-close>Done</button></div>`, {
       onClose() {
         gallery = null;
         if (desk.connected) attempt(() => call("preview", { id, on: false }));
