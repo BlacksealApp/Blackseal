@@ -23,22 +23,26 @@ import "./views/docket.js";
 on("fullscreen", (on: boolean) => document.documentElement.classList.toggle("fullscreen", on));
 const banner = $("#connection")!;
 const retry = $("[data-conn-retry]", banner)!;
+const logBtn = $("[data-conn-log]", banner)!;
 const repair = $("[data-conn-pair]", banner)!;
 const useLocal = $("[data-conn-local]", banner)!;
 let remoteAddr = "";
 let checkingRemote = false;
 function showRemoteRecovery(failed: boolean) {
   if (!failed) {
+    logBtn.hidden = true;
     repair.hidden = true;
     useLocal.hidden = true;
     return;
   }
+  logBtn.hidden = false;
   if (checkingRemote) return;
   checkingRemote = true;
   call<{ connected?: boolean; addr?: string }>("remoteStatus")
     .then((info) => {
       const onRemote = !!info?.connected;
       remoteAddr = info?.addr || "";
+      logBtn.hidden = onRemote || banner.hidden;
       repair.hidden = !onRemote || banner.hidden;
       useLocal.hidden = !onRemote || banner.hidden;
     })
@@ -59,6 +63,7 @@ function start() {
   connect().catch((error) => status(error.message, true));
 }
 retry.onclick = start;
+logBtn.onclick = () => attempt(() => call("openDaemonLog"));
 repair.onclick = () => openRemoteJoin(remoteAddr);
 useLocal.onclick = () =>
   attempt(async () => {

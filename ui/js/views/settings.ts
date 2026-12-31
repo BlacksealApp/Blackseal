@@ -62,10 +62,10 @@ const BUDGETS = [5, 10, 25, 50, 100];
 const PERIODS: Record<string, string> = { daily: "day", weekly: "week", monthly: "month", total: "total" };
 const KEY_GROUPS: [string, string][] = [["app", "Anywhere"], ["chat", "With an agent open"], ["pane", "With an agent open"], ["composer", "While writing"]];
 const ADDRESS = "Uses its own sign-in. Blackseal never sees the password.";
-const SETUP: Record<string, { install: string; login: string; link: string }> = {
+export const SETUP: Record<string, { install: string; login: string; link: string }> = {
   claude: { install: WINDOWS ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash", login: "claude", link: "https://code.claude.com/docs/en/setup" },
   codex: { install: WINDOWS ? "irm https://chatgpt.com/codex/install.ps1 | iex" : "npm install -g @openai/codex", login: "codex login", link: "https://github.com/openai/codex" },
-  gemini: { install: WINDOWS ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash", login: "agy login", link: "https://antigravity.google/docs/cli" },
+  gemini: { install: WINDOWS ? "irm https://antigravity.google/cli/install.ps1 | iex" : "curl -fsSL https://antigravity.google/cli/install.sh | bash", login: "agy login", link: "https://antigravity.google/docs/getting-started/?tab=cli" },
   node: { install: WINDOWS ? "winget install -e --id OpenJS.NodeJS.LTS" : "brew install node", login: "", link: "https://nodejs.org/en/download" },
 };
 let win: Sheet | null = null,
@@ -214,7 +214,7 @@ const PAGES = {
           li("Archived mail", popup(s.retentionDays === 30 ? "30 days" : s.retentionDays === 90 ? "90 days" : "Forever", "retentionMenu")),
         "Long runs",
       ) +
-      `<p class="set-note">Agents keep working when you close the window.</p>`;
+      `<p class="set-note">${WINDOWS ? "Closing the window quits Blackseal." : "Agents keep working when you close the window."}</p>`;
   },
   appearance() {
     const theme = localStorage.getItem("theme") || "auto",
@@ -242,13 +242,13 @@ const PAGES = {
       const state = ready
         ? `<span class="chip chip--ok">${icon("check")}<span>Connected</span></span>`
         : `<button class="btn btn--primary set-disc" data-set="setup" data-v="${kind}" aria-expanded="${open}"><span>Set up</span>${icon("chevron-down", "chev")}</button>`;
-      if (WINDOWS && !ready) return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(p.via)}</small></span><button class="btn btn--plain" data-link="${SETUP[kind]!.link}">Instructions</button></div>${commands(kind, true)}`;
+      if (WINDOWS && !ready) return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(p.via)}</small></span><button class="btn btn--plain" data-link="${SETUP[kind]!.link}">Setup guide</button></div>${commands(kind, true)}`;
       return `<div class="li with-icon">${square(kind)}<span class="label"><b>${p.name}</b><small>${esc(dots(p.via, used ? count(used, "agent") : ""))}</small></span>${state}</div>${WINDOWS ? used ? "" : commands(kind, false) : open && !ready ? guide(kind) : ""}`;
     };
     const keyRow = form.key
       ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
       : "";
-    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local model</b><small>Ollama or OpenAI-compatible server</small></span><span class="value">${connected("local") ? "Ready" : "Needs Claude Code or Codex"}</span></div>`;
+    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local model</b><small>Ollama or OpenAI-compatible server</small></span><span class="value">${connected("local") ? "Ready" : "Requires Claude Code or Codex CLI"}</span></div>`;
     const s = desk.settings;
     const botApiRows =
       toggle("HTTP API", !!s.botApiEnabled, "botApiEnabled") +
@@ -412,7 +412,7 @@ const commands = (kind: Kind, install: boolean) => {
 const guide = (kind: string) => {
   const s = SETUP[kind]!;
   const step = (n: number, text: string, code?: string) => `<li><span>${text}</span>${code ? `<div class="set-cmd-row"><code class="selectable">${esc(code)}</code><button class="btn" data-set="copyText" data-v="${esc(code)}">Copy</button></div>` : ""}</li>`;
-  return `<div class="li set-guide"><ol>${step(1, WINDOWS ? "Open PowerShell from the Start menu and run" : "In Terminal, run", s.install)}${s.login ? step(2, "Open a new window and sign in with", s.login) : ""}${step(s.login ? 3 : 2, "Come back here and choose Check again.")}</ol><button class="btn btn--primary" data-set="recheck" data-v="${kind}">Check again</button><button class="btn btn--plain" data-link="${s.link}">Open instructions</button></div>`;
+  return `<div class="li set-guide"><ol>${step(1, WINDOWS ? "Open PowerShell from the Start menu and run" : "In Terminal, run", s.install)}${s.login ? step(2, "Open a new window and sign in with", s.login) : ""}${step(s.login ? 3 : 2, "Come back here and choose Check again.")}</ol><button class="btn btn--primary" data-set="recheck" data-v="${kind}">Check again</button><button class="btn btn--plain" data-link="${s.link}">Official setup guide</button></div>`;
 };
 
 function show() {
@@ -817,6 +817,7 @@ function clicked(e: Event): Promise<unknown> | void {
 }
 act({
   settings: () => openSettings(),
+  openConnections: () => openSettings("accounts"),
   "key:settings": () => openSettings(),
   serverMode: (t) => put({ server: t.dataset.v }),
   textSize: (t) => attribute("textSize", t.dataset.v === "default" ? "" : t.dataset.v!),

@@ -354,10 +354,13 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::process::Command;
 
+    #[cfg(unix)]
     use super::{Said, run};
 
+    #[cfg(unix)]
     fn shell(script: &str) -> Command {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", script]);
@@ -394,6 +397,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn questions_are_answered_and_steps_are_shown_in_order() {
         let script = r#"echo '{"show":{"step":"Checking"}}'; echo noise; echo '{"ask":{"message":"Go?"}}'
@@ -445,6 +449,7 @@ read answer; echo "{\"show\":{\"step\":\"$answer\"}}"; echo '{"show":null}'; ech
         assert_eq!(config_pubkey(&config), Some("abc123".to_owned()));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_failed_update_says_why() {
         let quiet = |script| run(shell(script), |_| None);

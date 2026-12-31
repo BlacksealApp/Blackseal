@@ -6,8 +6,10 @@ import { draftOf, send } from "../chats.js";
 import { ago, agoPhrase, dots } from "../format.js";
 import { plain } from "../markdown.js";
 import { menu } from "../overlay.js";
-import { agent, agents, call, deliveries, questions, rememberDrafts, ui } from "../store.js";
+import { PROVIDERS, agent, agents, call, deliveries, questions, rememberDrafts, ui, type Kind } from "../store.js";
 import { modelSummary } from "../models.js";
+import { connected } from "./agents.js";
+import { SETUP } from "./settings.js";
 
 const LONG_OPTION = 34;
 let targetId: string | null = null,
@@ -28,9 +30,28 @@ function greeting() {
   if (hour < 5 || hour >= 18) return "Good evening.";
   return hour < 12 ? "Good morning." : "Good afternoon.";
 }
+function hasProvider() {
+  return (["claude", "codex", "gemini", "openrouter"] as Kind[]).some((k) => connected(k));
+}
+function setupGuideRows() {
+  const items: [Kind, string, string][] = [
+    ["claude", "Claude Code", "Official Anthropic CLI"],
+    ["codex", "Codex", "Official OpenAI CLI"],
+    ["gemini", "Antigravity", "Official Google CLI"],
+  ];
+  return `<section class="hm-sec hm-setup"><header class="hm-sec-head"><span>Official setup guides</span></header><div class="hm-list">${items
+    .map(
+      ([kind, name, note]) => `<button type="button" class="hm-row hm-main hm-setup-row" data-link="${esc(SETUP[kind]!.link)}">
+        <span class="sq-icon" style="--c:${PROVIDERS[kind].color}">${icon(PROVIDERS[kind].icon)}</span>
+        <span class="hm-text"><b>${esc(name)}</b><span>${esc(note)}</span></span>
+        <span class="hm-setup-cta"><span>Setup guide</span>${icon("arrow-up-right")}</span>
+      </button>`,
+    )
+    .join("")}</div></section>`;
+}
 function pulseLine(working: number, asked: number, done: number) {
   const team = agents();
-  if (!team.length) return "Add your first agent to get going.";
+  if (!team.length) return hasProvider() ? "Add your first agent to get going." : "Connect a provider to add your first agent.";
   const bits: string[] = [];
   if (working) bits.push(working === 1 ? "1 agent is working" : `${working} agents are working`);
   if (asked) bits.push(`${asked} waiting on you`);
@@ -99,6 +120,7 @@ function dispatchBar(list: Agent[]) {
 page("home", {
   html() {
     const team = agents(),
+      ready = hasProvider(),
       working = team.filter((a) => a.status === "working"),
       asked = questions(),
       unreadDone = deliveries().filter((m) => !m.read);
@@ -110,13 +132,20 @@ page("home", {
       ? section("Needs you", asked.map(waitingRow).join("")) +
         section(asked.length ? "Working now" : "", working.map(workingRow).join("")) +
         section("Ready to review", unreadDone.map(doneRow).join(""))
-      : roster;
+      : !team.length && !ready
+        ? setupGuideRows()
+        : roster;
+    const heroBtn = team.length
+      ? ""
+      : ready
+        ? `<button class="btn btn--primary btn--lg" data-act="newAgent">New agent</button>`
+        : `<div class="home-hero-acts"><button class="btn btn--primary btn--lg" data-act="openConnections">Connect a provider</button><button class="btn btn--lg" data-act="newAgent">New agent</button></div>`;
     return `<div class="home scroll">
       <div class="home-inner${hasFeed ? "" : " home-inner--calm"}">
         <div class="home-hero">
           <h1 class="hero-title">${greeting()}</h1>
           <p class="hero-sub">${pulseLine(working.length, asked.length, unreadDone.length)}</p>
-          ${team.length ? "" : `<button class="btn btn--primary btn--lg" data-act="newAgent">New agent</button>`}
+          ${heroBtn}
         </div>
         ${team.length ? dispatchBar(team) : ""}
         ${feed}

@@ -1,9 +1,9 @@
 use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     net::{Shutdown, TcpStream, ToSocketAddrs},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
@@ -454,9 +454,15 @@ impl Client {
                 return Err(Failure::new(CLOSING));
             }
             if Instant::now() > until {
-                return Err(Failure::new(
-                    "Blackseal's background service didn't start. See daemon.log.",
-                ));
+                let detail = daemon_log_tail(&self.setup.data);
+                let message = match detail {
+                    Some(line) => format!("Blackseal's background service didn't start: {line}"),
+                    None => {
+                        "Blackseal's background service didn't start. Open daemon.log for details."
+                            .into()
+                    }
+                };
+                return Err(Failure::new(message));
             }
             thread::sleep(POLL);
         }
@@ -624,6 +630,32 @@ impl Client {
     }
 }
 
+fn daemon_log_tail(data: &Path) -> Option<String> {
+    let mut file = fs::File::open(data.join("daemon.log")).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(8192);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::new();
+    file.read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let line = text
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())?;
+    let clean: String = line.chars().filter(|c| !c.is_control()).collect();
+    if clean.is_empty() {
+        return None;
+    }
+    if clean.chars().count() > 140 {
+        let mut short: String = clean.chars().take(139).collect();
+        short.push('…');
+        Some(short)
+    } else {
+        Some(clean)
+    }
+}
+
 fn plain(error: &Value) -> String {
     error
         .as_str()
@@ -631,6 +663,29 @@ fn plain(error: &Value) -> String {
 }
 
 #[cfg(test)]
+mod log_tests {
+    use super::*;
+    use blackseal::testing::Folder;
+
+    #[test]
+    fn reads_last_non_empty_line_from_daemon_log() {
+        let folder = Folder::new().unwrap();
+        assert_eq!(daemon_log_tail(&folder.0), None);
+        let log = folder.file("daemon.log");
+        fs::write(&log, "first line\n\n  error: port in use  \n   \n").unwrap();
+        assert_eq!(
+            daemon_log_tail(&folder.0),
+            Some("error: port in use".into())
+        );
+        let huge = format!("{}\n{}", "a".repeat(200), "b".repeat(160));
+        fs::write(&log, huge).unwrap();
+        let tail = daemon_log_tail(&folder.0).unwrap();
+        assert!(tail.ends_with('…'));
+        assert_eq!(tail.chars().count(), 140);
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use blackseal::testing::{Folder, Outcome};

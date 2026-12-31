@@ -1428,6 +1428,16 @@ try {{\r\n\
             "remoteConnect" => self.remote_connect(&x).map(|v| v.to_string()),
             "remoteDisconnect" => Ok(self.remote_disconnect().to_string()),
             "setupIsolatedWorker" => self.setup_isolated_worker(&x).map(|v| v.to_string()),
+            "openDaemonLog" => {
+                let log = self.data.join("daemon.log");
+                if log.exists() {
+                    tauri_plugin_opener::reveal_item_in_dir(log).map_err(text)?;
+                } else {
+                    std::fs::create_dir_all(&self.data).map_err(text)?;
+                    tauri_plugin_opener::open_path(&self.data, None::<&str>).map_err(text)?;
+                }
+                Ok(done(()))
+            }
             "restartApp" => {
                 self.app.restart();
             }

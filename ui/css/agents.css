@@ -106,6 +106,18 @@
 .toolbar-branch .lucide {
   flex: none;
 }
+.na-inline-link {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--accent-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+.na-inline-link:hover {
+  text-decoration: underline;
+}
 @media (max-width: 1160px) {
   .window.inspecting .toolbar-branch {
     display: none;

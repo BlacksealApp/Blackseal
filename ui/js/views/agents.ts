@@ -3,6 +3,7 @@ import type { Align, MenuEntry } from "../overlay.js";
 import type { Kind } from "../store.js";
 
 import { glyphGroups, randomGlyph } from "../glyphs.js";
+import { SETUP } from "./settings.js";
 
 interface Form {
   id?: string;
@@ -114,7 +115,9 @@ const modelLabel = (d: Form) => {
   return d.model ? formatModelId(d.model, d.kind) : "Default";
 };
 function providerRows(d: Form) {
-  const rows = [li("Provider", popup("kind", PROVIDERS[d.kind].name), connected(d.kind) ? "" : "Not connected yet. Open Settings, Connections.")];
+  const setupLink = !connected(d.kind) && SETUP[d.kind] ? ` · <button type="button" class="na-inline-link" data-link="${esc(SETUP[d.kind]!.link)}">Setup guide</button>` : "";
+  const note = connected(d.kind) ? "" : `Not connected yet. <button type="button" class="na-inline-link" data-act="openConnections">Open Connections</button>${setupLink}`;
+  const rows = [li("Provider", popup("kind", PROVIDERS[d.kind].name), note)];
   if (["claude", "codex", "gemini"].includes(d.kind)) {
     rows.push(li("Model", popup("model", modelLabel(d))));
     if (d.custom) rows.push(textRow("Model ID", "model", d.model, "Exact model ID"));

@@ -21,6 +21,18 @@
 .hero-title { font: var(--t-hero); letter-spacing: var(--t-hero-track); margin: 0; }
 .hero-sub { font: var(--t-title3); font-weight: 400; color: var(--label-2); margin: 8px 0 0; }
 .home-hero .btn { margin-top: 20px; }
+.home-hero-acts { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.home-hero-acts .btn { margin-top: 0; }
+.hm-setup { max-width: 520px; width: 100%; margin: 0 auto; }
+.hm-setup .hm-sec-head { font: var(--t-caps); letter-spacing: var(--t-caps-track); text-transform: uppercase; color: var(--label-3); padding: 0 16px 4px; }
+.hm-setup .hm-list { background: var(--fill-4); border: 0.5px solid var(--separator); border-radius: 14px; overflow: hidden; }
+.hm-setup-row { border-radius: 0; padding: 13px 16px; width: 100%; }
+.hm-setup-row:hover { background: var(--fill-3); }
+.hm-setup-row + .hm-setup-row::before { left: 58px; right: 16px; }
+.hm-setup-row .sq-icon { width: 28px; height: 28px; border-radius: 7px; flex: none; display: flex; align-items: center; justify-content: center; }
+.hm-setup-row .sq-icon .lucide { width: 15px; height: 15px; display: block; flex: none; }
+.hm-setup-cta { flex: none; display: inline-flex; align-items: center; gap: 4px; font: var(--t-callout); font-weight: 500; color: var(--accent-text); white-space: nowrap; }
+.hm-setup-cta .lucide { width: 14px; height: 14px; display: block; flex: none; }
 .send { width: 30px; height: 30px; padding: 0; line-height: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-ink); transition: transform var(--dur-press), opacity var(--dur-fade), background var(--dur-fade); }
 .send .lucide { width: 16px; height: 16px; stroke-width: 2.4; display: block; flex: none; }
 .send:disabled { background: var(--fill-1); color: var(--label-3); }

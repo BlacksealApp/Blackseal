@@ -44,7 +44,7 @@ const MOBILE_ICON_SVG: &str = include_str!("../../../../ui/assets/icon.svg");
 const MOBILE_ICON_PNG: &[u8] = include_bytes!("../../../../crates/app/icons/icon.png");
 
 const MOBILE_MANIFEST: &str = r##"{"name":"Blackseal","short_name":"Blackseal","start_url":"/","display":"standalone","background_color":"#0e0f12","theme_color":"#0e0f12","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"},{"src":"/apple-touch-icon.png","sizes":"180x180","type":"image/png"}]}"##;
-const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v3";
+const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v4";
 const ASSETS=["/","/manifest.webmanifest","/icon.svg","/apple-touch-icon.png"];
 self.addEventListener("install",(e)=>{e.waitUntil(caches.open(CACHE).then((c)=>c.addAll(ASSETS)).catch(()=>{}));self.skipWaiting();});
 self.addEventListener("activate",(e)=>{e.waitUntil(caches.keys().then((ks)=>Promise.all(ks.filter((k)=>k!==CACHE).map((k)=>caches.delete(k)))));self.clients.claim();});
@@ -194,8 +194,11 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .md pre{margin:9px 0;padding:10px 12px;border-radius:10px;background:#0b0c0f;border:1px solid var(--line);overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.5;color:#dbe0ea;-webkit-overflow-scrolling:touch}
 .md pre code{background:none;padding:0;border-radius:0;font-size:inherit;overflow-wrap:normal}
 .md-code-wrap{position:relative;margin:9px 0}
-.md-code-wrap pre{margin:0;padding-top:28px}
-.md-copy{position:absolute;top:6px;right:6px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.1);color:#dfe3ec}
+.md-code-wrap pre{margin:0;padding-top:34px}
+.md-copy{position:absolute;top:6px;right:6px;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;line-height:1;padding:5px 10px;border-radius:999px;background:var(--accent);color:#fff;-webkit-user-select:none;user-select:none}
+.md-copy:active{opacity:.8}
+.md-copy.done{background:var(--ok);color:#0b140d}
+.md-copy svg{width:11px;height:11px;display:block;flex:none}
 .file-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;background:rgba(47,155,255,.15);border:1px solid rgba(47,155,255,.28);color:#8ec8ff;font-family:var(--mono);font-size:.84em;overflow-wrap:anywhere}
 .md-link{color:#6ec0ff;text-decoration:none;border-bottom:1px solid rgba(110,192,255,.35)}
 .tool-group{align-self:flex-start;max-width:96%}
@@ -446,6 +449,15 @@ function hasSelectionInBody() {
   if (!body || !sel || sel.isCollapsed || !sel.rangeCount) return false;
   return body.contains(sel.anchorNode) || body.contains(sel.focusNode);
 }
+const COPY_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+function msgCopyText(node) {
+  const hidden = Array.from(node.querySelectorAll(".md-copy"));
+  const prev = hidden.map((n) => n.style.display);
+  hidden.forEach((n) => { n.style.display = "none"; });
+  const text = (node.innerText || node.textContent || "").trim();
+  hidden.forEach((n, idx) => { n.style.display = prev[idx]; });
+  return text;
+}
 function copyText(text) {
   const value = String(text || "");
   if (navigator.clipboard && window.isSecureContext) {
@@ -535,7 +547,7 @@ function renderMd(raw) {
       const nl = part.indexOf("\n");
       const code = nl >= 0 && /^[a-zA-Z0-9_+-]{0,20}$/.test(part.slice(0, nl).trim()) ? part.slice(nl + 1) : part;
       const clean = code.replace(/\n$/, "");
-      out += '<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code="1">Copy</button><pre><code>' + esc(clean) + '</code></pre></div>';
+      out += '<div class="md-code-wrap"><button class="md-copy" type="button" data-copy-code="1" aria-label="Copy code">' + COPY_ICON_SVG + '<span>Copy</span></button><pre><code>' + esc(clean) + '</code></pre></div>';
       continue;
     }
     const lines = part.split("\n");
@@ -841,13 +853,12 @@ function renderChat() {
       continue;
     }
     i++;
-    const copyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
     if (item.role === "user") {
       const files = Array.isArray(item.files) && item.files.length
         ? '<div class="msg-files">' + item.files.map((f) => '<span class="msg-file">' + esc(f.name || "File") + '</span>').join("") + '</div>'
         : "";
-      out.push('<div class="msg-wrap user"><div class="msg user">' + esc(item.text || "") + files + '</div><button class="msg-copy" type="button" data-copy-msg="1">' + copyIcon + '<span>Copy</span></button></div>');
-    } else if (item.role === "assistant") out.push('<div class="msg-wrap assistant"><div class="msg assistant">' + renderMd(item.text || "") + '</div><button class="msg-copy" type="button" data-copy-msg="1">' + copyIcon + '<span>Copy</span></button></div>');
+      out.push('<div class="msg-wrap user"><div class="msg user">' + esc(item.text || "") + files + '</div><button class="msg-copy" type="button" data-copy-msg="1">' + COPY_ICON_SVG + '<span>Copy</span></button></div>');
+    } else if (item.role === "assistant") out.push('<div class="msg-wrap assistant"><div class="msg assistant">' + renderMd(item.text || "") + '</div><button class="msg-copy" type="button" data-copy-msg="1">' + COPY_ICON_SVG + '<span>Copy</span></button></div>');
     else if (item.role === "error") out.push('<div class="msg error">' + esc(item.text || "") + '</div>');
     else out.push('<div class="msg note">' + esc(item.text || "") + '</div>');
   }
@@ -1189,7 +1200,7 @@ document.body.addEventListener("click", async (e) => {
     if (btn.dataset.copyMsg) {
       const msg = btn.closest(".msg-wrap") && btn.closest(".msg-wrap").querySelector(".msg");
       if (msg) {
-        await copyText((msg.innerText || msg.textContent || "").trim());
+        await copyText(msgCopyText(msg));
         const lbl = btn.querySelector("span");
         btn.classList.add("done");
         if (lbl) lbl.textContent = "Copied";
@@ -1204,8 +1215,13 @@ document.body.addEventListener("click", async (e) => {
       const code = btn.parentElement.querySelector("code");
       if (code) {
         await copyText(code.textContent || "");
-        btn.textContent = "Copied";
-        setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+        const lbl = btn.querySelector("span");
+        btn.classList.add("done");
+        if (lbl) lbl.textContent = "Copied";
+        setTimeout(() => {
+          btn.classList.remove("done");
+          if (lbl) lbl.textContent = "Copy";
+        }, 1400);
       }
       return;
     }
