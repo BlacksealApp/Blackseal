@@ -82,7 +82,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             action, write, resize, listen, seen
         ])
@@ -114,6 +113,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 _ => {}
             }
         });
+    let builder = if update::config_pubkey(context.config()).is_some() {
+        builder.plugin(tauri_plugin_updater::Builder::new().build())
+    } else {
+        builder
+    };
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(|page| {
         let desk = Arc::clone(&page.state::<Arc<Desk>>());

@@ -17,14 +17,14 @@ const RELEASES_PAGE: &str = "https://github.com/BlacksealApp/Blackseal/releases"
 const UPDATER_ENDPOINT: &str =
     "https://github.com/BlacksealApp/Blackseal/releases/latest/download/latest.json";
 
-pub fn updater_pubkey(app: &AppHandle) -> Option<String> {
+pub fn config_pubkey(config: &tauri::Config) -> Option<String> {
     if let Some(key) = option_env!("BLACKSEAL_UPDATER_PUBKEY") {
         let trimmed = key.trim();
         if !trimmed.is_empty() {
             return Some(trimmed.to_owned());
         }
     }
-    app.config()
+    config
         .plugins
         .0
         .get("updater")
@@ -33,6 +33,10 @@ pub fn updater_pubkey(app: &AppHandle) -> Option<String> {
         .map(str::trim)
         .filter(|key| !key.is_empty())
         .map(ToOwned::to_owned)
+}
+
+pub fn updater_pubkey(app: &AppHandle) -> Option<String> {
+    config_pubkey(app.config())
 }
 
 fn updater_endpoints(app: &AppHandle) -> Result<Vec<Url>, String> {
@@ -415,6 +419,24 @@ read answer; echo "{\"show\":{\"step\":\"$answer\"}}"; echo '{"show":null}'; ech
                 "quit"
             ]
         );
+    }
+
+    #[test]
+    fn updater_plugin_stays_off_without_a_public_key() {
+        use super::config_pubkey;
+        use serde_json::json;
+        let mut config = tauri::Config::default();
+        assert_eq!(config_pubkey(&config), None);
+        config
+            .plugins
+            .0
+            .insert("updater".to_owned(), json!({ "pubkey": "   " }));
+        assert_eq!(config_pubkey(&config), None);
+        config
+            .plugins
+            .0
+            .insert("updater".to_owned(), json!({ "pubkey": "abc123" }));
+        assert_eq!(config_pubkey(&config), Some("abc123".to_owned()));
     }
 
     #[test]
