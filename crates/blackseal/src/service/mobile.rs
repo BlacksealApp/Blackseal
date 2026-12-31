@@ -44,7 +44,7 @@ const MOBILE_ICON_SVG: &str = include_str!("../../../../ui/assets/icon.svg");
 const MOBILE_ICON_PNG: &[u8] = include_bytes!("../../../../crates/app/icons/icon.png");
 
 const MOBILE_MANIFEST: &str = r##"{"name":"Blackseal","short_name":"Blackseal","start_url":"/","display":"standalone","background_color":"#0e0f12","theme_color":"#0e0f12","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"},{"src":"/apple-touch-icon.png","sizes":"180x180","type":"image/png"}]}"##;
-const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v4";
+const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v5";
 const ASSETS=["/","/manifest.webmanifest","/icon.svg","/apple-touch-icon.png"];
 self.addEventListener("install",(e)=>{e.waitUntil(caches.open(CACHE).then((c)=>c.addAll(ASSETS)).catch(()=>{}));self.skipWaiting();});
 self.addEventListener("activate",(e)=>{e.waitUntil(caches.keys().then((ks)=>Promise.all(ks.filter((k)=>k!==CACHE).map((k)=>caches.delete(k)))));self.clients.claim();});
@@ -208,10 +208,10 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .msg-files{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .msg-file{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:7px;background:rgba(255,255,255,.12);font-size:12px;color:#e8f1ff}
 .chev{color:var(--faint);flex:none}
-.av{flex:none;width:34px;height:34px;border-radius:10px;background:var(--u-bg,#1e232c);color:var(--u-ink,#94a3b8);display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.06)}
-.av svg{width:18px;height:18px;display:block;flex:none}
+.av{position:relative;flex:none;width:34px;height:34px;padding:0;line-height:0;font-size:0;border-radius:10px;background:var(--u-bg,#1e232c);color:var(--u-ink,#94a3b8);display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.06);box-sizing:border-box}
+.av svg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:18px;height:18px;display:block;flex:none}
 .av-sm{width:28px;height:28px;border-radius:8px}
-.av-sm svg{width:15px;height:15px}
+.av-sm svg{width:16px;height:16px}
 .av-claude{--u-bg:#2d1e19;--u-ink:#f2845c}
 .av-codex{--u-bg:#142922;--u-ink:#34d399}
 .av-gemini{--u-bg:#182438;--u-ink:#60a5fa}
@@ -223,7 +223,7 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .av-indigo{--u-bg:#1e1f38;--u-ink:#818cf8}
 .av-local{--u-bg:#20252f;--u-ink:#9fb0c8}
 .av-shell{--u-bg:#1e232c;--u-ink:#94a3b8}
-.agent-icon{width:34px;height:34px;border-radius:10px;background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:650;font-size:13.5px;color:var(--text);flex:none}
+.agent-icon{width:34px;height:34px;padding:0;line-height:0;border-radius:10px;background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:650;font-size:13.5px;color:var(--text);flex:none}
 .agent-main{flex:1;min-width:0}
 .agent-top{display:flex;align-items:center;gap:7px}
 .closed-toggle{width:100%;display:flex;align-items:center;gap:8px;padding:10px 4px;margin:8px 0 6px;color:var(--muted);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.06em}
@@ -433,7 +433,8 @@ function avatarHtml(a, sm) {
   const prov = KNOWN_COLORS.has(ownColor) ? ownColor : (KNOWN_COLORS.has(a.kind) ? a.kind : "shell");
   const cls = "av" + (sm ? " av-sm" : "") + (isHex ? "" : " av-" + prov);
   const style = isHex ? ' style="--u-bg:color-mix(in srgb,' + ownColor + ' 22%,#15171c);--u-ink:' + ownColor + '"' : "";
-  return '<span class="' + cls + '"' + style + ' aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + art + '</svg></span>';
+  const sz = sm ? 16 : 18;
+  return '<span class="' + cls + '"' + style + ' aria-hidden="true"><svg width="' + sz + '" height="' + sz + '" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid meet" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + art + '</svg></span>';
 }
 
 let maxViewportH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
