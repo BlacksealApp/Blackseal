@@ -152,6 +152,7 @@ code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 
 .step-bad { margin-left: 6px; font: var(--t-caption); font-weight: 600; color: var(--red); }
 .m-note { font: var(--t-callout); color: var(--label-3); text-align: center; }
 .m-error { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--r-control); background: color-mix(in srgb, var(--red) 11%, transparent); color: var(--red); font: var(--t-callout); }
+:root[data-theme="light"] .step-bad, :root[data-theme="light"] .m-error { color: #b91c1c; }
 .m-error .lucide { width: 15px; height: 15px; flex: none; margin-top: 2px; }
 .convo-more { align-self: center; margin: 0 auto 12px; }
 .event { display: flex; align-items: center; gap: 8px; text-align: left; transition: background var(--spring-quick-ms) var(--spring-quick); }
@@ -208,7 +209,7 @@ code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 
 .tile-head > b, .tile-head > span:not(.flex):not(.tile-state) { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
 .tile-head > b { padding-block: 4px; }
 .tile-head:hover { background: var(--fill-4); }
-.tile-state { display: block; line-height: 1; text-box: trim-both cap alphabetic; font: var(--t-sub); color: var(--label-2); font-weight: 400; }
+.tile-state { display: block; line-height: 1; text-box: trim-both cap alphabetic; padding-block: 4px; font: var(--t-sub); color: var(--label-2); font-weight: 400; }
 .tile-head .ib { width: 24px; height: 24px; }
 .tile-head .ib .lucide { width: 14px; height: 14px; }
 .tile-body .m-agent { font-size: calc(13px * var(--ts)); line-height: calc(19px * var(--ts)); }

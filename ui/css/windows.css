@@ -8,8 +8,11 @@
   padding: 0 0 2px;
 }
 :root[data-platform="windows"] :is(.composer, .hm-dispatch) textarea:placeholder-shown {
-  line-height: 26px;
-  padding: 0 4px 4px;
+  line-height: 28px;
+  padding: 0 4px 2px;
+}
+:root[data-platform="windows"] .act-tb-search input {
+  padding: 2px 0 5px;
 }
 :root[data-platform="windows"] :is(html, body, .window) {
   background: var(--bg-under);

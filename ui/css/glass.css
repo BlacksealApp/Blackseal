@@ -144,7 +144,7 @@
 .u-bg-details summary { list-style: none; display: flex; align-items: center; justify-content: space-between;
   padding: 10px 14px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--label);
 }
-.u-bg-sum { font: var(--t-callout); font-weight: 400; color: var(--label-3); font-variant-numeric: tabular-nums; }
+.u-bg-sum { font: var(--t-callout); font-weight: 400; color: var(--label-2); font-variant-numeric: tabular-nums; }
 .u-bg-table { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--ts)); }
 .u-bg-table th, .u-bg-table td {
   text-align: left; padding: 8px 14px; border-top: .5px solid var(--separator);
@@ -607,10 +607,14 @@ button, a, input, select, textarea, summary, [role="button"], [role="menuitem"] 
 }
 .tn-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .tn-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.tn-left b { color: #f2f6ff; font-weight: 600; }
+.tn-right .btn:not(.btn--primary) { background: rgb(255 255 255 / 0.12); color: #f2f6ff; box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.18); }
+.tn-right .btn:not(.btn--primary):hover { background: rgb(255 255 255 / 0.18); }
+.tn-right .btn:disabled { opacity: 0.6; color: #dbe4f2; background: rgb(255 255 255 / 0.08); }
+.tn-left b { flex: none; color: #f2f6ff; font-weight: 600; white-space: nowrap; }
 .tn-dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
-.tn-cwd { color: #7e90a8; }
+.tn-cwd { color: #7e90a8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tn-osc {
+  flex: none; white-space: nowrap;
   padding: 2px 7px; border-radius: 999px;
   background: rgb(255 255 255 / 0.07); color: #cbd5e1; font-size: calc(10.5px * var(--ts));
 }

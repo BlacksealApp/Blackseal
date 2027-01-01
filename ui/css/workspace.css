@@ -300,8 +300,8 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
   margin: 0;
 }
 .dk-head { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; font: var(--t-headline); }
-.dk-head > b { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
-.dk-head > span { flex: 1; display: block; font: var(--t-sub); line-height: 1; text-box: trim-both cap alphabetic; color: var(--label-3); }
+.dk-head > b { display: block; line-height: 1; text-box: trim-both cap alphabetic; padding-block: 4px; }
+.dk-head > span { flex: 1; display: block; font: var(--t-sub); line-height: 1; text-box: trim-both cap alphabetic; padding-block: 4px; color: var(--label-3); }
 .dk-head .ib { width: 24px; height: 24px; }
 .dk-head .ib .lucide { width: 14px; height: 14px; }
 .dk-add { flex: none; margin: 0 10px 8px; }

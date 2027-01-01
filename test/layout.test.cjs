@@ -237,6 +237,21 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(tileHead, /padding:\s*9px 10px 9px 14px;/, ".tile-head must use symmetric vertical padding");
   const graphBarText = cssBlock(glassCss, /^\.graph-bar h2, \.graph-bar \.graph-count\s*\{/m);
   assert.match(graphBarText, /padding-block:\s*4px;/, ".graph-bar trimmed text must reserve vertical padding for descenders");
+  const tnBtn = cssBlock(glassCss, /^\.tn-right \.btn:not\(\.btn--primary\)\s*\{/m);
+  assert.match(tnBtn, /color:\s*#f2f6ff;/, "Terminal bar button must stay light-on-dark in Light theme");
+  const tnCwd = cssBlock(glassCss, /^\.tn-cwd\s*\{/m);
+  assert.match(tnCwd, /white-space:\s*nowrap;/, "Terminal cwd must truncate cleanly on narrow windows");
+  assert.match(tnCwd, /text-overflow:\s*ellipsis;/, "Terminal cwd must show ellipsis when truncated");
+  const tnOsc = cssBlock(glassCss, /^\.tn-osc\s*\{/m);
+  assert.match(tnOsc, /white-space:\s*nowrap;/, "Terminal status pill must never wrap onto two lines");
+  const fieldInp = cssBlock(componentsCss, /^\.field input\s*\{/m);
+  assert.match(fieldInp, /height:\s*100%;/, ".field input must fill full control height for Fitts hit target");
+  const inbQsRow = cssBlock(screensCss, /^\.inb-qs-row\s*\{/m);
+  assert.match(inbQsRow, /align-items:\s*start;/, ".inb-qs-row must not stretch shorter sibling cards");
+  const actFootBtn = cssBlock(screensCss, /^\.act-drawer-foot \.btn\s*\{/m);
+  assert.doesNotMatch(actFootBtn, /margin-left:\s*auto;/, ".act-drawer-foot .btn must not scatter every action button");
+  const lightErr = cssBlock(pagesCss, /^:root\[data-theme="light"\] \.step-bad, :root\[data-theme="light"\] \.m-error\s*\{/m);
+  assert.match(lightErr, /color:\s*#b91c1c;/, "Light-mode error text must meet WCAG AA >= 4.5:1 contrast");
   const hmDisp = cssBlock(pagesCss, /^\.hm-dispatch\s*\{/m);
   const compRule = cssBlock(pagesCss, /^\.composer\s*\{/m);
   const chatComp = cssBlock(chatCss, /^\.composer\s*\{/m);
@@ -399,6 +414,8 @@ test("rendered geometry stays centered and aligned across themes and platforms",
       <div class="graph-bar" id="gb-row" style="margin-top:8px;"><h2>Vault map</h2><span class="graph-count">12 notes</span></div>
       <div class="ws-tabs" style="margin-top:8px;"><div class="seg"><button type="button" id="ws-tab-btn" aria-selected="true"><span>Agypqj</span></button></div></div>
       <button type="button" class="chip toolbar-branch" id="tb-br-btn" style="margin-top:8px;">${ic("git-branch")}<span>Agypqj</span></button>
+      <div class="term-head term-native-bar" id="tn-bar" style="margin-top:8px;"><span class="tn-left"><b>PowerShell</b><span class="tn-cwd">long-folder</span><span class="tn-osc">Not running</span></span><span class="tn-right"><button type="button" class="btn btn--pill" id="tn-end">End session</button></span></div>
+      <div class="m m-error" id="err-row" style="margin-top:8px;"><span>Peer timeout</span></div>
       <div style="display:flex;gap:12px;margin-top:12px;">
         <span id="att-ic" class="att-ic">${ic("file-text")}</span>
         <button id="att-x" class="att-x" style="position:relative;inset:auto;opacity:1;">${ic("x")}</button>
@@ -512,6 +529,11 @@ for (const el of document.querySelectorAll("*")) {
   }
 }
 r.tileStateDisplay = getComputedStyle(document.querySelector("#th-row .tile-state")).display;
+const parseRgb = (s) => { const m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? [+m[1], +m[2], +m[3]] : [0,0,0]; };
+const lum = ([r,g,b]) => { const f = (v) => { v/=255; return v<=0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055,2.4); }; return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b); };
+const cr = (a,b) => { const l1=lum(a), l2=lum(b); return +((Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05)).toFixed(2); };
+r.tnEndContrast = cr(parseRgb(getComputedStyle(document.getElementById("tn-end")).color), parseRgb(getComputedStyle(document.getElementById("tn-bar")).backgroundColor));
+r.errContrast = cr(parseRgb(getComputedStyle(document.getElementById("err-row")).color), ${theme === "dark" ? "[30,33,42]" : "[255,255,255]"});
 const tb = document.getElementById("test-btn").getBoundingClientRect();
 const pm = document.getElementById("peer-more").getBoundingClientRect();
 r.testMore = { hDelta: +(tb.height - pm.height).toFixed(2), dy: +((tb.top + tb.height / 2) - (pm.top + pm.height / 2)).toFixed(2) };
@@ -591,6 +613,8 @@ document.getElementById("out").textContent = JSON.stringify(r);
         assert.equal(r.chatParity.home[k], r.chatParity.comp[k], `${ctx} chatbar ${k} mismatch: home=${r.chatParity.home[k]} comp=${r.chatParity.comp[k]}`);
       }
       assert.equal(r.tileStateDisplay, "block", `${ctx} .tile-state must compute display: block`);
+      assert.ok(r.tnEndContrast >= 4.5, `${ctx} .tn-right .btn contrast too low: ${r.tnEndContrast}`);
+      assert.ok(r.errContrast >= 4.5, `${ctx} .m-error contrast too low: ${r.errContrast}`);
       assert.deepEqual(r.cascadeBugs, [], `${ctx} computed cascade bugs: ${r.cascadeBugs.join("; ")}`);
       assert.ok(Math.abs(r.testMore.hDelta) <= 0.5 && Math.abs(r.testMore.dy) <= 0.5, `${ctx} Test/More mismatch: ${JSON.stringify(r.testMore)}`);
       assert.equal(r.switches.w1, 34, `${ctx} switch1 width`);
