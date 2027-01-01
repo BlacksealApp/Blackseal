@@ -27,7 +27,8 @@ const USAGE: &str = "Start with the project map. Find a symbol, read a small exc
 const CODE_SEARCH: &str = "When available, use the code tool for search (symbols and paths), literal (case-sensitive text), read (short ranges) and tests (related files). Set folder to read another worktree of this project. Otherwise use rg -n and read matching lines.";
 const CHAT_SEARCH: &str = "For earlier decisions, use conversations search with keywords first. Try semantic=true for paraphrases. Read only around a match using id and from/to. Both tools share a request budget. If more context is needed, repeat the same arguments with the returned cursor.";
 const PREVIOUS_WORKFLOW: &str = "Use the Docket only after making a plan. Skip it for quick answers. For planned work, list items, start the matching item or add it with start=true, and mark it done after verification. Always reply in chat with the work, checks and any blockers. Send only finished files for review to Inbox via team send to @user with a short note. Keep drafts and progress out of Inbox.";
-pub const WORKFLOW: &str = "Use the Docket only after making a plan. Skip quick answers. Start known items by id or add new work with start=true. List only to find existing work. Mark done after verification. Always reply in chat with work, checks and blockers. Send only finished files for review to Inbox via team send to @user.";
+const PREVIOUS_WORKFLOW_2: &str = "Use the Docket only after making a plan. Skip quick answers. Start known items by id or add new work with start=true. List only to find existing work. Mark done after verification. Always reply in chat with work, checks and blockers. Send only finished files for review to Inbox via team send to @user.";
+pub const WORKFLOW: &str = "Use the Docket only after making a plan. Skip quick answers. Start known items by id or add new work with start=true and a folder (reuse an existing folder or create one so root stays clean). List only to find existing work. Mark done after verification. Always reply in chat with work, checks and blockers. Send only finished files for review to Inbox via team send to @user.";
 const INTRO: &str = ", an agent in Blackseal. Handle small tasks yourself unless asked to delegate. Batch independent lookups. Combine related edits and checks when safe. Filter logs to failures and nearby lines, preserving exit status.";
 const DELEGATE: &str = "Use Blackseal delegate with known names, paths and checks. Delegate bulk work when a cheaper teammate can meet the bar and briefing plus review costs less than doing it yourself. Set background for independent parallel work. Review returned evidence and rerun checks for gaps or changes. End your turn if queued. Only promise a later check after setting team remind.";
 const INSPECT: &str = "Use code inspect with a file and optional exact text to get source and related test paths together.";
@@ -551,7 +552,7 @@ fn role_text(file: &Path) -> Option<String> {
     let bytes = fs::read(file).ok()?;
     let content = String::from_utf8_lossy(&bytes);
     let mut body = text::trim(without_heading(&content)).to_owned();
-    for part in [PREVIOUS_WORKFLOW, WORKFLOW, USAGE, CODE_SEARCH, CHAT_SEARCH] {
+    for part in [PREVIOUS_WORKFLOW, PREVIOUS_WORKFLOW_2, WORKFLOW, USAGE, CODE_SEARCH, CHAT_SEARCH] {
         body = body.replace(part, "");
     }
     let body = text::trim(&body);

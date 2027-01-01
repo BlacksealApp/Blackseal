@@ -44,7 +44,7 @@ const MOBILE_ICON_SVG: &str = include_str!("../../../../ui/assets/icon.svg");
 const MOBILE_ICON_PNG: &[u8] = include_bytes!("../../../../crates/app/icons/icon.png");
 
 const MOBILE_MANIFEST: &str = r##"{"name":"Blackseal","short_name":"Blackseal","start_url":"/","display":"standalone","background_color":"#0e0f12","theme_color":"#0e0f12","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"},{"src":"/apple-touch-icon.png","sizes":"180x180","type":"image/png"}]}"##;
-const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v8";
+const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v9";
 const ASSETS=["/","/manifest.webmanifest","/icon.svg","/apple-touch-icon.png"];
 self.addEventListener("install",(e)=>{e.waitUntil(caches.open(CACHE).then((c)=>c.addAll(ASSETS)).catch(()=>{}));self.skipWaiting();});
 self.addEventListener("activate",(e)=>{e.waitUntil(caches.keys().then((ks)=>Promise.all(ks.filter((k)=>k!==CACHE).map((k)=>caches.delete(k)))));self.clients.claim();});
@@ -240,8 +240,8 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .pc-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .pc-card.preferred{border-color:rgba(59,130,246,.42);box-shadow:inset 0 0 0 1px rgba(59,130,246,.16)}
 .pc-top{display:flex;align-items:center;gap:7px;min-width:0}
-.pc-name{font-weight:630;font-size:14px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
-.pc-pill{font-size:10px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;padding:2px 6px;border-radius:999px;background:var(--card2);color:var(--muted);flex:none}
+.pc-name{display:block;line-height:1;text-box:trim-both cap alphabetic;font-weight:630;font-size:14px;color:var(--text);padding-block:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.pc-pill{display:inline-block;align-content:center;line-height:1;text-box:trim-both cap alphabetic;font-size:10px;font-weight:650;letter-spacing:.03em;text-transform:uppercase;padding:3px 6px;border-radius:999px;background:var(--card2);color:var(--muted);flex:none}
 .pc-pill.active{background:rgba(59,130,246,.18);color:#8ec8ff}
 .pc-meta{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dot.online{background:var(--ok)}
@@ -776,7 +776,7 @@ function renderHome() {
   }).join("") + hostItems + '</div>' + hostsDrawer : hostsDrawer;
 
   return '<div class="container">' +
-    '<section class="sec"><div class="sec-head"><span>Computers</span><span style="display:flex;align-items:center;gap:6px"><span class="count">' + onlinePcs + ' online</span><button type="button" class="btn sm" style="padding:2px 8px;font-size:10.5px;text-transform:none;letter-spacing:0" data-toggle-hosts="1">Hosts</button></span></div>' + pcHtml + '</section>' +
+    '<section class="sec"><div class="sec-head"><span>Computers</span><span style="display:flex;align-items:center;gap:6px"><span class="count">' + onlinePcs + ' online</span><button type="button" class="btn sm" style="padding:4px 9px;font-size:10.5px;text-transform:none;letter-spacing:0" data-toggle-hosts="1">Hosts</button></span></div>' + pcHtml + '</section>' +
     '<section class="sec"><div class="sec-head"><span>Needs you</span><span class="count">' + qs.length + '</span></div>' + needHtml + '</section>' +
     '<section class="sec"><div class="sec-head"><span>Working now</span><span class="count">' + work.length + '</span></div>' + workHtml + '</section>' +
   '</div>';

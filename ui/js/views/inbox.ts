@@ -93,7 +93,7 @@ page("inbox", {
       stored = desk.mail.filter((m) => shows(m) && m.archived).length;
     const otherAsked = asked.filter((q) => q.id !== chosen?.id);
     const quick = otherAsked.length && filter === "all" && !search ? `<section class="inb-qstrip" aria-label="Waiting for you"><div class="inb-qs-head"><span class="inb-qs-title">Waiting for you</span><span class="inb-qs-count">${otherAsked.length}</span></div><div class="inb-qs-row">${otherAsked.slice(0, 6).map((q) => questionCard(q, { compact: true })).join("")}</div></section>` : "";
-    const tabs = FILTERS.map(([id, label]): [string, string] => [id, id === "archived" && stored ? `${label} <span class="inb-tab-cnt">${stored}</span>` : label]);
+    const tabs = FILTERS.map(([id, label]): [string, string] => [id, id === "archived" && stored ? `<span>${label}</span><span class="inb-tab-cnt">${stored}</span>` : label]);
     return `<div class="inb-wrap">${quick}<div class="split inb-split">
       <div class="split-list scroll"><div class="inb-list-head">${seg("inbox", "mailFilter", tabs, filter, "", "Show")}</div>
         <div class="inb-search"><div class="field">${icon("search")}<input type="search" data-input="mailSearch" value="${esc(search)}" placeholder="Search" aria-label="Search Inbox"></div></div>

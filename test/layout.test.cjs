@@ -126,7 +126,7 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(pagesCssForRoster, /\.hm-roster\[data-fade="both"\]/, "Home agent roster must fade both edges while scrolling");
 
   const mobileRs = fs.readFileSync(path.join(ROOT, "crates/blackseal/src/service/mobile.rs"), "utf8");
-  assert.match(mobileRs, /const CACHE="bsm-shell-v8";/, "mobile service worker cache must bump to bsm-shell-v8");
+  assert.match(mobileRs, /const CACHE="bsm-shell-v9";/, "mobile service worker cache must bump to bsm-shell-v9");
   for (const sel of [".btn", ".back", ".chip", ".msg-copy", ".md-copy", ".tool-toggle", ".closed-toggle"]) {
     const line = mobileRs.split("\n").find((l) => l.startsWith(sel + "{"));
     assert.ok(line, `missing mobile CSS rule for ${sel}`);
@@ -216,8 +216,29 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.doesNotMatch(terminalTs, /css\("--mono"\)/, "Terminal must use --font-mono, not undefined --mono");
   const suggestCss = cssBlock(componentsCss, /^\.mi\[aria-selected="true"\], \.suggest \.mi\[aria-selected="true"\]\s*\{/m);
   assert.match(suggestCss, /background:/, "Autocomplete suggest menu must highlight aria-selected item");
+  const workspaceCss = fs.readFileSync(path.join(ROOT, "ui/css/workspace.css"), "utf8");
+  const wsTabsSpan = cssBlock(workspaceCss, /^\.ws-tabs \.seg button > span\s*\{/m);
+  assert.match(wsTabsSpan, /padding-block:\s*4px;/, ".ws-tabs .seg button > span must reserve vertical padding so text-box never clips descenders");
+  const tbBranchSpan = cssBlock(agents, /^\.toolbar-branch span\s*\{/m);
+  assert.match(tbBranchSpan, /padding-block:\s*4px;/, ".toolbar-branch span must reserve vertical padding so text-box never clips descenders");
+  const setKbd = cssBlock(settings, /^\.settings-window \.shortcut-key, \.settings-window \.kbd-rec\s*\{/m);
+  assert.match(setKbd, /font-family:\s*var\(--font\);/, ".settings-window .kbd-rec must use var(--font) instead of hardcoded -apple-system");
   const docketTs = fs.readFileSync(path.join(ROOT, "ui/js/views/docket.ts"), "utf8");
   assert.match(docketTs, /d\.state === "doing" \? "mixed"/, "Docket doing item checkbox must expose aria-checked=mixed");
+  for (const sel of [".dk-head > b", ".dk-head > span"]) {
+    const b = cssBlock(workspaceCss, new RegExp(`^${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{`, "m"));
+    assert.match(b, /display:\s*block;/, `${sel} must use display: block so text-box trim aligns mixed sizes`);
+    assert.match(b, /text-box:\s*trim-both cap alphabetic;/, `${sel} must set text-box trim`);
+  }
+  const hmDisp = cssBlock(pagesCss, /^\.hm-dispatch\s*\{/m);
+  const compRule = cssBlock(pagesCss, /^\.composer\s*\{/m);
+  const chatComp = cssBlock(chatCss, /^\.composer\s*\{/m);
+  assert.match(hmDisp, /border-radius:\s*16px;/, ".hm-dispatch must match unified 16px chatbox radius");
+  assert.match(compRule, /border-radius:\s*16px;/, ".composer must match unified 16px chatbox radius");
+  assert.match(hmDisp, /padding:\s*6px;/, ".hm-dispatch must match unified 6px chatbox padding");
+  assert.match(chatComp, /padding:\s*6px;/, ".composer must match unified 6px chatbox padding");
+  const glassCss = fs.readFileSync(path.join(ROOT, "ui/css/glass.css"), "utf8");
+  assert.match(glassCss, /:is\(\.composer,\s*\.hm-dispatch\)\s*\{/, "Home and Agent chatboxes must share unified glass surface and focus styles");
 
   const allowedGridCenter = new Set([".drop-zone", ".ws-gutter, .ws-corner", ".ws-drop"]);
   for (const file of fs.readdirSync(path.join(UI, "css")).filter((f) => f.endsWith(".css"))) {
@@ -532,8 +553,9 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     ["Home to", `<button class="hm-to" id="c13" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Vesta</span></button>`],
     ["Home chip", `<button class="hm-chip" id="c14" style="background:#2b303c;color:#f5f7fb;box-shadow:none;padding:0 11px"><span>Vesta</span></button>`],
     ["Mode chip", `<button class="mode-chip" id="c15" style="background:#1c2538;color:#7ab8ff;box-shadow:none"><span>Plan first</span></button>`],
+    ["Docket head", `<div class="dk-head" id="c16" style="background:#2b303c;color:#f5f7fb;padding:0 12px;height:32px"><b>Docket</b><span>18 left</span></div>`],
   ];
-  const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input,body .set-number,body .act-status{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
+  const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input,body .set-number,body .act-status,body .dk-head{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
     window.addEventListener("load", () => {
       document.title = JSON.stringify(${JSON.stringify(controls.map(([n]) => n))}.map((n, i) => {
         const r = document.getElementById("c" + i).getBoundingClientRect();
@@ -546,11 +568,11 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     const file = path.join(tmp, "ink.html");
     const png = path.join(tmp, "ink.png");
     fs.writeFileSync(file, html);
-    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,820", "--force-device-scale-factor=2", "--dump-dom", `file://${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,900", "--force-device-scale-factor=2", "--dump-dom", `file://${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const tm = dom.match(/<title>(.*?)<\/title>/s);
     assert.ok(tm, "missing ink geometry title");
     const boxes = JSON.parse(tm[1]);
-    execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,820", "--force-device-scale-factor=2", `--screenshot=${png}`, `file://${file}`], { stdio: "ignore" });
+    execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,900", "--force-device-scale-factor=2", `--screenshot=${png}`, `file://${file}`], { stdio: "ignore" });
     const buf = fs.readFileSync(png);
     let pos = 8, w = 0, h = 0, colorType = 6, idat = [];
     while (pos < buf.length) {

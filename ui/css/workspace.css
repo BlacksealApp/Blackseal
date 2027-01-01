@@ -201,7 +201,7 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
   white-space: nowrap;
 }
 
-.ws-tabs .seg button > span { max-width: 112px; overflow: hidden; text-overflow: ellipsis; }
+.ws-tabs .seg button > span { max-width: 112px; padding-block: 4px; overflow: hidden; text-overflow: ellipsis; }
 .popover.pop-name { padding: 8px; border-radius: 16px; }
 .ws-name { width: 176px; margin: 0; }
 .tile.drop { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-soft) !important; }
@@ -300,7 +300,8 @@ body.ws-resizing .ws-gutter:not(.dragging), body.ws-resizing .ws-corner:not(.dra
   margin: 0;
 }
 .dk-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; font: var(--t-headline); }
-.dk-head > span { flex: 1; font: var(--t-sub); color: var(--label-3); }
+.dk-head > b { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
+.dk-head > span { flex: 1; display: block; font: var(--t-sub); line-height: 1; text-box: trim-both cap alphabetic; color: var(--label-3); }
 .dk-head .ib { width: 24px; height: 24px; }
 .dk-head .ib .lucide { width: 14px; height: 14px; }
 .dk-add { flex: none; margin: 0 10px 8px; }

@@ -208,7 +208,7 @@
   white-space: nowrap;
 }
 .settings-window .shortcut-key, .settings-window .kbd-rec {
-  font-family: -apple-system, system-ui, sans-serif;
+  font-family: var(--font);
   font-size: calc(11.5px * var(--ts));
   font-weight: 500;
   letter-spacing: 0.02em;

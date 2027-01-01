@@ -284,7 +284,7 @@ const PAGES = {
       { concurrent, plan } = s.wakeLimits;
     const chatty = agents().filter((a) => a.chatty);
     const resuming = chatty.filter((a) => a.resumes).length;
-    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number${unit === "%" ? " set-number--pct" : ""}"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
+    const number = (name: string, value: number | undefined, min: number, max: number, unit: string, label: string) => `<span class="set-number${unit === "%" ? " set-number--pct" : ""}"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${label}"><span>${unit}</span></span>`;
     const advancedTeamRows =
       toggle("Task modes pilot", s.usagePilot, "usagePilot") +
       toggle("Claude coding tools", s.claudeCodingTools, "claudeCodingTools") +
@@ -293,9 +293,9 @@ const PAGES = {
     return group(
       toggle("Agents work on their own", s.autoWake, "autoWake") +
         (s.autoWake
-          ? li("At the same time", number("concurrent", concurrent, 1, 2147483647, "agents"), "Max agents working in parallel.") +
-            li("Keep for you", number("plan", 100 - plan!, 0, 90, "%"), "Plan capacity reserved for you.") +
-            li("Start fresh at", number("handoff", s.handoffPercent, 40, 95, "%"), s.handoffTokens ? `Fixed at ${Math.round(s.handoffTokens / 1000)}K tokens.` : "Context window threshold for handoff.")
+          ? li("At the same time", number("concurrent", concurrent, 1, 2147483647, "agents", "Max agents working in parallel"), "Max agents working in parallel.") +
+            li("Keep for you", number("plan", 100 - plan!, 0, 90, "%", "Plan capacity reserved percent"), "Plan capacity reserved for you.") +
+            li("Start fresh at", number("handoff", s.handoffPercent, 40, 95, "%", "Context handoff threshold percent"), s.handoffTokens ? `Fixed at ${Math.round(s.handoffTokens / 1000)}K tokens.` : "Context window threshold for handoff.")
           : "") +
         toggle("Continue after usage resets", s.resumeAfterReset, "resumeAfterReset") +
         (chatty.length

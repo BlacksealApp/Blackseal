@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::text;
 
-const USER_TASK: &str = "Do this task. Use the Docket only after making a plan. Always reply in chat with the work and checks. Use team send to @user only for finished files for Inbox review. If you are blocked, use team ask.";
+const USER_TASK: &str = "Do this task. Use the Docket only after making a plan, always filing items inside a Docket folder. Always reply in chat with the work and checks. Use team send to @user only for finished files for Inbox review. If you are blocked, use team ask.";
 const RETURNED_TASK: &str = "Work in this fresh chat with your normal tools. The caller owns the Docket. Your final answer goes back automatically. Give changed paths, key decisions, exact checks with results and blockers in under 1,500 characters. Do not send a duplicate. Use team ask if blocked.";
 
 #[derive(Clone, Copy, Debug, Default)]

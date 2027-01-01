@@ -22,13 +22,19 @@
   margin-bottom: 8px;
 }
 .inb-qs-title {
+  display: block;
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
   font: var(--t-sub);
   color: var(--label-2);
   font-weight: 600;
 }
 .inb-qs-count {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  align-content: center;
+  text-align: center;
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
   height: 18px;
   padding: 0 7px;
   border-radius: 999px;
@@ -74,9 +80,9 @@
   border-top: 0.5px solid var(--separator);
 }
 .inb-sec-cnt {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  align-content: center;
+  text-align: center;
   min-width: 18px;
   height: 16px;
   padding: 0 5px;
@@ -84,6 +90,7 @@
   background: var(--fill-3);
   color: var(--label-2);
   font: 600 calc(10px * var(--ts))/1 var(--font);
+  text-box: trim-both cap alphabetic;
   font-variant-numeric: tabular-nums;
 }
 .inb-list-head {
@@ -119,14 +126,15 @@
   flex-grow: 1.35;
 }
 .inb-tab-cnt {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  align-content: center;
+  text-align: center;
   min-width: 16px;
   height: 15px;
   padding: 0 4px;
   border-radius: 999px;
   font: 600 calc(10px * var(--ts))/1 var(--font);
+  text-box: trim-both cap alphabetic;
   font-variant-numeric: tabular-nums;
   background: var(--fill-2);
   color: var(--label-2);
@@ -783,12 +791,14 @@
 .ua-limit-pill,
 .ua-sub-pill {
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  align-content: center;
+  text-align: center;
   height: 18px;
   padding: 0 7px;
   border-radius: 999px;
   font: 600 calc(10px * var(--ts))/1 var(--font);
+  text-box: trim-both cap alphabetic;
 }
 .ua-limit-pill {
   background: color-mix(in srgb, var(--warn) 12%, transparent);
