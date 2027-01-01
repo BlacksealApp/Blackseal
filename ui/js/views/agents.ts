@@ -70,7 +70,7 @@ function rolesMenu(t: HTMLElement, now: () => string[], save: (roles: string[]) 
   const item = (label: string, sub: string, on: () => boolean, next: () => string[]) => ({ label, sub, check: on(), keep: on, run: () => save(next()) });
   const toggled = (r: string) => (now().includes(r) ? now().filter((x) => x !== r) : [...now(), r]);
   const listed = [...desk.roles!].sort((a, b) => ((b === "lead") as unknown as number) - ((a === "lead") as unknown as number));
-  menu(t, [{ header: "Choose one or more" }, ...listed.map((r) => item(roleName(r), r === "lead" ? "Plans and hands out work" : "", () => now().includes(r), () => toggled(r))), "-", item("No role", "Takes any kind of work", () => !now().length, () => [])], "end");
+  menu(t, [{ header: "Optional — choose one or more" }, item("No role", "Takes any kind of work", () => !now().length, () => []), "-", ...listed.map((r) => item(roleName(r), r === "lead" ? "Plans and hands out work" : "", () => now().includes(r), () => toggled(r)))], "end");
 }
 const isChat = (kind: string) => !["command", "shell"].includes(kind);
 const popup = (field: string, text: string, plain = "") =>

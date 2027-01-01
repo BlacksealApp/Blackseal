@@ -217,8 +217,8 @@ textarea.field { height: auto; padding: 8px 10px; resize: none; font: var(--t-bo
   justify-content: center;
   gap: 6px;
   height: var(--control-h);
-  padding: 0 9px 0 11px;
-  border-radius: var(--r-pill);
+  padding: 0 8px 0 10px;
+  border-radius: var(--r-control);
   font: var(--t-body);
   line-height: 1;
   background: var(--bg-3);
@@ -229,7 +229,7 @@ textarea.field { height: auto; padding: 8px 10px; resize: none; font: var(--t-bo
 .popup .lucide { width: 12px; height: 12px; color: var(--label-2); display: block; flex: none; }
 .popup:hover { background: var(--bg); }
 :root[data-theme="dark"] .popup:hover { background: var(--fill-1); }
-.popup--plain { height: 24px; border-radius: var(--r-small); background: transparent; box-shadow: none; color: var(--label-2); padding: 0 4px 0 6px; }
+.popup--plain { height: 24px; border-radius: var(--r-small); background: transparent; box-shadow: none; color: var(--label-2); padding: 0 6px; gap: 5px; }
 .popup--plain:hover { background: var(--fill-3); color: var(--label); }
 
 .switch {
