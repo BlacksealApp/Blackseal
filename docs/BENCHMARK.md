@@ -70,3 +70,28 @@ npm run bench:context
 The first command tests grading, scheduling, accounting and resumption. The second needs Rust and a Git checkout. It calls the real Blackseal code index for three known files and verifies a source fact, an unchanged response and an explicit reread for each. Compare serialized response bytes with the identical plain excerpt. A plain excerpt has less metadata. The repeat assumes the previous text is still available in context. This probe excludes discovery, prompts, model calls and billing.
 
 To test a new search backend, reuse the trace task in separate runs with the backend off and on. Add larger repositories with known callers and impacted tests. Track missed paths, irrelevant results, tool bytes, billed tokens, indexing time and end-to-end cost. Measure setup separately and include it in cold-start totals.
+
+### Search across handoffs
+
+Run `npm run --silent bench:search` to build the debug CLI and print the raw JSON samples. The probe creates 96 temporary Claude-format logs with 64 messages each and fixed modification times. It removes the logs and indexes on exit.
+
+Each batch looks up three independent decisions, one each in the first, middle and last parts of different handoff chains. For each decision, six newer conversations by the same agent and one by another agent contain the same question. Both searches filter by agent. The scoped version also supplies the latest session ID. The probe checks the ordered matches, selects by known thread root and reads exactly the matched question and following answer using the returned session ID and local message number. A wrong answer, extra hit or missing result fails the run. Two additional queries must return nothing, one for an absent phrase and one for a real phrase in the wrong thread.
+
+Six rounds rotate the order of the six configurations. Each starts with a fresh index shared by its three lookups, then immediately repeats with that index warm. The OS file cache stays intact. Serial runs one lookup at a time. Parallel starts all three together. Staged completes one lookup before starting the remaining two together. Each batch makes six CLI calls. Wall time includes process startup and verification. Overlap measures time with at least two lookup requests outstanding.
+
+#### Local results on January 1, 2027
+
+On an M1 Max with macOS 27.2.1, Node 26.13.0 and Rust 1.100.1, all 216 lookups and both negative checks passed. Times are median milliseconds per batch with the full range in parentheses across six rounds.
+
+| Scope | Schedule | Cold index | Warm index |
+|---|---|---:|---:|
+| Agent | Serial | 240.7 (239.3–742.0) | 72.8 (70.4–75.7) |
+| Agent | Parallel | 496.4 (494.4–565.5) | 26.9 (26.8–27.1) |
+| Agent | Staged | 217.6 (217.2–240.6) | 49.8 (48.5–51.5) |
+| Thread | Serial | 237.1 (235.8–243.8) | 68.1 (67.4–80.9) |
+| Thread | Parallel | 495.3 (490.1–586.3) | 25.5 (25.3–27.9) |
+| Thread | Staged | 215.8 (214.2–231.5) | 47.2 (46.3–48.9) |
+
+Thread scope reduced search responses from 3,646 to 1,192 bytes per batch. Reads added 1,897 bytes in both cases, bringing the total from 5,543 to 3,089 bytes, down 44.3%. Staging was fastest on a fresh index. Full parallelism was fastest on a warm index.
+
+The probe assumes the thread is known and the desired hit fits on the first page. These numbers cover serialized CLI responses and local processes only. The desktop service calls the history engine in process. Confirm scheduling effects there before changing how workers run. Provider latency, tokens and costs remain unmeasured.

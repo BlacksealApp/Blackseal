@@ -21,6 +21,7 @@
     "bench": "node scripts/bench/run.mjs",
     "bench:check": "node --test test/benchmark.test.cjs",
     "bench:context": "cargo run --quiet --locked -p blackseal --example context_probe",
+    "bench:search": "cargo build --quiet --locked -p blackseal --bin blackseal && node scripts/bench/search.mjs",
     "prepare": "node scripts/prepare.cjs",
     "package": "node scripts/package.mjs",
     "update": "node scripts/update.cjs",

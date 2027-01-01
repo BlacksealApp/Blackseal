@@ -220,3 +220,45 @@ test("optional swarm runs resume with both teams' intervals and preserve unknown
   assert.match(report, /swarm vs native · USD\/pass —/);
   assert.doesNotMatch(report, /Comparison withheld/);
 });
+
+test("history probe selects the linked hit behind newer matches and rejects leaks and incorrect reads", async (t) => {
+  const { fixture, lookup } = await import("../scripts/bench/search.mjs");
+  const { tasks } = fixture(scratch(t));
+  const task = tasks[1];
+  const { root, latest, noise, target, n, question, answer } = task;
+  const hit = { id: target, n, snippet: question, thread: { root } };
+  const unrelated = noise.map((id) => ({ id, n, snippet: question }));
+  const excerpt = {
+    id: target,
+    thread: { root },
+    messages: [
+      { n, speaker: "user", text: question },
+      { n: n + 1, speaker: "Vesper", text: answer },
+    ],
+  };
+  const calls = [];
+  const call = async (ask) => {
+    calls.push(ask);
+    if (ask.action === "read") return JSON.stringify(excerpt);
+    return JSON.stringify({ matches: ask.id ? [hit] : [...unrelated, hit] });
+  };
+  const broad = await lookup(call, task, false);
+  const scoped = await lookup(call, task, true);
+  assert.ok(broad.searchBytes > scoped.searchBytes);
+  assert.equal(broad.readBytes, scoped.readBytes);
+  assert.deepEqual(
+    calls.map((ask) => ask.id),
+    ["", target, latest, target],
+  );
+  assert.deepEqual(calls[1], { action: "read", id: target, from: n, to: n + 1, all: false });
+  assert.deepEqual(calls[1], calls[3]);
+  await assert.rejects(
+    lookup(() => call({ id: "" }), task, true),
+    assert.AssertionError,
+  );
+  hit.n++;
+  await assert.rejects(lookup(call, task, true), assert.AssertionError);
+  hit.n--;
+  excerpt.messages[1].text = "Superseded decision";
+  await assert.rejects(lookup(call, task, false), assert.AssertionError);
+});
