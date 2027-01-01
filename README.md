@@ -81,6 +81,7 @@ Mac Control uses macOS Accessibility and requires an explicit, temporary grant. 
 A Tauri v2 window renders the interface; a separate Rust service (`crates/blackseal`) owns agents, chats, git worktrees, and background work. Small Swift helpers handle macOS integration. The UI is strict TypeScript with xterm.js and Lucide.
 
 - [User guide](docs/GUIDE.md)
+- [Compare cost and time per verified task](docs/BENCHMARK.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Trademark policy](TRADEMARK.md)

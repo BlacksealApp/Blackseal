@@ -1,0 +1,60 @@
+# Compare cost and time per verified task
+
+Use one official CLI or IDE per experiment. The runner prepares independent Git repositories, presents the same task to each setup, times the attempt and grades the files locally. You operate the clients and enter their usage. The runner never signs in, starts a provider, or executes agent-written code.
+
+## Try one comparison
+
+From the Blackseal checkout with Node 22+, npm and Git, choose a **new** results directory outside the checkout.
+
+```sh
+npm run bench -- ../blackseal-pilot 1 trace
+```
+
+1. Record the versions, routing, cache state, price basis and time limit before seeing results. Use a separate test profile. Give each client access only to its trial folder. Keep the grader, neighboring trials and previous answers out of context.
+2. Open the printed folder in a fresh session. Use the setup named below. Press Enter to start, then paste the displayed prompt unchanged. The timer includes dispatch, work, review, handoffs and grading. It excludes client setup and recording usage. Use the same operator and machine.
+3. When the work is ready in the printed folder, press Enter. If the client fails or reaches the limit, stop its work and enter `f`. Late submissions fail automatically. The runner cannot stop external clients.
+4. Enter seven space-separated values in order. Use `?` for any unknown, including missing worker usage. For example, `2 1 0 ? 850 420 175` means two agents, one retry, no human corrections, unknown USD and measured token counts. Do not enter zero for unreported usage.
+5. Repeat for each setup. Open `report.md` in the results folder. Per-trial JSON preserves usage and checks. At a start prompt, `q` pauses. Run the command again with the same folder to resume. An interruption during timed work is recorded and invalidates the aggregate comparison.
+
+| Setup | Control |
+|---|---|
+| solo | One agent in the official product, delegation off |
+| native | Same product with its own subagents. Configure delegation in advance and verify at least one worker actually ran |
+| blackseal | Blackseal using a declared routing policy. Record actual workers, even when the lead elects to work alone |
+
+If needed, set the mode using a standing instruction before dispatch. Keep that instruction limited to the mode and count its cost. A product without native workers cannot supply the native control. Do not relabel parallel independent clients. Keep the raw attempts if a control fails.
+
+## Run the suite
+
+```sh
+npm run bench -- ../blackseal-study 6 all
+```
+
+Six rounds create 54 timed attempts with rotating order. This is an example study size. Choose the sample and stopping rule before running. Repeating the same three fixtures measures variability on those fixtures, with limited coverage of real work.
+
+| Task | What the grader checks |
+|---|---|
+| trace | Exact transitive import and test paths, including an aliased re-export and a misleading same-name test |
+| rollout | Both JSON configs follow the active decision, regional exception and unit conversion. Unrelated settings survive |
+| audit | Exact request IDs and usage totals across nested delegation, a retry, a duplicate delivery and cancellation |
+
+All three reject missing outputs, unexpected files and edits to unrelated inputs. Only the working files are graded. Git metadata is excluded. These are public synthetic cases. Add held-out tasks, larger projects and behavioral regression checks before extrapolating to engineering work.
+
+### Fair comparisons
+
+- First hold model, effort, permissions, cache policy, worker cap and limits constant across products. Run mixed-model Blackseal separately to isolate routing savings. Record cold and warm results separately. Keep discarded attempts, including setup failures, visible in the study log.
+- Count the lead, workers, retries, reviews, compaction and any special indexing or compute charges once. Record total agents including the lead, retries, human interventions beyond ordinary dispatch, total USD, uncached input, cached input and output. Check Blackseal’s linked task usage against provider totals. Save redacted receipts outside the trial folders.
+- Use actual billed USD across all arms or use estimates across all arms with one dated price sheet. Include provider-specific cache writes and other charges. A subscription with no per-task bill has unknown marginal cost. Label a price-equivalent estimate clearly. Token counts alone do not establish savings.
+- Read pass rate first. Cost/pass and seconds/pass divide **all** spend and elapsed time by verified passes. Passes/hour is derived throughput. A zero-pass arm has no cost/pass. Missing costs suppress cost totals for that arm. Deltas are shown only when pass outcomes match on every paired trial and at least one pair succeeds.
+- Report the exact tool, model, versions, budget, sample size, failures and variance. Publish the per-task table alongside the aggregate. Include losses. Do not treat an unmeasured product as a baseline.
+
+## Local checks without provider calls
+
+```sh
+npm run bench:check
+npm run bench:context
+```
+
+The first command tests grading, scheduling, accounting and resumption. The second needs Rust and a Git checkout. It calls the real Blackseal code index for three known files and verifies a source fact, an unchanged response and an explicit reread for each. Compare serialized response bytes with the identical plain excerpt. A plain excerpt has less metadata. The repeat assumes the previous text is still available in context. This probe excludes discovery, prompts, model calls and billing.
+
+To test a new search backend, reuse the trace task in separate runs with the backend off and on. Add larger repositories with known callers and impacted tests. Track missed paths, irrelevant results, tool bytes, billed tokens, indexing time and end-to-end cost. Measure setup separately and include it in cold-start totals.
