@@ -233,7 +233,7 @@
 .set-number input {
   width: 54px;
   height: var(--control-h);
-  padding: 0 6px;
+  padding: 0 6px 1px;
   border: 0;
   border-radius: var(--r-control);
   background: var(--fill-4);

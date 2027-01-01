@@ -318,6 +318,7 @@ code { font: var(--t-mono); font-size: 0.86em; padding: 1px 5px; border-radius: 
 .look-dark i:nth-child(2) { background: rgb(255 255 255 / 0.25); }
 .look-pic i:nth-child(3) { position: absolute; right: 10px; bottom: 10px; width: 22px; height: 7px; border-radius: 4px; background: var(--accent); }
 .kbd-rec { display: inline-flex; align-items: center; justify-content: center; min-width: 64px; height: 24px; padding: 0 10px; border-radius: var(--r-pill); font: var(--t-body); line-height: 1; text-box: trim-both cap alphabetic; font-variant-numeric: tabular-nums; background: var(--fill-3); color: var(--label); }
+.kbd-rec:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; }
 .kbd-rec.rec { background: var(--accent-soft); color: var(--accent-text); box-shadow: 0 0 0 1.5px var(--accent); }
 .upd { display: flex; align-items: center; gap: 14px; padding: 16px; }
 .upd > div { flex: 1; min-width: 0; }

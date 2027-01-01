@@ -16,7 +16,8 @@
   transition: background var(--spring-quick-ms) var(--spring-quick), transform var(--dur-press) var(--ease-out), opacity var(--dur-fade);
 }
 .btn .lucide { width: 14px; height: 14px; display: block; flex: none; }
-.btn > span { display: inline-flex; align-items: center; line-height: 1; text-box: trim-both cap alphabetic; }
+.btn:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; }
+.btn > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
 .btn:hover { background: var(--fill-2); }
 .btn:active { transform: scale(0.97); background: var(--fill-1); }
 .btn[disabled] { opacity: 0.4; pointer-events: none; }
@@ -74,6 +75,8 @@
   background: var(--fill-3);
 }
 .seg button { position: relative; z-index: 1; padding: 0 12px; border-radius: var(--r-pill); font: var(--t-callout); font-weight: 500; line-height: 1; text-box: trim-both cap alphabetic; color: var(--label); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.seg button:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; }
+.seg button > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
 .seg button .lucide { display: block; flex: none; }
 .seg .thumb {
   position: absolute;

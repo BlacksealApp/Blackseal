@@ -136,6 +136,21 @@ test("icon containers and settings controls avoid grid-centering and width regre
     assert.match(b, /text-box:\s*trim-both cap alphabetic;/, `${label} must set text-box: trim-both cap alphabetic`);
   }
 
+  const componentsCss = fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8");
+  const pagesCss = fs.readFileSync(path.join(ROOT, "ui/css/pages.css"), "utf8");
+  const btnSpan = cssBlock(componentsCss, /^\.btn > span\s*\{/m);
+  assert.match(btnSpan, /display:\s*block;/, ".btn > span must use display: block so text-box trim applies");
+  assert.doesNotMatch(btnSpan, /display:\s*(inline-)?flex;/, ".btn > span must not use flex layout");
+  for (const [label, src, pat] of [
+    [".btn:not(:has(> *))", componentsCss, /^\.btn:not\(:has\(> \*\)\)\s*\{/m],
+    [".seg button:not(:has(> *))", componentsCss, /^\.seg button:not\(:has\(> \*\)\)\s*\{/m],
+    [".kbd-rec:not(:has(> *))", pagesCss, /^\.kbd-rec:not\(:has\(> \*\)\)\s*\{/m],
+  ]) {
+    const b = cssBlock(src, pat);
+    assert.match(b, /display:\s*inline-block;/, `${label} must use inline-block so text-box trim applies`);
+    assert.match(b, /align-content:\s*center;/, `${label} must center trimmed text with align-content`);
+  }
+
   const orbit = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit\s*\{/m);
   const orbitArc = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit i\s*\{/m);
   assert.match(orbit, /inset:\s*-3px;/);
@@ -432,10 +447,11 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     ["$10 a wk", `<button class="popup" id="c4" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>$10 a wk</span></button>`],
     ["Send now", `<button class="btn btn--pill note-send-btn" id="c5" style="background:#1c2538;color:#7ab8ff;box-shadow:none"><span>Send now</span></button>`],
     ["Test", `<button class="btn btn--pill rv-mini" id="c6" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Test</span></button>`],
-    ["Connected", `<span class="chip chip--ok" id="c7" style="background:#142922;color:#34d399;box-shadow:none"><span>Connected</span></span>`],
-    ["Dark", `<div class="seg" style="background:transparent;padding:0"><button role="tab" aria-selected="true" id="c8" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Dark</button></div>`],
-    ["Cmd+K", `<button class="kbd-rec" id="c9" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Cmd+K</button>`],
-    ["Number 85", `<span class="set-number"><input type="number" id="c10" value="85" style="background:#2b303c;color:#f5f7fb;box-shadow:none"/></span>`],
+    ["Test bare", `<button class="btn btn--pill rv-mini" id="c7" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Test</button>`],
+    ["Connected", `<span class="chip chip--ok" id="c8" style="background:#142922;color:#34d399;box-shadow:none"><span>Connected</span></span>`],
+    ["Dark", `<div class="seg" style="background:transparent;padding:0"><button role="tab" aria-selected="true" id="c9" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Dark</button></div>`],
+    ["Cmd+K", `<button class="kbd-rec" id="c10" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Cmd+K</button>`],
+    ["Number 85", `<span class="set-number"><input type="number" id="c11" value="85" style="background:#2b303c;color:#f5f7fb;box-shadow:none"/></span>`],
   ];
   const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
     window.addEventListener("load", () => {
@@ -487,6 +503,7 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     }
     const rgb = (x, y) => [px[(y * w + x) * bpp], px[(y * w + x) * bpp + 1], px[(y * w + x) * bpp + 2]];
     const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const failures = [];
     for (const b of boxes) {
       const bg = rgb(Math.floor(b.x + b.w / 2), b.y + 4);
       let y0 = b.y + b.h, y1 = b.y;
@@ -498,12 +515,21 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
           }
         }
       }
-      assert.ok(y1 >= y0, `${b.n}: no ink pixels detected`);
+      if (y1 < y0) {
+        failures.push(`${b.n}: no ink pixels detected`);
+        continue;
+      }
       const top = y0 - b.y;
       const bottom = (b.y + b.h - 1) - y1;
-      assert.ok(top >= 8 && bottom >= 8, `${b.n}: expected inner text ink bounds, got T=${top}px B=${bottom}px`);
-      assert.ok(Math.abs(top - bottom) <= 2, `${b.n} ink off-center vertically: T=${top}px B=${bottom}px (dy=${top - bottom} at 2x)`);
+      if (top < 8 || bottom < 8) {
+        failures.push(`${b.n}: expected inner text ink bounds, got T=${top}px B=${bottom}px`);
+        continue;
+      }
+      if (Math.abs(top - bottom) > 2) {
+        failures.push(`${b.n} ink off-center vertically: T=${top}px B=${bottom}px (dy=${top - bottom} at 2x)`);
+      }
     }
+    assert.deepEqual(failures, [], failures.join("\n"));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

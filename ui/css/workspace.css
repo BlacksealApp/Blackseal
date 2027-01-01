@@ -24,8 +24,8 @@
 }
 .ct-toggle:hover { background: var(--fill-4); color: var(--label-2); }
 .ct-toggle .lucide { width: 12px; height: 12px; flex: none; display: block; }
-.ct-toggle .ct-lbl { padding-left: 0; color: inherit; line-height: 1; text-box: trim-both cap alphabetic; display: inline-flex; align-items: center; }
-.ct-count { font: var(--t-caption); line-height: 1; text-box: trim-both cap alphabetic; font-variant-numeric: tabular-nums; color: var(--label-3); display: inline-flex; align-items: center; }
+.ct-toggle .ct-lbl { padding-left: 0; color: inherit; line-height: 1; text-box: trim-both cap alphabetic; display: block; }
+.ct-count { font: var(--t-caption); line-height: 1; text-box: trim-both cap alphabetic; font-variant-numeric: tabular-nums; color: var(--label-3); display: block; }
 .ct-drawer {
   flex: 0 1 auto;
   min-width: 0;
