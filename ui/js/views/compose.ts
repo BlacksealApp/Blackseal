@@ -91,7 +91,7 @@ export function composer(a: Agent) {
     ${waiting ? resuming(a, waiting) : stopped(a)}${dictation(a.id)}${plan(a.id)}${chips(a.id)}
     <div class="c-row">
       <button type="button" class="ib" data-act="attachMenu" data-id="${a.id}" data-tip="Attach" aria-label="Attach" aria-haspopup="menu">${icon("paperclip")}</button>
-      <textarea rows="1" data-grow="220" data-input="draft" data-id="${a.id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(d.text)}</textarea>
+      <textarea rows="1" data-grow="180" data-input="draft" data-id="${a.id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">${esc(d.text)}</textarea>
       ${modes.filter(Boolean).join("")}
       ${desk.settings.usagePilot && ui.taskModes[a.id] ? `<span class="chip">${taskModes[ui.taskModes[a.id]!]}</span>` : ""}
       <button type="button" class="ib modes-btn${share !== null && share >= 80 ? " full" : ""}" data-act="modes" data-id="${a.id}" data-tip="Model, context and modes" aria-label="Model, context and modes" aria-haspopup="dialog">${icon("sliders-horizontal")}</button>

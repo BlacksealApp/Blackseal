@@ -91,6 +91,10 @@
   width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex-shrink: 0;
   animation: dict-pulse 1.2s ease-in-out infinite;
 }
+.dict-text {
+  flex: 1; min-width: 0; font: var(--t-callout); color: var(--label);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 @keyframes dict-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dict-dot { animation: none; } }
 [data-motion="reduce"] .dict-dot { animation: none; }
@@ -140,6 +144,7 @@
 .u-bg-details summary { list-style: none; display: flex; align-items: center; justify-content: space-between;
   padding: 10px 14px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--label);
 }
+.u-bg-sum { font: var(--t-callout); font-weight: 400; color: var(--label-3); font-variant-numeric: tabular-nums; }
 .u-bg-table { width: 100%; border-collapse: collapse; font-size: calc(12.5px * var(--ts)); }
 .u-bg-table th, .u-bg-table td {
   text-align: left; padding: 8px 14px; border-top: .5px solid var(--separator);
@@ -155,7 +160,7 @@
 .notes-list-bar .popup { font-size: calc(12px * var(--ts)); min-width: 0; }
 .notes-list-bar .popup span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .graph-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.graph-bar h2, .graph-bar .graph-count { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
+.graph-bar h2, .graph-bar .graph-count { display: block; line-height: 1; text-box: trim-both cap alphabetic; padding-block: 4px; }
 .popover.glass { box-shadow: var(--lift-3); }
 .sheet-foot .btn { border-radius: var(--r-pill); }
 .q-card--compact { padding: 10px 12px; }
@@ -601,6 +606,7 @@ button, a, input, select, textarea, summary, [role="button"], [role="menuitem"] 
   font-size: calc(11.5px * var(--ts));
 }
 .tn-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.tn-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .tn-left b { color: #f2f6ff; font-weight: 600; }
 .tn-dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
 .tn-cwd { color: #7e90a8; }

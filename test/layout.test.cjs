@@ -230,15 +230,48 @@ test("icon containers and settings controls avoid grid-centering and width regre
     assert.match(b, /display:\s*block;/, `${sel} must use display: block so text-box trim aligns mixed sizes`);
     assert.match(b, /text-box:\s*trim-both cap alphabetic;/, `${sel} must set text-box trim`);
   }
+  const glassCss = fs.readFileSync(path.join(ROOT, "ui/css/glass.css"), "utf8");
+  const dkHead = cssBlock(workspaceCss, /^\.dk-head\s*\{/m);
+  assert.match(dkHead, /padding:\s*9px 10px 9px 14px;/, ".dk-head must use symmetric vertical padding");
+  const tileHead = cssBlock(pagesCss, /^\.tile-head\s*\{/m);
+  assert.match(tileHead, /padding:\s*9px 10px 9px 14px;/, ".tile-head must use symmetric vertical padding");
+  const graphBarText = cssBlock(glassCss, /^\.graph-bar h2, \.graph-bar \.graph-count\s*\{/m);
+  assert.match(graphBarText, /padding-block:\s*4px;/, ".graph-bar trimmed text must reserve vertical padding for descenders");
   const hmDisp = cssBlock(pagesCss, /^\.hm-dispatch\s*\{/m);
   const compRule = cssBlock(pagesCss, /^\.composer\s*\{/m);
   const chatComp = cssBlock(chatCss, /^\.composer\s*\{/m);
+  const cRow = cssBlock(chatCss, /^\.c-row\s*\{/m);
+  const hmTa = cssBlock(pagesCss, /^\.hm-dispatch textarea\s*\{/m);
+  const compTa = cssBlock(pagesCss, /^\.composer textarea\s*\{/m);
+  const compIb = cssBlock(pagesCss, /^\.composer \.ib\s*\{/m);
   assert.match(hmDisp, /border-radius:\s*16px;/, ".hm-dispatch must match unified 16px chatbox radius");
   assert.match(compRule, /border-radius:\s*16px;/, ".composer must match unified 16px chatbox radius");
   assert.match(hmDisp, /padding:\s*6px;/, ".hm-dispatch must match unified 6px chatbox padding");
   assert.match(chatComp, /padding:\s*6px;/, ".composer must match unified 6px chatbox padding");
-  const glassCss = fs.readFileSync(path.join(ROOT, "ui/css/glass.css"), "utf8");
+  assert.match(hmDisp, /gap:\s*4px;/, ".hm-dispatch gap must match .c-row gap");
+  assert.match(cRow, /gap:\s*4px;/, ".c-row gap must stay 4px");
+  assert.match(hmDisp, /width:\s*min\(var\(--read-measure\),\s*100%\);/, ".hm-dispatch must use --read-measure width");
+  assert.match(hmTa, /max-height:\s*180px;/, ".hm-dispatch textarea max-height must match .composer");
+  assert.match(compTa, /max-height:\s*180px;/, ".composer textarea max-height must match .hm-dispatch");
+  assert.match(compTa, /color:\s*var\(--label\);/, ".composer textarea must set explicit label color");
+  assert.match(compTa, /outline:\s*none;/, ".composer textarea must drop browser outline");
+  assert.match(compIb, /border-radius:\s*var\(--r-pill\);/, ".composer .ib must reuse --r-pill instead of 50%");
+  const homeTs = read("ui/js/views/home.ts");
+  const composeTs = read("ui/js/views/compose.ts");
+  assert.match(homeTs, /<form class="hm-dispatch glass"/, ".hm-dispatch must carry .glass for identical rim shading");
+  assert.match(homeTs, /data-grow="180"/, ".hm-dispatch data-grow must match 180px max-height");
+  assert.match(composeTs, /data-grow="180"/, ".composer data-grow must match 180px max-height");
+  const tileHeadSpan = cssBlock(pagesCss, /^\.tile-head > b, \.tile-head > span:not\(\.flex\):not\(\.tile-state\)\s*\{/m);
+  assert.match(tileHeadSpan, /display:\s*block;/, ".tile-head span trim rule must not override .flex or .tile-state");
+  const tileState = cssBlock(pagesCss, /^\.tile-state\s*\{/m);
+  assert.match(tileState, /display:\s*block;/, ".tile-state must use display: block with text-box trim");
+  assert.match(tileState, /text-box:\s*trim-both cap alphabetic;/, ".tile-state must trim text box");
   assert.match(glassCss, /:is\(\.composer,\s*\.hm-dispatch\)\s*\{/, "Home and Agent chatboxes must share unified glass surface and focus styles");
+  assert.doesNotMatch(toolbarTs, /⇧⌘|Ctrl\+Shift\+/, "toolbar.ts must derive stop shortcut via symbols() instead of raw strings");
+  assert.match(toolbarTs, /class="title-btn"[\s\S]*?chevrons-up-down/, ".title-btn menu trigger must show chevrons-up-down");
+  assert.match(toolbarTs, /conv-title[\s\S]*?chevrons-up-down/, ".conv-title popup must use chevrons-up-down");
+  const agentsTs = read("ui/js/views/agents.ts");
+  assert.match(agentsTs, /class="popup\$\{plain \? " popup--plain" : ""\}"[\s\S]*?\$\{icon\("chevrons-up-down"\)\}/, "agents.ts popup() must always render chevrons-up-down");
 
   const allowedGridCenter = new Set([".drop-zone", ".ws-gutter, .ws-corner", ".ws-drop"]);
   for (const file of fs.readdirSync(path.join(UI, "css")).filter((f) => f.endsWith(".css"))) {
@@ -259,10 +292,15 @@ test("icon containers and settings controls avoid grid-centering and width regre
   }
   const walkTs = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkTs(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
   for (const file of walkTs(path.join(UI, "js"))) {
+    const rel = path.relative(ROOT, file);
     const src = fs.readFileSync(file, "utf8");
     for (const m of src.matchAll(/<(button|span)[^>]*class="[^"]*\b(btn|chip|popup|hm-to|hm-chip|mode-chip|control-pill|ntf-chip|sa-child-branch|rv-repo-btn|rv-branch-btn|rv-mini|note-send-btn|note-source-toggle|yaml-chip)\b[^"]*"[^>]*>([^<]*\$\{icon\([^)]+\)\}[^<]*[A-Za-z][^<]*)<\/\1>/g)) {
       const inner = m[3].replace(/\$\{icon\([^)]*\)\}/g, "").trim();
-      if (inner) assert.fail(`${path.relative(ROOT, file)} has bare text "${inner}" next to icon() inside .${m[2]}`);
+      if (inner) assert.fail(`${rel} has bare text "${inner}" next to icon() inside .${m[2]}`);
+    }
+    if (rel !== "ui/js/system.ts" && rel !== "ui/js/keys.ts") {
+      const osMatch = src.match(/Quick Look|Show in Finder|Show in Explorer|⇧⌘|Ctrl\+Shift\+/);
+      if (osMatch) assert.fail(`${rel} has hardcoded OS/shortcut text "${osMatch[0]}" — use system.ts or keys.ts`);
     }
   }
 });
@@ -353,10 +391,14 @@ test("rendered geometry stays centered and aligned across themes and platforms",
           <button type="submit" id="send-btn" class="send go">${ic("arrow-up")}</button>
         </div>
       </form>
-      <form id="hm-comp" class="hm-dispatch" style="position:relative;width:420px;margin:12px 0 0;">
+      <form id="hm-comp" class="hm-dispatch glass" style="position:relative;width:420px;margin:12px 0 0;">
         <textarea rows="1" placeholder="Ask your team…"></textarea>
         <button type="submit" id="hm-send" class="send">${ic("arrow-up")}</button>
       </form>
+      <div class="tile-head" id="th-row" style="margin-top:12px;"><b>Vesta</b><span class="tile-state">Needs you</span><span class="flex"></span></div>
+      <div class="graph-bar" id="gb-row" style="margin-top:8px;"><h2>Vault map</h2><span class="graph-count">12 notes</span></div>
+      <div class="ws-tabs" style="margin-top:8px;"><div class="seg"><button type="button" id="ws-tab-btn" aria-selected="true"><span>Agypqj</span></button></div></div>
+      <button type="button" class="chip toolbar-branch" id="tb-br-btn" style="margin-top:8px;">${ic("git-branch")}<span>Agypqj</span></button>
       <div style="display:flex;gap:12px;margin-top:12px;">
         <span id="att-ic" class="att-ic">${ic("file-text")}</span>
         <button id="att-x" class="att-x" style="position:relative;inset:auto;opacity:1;">${ic("x")}</button>
@@ -425,6 +467,51 @@ r.composerGaps = {
   top: +(clipR.top - compR.top).toFixed(2),
   bottom: +(compR.bottom - clipR.bottom).toFixed(2),
 };
+const snapBar = (id) => {
+  const el = document.getElementById(id);
+  const cs = getComputedStyle(el);
+  const bf = getComputedStyle(el, "::before");
+  const ta = el.querySelector("textarea");
+  const tcs = getComputedStyle(ta);
+  const pcs = getComputedStyle(ta, "::placeholder");
+  const row = el.querySelector(".c-row") || el;
+  const rcs = getComputedStyle(row);
+  return {
+    radius: cs.borderRadius,
+    pad: cs.padding,
+    bg: cs.backgroundColor,
+    shadow: cs.boxShadow,
+    pos: cs.position,
+    iso: cs.isolation,
+    gap: rcs.gap,
+    beforeContent: bf.content,
+    beforeBg: bf.backgroundImage,
+    beforePad: bf.padding,
+    taColor: tcs.color,
+    taOutline: tcs.outlineStyle,
+    taMaxH: tcs.maxHeight,
+    phColor: pcs.color,
+  };
+};
+r.chatParity = { comp: snapBar("comp"), home: snapBar("hm-comp") };
+r.cascadeBugs = [];
+for (const el of document.querySelectorAll("*")) {
+  const cs = getComputedStyle(el);
+  const tb = cs.getPropertyValue("text-box-trim") || "";
+  if (!tb || tb === "none") continue;
+  const d = cs.display;
+  if (/flex|grid/.test(d)) {
+    r.cascadeBugs.push("text-box on " + d + ": " + el.tagName + "." + el.className);
+  }
+  if (cs.overflow === "hidden" || cs.overflowY === "hidden") {
+    const pt = parseFloat(cs.paddingTop) || 0;
+    const pb = parseFloat(cs.paddingBottom) || 0;
+    if (pt < 2 || pb < 2) {
+      r.cascadeBugs.push("text-box+overflow:hidden pad=" + pt + "/" + pb + ": " + el.tagName + "." + el.className);
+    }
+  }
+}
+r.tileStateDisplay = getComputedStyle(document.querySelector("#th-row .tile-state")).display;
 const tb = document.getElementById("test-btn").getBoundingClientRect();
 const pm = document.getElementById("peer-more").getBoundingClientRect();
 r.testMore = { hDelta: +(tb.height - pm.height).toFixed(2), dy: +((tb.top + tb.height / 2) - (pm.top + pm.height / 2)).toFixed(2) };
@@ -500,6 +587,11 @@ document.getElementById("out").textContent = JSON.stringify(r);
       assert.deepEqual(r.offCenterIcons, [], `${ctx} off-center circle icons`);
       assert.ok(Math.abs(r.hmGaps.top - r.hmGaps.bottom) <= 0.5, `${ctx} home dispatch send gaps asymmetric: ${JSON.stringify(r.hmGaps)}`);
       assert.ok(Math.abs(r.composerGaps.left - r.composerGaps.right) <= 0.5 && Math.abs(r.composerGaps.top - r.composerGaps.bottom) <= 0.5, `${ctx} composer gaps asymmetric: ${JSON.stringify(r.composerGaps)}`);
+      for (const k of ["radius", "pad", "bg", "shadow", "gap", "beforeContent", "beforeBg", "beforePad", "taColor", "taOutline", "taMaxH", "phColor"]) {
+        assert.equal(r.chatParity.home[k], r.chatParity.comp[k], `${ctx} chatbar ${k} mismatch: home=${r.chatParity.home[k]} comp=${r.chatParity.comp[k]}`);
+      }
+      assert.equal(r.tileStateDisplay, "block", `${ctx} .tile-state must compute display: block`);
+      assert.deepEqual(r.cascadeBugs, [], `${ctx} computed cascade bugs: ${r.cascadeBugs.join("; ")}`);
       assert.ok(Math.abs(r.testMore.hDelta) <= 0.5 && Math.abs(r.testMore.dy) <= 0.5, `${ctx} Test/More mismatch: ${JSON.stringify(r.testMore)}`);
       assert.equal(r.switches.w1, 34, `${ctx} switch1 width`);
       assert.equal(r.switches.h1, 20, `${ctx} switch1 height`);
@@ -554,12 +646,21 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     ["Home chip", `<button class="hm-chip" id="c14" style="background:#2b303c;color:#f5f7fb;box-shadow:none;padding:0 11px"><span>Vesta</span></button>`],
     ["Mode chip", `<button class="mode-chip" id="c15" style="background:#1c2538;color:#7ab8ff;box-shadow:none"><span>Plan first</span></button>`],
     ["Docket head", `<div class="dk-head" id="c16" style="background:#2b303c;color:#f5f7fb;padding:0 12px;height:32px"><b>Docket</b><span>18 left</span></div>`],
+    ["Tile head", `<div class="tile-head" id="c17" style="background:#2b303c;color:#f5f7fb;padding:0 12px;height:32px"><b>Vesta</b><span class="tile-state">Needs you</span></div>`],
+    ["Graph bar", `<div class="graph-bar" id="c18" style="background:#2b303c;color:#f5f7fb;padding:0 12px;height:36px;width:240px"><h2 style="margin:0;font-size:15px">Vault</h2><span class="graph-count" style="font-size:11px">12 notes</span></div>`],
+    ["Descender ws-tab", `<div class="ws-tabs" style="background:transparent"><div class="seg" style="background:transparent;padding:0"><button type="button" id="c19" aria-selected="true" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Agypqj</span></button></div></div>`],
+    ["Descender branch", `<button type="button" class="chip toolbar-branch" id="c20" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Agypqj</span></button>`],
+    ["Descender popup", `<button type="button" class="popup" id="c21" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Agypqj</span></button>`],
+    ["Descender hm-to", `<button type="button" class="hm-to" id="c22" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Agypqj</span></button>`],
+    ["Descender hm-chip", `<button type="button" class="hm-chip" id="c23" style="background:#2b303c;color:#f5f7fb;box-shadow:none;padding:0 11px"><span>Agypqj</span></button>`],
   ];
-  const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input,body .set-number,body .act-status,body .dk-head{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
+  const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input,body .set-number,body .act-status,body .dk-head,body .tile-head,body .graph-bar{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
     window.addEventListener("load", () => {
       document.title = JSON.stringify(${JSON.stringify(controls.map(([n]) => n))}.map((n, i) => {
-        const r = document.getElementById("c" + i).getBoundingClientRect();
-        return { n, x: Math.round(r.left * 2), y: Math.round(r.top * 2), w: Math.round(r.width * 2), h: Math.round(r.height * 2) };
+        const el = document.getElementById("c" + i);
+        const r = el.getBoundingClientRect();
+        const kid = el.children.length === 2 ? el.children[1].getBoundingClientRect() : null;
+        return { n, x: Math.round(r.left * 2), y: Math.round(r.top * 2), w: Math.round(r.width * 2), h: Math.round(r.height * 2), splitX: kid ? Math.round((kid.left - r.left) * 2) : 0 };
       }));
     });
   </script></body></html>`;
@@ -568,11 +669,11 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     const file = path.join(tmp, "ink.html");
     const png = path.join(tmp, "ink.png");
     fs.writeFileSync(file, html);
-    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,900", "--force-device-scale-factor=2", "--dump-dom", `file://${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,1400", "--force-device-scale-factor=2", "--dump-dom", `file://${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const tm = dom.match(/<title>(.*?)<\/title>/s);
     assert.ok(tm, "missing ink geometry title");
     const boxes = JSON.parse(tm[1]);
-    execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,900", "--force-device-scale-factor=2", `--screenshot=${png}`, `file://${file}`], { stdio: "ignore" });
+    execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,1400", "--force-device-scale-factor=2", `--screenshot=${png}`, `file://${file}`], { stdio: "ignore" });
     const buf = fs.readFileSync(png);
     let pos = 8, w = 0, h = 0, colorType = 6, idat = [];
     while (pos < buf.length) {
@@ -607,28 +708,47 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     const failures = [];
     for (const b of boxes) {
-      const bg = rgb(Math.floor(b.x + b.w / 2), b.y + 4);
-      let y0 = b.y + b.h, y1 = b.y;
-      for (let y = b.y + 4; y < b.y + b.h - 4; y++) {
-        for (let x = b.x + 4; x < b.x + b.w - 4; x++) {
-          if (dist(rgb(x, y), bg) > 45) {
-            if (y < y0) y0 = y;
-            if (y > y1) y1 = y;
+      const bg = rgb(Math.floor(b.x + b.w / 2), b.y + 2);
+      const isDescender = b.n.startsWith("Descender ");
+      const scanBounds = (x0, x1) => {
+        let y0 = b.y + b.h, y1 = b.y;
+        for (let y = b.y + 2; y < b.y + b.h - 2; y++) {
+          for (let x = x0; x < x1; x++) {
+            if (dist(rgb(x, y), bg) > 45) {
+              if (y < y0) y0 = y;
+              if (y > y1) y1 = y;
+            }
           }
         }
-      }
-      if (y1 < y0) {
+        return y1 >= y0 ? { top: y0 - b.y, bottom: (b.y + b.h - 1) - y1, mid: (y0 + y1) / 2 } : null;
+      };
+      const all = scanBounds(b.x + 2, b.x + b.w - 2);
+      if (!all) {
         failures.push(`${b.n}: no ink pixels detected`);
         continue;
       }
-      const top = y0 - b.y;
-      const bottom = (b.y + b.h - 1) - y1;
-      if (top < 8 || bottom < 8) {
-        failures.push(`${b.n}: expected inner text ink bounds, got T=${top}px B=${bottom}px`);
+      if (isDescender) {
+        if (all.top < 4 || all.bottom < 4) {
+          failures.push(`${b.n}: ascender/descender clipped (T=${all.top}px B=${all.bottom}px at 2x)`);
+        }
         continue;
       }
-      if (Math.abs(top - bottom) > 2) {
-        failures.push(`${b.n} ink off-center vertically: T=${top}px B=${bottom}px (dy=${top - bottom} at 2x)`);
+      if (b.splitX > 0) {
+        const left = scanBounds(b.x + 2, b.x + b.splitX - 2);
+        const right = scanBounds(b.x + b.splitX, b.x + b.w - 2);
+        if (!left || !right) {
+          failures.push(`${b.n}: missing row ink left=${!!left} right=${!!right}`);
+        } else if (Math.abs(left.mid - right.mid) > 2) {
+          failures.push(`${b.n} mixed-size row ink misaligned: L=${left.mid.toFixed(1)} R=${right.mid.toFixed(1)} (d=${(left.mid - right.mid).toFixed(1)} at 2x)`);
+        }
+        continue;
+      }
+      if (all.top < 8 || all.bottom < 8) {
+        failures.push(`${b.n}: expected inner text ink bounds, got T=${all.top}px B=${all.bottom}px`);
+        continue;
+      }
+      if (Math.abs(all.top - all.bottom) > 2) {
+        failures.push(`${b.n} ink off-center vertically: T=${all.top}px B=${all.bottom}px (dy=${all.top - all.bottom} at 2x)`);
       }
     }
     assert.deepEqual(failures, [], failures.join("\n"));

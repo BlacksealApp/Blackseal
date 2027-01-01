@@ -402,6 +402,24 @@ body.is-dragging-tile * {
 }
 
 .na-avatar { position: relative; }
+.task-text {
+  display: block;
+  width: 100%;
+  min-height: 112px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  border: 0.5px solid var(--separator-strong);
+  background: var(--fill-4);
+  color: var(--label);
+  font: var(--t-body);
+  resize: vertical;
+  outline: none;
+}
+.task-text:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
 .na-refresh {
   position: absolute;
   right: -9px;

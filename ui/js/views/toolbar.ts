@@ -4,8 +4,8 @@ import { act, draw, go, region, seg } from "../app.js";
 import { avatar, stateWord } from "../avatar.js";
 import { chatOf } from "../chats.js";
 import { dots } from "../format.js";
-import { hint } from "../keys.js";
-import { DEVICE, WINDOWS } from "../system.js";
+import { hint, symbols } from "../keys.js";
+import { DEVICE } from "../system.js";
 import { agent, call, current, desk, remember, ui } from "../store.js";
 import { modelSummary } from "../models.js";
 
@@ -21,7 +21,7 @@ function controlPill() {
   const c = desk.control;
   if (!c) return "";
   const who = c.scope === "organization" ? "Your team" : agent(c.agent)?.name;
-  const stopKey = WINDOWS ? "Ctrl+Shift+Esc" : "⇧⌘Esc";
+  const stopKey = symbols("Cmd+Shift+Esc");
   return `<button class="control-pill glass" data-act="stopControl" data-tip="Stop ${esc(DEVICE)} control" data-kbd="${stopKey}">${icon("mouse-pointer-2")}<span>${esc(who || "An agent")} can use your ${esc(DEVICE)}</span><time data-until="${c.until}">${timeLeft(c.until)}</time></button>`;
 }
 setInterval(() => {
@@ -35,8 +35,8 @@ function agentTitle(a: Agent) {
   const branch = a.worktree
     ? `<button class="chip toolbar-branch" data-act="changes" data-id="${a.id}" data-tip="Review separate copy">${icon("git-branch")}<span>${esc(a.worktree.branch || "Separate copy")}</span></button>`
     : "";
-  return `<button class="title-btn" data-key="title-${esc(a.id)}" data-act="agentMenu" data-id="${a.id}" aria-haspopup="menu">${avatar(a, "avatar--sm")}<span class="stack"><h1>${esc(a.name)}</h1><span class="sub">${esc(sub)}</span></span></button>
-    ${a.chatty ? `<button class="popup popup--plain conv-title" data-act="history" data-tip="Conversations" aria-haspopup="menu"${hint("chats")}><span>${esc(title)}</span>${icon("chevron-down")}</button>` : ""}${branch}`;
+  return `<button class="title-btn" data-key="title-${esc(a.id)}" data-act="agentMenu" data-id="${a.id}" aria-haspopup="menu">${avatar(a, "avatar--sm")}<span class="stack"><h1>${esc(a.name)}</h1><span class="sub">${esc(sub)}</span></span>${icon("chevrons-up-down", "chev-ud")}</button>
+    ${a.chatty ? `<button class="popup popup--plain conv-title" data-act="history" data-tip="Conversations" aria-haspopup="menu"${hint("chats")}><span>${esc(title)}</span>${icon("chevrons-up-down")}</button>` : ""}${branch}`;
 }
 function agentTools(a: Agent) {
   const view = viewOf(a);

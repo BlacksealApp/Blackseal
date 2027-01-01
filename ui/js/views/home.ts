@@ -112,9 +112,9 @@ function section(label: string, body: string) {
 function dispatchBar(list: Agent[]) {
   const target = homeTarget(list);
   if (!target) return "";
-  return `<form class="hm-dispatch" data-form="homeSend" data-key="home-dispatch">
+  return `<form class="hm-dispatch glass" data-form="homeSend" data-key="home-dispatch">
     <button type="button" class="hm-to" data-act="homePickTarget" aria-haspopup="menu" aria-label="Send to ${esc(target.name)}">${avatar(target, "avatar--xs", { still: true })}<span>${esc(target.name)}</span>${icon("chevrons-up-down")}</button>
-    <textarea rows="1" data-grow="140" data-input="homeDraft" placeholder="Ask ${esc(target.name)} anything…" aria-label="Ask ${esc(target.name)} anything…">${esc(homeDraft)}</textarea>
+    <textarea rows="1" data-grow="180" data-input="homeDraft" placeholder="Ask ${esc(target.name)} anything…" aria-label="Ask ${esc(target.name)} anything…">${esc(homeDraft)}</textarea>
     <button type="submit" class="send" aria-label="Send"${homeDraft.trim() ? "" : " disabled"}>${icon("arrow-up")}</button>
   </form>`;
 }

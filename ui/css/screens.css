@@ -535,6 +535,29 @@
   gap: 14px;
   padding: 22px 24px 20px;
 }
+.u-loading {
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  color: var(--label-2);
+  font: var(--t-callout);
+}
+.u-split {
+  margin: 0;
+  font: var(--t-sub);
+  color: var(--label-3);
+  line-height: 1.45;
+}
+.u-split b {
+  color: var(--label-2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ua-none {
+  margin: 0;
+  font: var(--t-callout);
+  color: var(--label-3);
+}
 .u-hero-top {
   display: flex;
   align-items: flex-start;
@@ -1143,6 +1166,14 @@
   color: var(--label-4);
 }
 
+.note-body-host {
+  min-width: 0;
+}
+.note-blank {
+  margin: 0;
+  font: var(--t-body);
+  color: var(--label-3);
+}
 .note-editor-shell {
   max-width: var(--read-measure);
   margin: 0 auto;
@@ -1256,6 +1287,9 @@
   border-radius: 14px;
   overflow: hidden;
   overscroll-behavior: contain;
+}
+.vault-map {
+  display: block;
 }
 .vg-svg {
   width: 100%;
@@ -1466,11 +1500,15 @@
 .act-tb-search .lucide {
   width: 13px;
   height: 13px;
+  display: block;
   flex: none;
   color: var(--label-3);
 }
 .act-tb-search input {
   font: var(--t-callout);
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
+  padding-block: 4px;
 }
 .act-status {
   display: inline-flex;

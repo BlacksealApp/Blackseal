@@ -1,5 +1,5 @@
 import type { Mail } from "../model.js";
-import { REVEAL, WINDOWS } from "../system.js";
+import { PREVIEW, REVEAL, WINDOWS } from "../system.js";
 import { esc, icon } from "../dom.js";
 import { act, draw, go, page, seg } from "../app.js";
 import { avatar } from "../avatar.js";
@@ -69,7 +69,7 @@ function question(m: Mail) {
 function fileRow(m: Mail, file: string, n: number) {
   const kind = extension(file),
     id = esc(m.id);
-  const buttons = `<div class="ql-actions"><button class="btn btn--pill${n ? "" : " btn--primary"}" data-act="openFile" data-id="${id}" data-n="${n}">${icon("external-link")}<span>Open</span></button>${WINDOWS ? "" : `<button class="btn btn--pill" data-act="lookFile" data-id="${id}" data-n="${n}" data-tip="Quick Look"${n ? "" : ' data-kbd="Space"'}>${icon("eye")}<span>Quick Look</span></button>`}<button class="ib" data-act="sendToDevice" data-file="${esc(file)}" data-tip="Send to device (Taildrop alpha)" aria-label="Send ${esc(nameOf(file))} to another device" aria-haspopup="menu">${icon("send")}</button><button class="ib" data-act="revealFile" data-id="${id}" data-n="${n}" data-tip="${REVEAL}" aria-label="${REVEAL}: ${esc(nameOf(file))}">${icon("folder-search")}</button></div>`;
+  const buttons = `<div class="ql-actions"><button class="btn btn--pill${n ? "" : " btn--primary"}" data-act="openFile" data-id="${id}" data-n="${n}">${icon("external-link")}<span>Open</span></button>${WINDOWS ? "" : `<button class="btn btn--pill" data-act="lookFile" data-id="${id}" data-n="${n}" data-tip="${PREVIEW}"${n ? "" : ' data-kbd="Space"'}>${icon("eye")}<span>${PREVIEW}</span></button>`}<button class="ib" data-act="sendToDevice" data-file="${esc(file)}" data-tip="Send to device (Taildrop alpha)" aria-label="Send ${esc(nameOf(file))} to another device" aria-haspopup="menu">${icon("send")}</button><button class="ib" data-act="revealFile" data-id="${id}" data-n="${n}" data-tip="${REVEAL}" aria-label="${REVEAL}: ${esc(nameOf(file))}">${icon("folder-search")}</button></div>`;
   const picture = isPicture(file) ? `<button class="art-picture" data-act="openFile" data-id="${id}" data-n="${n}" aria-label="Open ${esc(nameOf(file))}"><span data-live data-thumb data-mail="${id}" data-n="${n}" data-size="900"></span></button>` : "";
   return `<div class="art-card art-card--hero card" data-key="${id}-${n}"><div class="art-bar art-bar--hero"><div class="art-fname"><span class="file-ic" style="--c:${fileColor(kind)}">${esc(kind)}</span><div class="art-fname-stack"><b>${esc(nameOf(file))}</b></div></div>${buttons}</div>${picture}</div>`;
 }

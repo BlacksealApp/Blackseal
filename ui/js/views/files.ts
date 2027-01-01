@@ -1,6 +1,7 @@
 import type { Mail } from "../model.js";
 import type { Sheet } from "../overlay.js";
 import { $, $$, esc, icon } from "../dom.js";
+import { PREVIEW } from "../system.js";
 import { act } from "../app.js";
 import { ago, baseName, extension } from "../format.js";
 import { attempt, sheet } from "../overlay.js";
@@ -112,7 +113,7 @@ on("preview", ({ agent: id, items }: { agent: string; items: { path: string; nam
   if (!gallery || gallery.id !== id) return;
   const grid = $(".preview-gallery", gallery.panel);
   grid!.innerHTML = items.map(({ path, name, at }) =>
-    `<button class="pg-item" data-act="lookPreview" data-id="${esc(id)}" data-path="${esc(path)}" title="Quick Look"><span class="pg-thumb" data-thumb data-agent="${esc(id)}" data-path="${esc(path)}">${esc(extension(name))}</span><b>${esc(name)}</b><small>${ago(at)}</small></button>`
+    `<button class="pg-item" data-act="lookPreview" data-id="${esc(id)}" data-path="${esc(path)}" title="${PREVIEW}"><span class="pg-thumb" data-thumb data-agent="${esc(id)}" data-path="${esc(path)}">${esc(extension(name))}</span><b>${esc(name)}</b><small>${ago(at)}</small></button>`
   ).join("") || "No recent previews in this folder.";
 });
 export const nameOf = (file: string) => baseName(file);

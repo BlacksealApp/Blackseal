@@ -74,7 +74,7 @@ function rolesMenu(t: HTMLElement, now: () => string[], save: (roles: string[]) 
 }
 const isChat = (kind: string) => !["command", "shell"].includes(kind);
 const popup = (field: string, text: string, plain = "") =>
-  `<button type="button" class="popup${plain ? " popup--plain" : ""}" data-field="${field}" aria-haspopup="menu">${plain}<span>${esc(text)}</span>${plain ? "" : icon("chevrons-up-down")}</button>`;
+  `<button type="button" class="popup${plain ? " popup--plain" : ""}" data-field="${field}" aria-haspopup="menu">${plain}<span>${esc(text)}</span>${icon("chevrons-up-down")}</button>`;
 const textRow = (label: string, field: string, value: string, placeholder: string, note = "") =>
   li(label, `<input class="na-custom-inp" data-text="${field}" value="${esc(value)}" placeholder="${esc(placeholder)}" spellcheck="false" autocomplete="off" aria-label="${label}">`, note);
 

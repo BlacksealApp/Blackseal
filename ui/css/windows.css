@@ -7,6 +7,10 @@
 :root[data-platform="windows"] .set-number input {
   padding: 0 0 2px;
 }
+:root[data-platform="windows"] :is(.composer, .hm-dispatch) textarea:placeholder-shown {
+  line-height: 26px;
+  padding: 0 4px 4px;
+}
 :root[data-platform="windows"] :is(html, body, .window) {
   background: var(--bg-under);
 }
