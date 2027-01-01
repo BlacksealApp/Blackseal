@@ -392,6 +392,27 @@ test("semantic history ranks rephrased decisions and excludes filtered and live 
 
 });
 
+test("cumulative Claude results stay out of daily spend and Usage prices the linked log", TIMEOUT, async t => {
+  const { s, c, id } = await setup(t, { prepare(home) {
+    const file = fakeClaude(home);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('result: "ok"', 'result: "ok", total_cost_usd: turn * 12'));
+  } });
+  for (const text of ["first", "second"]) {
+    await c.must("send", { id, text });
+    await idle(c, id);
+  }
+  const { spend } = await c.must("snapshot");
+  assert.ok(Object.values(spend).every(day => !day[id]?.cost));
+  const dir = path.join(s.home, ".claude", "projects", "demo");
+  fs.mkdirSync(dir, { recursive: true });
+  const message = { id: "example", model: "claude-opus-5-6", usage: { input_tokens: 1000, output_tokens: 100 } };
+  const line = JSON.stringify({ type: "assistant", timestamp: new Date(Date.now() - 1000).toISOString(), message });
+  fs.writeFileSync(path.join(dir, starts(s.home)[0].session + ".jsonl"), line + "\n" + line + "\n");
+  const { costs } = await c.must("usage");
+  assert.equal(costs.agents[id].at(-1).usd, 0.006);
+  assert.deepEqual(costs.agents[id], costs.providers.claude);
+});
+
 test("a chat reply records docket ownership and shows the exact user and assistant text", TIMEOUT, async t => {
   const { s, c, id } = await setup(t);
   const sent = await c.must("send", { id, text: "hello there slow" });

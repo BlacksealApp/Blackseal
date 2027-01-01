@@ -178,6 +178,7 @@ impl Desk {
         let mut record = json!({
             "id": id,
             "session": null,
+            "openrouter": pane.pointer("/endpoint/kind").and_then(Value::as_str) == Some("openrouter"),
             "provider": pane.get("provider"),
             "cwd": self.folder_of(pane),
             "model": text(pane, "model"),

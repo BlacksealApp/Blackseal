@@ -11,3 +11,4 @@ These images show the current interface with fictional `Helios` project data (da
 | [inbox.png](inbox.png) | Inbox with a completed benchmark summary and file cards |
 | [notes.png](notes.png) | Shared Markdown Brain with an architecture decision record |
 | [activity.png](activity.png) | Parallel task delegations, context handoff, and completed results |
+| [usage.png](usage.png) | Estimated API costs by provider, a partial total and linked agent usage |

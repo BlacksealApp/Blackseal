@@ -26,7 +26,7 @@ Provider model lists and access depend on the installed CLI and your account. Bl
 | Inbox | Review finished files, answer questions and browse the Team tab. |
 | Activity | Follow delegated tasks and their results. |
 | Notes | Read and edit the shared Markdown Brain and explore linked notes. |
-| Usage | View recorded token history, available provider limits and OpenRouter budget information. |
+| Usage | View token history, estimated API costs, provider limits and OpenRouter budget information. |
 
 Search in the sidebar or press **⌘K** to find agents, views, settings and actions. The settings button is at the bottom of the sidebar.
 
@@ -107,7 +107,11 @@ Use the microphone in the composer or **⌘⇧D**. Allow microphone and speech a
 
 ## Usage and privacy
 
-**Usage** reads local provider logs and shows token history and provider allowances when available. It can include sessions outside Blackseal. Missing logs, resumed sessions and provider format changes can affect coverage. Subscription token counts are not a dollar bill; check the provider for authoritative allowance and billing details.
+**Usage** reads local provider logs and shows token history and provider allowances when available. It can include sessions outside Blackseal. Today, Week and Month cover the current local day, seven days and 28 days respectively. Select a provider to see its subtotal. Estimates cover text tokens at standard USD API rates as of January 1, 2027. Check provider statements for actual charges. Subscriptions, service tiers, tools and other fees can produce different results.
+
+Blackseal counts each recorded request once and prices cache reads and writes separately where available. It assumes short writes when the duration is missing. The rate table covers [Claude Opus and Sonnet 5.5–5.6, Haiku 5.5 and Opus 4.8](https://platform.claude.com/docs/en/about-claude/pricing), [GPT-6.3 Astra, 6.2 Sol, 6.1 Terra and 6 Luna](https://developers.openai.com/api/docs/pricing), [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), and [Gemini Helium and Neon](https://aistudio.google.com/docs/pricing). OpenRouter estimates use the published weighted average for [DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash) on linked sessions. The account balance and monthly spend are shown separately.
+
+A partial estimate excludes requests without a matching rate or usable model. Older Gemini records can use the model saved with the chat. Agent estimates cover only retained session links. Missing logs and deleted chats can limit coverage. Blackseal ignores historical cumulative Claude cost counters when calculating these estimates.
 
 Blackseal stores settings and records under `~/Library/Application Support/Blackseal` by default. The Brain and project files live in their selected folders. Mail is persisted across restarts, with the newest 300 items retained. Do not upload your profile, provider logs, credentials or private Brain to the repository.
 

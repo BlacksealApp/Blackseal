@@ -672,6 +672,22 @@
   text-align: center;
   gap: 12px;
 }
+@media (max-width: 540px) {
+  .toolbar:has([data-seg="usage"]) .toolbar-title { min-width: 0; }
+  .toolbar [data-seg="usage"] button { padding-inline: 7px; }
+}
+.u-estimate {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--label-2);
+  font: var(--t-caption);
+}
+.u-estimate b {
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
 .u-claude-usage {
   color: var(--label-3);
   font: var(--t-caption);

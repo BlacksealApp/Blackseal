@@ -1,5 +1,8 @@
+mod prices;
+pub(crate) use prices::{Costs, Sessions};
+
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
     process::ExitCode,
@@ -14,7 +17,10 @@ const DEPTH: u8 = 4;
 pub(crate) const QUARTER: u64 = 900_000;
 
 pub(crate) fn is_gemini_summary(id: &str) -> bool {
-    let Some((_, tail)) = id.strip_prefix("agy:").and_then(|rest| rest.rsplit_once(':')) else {
+    let Some((_, tail)) = id
+        .strip_prefix("agy:")
+        .and_then(|rest| rest.rsplit_once(':'))
+    else {
         return false;
     };
     let Some(digits) = tail.strip_prefix('r') else {
@@ -40,6 +46,10 @@ pub struct Totals {
     pub claude: Vec<(u64, [u64; 6])>,
     pub codex: Vec<(u64, [u64; 6])>,
     pub gemini: Vec<(u64, [u64; 6])>,
+    #[serde(skip)]
+    pub(crate) router: Vec<(u64, [u64; 6])>,
+    #[serde(skip)]
+    pub(crate) costs: Costs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +78,7 @@ struct ClaudeLine {
 
 #[derive(Deserialize)]
 struct ClaudeMessage {
+    model: Option<String>,
     id: String,
     usage: ClaudeUsage,
 }
@@ -75,6 +86,7 @@ struct ClaudeMessage {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct ClaudeUsage {
+    cache_creation: Option<CacheCreation>,
     #[serde(rename = "input_tokens")]
     input: Count,
     #[serde(rename = "cache_creation_input_tokens")]
@@ -83,6 +95,22 @@ struct ClaudeUsage {
     reads: Count,
     #[serde(rename = "output_tokens")]
     output: Count,
+}
+
+#[derive(Deserialize)]
+struct CacheCreation {
+    ephemeral_1h_input_tokens: Option<Count>,
+}
+
+#[derive(Deserialize)]
+struct Context {
+    r#type: String,
+    payload: Model,
+}
+
+#[derive(Deserialize)]
+struct Model {
+    model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -107,6 +135,7 @@ struct CodexInfo {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct CodexUsage {
+    cache_write_input_tokens: Count,
     #[serde(rename = "input_tokens")]
     input: Count,
     #[serde(rename = "cached_input_tokens")]
@@ -122,6 +151,7 @@ struct CodexTotal {
 
 #[derive(Deserialize)]
 struct GeminiLine {
+    model: Option<String>,
     timestamp: jiff::Timestamp,
     id: Option<String>,
     r#type: Option<String>,
@@ -145,8 +175,11 @@ struct GeminiTokens {
     thoughts: Count,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 struct Row {
+    model: String,
+    session: u64,
+    hour: u64,
     time: u64,
     key: u64,
     input: u64,
@@ -192,6 +225,13 @@ impl Provider {
                 (line.r#type == "assistant" && !line.message.id.is_empty()).then_some(Row {
                     time: time(line.timestamp)?,
                     key: key(&line.message.id),
+                    model: line.message.model.unwrap_or_default(),
+                    hour: usage
+                        .cache_creation
+                        .and_then(|c| c.ephemeral_1h_input_tokens)
+                        .unwrap_or_default()
+                        .0,
+                    session: 0,
                     input: usage.input.0,
                     writes: usage.writes.0,
                     reads: usage.reads.0,
@@ -213,9 +253,10 @@ impl Provider {
                     time: time(line.timestamp)?,
                     key: 0,
                     input: info.last_token_usage.input.0,
-                    writes: 0,
+                    writes: info.last_token_usage.cache_write_input_tokens.0,
                     reads: info.last_token_usage.reads.0,
                     output: info.last_token_usage.output.0,
+                    ..Row::default()
                 })
             }
             Self::Gemini => {
@@ -237,6 +278,13 @@ impl Provider {
                 (input > 0 || output > 0).then_some(Row {
                     time: time(line.timestamp)?,
                     key: key(line.id.as_deref().unwrap_or_default()),
+                    model: line.model.unwrap_or_default(),
+                    session: line
+                        .id
+                        .as_deref()
+                        .and_then(|id| id.strip_prefix("agy:")?.rsplit_once(':'))
+                        .map_or(0, |(id, _)| key(id)),
+                    hour: 0,
                     input,
                     writes: 0,
                     reads: cached,
@@ -244,6 +292,10 @@ impl Provider {
                 })
             }
         }
+    }
+
+    fn fuller(self, row: &Row, prior: &Row) -> bool {
+        self == Self::Claude && !row.model.is_empty() && self.total(row) > self.total(prior)
     }
 
     fn total(self, row: &Row) -> u64 {
@@ -259,17 +311,28 @@ impl Provider {
 pub struct Spent {
     last: Option<u64>,
     rows: Vec<Row>,
-    seen: HashSet<u64>,
+    seen: HashMap<u64, usize>,
+    model: String,
 }
 
 impl Digest for Spent {
     fn open(&mut self) {
-        self.seen = self.rows.iter().map(|row| row.key).collect();
+        self.seen = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.key != 0)
+            .map(|(i, row)| (row.key, i))
+            .collect();
     }
 
     fn save(&self, draft: &mut Draft) {
         draft.word(self.last.map_or(0, |last| last.saturating_add(1)));
+        draft.bytes(self.model.as_bytes());
         draft.list(&self.rows, |draft, row| {
+            draft.bytes(row.model.as_bytes());
+            draft.word(row.session);
+            draft.word(row.hour);
             draft.word(row.time);
             draft.word(row.key);
             draft.word(row.input);
@@ -282,8 +345,12 @@ impl Digest for Spent {
     fn load(saved: &mut Saved) -> Option<Self> {
         Some(Self {
             last: saved.word()?.checked_sub(1),
+            model: String::from_utf8(saved.bytes()?.to_vec()).ok()?,
             rows: saved.list(|saved| {
                 Some(Row {
+                    model: String::from_utf8(saved.bytes()?.to_vec()).ok()?,
+                    session: saved.word()?,
+                    hour: saved.word()?,
                     time: saved.word()?,
                     key: saved.word()?,
                     input: saved.word()?,
@@ -292,26 +359,54 @@ impl Digest for Spent {
                     output: saved.word()?,
                 })
             })?,
-            seen: HashSet::new(),
+            seen: HashMap::new(),
         })
     }
 }
 
 impl Kind for Provider {
-    const MAGIC: &'static [u8] = b"BSUSAGE3";
+    const MAGIC: &'static [u8] = b"BSUSAGE4";
     type Digest = Spent;
 
     fn block(self, digest: &mut Spent, mut text: &[u8], _: u64) {
         let needle = self.needle();
+        let context = Finder::new(r#""turn_context""#);
+        if self == Self::Codex {
+            for line in text.split(|b| *b == b'\n') {
+                if context.find(line).is_some()
+                    && let Ok(ctx) = serde_json::from_slice::<Context>(line)
+                    && ctx.r#type == "turn_context"
+                {
+                    digest.model = ctx.payload.model.unwrap_or_default();
+                } else if needle.find(line).is_some()
+                    && let Some(mut row) = self.row(line, &mut digest.last)
+                {
+                    row.model.clone_from(&digest.model);
+                    digest.rows.push(row);
+                }
+            }
+            return;
+        }
         while let Some(hit) = needle.find(text) {
             let (before, after) = text.split_at(hit);
             let from = memrchr(b'\n', before).map_or(0, |end| end + 1);
             let to = hit + memchr(b'\n', after).unwrap_or(after.len());
             let line = text.get(from..to).unwrap_or_default();
-            if let Some(row) = self.row(line, &mut digest.last)
-                && (row.key == 0 || digest.seen.insert(row.key))
-            {
-                digest.rows.push(row);
+            if let Some(row) = self.row(line, &mut digest.last) {
+                if let Some(prior) = digest
+                    .seen
+                    .get(&row.key)
+                    .and_then(|i| digest.rows.get_mut(*i))
+                {
+                    if self.fuller(&row, prior) {
+                        *prior = row;
+                    }
+                } else {
+                    if row.key != 0 {
+                        digest.seen.insert(row.key, digest.rows.len());
+                    }
+                    digest.rows.push(row);
+                }
             }
             text = text.get(to..).unwrap_or_default();
         }
@@ -334,6 +429,38 @@ fn find(root: &Path, depth: u8, provider: Provider, found: &mut Vec<Found<Provid
 
 #[must_use]
 pub fn scan(request: &Request) -> Totals {
+    scan_linked(request, &Sessions::default(), |_| None)
+}
+
+fn file_session(path: &Path, provider: Provider) -> u64 {
+    let Some(stem) = path.file_stem().and_then(|name| name.to_str()) else {
+        return 0;
+    };
+    match provider {
+        Provider::Claude
+            if path
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|dir| dir == "subagents") =>
+        {
+            path.ancestors()
+                .nth(2)
+                .and_then(Path::file_name)
+                .and_then(|v| v.to_str())
+                .map_or(0, key)
+        }
+        Provider::Codex if stem.starts_with("rollout-") => {
+            stem.get(stem.len().saturating_sub(36)..).map_or(0, key)
+        }
+        _ => key(stem),
+    }
+}
+
+pub(crate) fn scan_linked(
+    request: &Request,
+    sessions: &Sessions,
+    day: impl Fn(u64) -> Option<usize>,
+) -> Totals {
     let mut found = Vec::new();
     let roots = [
         (Provider::Claude, &request.claude),
@@ -352,19 +479,38 @@ pub fn scan(request: &Request) -> Totals {
     }
     found.retain(|found| found.modified() / 1_000_000 >= request.start);
     let logs = refresh(|| found, &request.cache);
-    let total = |provider: Provider| {
-        let (mut buckets, mut seen) = (Buckets::new(), HashSet::new());
-        let rows = logs
-            .iter()
-            .filter(|(found, _)| found.kind == provider)
-            .flat_map(|(_, reading)| &reading.digest().rows);
-        for row in rows {
-            let first = row.key == 0 || seen.insert(row.key);
-            if !first || row.time < request.start || row.time > request.end {
+    let mut costs = Costs::default();
+    let mut router = Buckets::new();
+    let mut total = |provider: Provider| {
+        let mut buckets = Buckets::new();
+        let mut unique = HashMap::new();
+        let mut rows: Vec<(&Row, u64)> = Vec::new();
+        for (found, reading) in logs.iter().filter(|(f, _)| f.kind == provider) {
+            let session = file_session(&found.path, provider);
+            for row in &reading.digest().rows {
+                if let Some(prior) = unique.get(&row.key).and_then(|i: &usize| rows.get_mut(*i)) {
+                    if provider.fuller(row, prior.0) {
+                        *prior = (row, session);
+                    }
+                } else {
+                    if row.key != 0 {
+                        unique.insert(row.key, rows.len());
+                    }
+                    rows.push((row, session));
+                }
+            }
+        }
+        for (row, session) in rows {
+            if row.time < request.start || row.time > request.end {
                 continue;
             }
+            let quarter = row.time / QUARTER;
+            let via_endpoint =
+                day(quarter).is_some_and(|day| costs.record(day, provider, row, sessions, session));
             let total = provider.total(row);
-            let bucket = buckets.entry(row.time / QUARTER).or_default();
+            let bucket = if via_endpoint { &mut router } else { &mut buckets }
+                .entry(quarter)
+                .or_default();
             let parts = [
                 total,
                 row.reads.min(total),
@@ -383,6 +529,8 @@ pub fn scan(request: &Request) -> Totals {
         claude: total(Provider::Claude),
         codex: total(Provider::Codex),
         gemini: total(Provider::Gemini),
+        router: router.into_iter().collect(),
+        costs,
     }
 }
 

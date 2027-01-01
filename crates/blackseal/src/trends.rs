@@ -322,6 +322,8 @@ pub struct Hours {
     pub claude: Vec<u64>,
     pub codex: Vec<u64>,
     pub gemini: Vec<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub openrouter: Vec<u64>,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -340,6 +342,8 @@ pub struct Trend {
     #[serde(rename = "claudeUsage")]
     pub claude_usage: ClaudeHours,
     pub reread: Hours,
+    #[serde(skip)]
+    pub(crate) costs: usage::Costs,
 }
 
 fn local(at: i64, zone: &TimeZone) -> Option<jiff::Zoned> {
@@ -359,23 +363,51 @@ fn add(slots: &mut [u64], index: usize, amount: u64) {
 
 #[must_use]
 pub fn scan(days: u32, now: i64, zone: &TimeZone, dirs: Dirs, cache: PathBuf) -> Option<Trend> {
+    scan_linked(days, now, zone, dirs, cache, &usage::Sessions::default())
+}
+
+pub(crate) fn scan_linked(
+    days: u32,
+    now: i64,
+    zone: &TimeZone,
+    dirs: Dirs,
+    cache: PathBuf,
+    sessions: &usage::Sessions,
+) -> Option<Trend> {
     let back = Span::new().try_days(i64::from(days) - 1).ok()?;
     let first = local(now, zone)?.date().checked_sub(back).ok()?;
     let start = moment(first, 0, zone)?;
-    let totals = usage::scan(&Request {
-        start: u64::try_from(start).unwrap_or(0),
-        end: u64::try_from(now).unwrap_or(0),
-        claude: dirs.claude,
-        codex: dirs.codex,
-        gemini: dirs.gemini,
-        cache,
-    });
     let length = usize::try_from(days).ok()?.checked_mul(24)?;
+    let slot = |quarter: u64| {
+        let at = local(i64::try_from(quarter.checked_mul(QUARTER)?).ok()?, zone)?;
+        let midnight = moment(at.date(), 0, zone)?;
+        let day = (midnight - start + DAY / 2).div_euclid(DAY);
+        usize::try_from(day * 24 + i64::from(at.hour()))
+            .ok()
+            .filter(|index| *index < length)
+    };
+    let totals = usage::scan_linked(
+        &Request {
+            start: u64::try_from(start).unwrap_or(0),
+            end: u64::try_from(now).unwrap_or(0),
+            claude: dirs.claude,
+            codex: dirs.codex,
+            gemini: dirs.gemini,
+            cache,
+        },
+        sessions,
+        |quarter| slot(quarter).map(|i| i / 24),
+    );
     let zeros = || vec![0; length];
     let each = || Hours {
         claude: zeros(),
         codex: zeros(),
         gemini: zeros(),
+        openrouter: if totals.router.is_empty() {
+            Vec::new()
+        } else {
+            zeros()
+        },
     };
     let mut trend = Trend {
         start,
@@ -388,16 +420,14 @@ pub fn scan(days: u32, now: i64, zone: &TimeZone, dirs: Dirs, cache: PathBuf) ->
             output: zeros(),
         },
         reread: each(),
-    };
-    let slot = |quarter: u64| {
-        let at = local(i64::try_from(quarter.checked_mul(QUARTER)?).ok()?, zone)?;
-        let midnight = moment(at.date(), 0, zone)?;
-        let day = (midnight - start + DAY / 2).div_euclid(DAY);
-        usize::try_from(day * 24 + i64::from(at.hour()))
-            .ok()
-            .filter(|index| *index < length)
+        costs: totals.costs,
     };
     for (rows, hours, reread) in [
+        (
+            &totals.router,
+            &mut trend.hours.openrouter,
+            &mut trend.reread.openrouter,
+        ),
         (
             &totals.claude,
             &mut trend.hours.claude,
@@ -492,10 +522,15 @@ pub fn summarize(
     for day in 0..usize::try_from(trend.days).unwrap_or(0) {
         let row: Vec<u64> = (day * 24..(day + 1) * 24)
             .map(|index| {
-                [&trend.hours.claude, &trend.hours.codex, &trend.hours.gemini]
-                    .iter()
-                    .filter_map(|hours| hours.get(index))
-                    .sum()
+                [
+                    &trend.hours.claude,
+                    &trend.hours.codex,
+                    &trend.hours.gemini,
+                    &trend.hours.openrouter,
+                ]
+                .iter()
+                .filter_map(|hours| hours.get(index))
+                .sum()
             })
             .collect();
         daily.push(row.iter().sum());

@@ -217,7 +217,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn record_gemini(&self, usage: &Value) {
+    pub(super) fn record_gemini(&self, usage: &Value, model: &str) {
         if usage
             .get("id")
             .and_then(Value::as_str)
@@ -243,6 +243,7 @@ impl Desk {
         let line = json!({
             "timestamp": format!("{at:.3}"),
             "kind": "gemini_usage",
+            "model": model,
             "provider": "gemini",
             "id": id,
             "input": json_number(input),
@@ -385,8 +386,8 @@ impl Desk {
 
     pub(super) fn spend(&mut self, agent: &str, usage: &Value) {
         let total = self.usage.whole(agent, usage);
-        let (fresh, cost) = (number(usage, "fresh"), number(usage, "cost"));
-        if fresh == 0.0 && cost == 0.0 && total == 0.0 {
+        let fresh = number(usage, "fresh");
+        if fresh == 0.0 && total == 0.0 {
             return;
         }
         let today = day(self.now, &self.zone);
@@ -404,7 +405,7 @@ impl Desk {
                 "fresh": json_number(number(&before, "fresh") + fresh),
                 "total": json_number(sum + total),
                 "calls": json_number(number(&before, "calls") + f64::from(u8::from(call))),
-                "cost": json_number(number(&before, "cost") + cost),
+                "cost": json_number(number(&before, "cost")),
             });
             if let Some(day) = day.as_object_mut() {
                 day.insert(agent.to_owned(), after);
@@ -516,8 +517,26 @@ impl Desk {
             Some(&self.usage.gemini_log),
         );
         let (now, zone, cache) = (self.now, self.zone.clone(), self.usage.cache.clone());
+        let mut sessions = crate::usage::Sessions::default();
+        for pane in self.panes() {
+            let agent = text(pane, "id");
+            for record in self.records(agent) {
+                let router = record
+                    .get("openrouter")
+                    .and_then(Value::as_bool)
+                    .unwrap_or_else(|| {
+                        pane.pointer("/endpoint/kind").and_then(Value::as_str) == Some("openrouter")
+                    });
+                sessions.link(
+                    text(record, "session"),
+                    agent,
+                    text(record, "model"),
+                    router,
+                );
+            }
+        }
         self.work(
-            move || trends::scan(TREND_DAYS, now, &zone, dirs, cache),
+            move || trends::scan_linked(TREND_DAYS, now, &zone, dirs, cache, &sessions),
             move |desk, trend| {
                 desk.usage.trend = trend.map(|trend| (now, Arc::new(trend)));
                 let value = match &desk.usage.trend {
@@ -544,6 +563,7 @@ impl Desk {
         if let Value::Object(value) = &mut value {
             for (name, part) in [
                 ("hours", serde_json::to_value(&trend.hours)),
+                ("costs", serde_json::to_value(&trend.costs)),
                 ("claudeUsage", serde_json::to_value(&trend.claude_usage)),
                 ("reread", serde_json::to_value(&trend.reread)),
                 ("days", serde_json::to_value(trend.days)),

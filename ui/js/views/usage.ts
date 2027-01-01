@@ -1,3 +1,4 @@
+import { estimate, estimatedPrice, type Costs } from "../estimates.js";
 import type { ResetWindow } from "../format.js";
 import { taskUsage } from "../task-usage.js";
 import { DEVICE } from "../system.js";
@@ -12,6 +13,7 @@ import { toolbarFor } from "./toolbar.js";
 interface Trend {
   start: number;
   days: number;
+  costs?: Costs;
   hours: Record<string, number[]>;
   claudeUsage?: Record<string, number[]>;
   reread?: Record<string, number[]>;
@@ -96,8 +98,19 @@ function claudeBreakdown(range: string, only: string | null) {
 function split(range: string, only: string | null, total: number) {
   if (!trend!.reread || !total) return "";
   const from = trend!.days * 24 - RANGES[range]![1] * 24;
-  const again = PLANS.reduce((n, k) => n + (only && only !== k ? 0 : trend!.reread![k]!.slice(from).reduce((a, b) => a + b, 0)), 0);
-  return `<p class="u-split"><b>${compact(Math.max(0, total - again))}</b> new · <b>${compact(again)}</b> reread from cache (approximate where separate cache counters are absent). Each request resends the conversation so far, so this grows faster than what you type. Includes Claude, Codex and Gemini transcripts on this ${DEVICE}.</p>`;
+  const again = providers().reduce((n, k) => n + (only && only !== k ? 0 : (trend!.reread![k] ?? []).slice(from).reduce((a, b) => a + b, 0)), 0);
+  return `<p class="u-split"><b>${compact(Math.max(0, total - again))}</b> new · <b>${compact(again)}</b> reread from cache (approximate where separate cache counters are absent). Each request resends the conversation so far, so this grows faster than what you type. Includes local provider transcripts on this ${DEVICE}.</p>`;
+}
+function costSummary(range: string, only: string | null) {
+  const { days, costs } = trend!;
+  if (!costs) return "";
+  const selected = providers().filter(k => !only || only === k);
+  const amounts = estimate(days, RANGES[range]![1], ...selected.map(k => costs.providers[k]));
+  if (!amounts.tokens) return "";
+  const notes = ["Standard API rates in USD · Jan 1, 2027. Your bill may differ."];
+  if (amounts.missing) notes.push(count(amounts.missing, "unpriced request") + " excluded.");
+  if (amounts.inferred) notes.push("Includes chat model or OpenRouter average estimates.");
+  return `<div class="u-estimate"><b>Est. API ${only ? "cost" : "total"} ${esc(estimatedPrice(amounts))}</b><span>${esc(notes.join(" "))}</span></div>`;
 }
 function chart() {
   const { range, provider: only } = ui.usage,
@@ -112,11 +125,12 @@ function chart() {
   const whole = Math.max(1, bars.reduce((n, b) => n + sumOf(b.values), 0));
   const legend = providers().map((k) => {
     const v = bars.reduce((n, b) => n + b.values[k]!, 0);
-    return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}</small></button>`;
+    const price = trend!.costs && v ? " · " + esc(estimatedPrice(estimate(trend!.days, RANGES[range]![1], trend!.costs.providers[k]))) : "";
+    return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}${price}</small></button>`;
   }).join("");
   const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2]!)}${bar(bars[d * 2 + 1]!)}</div>`).join("") : bars.map(bar).join("");
   return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range]![0]}</span><b>${compact(total)}</b><span class="u-unit">Recorded tokens processed</span><span class="u-delta">${compare(range, only)}</span></div>${split(range, only, total)}</div>
-    <div class="u-chart" role="img" aria-label="${RANGES[range]![0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div>${claudeBreakdown(range, only)}</div>`;
+    <div class="u-chart" role="img" aria-label="${RANGES[range]![0]}: ${compact(total)} tokens"><div class="u-hbars-wrap"><span class="u-crosshair"></span><span class="u-tip"></span><div class="hbars hbars--${range}">${pairs}</div></div><div class="haxis haxis--${range}">${axis.map((x) => `<span>${esc(x)}</span>`).join("")}</div></div><div class="legend">${legend}</div>${costSummary(range, only)}${claudeBreakdown(range, only)}</div>`;
 }
 document.addEventListener("pointerover", e => {
   const bar = (e.target as Element).closest?.<HTMLElement>("[data-bar-tip]");
@@ -182,17 +196,23 @@ const dayKey = (at: number) => {
 };
 function team() {
   const days = new Set(Array.from({ length: RANGES[ui.usage.range]![1] }, (_, i) => dayKey(Date.now() - i * DAY_MS)));
-  const spent = new Map();
+  const spent = new Map<string, { total: number; calls: number }>();
   for (const [day, list] of Object.entries(desk.spend || {}))
     if (days.has(day))
       for (const [id, v] of Object.entries(list)) {
-        const s = spent.get(id) || { total: 0, calls: 0, cost: 0 };
-        spent.set(id, { total: s.total + (v.total ?? v.fresh), calls: s.calls + v.calls, cost: s.cost + (v.cost || 0) });
+        const s = spent.get(id) || { total: 0, calls: 0 };
+        spent.set(id, { total: s.total + (v.total ?? v.fresh), calls: s.calls + v.calls });
       }
-  const rows = agents().map((a) => ({ a, s: spent.get(a.id) || { total: 0, calls: 0, cost: 0 } })).sort((x, y) => y.s.total - x.s.total);
+  const rows = agents().map((a) => {
+    const linked = trend?.costs && estimate(trend.days, RANGES[ui.usage.range]![1], trend.costs.agents[a.id]);
+    const saved = spent.get(a.id);
+    const s = linked?.tokens ? { total: linked.tokens, calls: linked.priced + linked.missing } : saved || { total: 0, calls: 0 };
+    const price = linked?.tokens ? " · " + (linked.priced ? "est. " : "") + estimatedPrice(linked) : "";
+    return { a, s, price };
+  }).sort((x, y) => y.s.total - x.s.total);
   if (!rows.length) return "";
-  const row = ({ a, s }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, modelSummary(a)))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${s.cost ? " · est. " + money(s.cost) : ""}</small></span></button>`;
-  return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
+  const row = ({ a, s, price }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, modelSummary(a)))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${esc(price)}</small></span></button>`;
+  return `<h2 class="list-h">Agents${trend?.costs ? " · estimates cover linked logs only" : ""}</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
 }
 function elsewhere(counted: number) {
   if (!trend) return "";

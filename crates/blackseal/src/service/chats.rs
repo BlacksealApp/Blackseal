@@ -1024,7 +1024,8 @@ impl Desk {
                 return;
             }
             if !truthy(usage.get("repeat")) || count("fresh") > 0.0 {
-                self.record_gemini(usage);
+                let model = self.record(agent, chat).map_or("", |r| text(r, "model"));
+                self.record_gemini(usage, model);
             }
             let session = self.record(agent, chat);
             let session = session.map_or("", |record| text(record, "session"));
