@@ -307,7 +307,7 @@ test("icon containers and settings controls avoid grid-centering and width regre
   }
   const walkTs = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkTs(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
   for (const file of walkTs(path.join(UI, "js"))) {
-    const rel = path.relative(ROOT, file);
+    const rel = path.relative(ROOT, file).replace(/\\/g, "/");
     const src = fs.readFileSync(file, "utf8");
     for (const m of src.matchAll(/<(button|span)[^>]*class="[^"]*\b(btn|chip|popup|hm-to|hm-chip|mode-chip|control-pill|ntf-chip|sa-child-branch|rv-repo-btn|rv-branch-btn|rv-mini|note-send-btn|note-source-toggle|yaml-chip)\b[^"]*"[^>]*>([^<]*\$\{icon\([^)]+\)\}[^<]*[A-Za-z][^<]*)<\/\1>/g)) {
       const inner = m[3].replace(/\$\{icon\([^)]*\)\}/g, "").trim();
