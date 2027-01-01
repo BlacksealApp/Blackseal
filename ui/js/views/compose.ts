@@ -86,7 +86,7 @@ export function composer(a: Agent) {
     fast = ui.fast[a.id];
   const placeholder = busy ? `Add to what ${a.name} is doing` : `Message ${a.name}`;
   const share = contextShare(a);
-  const modes = [planning && `<button type="button" class="mode-chip" data-act="planFirst" data-id="${a.id}" data-tip="Turn off Plan first">${icon("list-checks")}Plan first</button>`, fast && `<button type="button" class="mode-chip" data-act="fast" data-id="${a.id}" data-tip="Turn off Fast">${icon("zap")}Fast</button>`];
+  const modes = [planning && `<button type="button" class="mode-chip" data-act="planFirst" data-id="${a.id}" data-tip="Turn off Plan first">${icon("list-checks")}<span>Plan first</span></button>`, fast && `<button type="button" class="mode-chip" data-act="fast" data-id="${a.id}" data-tip="Turn off Fast">${icon("zap")}<span>Fast</span></button>`];
   return `<form class="composer glass${busy ? " working" : ""}${ready ? " has-text" : ""}" data-form="sendMessage" data-id="${a.id}">
     ${waiting ? resuming(a, waiting) : stopped(a)}${dictation(a.id)}${plan(a.id)}${chips(a.id)}
     <div class="c-row">

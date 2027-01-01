@@ -151,6 +151,32 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(popupSpan, /display:\s*block;/, ".popup > span must use display: block so overflow ellipsis works cleanly");
   assert.match(popupSpan, /padding-block:\s*4px;/, ".popup > span must reserve symmetric vertical padding so text-box trim never clips descenders");
   const pagesCss = fs.readFileSync(path.join(ROOT, "ui/css/pages.css"), "utf8");
+  const chatCss = fs.readFileSync(path.join(ROOT, "ui/css/chat.css"), "utf8");
+  const screensCss = fs.readFileSync(path.join(ROOT, "ui/css/screens.css"), "utf8");
+  const hmTo = cssBlock(pagesCss, /^\.hm-to\s*\{/m);
+  assert.doesNotMatch(hmTo, /var\(--r-pill\)/, ".hm-to dropdown must not use button pill radius");
+  assert.match(hmTo, /border-radius:\s*10px;/, ".hm-to dropdown must match concentric 10px radius inside 16px bar");
+  const hmTaPh = cssBlock(pagesCss, /^\.hm-dispatch textarea:placeholder-shown\s*\{/m);
+  assert.match(hmTaPh, /line-height:\s*30px;/, ".hm-dispatch placeholder must vertically center inside 30px bar row");
+  const rvDrop = cssBlock(chatCss, /^\.rv-repo-btn, \.rv-branch-btn\s*\{/m);
+  assert.doesNotMatch(rvDrop, /var\(--r-pill\)/, "Review repo/branch dropdowns must not use button pill radius");
+  assert.match(rvDrop, /border-radius:\s*var\(--r-control\);/, "Review repo/branch dropdowns must use --r-control");
+  const xsSvg = cssBlock(agents, /^\.avatar\.unit-badge\.avatar--xs \.unit-svg\s*\{/m);
+  assert.match(xsSvg, /width:\s*12px;/, "avatar--xs icon must use integer 12px width for sharp centering");
+  assert.match(xsSvg, /height:\s*12px;/, "avatar--xs icon must use integer 12px height for sharp centering");
+  for (const [label, src, pat] of [
+    [".hm-to > span", pagesCss, /^\.hm-to > span\s*\{/m],
+    [".hm-chip > span", pagesCss, /^\.hm-chip > span\s*\{/m],
+    [".control-pill > span, .control-pill time", pagesCss, /^\.control-pill > span, \.control-pill time\s*\{/m],
+    [".mode-chip > span", chatCss, /^\.mode-chip > span\s*\{/m],
+    [".ntf-chip > span", screensCss, /^\.ntf-chip > span\s*\{/m],
+    [".sa-child-branch > span", agents, /^\.sa-child-branch > span\s*\{/m],
+    [".yaml-chip > span", screensCss, /^\.yaml-chip > span\s*\{/m],
+  ]) {
+    const b = cssBlock(src, pat);
+    assert.match(b, /display:\s*block;/, `${label} must use display: block so text-box trim applies`);
+    assert.match(b, /text-box:\s*trim-both cap alphabetic;/, `${label} must set text-box trim`);
+  }
   const btnSpan = cssBlock(componentsCss, /^\.btn > span\s*\{/m);
   assert.match(btnSpan, /display:\s*block;/, ".btn > span must use display: block so text-box trim applies");
   assert.doesNotMatch(btnSpan, /display:\s*(inline-)?flex;/, ".btn > span must not use flex layout");
@@ -468,6 +494,9 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     ["Cmd+K", `<button class="kbd-rec" id="c10" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Cmd+K</button>`],
     ["Number 85", `<span class="set-number" id="c11" style="background:#2b303c;box-shadow:none"><input type="number" value="85" style="color:#f5f7fb;background:transparent"/><span>%</span></span>`],
     ["Done", `<span class="act-status act-status--done" id="c12" style="background:#142922;color:#34d399;height:24px;padding:0 8px"><span>Done</span></span>`],
+    ["Home to", `<button class="hm-to" id="c13" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Vesta</span></button>`],
+    ["Home chip", `<button class="hm-chip" id="c14" style="background:#2b303c;color:#f5f7fb;box-shadow:none;padding:0 11px"><span>Vesta</span></button>`],
+    ["Mode chip", `<button class="mode-chip" id="c15" style="background:#1c2538;color:#7ab8ff;box-shadow:none"><span>Plan first</span></button>`],
   ];
   const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input,body .set-number,body .act-status{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
     window.addEventListener("load", () => {
@@ -482,11 +511,11 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     const file = path.join(tmp, "ink.html");
     const png = path.join(tmp, "ink.png");
     fs.writeFileSync(file, html);
-    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,640", "--force-device-scale-factor=2", "--dump-dom", `file://${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,820", "--force-device-scale-factor=2", "--dump-dom", `file://${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const tm = dom.match(/<title>(.*?)<\/title>/s);
     assert.ok(tm, "missing ink geometry title");
     const boxes = JSON.parse(tm[1]);
-    execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,640", "--force-device-scale-factor=2", `--screenshot=${png}`, `file://${file}`], { stdio: "ignore" });
+    execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,820", "--force-device-scale-factor=2", `--screenshot=${png}`, `file://${file}`], { stdio: "ignore" });
     const buf = fs.readFileSync(png);
     let pos = 8, w = 0, h = 0, colorType = 6, idat = [];
     while (pos < buf.length) {

@@ -938,6 +938,11 @@
   display: block;
   flex: none;
 }
+.ntf-chip > span {
+  display: block;
+  line-height: 1;
+  text-box: trim-both cap alphabetic;
+}
 .note-vault-head {
   max-width: var(--read-measure);
   margin: 0 auto 18px;
@@ -1045,6 +1050,8 @@
   background: var(--fill-4);
   color: var(--label-2);
 }
+.yaml-chip:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; }
+.yaml-chip > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
 .yaml-chip--tag {
   cursor: pointer;
   background: transparent;
