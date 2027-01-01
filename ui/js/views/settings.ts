@@ -248,7 +248,7 @@ const PAGES = {
     const keyRow = form.key
       ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
       : "";
-    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local model</b><small>Ollama or OpenAI-compatible server</small></span><span class="value">${connected("local") ? "Ready" : "Requires Claude Code or Codex CLI"}</span></div>`;
+    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local model</b><small>Ollama or OpenAI-compatible server</small></span>${connected("local") ? `<span class="chip chip--ok">${icon("check")}<span>Ready</span></span>` : `<span class="value">Requires Claude Code or Codex CLI</span>`}</div>`;
     const s = desk.settings;
     const botApiRows =
       toggle("HTTP API", !!s.botApiEnabled, "botApiEnabled") +
@@ -261,10 +261,10 @@ const PAGES = {
       group((["claude", "codex", "gemini"] as Kind[]).map(row).join(""), "Providers") +
       group(
         `<div class="li with-icon">${square("openrouter")}<span class="label"><b>OpenRouter</b><small>${key ? "Key saved" : "One key, pay as you go"}</small></span>${key ? `<span class="chip chip--ok">${icon("check")}<span>Connected</span></span>` : `<button class="btn" data-set="openKey">Add key</button>`}</div>${keyRow}` +
-          (key ? li("API key", `<button class="btn" data-set="openKey">Change</button>`) + li("Spending limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget")) + li("Remove key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : "") +
-          server,
-        "Other models",
+          (key ? li("API key", `<button class="btn" data-set="openKey">Change</button>`) + li("Spending limit", popup(budget ? `$${budget.amount} a ${PERIODS[budget.period] || budget.period}` : "None", "budget")) + li("Remove key", `<button class="btn btn--danger" data-set="removeKey">Remove</button>`) : ""),
+        "OpenRouter",
       ) +
+      group(server, "Local models") +
       group(
         (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add external bot</button></div>`) +
           more("bots", "Advanced", botApiRows),
@@ -284,7 +284,7 @@ const PAGES = {
       { concurrent, plan } = s.wakeLimits;
     const chatty = agents().filter((a) => a.chatty);
     const resuming = chatty.filter((a) => a.resumes).length;
-    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><span>${unit}</span><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"></span>`;
+    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
     const advancedTeamRows =
       toggle("Task modes pilot", s.usagePilot, "usagePilot") +
       toggle("Claude coding tools", s.claudeCodingTools, "claudeCodingTools") +
@@ -293,9 +293,9 @@ const PAGES = {
     return group(
       toggle("Agents work on their own", s.autoWake, "autoWake") +
         (s.autoWake
-          ? li("At the same time", number("concurrent", concurrent, 1, 2147483647, "agents")) +
-            li("Keep for you", number("plan", 100 - plan!, 0, 90, "% of plan")) +
-            li("Start fresh at", number("handoff", s.handoffPercent, 40, 95, "% full"), s.handoffTokens ? `Fixed at ${Math.round(s.handoffTokens / 1000)}K tokens.` : "")
+          ? li("At the same time", number("concurrent", concurrent, 1, 2147483647, "agents"), "Max agents working in parallel.") +
+            li("Keep for you", number("plan", 100 - plan!, 0, 90, "%"), "Plan capacity reserved for you.") +
+            li("Start fresh at", number("handoff", s.handoffPercent, 40, 95, "%"), s.handoffTokens ? `Fixed at ${Math.round(s.handoffTokens / 1000)}K tokens.` : "Context window threshold for handoff.")
           : "") +
         toggle("Continue after usage resets", s.resumeAfterReset, "resumeAfterReset") +
         (chatty.length

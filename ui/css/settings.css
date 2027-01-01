@@ -228,8 +228,8 @@
 .mcp-agent-row { display: flex; align-items: center; gap: 8px; }
 .mcp-agent-row > span:nth-child(2) { flex: 1; min-width: 0; }
 
-.set-number { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none; color: var(--label-2); white-space: nowrap; }
-.set-number > span { font: var(--t-callout); line-height: 1; text-align: right; }
+.set-number { display: inline-flex; align-items: center; justify-content: flex-start; gap: 8px; flex: none; color: var(--label-2); white-space: nowrap; }
+.set-number > span { min-width: 44px; font: var(--t-callout); line-height: 1; text-box: trim-both cap alphabetic; text-align: left; }
 .set-number input {
   width: 54px;
   height: var(--control-h);
@@ -241,6 +241,7 @@
   color: var(--label);
   font: var(--t-body);
   line-height: 1;
+  text-box: trim-both cap alphabetic;
   text-align: center;
   font-variant-numeric: tabular-nums;
   appearance: textfield;
@@ -264,9 +265,10 @@
 .qr-pair p { margin: 0; font: var(--t-sub); color: var(--label-2); text-align: center; max-width: 280px; }
 .set-intro { margin: 0 12px var(--s4); font: var(--t-callout); color: var(--label-2); line-height: 1.45; }
 .set-note { margin: 6px 12px 0; font: var(--t-sub); color: var(--label-3); line-height: 1.45; }
-.sw-body .chip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: var(--control-h); padding: 0 10px; line-height: 1; font: var(--t-callout); font-weight: 500; white-space: nowrap; }
+.sw-body .chip { display: inline-flex; align-items: center; gap: 5px; flex: none; height: var(--control-h); padding: 0 10px; line-height: 1; text-box: trim-both cap alphabetic; font: var(--t-callout); font-weight: 500; white-space: nowrap; }
 .sw-body .chip--ok { background: transparent; padding: 0 2px; color: var(--ok); }
 .sw-body .chip .lucide { width: 12px; height: 12px; display: block; flex: none; }
+.sw-body .btn.set-disc { border-radius: var(--r-control); }
 .set-disc .chev { width: 13px; height: 13px; display: block; flex: none; color: currentColor; opacity: 0.8; transition: transform 160ms var(--ease-out); }
 .set-disc[aria-expanded="true"] .chev { transform: rotate(180deg); }
 .li.set-more-row { padding: 0; display: block; }

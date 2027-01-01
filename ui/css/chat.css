@@ -46,7 +46,7 @@
 .m-att { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
 .att--sent { animation: none; }
 
-.mode-chip { height: 26px; margin-bottom: 2px; padding: 0 9px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: var(--accent-soft); color: var(--accent-text); font: var(--t-sub); font-weight: 600; line-height: 1; white-space: nowrap; }
+.mode-chip { height: 26px; margin-bottom: 2px; padding: 0 9px; border-radius: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: var(--accent-soft); color: var(--accent-text); font: var(--t-sub); font-weight: 600; line-height: 1; text-box: trim-both cap alphabetic; white-space: nowrap; }
 .mode-chip .lucide { width: 13px; height: 13px; display: block; flex: none; }
 .modes-btn { position: relative; }
 .modes-btn.full::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
@@ -152,7 +152,7 @@
 .rv-head h2 { margin: 0; }
 .rv-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .rv-head-acts { display: flex; align-items: center; gap: 6px; flex: none; }
-.rv-repo-btn, .rv-branch-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: var(--control-h); padding: 0 10px; border-radius: var(--r-pill); font: var(--t-callout); font-weight: 600; line-height: 1; max-width: 240px; }
+.rv-repo-btn, .rv-branch-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: var(--control-h); padding: 0 10px; border-radius: var(--r-pill); font: var(--t-callout); font-weight: 600; line-height: 1; text-box: trim-both cap alphabetic; max-width: 240px; }
 .rv-repo-btn span, .rv-branch-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-repo-btn .lucide, .rv-branch-btn .lucide { width: 13px; height: 13px; display: block; flex: none; }
 .rv-path-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: -4px; }
@@ -191,7 +191,7 @@
 .rv-commit-subj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--t-callout); font-weight: 500; color: var(--label); }
 .rv-commit-meta { flex: none; font: var(--t-sub); color: var(--label-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rv-pill { flex: none; font: var(--t-caption); font-weight: 600; padding: 2px 7px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-text); white-space: nowrap; }
-.rv-mini { height: 24px; padding: 0 9px; gap: 4px; font-size: calc(11.5px * var(--ts)); line-height: 1; }
+.rv-mini { height: 24px; padding: 0 9px; gap: 4px; font-size: calc(11.5px * var(--ts)); line-height: 1; text-box: trim-both cap alphabetic; }
 .rv-mini .lucide { width: 12px; height: 12px; display: block; flex: none; }
 .rv-badge { flex: none; font: var(--t-caption); font-weight: 600; padding: 2px 7px; border-radius: var(--r-pill); background: var(--fill-3); color: var(--label-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rv-badge--dirty { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }

@@ -44,7 +44,7 @@ const MOBILE_ICON_SVG: &str = include_str!("../../../../ui/assets/icon.svg");
 const MOBILE_ICON_PNG: &[u8] = include_bytes!("../../../../crates/app/icons/icon.png");
 
 const MOBILE_MANIFEST: &str = r##"{"name":"Blackseal","short_name":"Blackseal","start_url":"/","display":"standalone","background_color":"#0e0f12","theme_color":"#0e0f12","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml"},{"src":"/apple-touch-icon.png","sizes":"180x180","type":"image/png"}]}"##;
-const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v6";
+const MOBILE_SW: &str = r#"const CACHE="bsm-shell-v7";
 const ASSETS=["/","/manifest.webmanifest","/icon.svg","/apple-touch-icon.png"];
 self.addEventListener("install",(e)=>{e.waitUntil(caches.open(CACHE).then((c)=>c.addAll(ASSETS)).catch(()=>{}));self.skipWaiting();});
 self.addEventListener("activate",(e)=>{e.waitUntil(caches.keys().then((ks)=>Promise.all(ks.filter((k)=>k!==CACHE).map((k)=>caches.delete(k)))));self.clients.claim();});
@@ -87,7 +87,7 @@ button{background:none;border:0;padding:0;cursor:pointer}
 .field{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 13px;outline:none;color:var(--text);font-size:15px}
 .field:focus{border-color:var(--accent)}
 textarea.field{min-height:68px;resize:vertical;line-height:1.45}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:999px;padding:8px 14px;font-weight:550;font-size:13.5px;line-height:1;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:999px;padding:8px 14px;font-weight:550;font-size:13.5px;line-height:1;text-box:trim-both cap alphabetic;white-space:nowrap}
 .btn svg{width:15px;height:15px;display:block;flex:none}
 .btn:active{opacity:.76}
 .btn:disabled{opacity:.45}
@@ -102,7 +102,7 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .top-title{font-weight:650;font-size:15.5px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top-actions{display:flex;align-items:center;gap:7px;flex:none}
-.back{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:6px 10px 6px 6px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-size:13px;font-weight:550;line-height:1;color:var(--text);flex:none}
+.back{display:inline-flex;align-items:center;justify-content:center;gap:3px;padding:6px 10px 6px 6px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-size:13px;font-weight:550;line-height:1;text-box:trim-both cap alphabetic;color:var(--text);flex:none}
 .back svg{width:16px;height:16px;display:block;flex:none}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
 .dot.ok,.dot.working{background:var(--ok)}
@@ -126,7 +126,7 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .body{font-size:14px;color:#dfe2e8;white-space:pre-wrap;word-break:break-word}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.chip{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line2);background:var(--card2);border-radius:999px;padding:6px 12px;font-size:13px;line-height:1;color:var(--text)}
+.chip{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line2);background:var(--card2);border-radius:999px;padding:6px 12px;font-size:13px;line-height:1;text-box:trim-both cap alphabetic;color:var(--text)}
 .stack{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .empty{padding:18px 14px;background:var(--card);border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:14px;text-align:center}
 .err{color:#f87171;font-size:13px;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.24)}
@@ -146,7 +146,7 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .msg{max-width:100%;padding:10px 13px;border-radius:16px;font-size:14.5px;line-height:1.48;word-break:break-word;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .msg.user{align-self:flex-end;background:#1d3557;border:1px solid rgba(59,130,246,.32);color:#eef4ff;border-bottom-right-radius:5px;white-space:pre-wrap}
 .msg.assistant{align-self:flex-start;background:var(--card);border:1px solid var(--line);color:#e6e8ee;border-bottom-left-radius:5px}
-.msg-copy{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:550;line-height:1;color:var(--faint);background:transparent;-webkit-user-select:none;user-select:none}
+.msg-copy{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:550;line-height:1;text-box:trim-both cap alphabetic;color:var(--faint);background:transparent;-webkit-user-select:none;user-select:none}
 .msg-copy:active,.msg-copy.done{color:var(--text);background:var(--card2)}
 .msg-copy svg{width:12px;height:12px;display:block;flex:none}
 .msg.note,.msg.error{align-self:center;max-width:96%;font-size:12.5px;padding:6px 11px;border-radius:10px;background:var(--card2);color:var(--muted)}
@@ -197,14 +197,14 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .md pre code{background:none;padding:0;border-radius:0;font-size:inherit;overflow-wrap:normal}
 .md-code-wrap{position:relative;margin:9px 0}
 .md-code-wrap pre{margin:0;padding-top:34px}
-.md-copy{position:absolute;top:6px;right:6px;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;line-height:1;padding:5px 10px;border-radius:999px;background:var(--accent);color:#fff;-webkit-user-select:none;user-select:none}
+.md-copy{position:absolute;top:6px;right:6px;display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:600;line-height:1;text-box:trim-both cap alphabetic;padding:5px 10px;border-radius:999px;background:var(--accent);color:#fff;-webkit-user-select:none;user-select:none}
 .md-copy:active{opacity:.8}
 .md-copy.done{background:var(--ok);color:#0b140d}
 .md-copy svg{width:11px;height:11px;display:block;flex:none}
 .file-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;background:rgba(47,155,255,.15);border:1px solid rgba(47,155,255,.28);color:#8ec8ff;font-family:var(--mono);font-size:.84em;overflow-wrap:anywhere}
 .md-link{color:#6ec0ff;text-decoration:none;border-bottom:1px solid rgba(110,192,255,.35)}
 .tool-group{align-self:flex-start;max-width:96%}
-.tool-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:550;line-height:1;color:var(--muted);padding:4px 10px;background:var(--card);border:1px solid var(--line);border-radius:999px}
+.tool-toggle{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:550;line-height:1;text-box:trim-both cap alphabetic;color:var(--muted);padding:4px 10px;background:var(--card);border:1px solid var(--line);border-radius:999px}
 .tool-toggle svg{width:13px;height:13px;display:block;flex:none}
 .tool-group-body{display:flex;flex-direction:column;gap:4px;margin-top:5px;padding-left:6px}
 .msg-files{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
@@ -228,7 +228,7 @@ textarea.field{min-height:68px;resize:vertical;line-height:1.45}
 .agent-icon{width:34px;height:34px;padding:0;line-height:0;border-radius:10px;background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:650;font-size:13.5px;color:var(--text);flex:none}
 .agent-main{flex:1;min-width:0}
 .agent-top{display:flex;align-items:center;gap:7px}
-.closed-toggle{width:100%;display:flex;align-items:center;gap:8px;padding:10px 4px;margin:8px 0 6px;color:var(--muted);font-size:12px;font-weight:650;line-height:1;text-transform:uppercase;letter-spacing:.06em}
+.closed-toggle{width:100%;display:flex;align-items:center;gap:8px;padding:10px 4px;margin:8px 0 6px;color:var(--muted);font-size:12px;font-weight:650;line-height:1;text-box:trim-both cap alphabetic;text-transform:uppercase;letter-spacing:.06em}
 .closed-toggle svg{width:14px;height:14px;display:block;flex:none}
 .closed-toggle .dot{margin-left:2px}
 .closed-toggle .count{margin-left:auto}

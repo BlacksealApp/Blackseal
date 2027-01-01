@@ -106,8 +106,35 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(sw, /height:\s*20px;/);
 
   const setNumSpan = cssBlock(settings, /^\.set-number > span\s*\{/m);
-  assert.doesNotMatch(setNumSpan, /min-width:/);
-  assert.doesNotMatch(setNumSpan, /text-align:\s*left/);
+  assert.match(setNumSpan, /min-width:\s*44px;/);
+  assert.match(setNumSpan, /text-align:\s*left;/);
+  assert.match(setNumSpan, /text-box:\s*trim-both cap alphabetic;/);
+
+  const settingsTs = fs.readFileSync(path.join(ROOT, "ui/js/views/settings.ts"), "utf8");
+  assert.match(settingsTs, /<span class="set-number"><input type="number"[\s\S]*?><span>\$\{unit\}<\/span><\/span>/, "Autonomy number inputs must render before their unit label");
+  assert.match(settingsTs, /connected\("local"\) \? `<span class="chip chip--ok">\$\{icon\("check"\)\}<span>Ready<\/span><\/span>`/, "Local model Ready state must match Connected status chip");
+  assert.match(settingsTs, /group\(server,\s*"Local models"\)/, "Local model must live in its own Local models group");
+
+  const mobileRs = fs.readFileSync(path.join(ROOT, "crates/blackseal/src/service/mobile.rs"), "utf8");
+  for (const sel of [".btn", ".back", ".chip", ".msg-copy", ".md-copy", ".tool-toggle", ".closed-toggle"]) {
+    const line = mobileRs.split("\n").find((l) => l.startsWith(sel + "{"));
+    assert.ok(line, `missing mobile CSS rule for ${sel}`);
+    assert.match(line, /line-height:1/, `mobile ${sel} must set line-height:1`);
+    assert.match(line, /text-box:trim-both cap alphabetic/, `mobile ${sel} must set text-box trim`);
+  }
+
+  for (const [label, src, pat] of [
+    [".btn", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.btn\s*\{/m],
+    [".chip", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.chip\s*\{/m],
+    [".popup", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.popup\s*\{/m],
+    [".seg button", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.seg button\s*\{/m],
+    [".sw-body .chip", settings, /^\.sw-body \.chip\s*\{/m],
+    [".set-number input", settings, /^\.set-number input\s*\{/m],
+  ]) {
+    const b = cssBlock(src, pat);
+    assert.match(b, /line-height:\s*1;/, `${label} must set line-height: 1`);
+    assert.match(b, /text-box:\s*trim-both cap alphabetic;/, `${label} must set text-box: trim-both cap alphabetic`);
+  }
 
   const orbit = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit\s*\{/m);
   const orbitArc = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit i\s*\{/m);
@@ -191,9 +218,9 @@ test("rendered geometry stays centered and aligned across themes and platforms",
         </div></details></div>
       </div></div>
       <div class="group"><div class="group-title">Autonomy</div><div class="list">
-        <div class="li" id="num-1"><span class="label"><b>At the same time</b></span><span class="set-number"><span>agents</span><input type="number" value="4"/></span></div>
-        <div class="li" id="num-2"><span class="label"><b>Keep for you</b></span><span class="set-number"><span>% of plan</span><input type="number" value="25"/></span></div>
-        <div class="li" id="num-3"><span class="label"><b>Start fresh at</b><small>Fixed at 160K tokens.</small></span><span class="set-number"><span>% full</span><input type="number" value="80"/></span></div>
+        <div class="li" id="num-1"><span class="label"><b>At the same time</b></span><span class="set-number"><input type="number" value="4"/><span>agents</span></span></div>
+        <div class="li" id="num-2"><span class="label"><b>Keep for you</b></span><span class="set-number"><input type="number" value="25"/><span>%</span></span></div>
+        <div class="li" id="num-3"><span class="label"><b>Start fresh at</b><small>Fixed at 160K tokens.</small></span><span class="set-number"><input type="number" value="80"/><span>%</span></span></div>
         <div class="li" id="sw-1"><span class="label"><b>Notify me</b></span><button class="switch" role="switch" aria-checked="true"></button></div>
         <div class="li" id="sw-2"><span class="label"><b>Keep this Mac awake</b><small>While agents work.</small></span><button class="switch" role="switch" aria-checked="false"></button></div>
         <div class="li"><span class="field secret-field"><input value="123456"/><button id="secret-eye" class="secret-eye">${ic("eye")}</button></span></div>
@@ -381,6 +408,101 @@ document.getElementById("out").textContent = JSON.stringify(r);
         assert.equal(avItem.orbitShown, true, `${ctx} ${avItem.id} spinning orbit ring hidden`);
       }
       assert.deepEqual(r.offCenterGlyphs, [], `${ctx} off-center glyphs`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("button and selector ink stays vertically centered in rendered pixels", async (t) => {
+  const browser = findBrowser();
+  if (!browser) {
+    if (process.env.REQUIRE_BROWSER === "1") assert.fail("No Chromium-based browser found for ink-centering verification");
+    t.skip("No Chromium-based browser available");
+    return;
+  }
+  const zlib = require("node:zlib");
+  const cssOrder = ["tokens.css", "base.css", "components.css", "pages.css", "markdown.css", "chat.css", "glass.css", "sidebar.css", "agents.css", "screens.css", "settings.css", "sheets.css", "workspace.css", "color.css", "windows.css"];
+  const cssLinks = cssOrder.map((f) => `<link rel="stylesheet" href="file://${path.join(ROOT, "ui/css", f)}"/>`);
+  const controls = [
+    ["Remove", `<button class="btn" id="c0" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Remove</button>`],
+    ["Save", `<button class="btn" id="c1" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Save</button>`],
+    ["Add server", `<button class="btn btn--primary" id="c2" style="background:#006ee6;color:#fff;box-shadow:none">Add server</button>`],
+    ["Reset", `<button class="btn set-disc" id="c3" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Reset</span></button>`],
+    ["$10 a wk", `<button class="popup" id="c4" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>$10 a wk</span></button>`],
+    ["Send now", `<button class="btn btn--pill note-send-btn" id="c5" style="background:#1c2538;color:#7ab8ff;box-shadow:none"><span>Send now</span></button>`],
+    ["Test", `<button class="btn btn--pill rv-mini" id="c6" style="background:#2b303c;color:#f5f7fb;box-shadow:none"><span>Test</span></button>`],
+    ["Connected", `<span class="chip chip--ok" id="c7" style="background:#142922;color:#34d399;box-shadow:none"><span>Connected</span></span>`],
+    ["Dark", `<div class="seg" style="background:transparent;padding:0"><button role="tab" aria-selected="true" id="c8" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Dark</button></div>`],
+    ["Cmd+K", `<button class="kbd-rec" id="c9" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Cmd+K</button>`],
+    ["Number 85", `<span class="set-number"><input type="number" id="c10" value="85" style="background:#2b303c;color:#f5f7fb;box-shadow:none"/></span>`],
+  ];
+  const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
+    window.addEventListener("load", () => {
+      document.title = JSON.stringify(${JSON.stringify(controls.map(([n]) => n))}.map((n, i) => {
+        const r = document.getElementById("c" + i).getBoundingClientRect();
+        return { n, x: Math.round(r.left * 2), y: Math.round(r.top * 2), w: Math.round(r.width * 2), h: Math.round(r.height * 2) };
+      }));
+    });
+  </script></body></html>`;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blackseal-ink-"));
+  try {
+    const file = path.join(tmp, "ink.html");
+    const png = path.join(tmp, "ink.png");
+    fs.writeFileSync(file, html);
+    const dom = execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,640", "--force-device-scale-factor=2", "--dump-dom", `file://${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const tm = dom.match(/<title>(.*?)<\/title>/s);
+    assert.ok(tm, "missing ink geometry title");
+    const boxes = JSON.parse(tm[1]);
+    execFileSync(browser, ["--headless=new", "--disable-gpu", "--window-size=400,640", "--force-device-scale-factor=2", `--screenshot=${png}`, `file://${file}`], { stdio: "ignore" });
+    const buf = fs.readFileSync(png);
+    let pos = 8, w = 0, h = 0, colorType = 6, idat = [];
+    while (pos < buf.length) {
+      const len = buf.readUInt32BE(pos);
+      const type = buf.toString("ascii", pos + 4, pos + 8);
+      const data = buf.subarray(pos + 8, pos + 8 + len);
+      if (type === "IHDR") { w = data.readUInt32BE(0); h = data.readUInt32BE(4); colorType = data[9]; }
+      else if (type === "IDAT") idat.push(data);
+      else if (type === "IEND") break;
+      pos += 12 + len;
+    }
+    const bpp = colorType === 6 ? 4 : 3;
+    const raw = zlib.inflateSync(Buffer.concat(idat));
+    const stride = w * bpp;
+    const px = Buffer.alloc(h * stride);
+    const paeth = (a, b, c) => {
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+      return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+    };
+    for (let y = 0; y < h; y++) {
+      const f = raw[y * (stride + 1)];
+      const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? px[y * stride + x - bpp] : 0;
+        const b = y > 0 ? px[(y - 1) * stride + x] : 0;
+        const c = x >= bpp && y > 0 ? px[(y - 1) * stride + x - bpp] : 0;
+        const v = row[x];
+        px[y * stride + x] = (f === 0 ? v : f === 1 ? v + a : f === 2 ? v + b : f === 3 ? v + ((a + b) >> 1) : v + paeth(a, b, c)) & 255;
+      }
+    }
+    const rgb = (x, y) => [px[(y * w + x) * bpp], px[(y * w + x) * bpp + 1], px[(y * w + x) * bpp + 2]];
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    for (const b of boxes) {
+      const bg = rgb(Math.floor(b.x + b.w / 2), b.y + 4);
+      let y0 = b.y + b.h, y1 = b.y;
+      for (let y = b.y + 4; y < b.y + b.h - 4; y++) {
+        for (let x = b.x + 4; x < b.x + b.w - 4; x++) {
+          if (dist(rgb(x, y), bg) > 45) {
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+        }
+      }
+      assert.ok(y1 >= y0, `${b.n}: no ink pixels detected`);
+      const top = y0 - b.y;
+      const bottom = (b.y + b.h - 1) - y1;
+      assert.ok(top >= 8 && bottom >= 8, `${b.n}: expected inner text ink bounds, got T=${top}px B=${bottom}px`);
+      assert.ok(Math.abs(top - bottom) <= 2, `${b.n} ink off-center vertically: T=${top}px B=${bottom}px (dy=${top - bottom} at 2x)`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
