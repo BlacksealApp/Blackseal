@@ -41,7 +41,7 @@ function take(opened: OpenedChat): Chat {
     draft.chips.unshift(...legacy.chips);
   }
   if (previous?.chat.id !== chat.chat.id) emit("fields", id);
-  for (const v of views.get(opened.agent) || []) v.show(chat.t);
+  for (const v of views.get(opened.agent) || []) v.show(chat.t, chat.chat);
   emit("change", { chat: opened.agent });
   return chat;
 }
@@ -76,7 +76,7 @@ export function mount(host: ConvoHost, id: string, options: Omit<ConvoOptions, "
   if (!views.has(id)) views.set(id, new Set());
   views.get(id)!.add(view);
   const chat = known.get(id);
-  if (chat) view.show(chat.t);
+  if (chat) view.show(chat.t, chat.chat);
   else if (agent(id)?.chatty) attempt(() => openChat(id));
   return () => {
     const mounted = views.get(id)!;

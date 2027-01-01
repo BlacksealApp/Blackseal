@@ -397,6 +397,7 @@ export interface Desk extends Partial<Omit<Snapshot, "agents" | "mail" | "live" 
 export type On<E extends Event, T extends Element = HTMLElement> = E & { target: T };
 
 export interface ChatRecord {
+  previous?: string;
   id: string;
   title: string;
   at: number;

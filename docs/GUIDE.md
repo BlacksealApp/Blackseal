@@ -38,6 +38,10 @@ Search in the sidebar or press **⌘K** to find agents, views, settings and acti
 
 A soft glow around an agent’s icon in the sidebar means it’s working. Click the agent to open its conversation. Replies stream into the chat; tool rows expand to show details. Use the composer to add files, paste context, quote replies or dictate. Model, effort, working folder and context information are shown with the conversation.
 
+Handoffs appear as one thread in conversation history. **Show earlier messages** loads prior messages on demand. Use **⌘F** or **Find in conversation** to search messages across linked parts and jump to a result. Replies stay in the active part. Earlier messages do not extend the model’s context. Choose **Show individual parts** in the history menu to open a specific session. New conversations stay separate.
+
+Agents can pass a conversation ID to the conversations search tool to limit results to its linked sessions. Matches retain the original session ID and message number for precise reads. Removed sessions, missing provider logs and older rollovers without saved links can leave gaps.
+
 Start a fresh conversation with **⌘N** and browse previous conversations with **⌘J**. Stop a reply with **⌘.**. **⌘T** switches between the conversation and its interactive terminal. Provider permissions still apply; respond to the permission prompts that appear during work.
 
 Use **Workspace** in the sidebar, **⌘G**, or an agent’s **Open in Workspace** control to work with several agents on screen. Resize panels with the gutters. Auto and Split provide starting layouts; saved layouts preserve arrangements you want to reuse. The Docket button shows a shared checklist where you and agents can add items, mark work in progress and check off finished work.
@@ -134,6 +138,7 @@ These are the defaults. Change them in **Settings → Keyboard**.
 | ⌘⇧N | New agent |
 | ⌘N | New conversation |
 | ⌘J | Conversation history |
+| ⌘F | Find in the open conversation |
 | ⌘T | Show or hide terminal |
 | ⌘. | Stop reply |
 | ⌘⇧I | Agent info |

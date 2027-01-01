@@ -172,6 +172,10 @@ fn question(args: &Value, now: i64) -> Outcome {
             }))
         }
         "search" => {
+            let id = text(args, "id");
+            if args.get("id").is_some_and(|v| !v.is_null()) && !is_session(id) {
+                return fail("Pass a conversation id from conversations list.");
+            }
             let query = text(args, "query");
             let query = if units(query) <= 200 { query } else { "" };
             let query = query.to_lowercase();
@@ -191,6 +195,7 @@ fn question(args: &Value, now: i64) -> Outcome {
             Ok(json!({
                 "action": action,
                 "words": words,
+                "id": id,
                 "concepts": null,
                 "agent": text(args, "agent").to_lowercase(),
                 "since": since,
@@ -235,6 +240,29 @@ impl Desk {
             add(project.as_str());
         }
         folders
+    }
+
+    fn handoff_links(&self, agents: &mut Map<String, Value>) -> Map<String, Value> {
+        let mut links = Map::new();
+        for pane in self.panes() {
+            let agent = text(pane, "id");
+            for record in self.records(agent) {
+                let session = text(record, "session");
+                if !is_session(session) {
+                    continue;
+                }
+                if let Some(name) = pane.get("name") {
+                    agents.entry(session).or_insert_with(|| name.clone());
+                }
+                if let Some(previous) = self.previous_part(agent, text(record, "id")) {
+                    let before = text(previous, "session");
+                    if is_session(before) && before != session {
+                        links.insert(session.into(), before.into());
+                    }
+                }
+            }
+        }
+        links
     }
 
     pub(super) fn recall(&mut self, agent: &str, args: &Value) -> Outcome {
@@ -287,6 +315,7 @@ impl Desk {
                 owned.insert(id.clone(), cwd.clone());
             }
         }
+        let links = self.handoff_links(&mut agents);
         let places = self.transcripts();
         let folders = self.known_folders();
         let projects = places.claude.join("projects");
@@ -309,6 +338,7 @@ impl Desk {
             "folders": folders,
             "owned": owned,
             "agents": agents,
+            "links": links,
             "live": running,
             "ask": ask,
         }))

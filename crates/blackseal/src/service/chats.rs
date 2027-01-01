@@ -447,11 +447,11 @@ impl Desk {
         let mut fields = json!({
             "title": plain_title(goal(body)),
             "fromHandoff": handoff,
+            "handoffFrom": before,
         });
         if handoff
             && let Some(fields) = fields.as_object_mut()
         {
-            fields.insert("handoffFrom".into(), before.into());
             fields.insert("handoffCount".into(), (chain + 1).into());
         }
         if let Some(fields) = fields.as_object_mut()

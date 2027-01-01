@@ -1,4 +1,5 @@
-import type { Agent } from "./model.js";
+import { Thread, type Part } from "./thread.js";
+import type { Agent, ChatRecord } from "./model.js";
 import type { Ask, Attachment, Item, Transcript } from "./transcript.js";
 
 export interface ConvoOptions {
@@ -21,7 +22,7 @@ import { element, esc, icon, parse, patchChildren, shimmer, spinner } from "./do
 import { avatar } from "./avatar.js";
 import { baseName, clock, duration } from "./format.js";
 import { growing, markdown } from "./markdown.js";
-import { agent } from "./store.js";
+import { agent, call } from "./store.js";
 import { cancelGlidesFrom, glideBy, isSteppedWheel, normalizeDelta, reducedMotion } from "./scroll.js";
 import { modelSummary } from "./models.js";
 
@@ -212,6 +213,7 @@ export class Convo {
   declare resting?: ReturnType<typeof setTimeout>;
   declare wasBusy?: boolean;
   declare t?: Transcript;
+  declare thread?: Thread;
   declare all?: boolean;
   declare opened?: boolean;
   declare frame?: number;
@@ -278,7 +280,9 @@ export class Convo {
     this.rest();
     this.host.scrollTo({ top: this.host.scrollHeight, behavior: calm ? "auto" : "smooth" });
   }
-  show(transcript: Transcript) {
+  show(transcript: Transcript, chat?: ChatRecord) {
+    this.shown = this.compact ? 30 : BLOCKS_SHOWN;
+    this.thread = chat && new Thread(chat, cursor => call<Part>("earlierChat", { id: this.agentId, chat: cursor }));
     this.notice.textContent = "";
     this.wasBusy = transcript.busy;
     this.t = transcript;
@@ -305,7 +309,7 @@ export class Convo {
       this.wasBusy = this.t.busy;
       this.notice.textContent = this.wasBusy ? "Working" : "Turn ended";
     }
-    const blocks = group(this.t),
+    const blocks = this.blocks(),
       hidden = Math.max(0, blocks.length - this.shown),
       wanted = blocks.slice(hidden),
       keys = new Set(wanted.map((b) => b.key));
@@ -363,16 +367,38 @@ export class Convo {
     flow.kept += parse(settled).childNodes.length;
     flow.settled = text.slice(0, next);
   }
+  blocks() {
+    const live = group(this.t!);
+    const older = this.thread?.older;
+    if (!older?.length) return live;
+    return [...older.map(it => ({ type: it.kind, key: it.key, items: [it] })), ...live];
+  }
+  reveal(key: string) {
+    const blocks = this.blocks();
+    const index = blocks.findIndex(b => b.key === key);
+    if (index < 0) return;
+    this.shown = Math.max(this.shown, blocks.length - index + 6);
+    this.pinned = false;
+    this.draw();
+    const node = this.nodes.get(key);
+    node?.scrollIntoView({ block: "center" });
+    if (node && !reducedMotion()) node.animate([{ background: "var(--fill-2)" }, { background: "transparent" }], 1400);
+  }
   edge(hidden: number) {
     this.more ??= element('<button type="button" class="btn btn--pill convo-more" data-act="showEarlier">Show earlier messages</button>');
-    if (!hidden) {
+    if (!hidden && !this.thread?.previous) {
       this.more.remove();
       return null;
     }
     if (!this.more.isConnected) this.inner.prepend(this.more);
     return this.more;
   }
-  earlier() {
+  async earlier() {
+    const thread = this.thread;
+    if (thread?.previous && this.blocks().length <= this.shown) {
+      await thread.earlier();
+      if (thread !== this.thread) return;
+    }
     const from = this.host.scrollHeight - this.host.scrollTop;
     this.shown += MORE;
     this.pinned = false;
@@ -396,9 +422,10 @@ export class Convo {
     if (this.foot !== next) this.inner.insertBefore(this.foot, next);
   }
   text(key: string) {
-    return stripReminders(this.t!.items.find((it) => it.key === key)?.text);
+    return stripReminders((this.t!.items.find(it => it.key === key) ?? this.thread?.older.find(it => it.key === key))?.text);
   }
   close() {
+    this.thread = undefined;
     this.wake();
     clearTimeout(this.resting);
     this.host.removeEventListener("pointerdown", this.wake);

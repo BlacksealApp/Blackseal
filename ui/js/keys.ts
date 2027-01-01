@@ -33,12 +33,13 @@ addEventListener(
     const combo = comboOf(e);
     const id = /^Cmd\+[1-9]$/.test(combo) ? "agentNumber" : Object.keys(desk.settings.keybinds || {}).find((k) => desk.settings.keybinds![k] === combo);
     const close = combo === "Cmd+W";
-    if (!id && !close) return;
+    const find = !id && combo === "Cmd+F" && document.querySelector(".convo-wrap .convo");
+    if (!id && !close && !find) return;
     if (sheetOpen() || (layersOpen() && close)) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
-    run("key:" + (close ? "closePanel" : id), e.target, e);
+    run("key:" + (close ? "closePanel" : find ? "findThread" : id), e.target, e);
   },
   true,
 );

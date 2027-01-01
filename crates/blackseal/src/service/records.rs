@@ -228,6 +228,48 @@ impl Desk {
         truthy(record.get("session")) && record.get("provider") != pane.get("provider")
     }
 
+    pub(super) fn previous_part(&self, agent: &str, chat: &str) -> Option<&Value> {
+        let record = self.record(agent, chat)?;
+        let parent = record.get("handoffFrom")?.as_str()?;
+        if parent.is_empty() || parent == chat {
+            return None;
+        }
+        self.records(agent)
+            .iter()
+            .take_while(|item| text(item, "id") != chat)
+            .find(|item| text(item, "id") == parent)
+    }
+
+    pub(super) fn earlier_chat(&mut self, agent: &str, chat: &str) -> Outcome {
+        self.agent(agent)?;
+        let previous = self.previous_part(agent, chat).ok_or(GONE)?;
+        let id = text(previous, "id").to_owned();
+        let cached = self.chats.live.contains_key(&id);
+        self.load(agent, &id);
+        let items: Vec<_> = self
+            .chats
+            .live
+            .get(&id)
+            .into_iter()
+            .flat_map(|t| &t.items)
+            .filter(|item| {
+                matches!(
+                    item.get("kind").and_then(Value::as_str),
+                    Some("user" | "text" | "note" | "error" | "mail")
+                )
+            })
+            .collect();
+        let part = json!({
+            "id": id,
+            "previous": self.previous_part(agent, &id).map(|p| text(p, "id")),
+            "items": items,
+        });
+        if !cached {
+            self.chats.live.remove(&id);
+        }
+        Ok(part)
+    }
+
     fn describe(&mut self, agent: &str, chat: &str) -> Value {
         let untitled = self
             .record(agent, chat)
@@ -241,7 +283,7 @@ impl Desk {
             return Value::Null;
         };
         let title = Some(text(record, "title")).filter(|title| !title.is_empty());
-        json!({
+        let mut description = json!({
             "id": chat,
             "title": title.unwrap_or("New conversation"),
             "at": record.get("at"),
@@ -250,7 +292,13 @@ impl Desk {
             "started": truthy(record.get("session")),
             "current": text(self.state("currentChat"), agent) == chat,
             "readOnly": Self::other_provider(pane, record),
-        })
+        });
+        if let Some(previous) = self.previous_part(agent, chat)
+            && let Some(fields) = description.as_object_mut()
+        {
+            fields.insert("previous".into(), text(previous, "id").into());
+        }
+        description
     }
 
     pub(super) fn chats(&mut self, agent: &str) -> Outcome {

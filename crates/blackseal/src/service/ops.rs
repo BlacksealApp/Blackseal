@@ -240,6 +240,7 @@ impl Desk {
         let done = |()| Value::Null;
         Some(match op {
             "openChat" => self.open_chat(id, chat),
+            "earlierChat" => self.earlier_chat(id, chat),
             "newChat" => self.new_chat(id, array(args, "drafts")),
             "renameChat" => self.rename_chat(id, chat, text(args, "title")),
             "removeChat" => self.remove_chat(id, chat),

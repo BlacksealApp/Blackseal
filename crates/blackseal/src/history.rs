@@ -52,6 +52,8 @@ struct Request {
     owned: HashMap<String, String>,
     agents: HashMap<String, String>,
     live: HashMap<String, bool>,
+    #[serde(default)]
+    links: HashMap<String, String>,
     ask: Ask,
 }
 
@@ -65,6 +67,8 @@ enum Ask {
 
 #[derive(Deserialize)]
 struct Search {
+    #[serde(default)]
+    id: String,
     words: Vec<String>,
     concepts: Option<Vec<Vec<(String, f64)>>>,
     agent: String,
@@ -870,8 +874,7 @@ struct Listed {
     note: Option<&'static str>,
 }
 
-fn list(request: &Request) -> Vec<Listed> {
-    let mut chats = request.chats();
+fn list(request: &Request, mut chats: Vec<Chat>) -> Vec<Listed> {
     chats.truncate(LIST_LIMIT);
     parallel(chats, |chat| {
         let messages = chat.messages();
@@ -1149,7 +1152,7 @@ impl Ranker {
     }
 }
 
-fn search(request: &Request, ask: &Search) -> Results {
+fn search(request: &Request, ask: &Search, chats: Vec<Chat>) -> Results {
     let ranker = ask.concepts.as_deref().map(Ranker::new);
     let keep = |chat: Chat| {
         let recent = chat.updated / 1_000_000 >= ask.since;
@@ -1162,10 +1165,7 @@ fn search(request: &Request, ask: &Search) -> Results {
         });
         (recent && wanted && request.live.get(&chat.id) != Some(&true) && possible).then_some(chat)
     };
-    let chats: Vec<_> = parallel(request.chats(), keep)
-        .into_iter()
-        .flatten()
-        .collect();
+    let chats: Vec<_> = parallel(chats, keep).into_iter().flatten().collect();
     let hits = |chat: Chat| {
         let mut hits = Vec::new();
         let agent = request.agent(&chat);
@@ -1274,8 +1274,8 @@ struct Part {
     note: Option<&'static str>,
 }
 
-fn read(request: &Request, ask: &Read) -> Option<Excerpt> {
-    let chat = request.chats().into_iter().find(|chat| chat.id == ask.id)?;
+fn read(request: &Request, ask: &Read, chats: Vec<Chat>) -> Option<Excerpt> {
+    let chat = chats.into_iter().find(|chat| chat.id == ask.id)?;
     let messages = chat.messages();
     let (total, title) = (messages.len(), chat.title(&messages));
     let agent = request.agent(&chat);
@@ -1369,24 +1369,76 @@ pub(crate) fn codex_message(line: &[u8]) -> Option<Spoken> {
     }
 }
 
-pub fn answer(request: Value) -> serde_json::Result<Value> {
-    let request = Request::deserialize(request)?;
-    match &request.ask {
-        Ask::List => serde_json::to_value(list(&request)),
-        Ask::Search(ask) => serde_json::to_value(search(&request, ask)),
-        Ask::Read(ask) => serde_json::to_value(read(&request, ask)),
+fn thread_root<'a>(links: &'a HashMap<String, String>, id: &'a str) -> &'a str {
+    let mut current = id;
+    for _ in 0..=links.len() {
+        let Some(parent) = links.get(current) else {
+            return current;
+        };
+        current = parent;
     }
+    id
+}
+
+pub fn answer(request: Value) -> serde_json::Result<Value> {
+    let mut request = Request::deserialize(request)?;
+    let mut chats = request.chats();
+    let visible: HashSet<_> = chats.iter().map(|chat| chat.id.as_str()).collect();
+    request
+        .links
+        .retain(|id, parent| visible.contains(id.as_str()) && visible.contains(parent.as_str()));
+    let links = &request.links;
+    let parents: HashSet<_> = links.values().map(String::as_str).collect();
+    let mut result = match &request.ask {
+        Ask::List => {
+            chats.retain(|chat| !parents.contains(chat.id.as_str()));
+            serde_json::to_value(list(&request, chats))?
+        }
+        Ask::Search(ask) => {
+            if !ask.id.is_empty() {
+                let root = thread_root(links, &ask.id);
+                chats.retain(|chat| thread_root(links, &chat.id) == root);
+            }
+            serde_json::to_value(search(&request, ask, chats))?
+        }
+        Ask::Read(ask) => serde_json::to_value(read(&request, ask, chats))?,
+    };
+    let annotate = |value: &mut Value| {
+        let Some(id) = value.get("id").and_then(Value::as_str) else {
+            return;
+        };
+        if links.contains_key(id) || parents.contains(id) {
+            let thread = serde_json::json!({
+                "root": thread_root(links, id),
+                "previous": links.get(id),
+                "next": links.iter().filter(|(_, parent)| parent.as_str() == id).map(|(child, _)| child).collect::<std::collections::BTreeSet<_>>(),
+            });
+            if let Some(fields) = value.as_object_mut() {
+                fields.insert("thread".into(), thread);
+            }
+        }
+    };
+    match &request.ask {
+        Ask::Read(_) => annotate(&mut result),
+        Ask::List | Ask::Search(_) => {
+            let rows = if result.is_array() {
+                Some(&mut result)
+            } else {
+                result.get_mut("matches")
+            };
+            if let Some(rows) = rows.and_then(Value::as_array_mut) {
+                rows.iter_mut().for_each(annotate);
+            }
+        }
+    }
+    Ok(result)
 }
 
 pub fn run() -> ExitCode {
     let out = io::stdout().lock();
-    let answer = serde_json::from_reader(io::stdin().lock()).and_then(|request: Request| {
-        match &request.ask {
-            Ask::List => serde_json::to_writer(out, &list(&request)),
-            Ask::Search(ask) => serde_json::to_writer(out, &search(&request, ask)),
-            Ask::Read(ask) => serde_json::to_writer(out, &read(&request, ask)),
-        }
-    });
+    let answer = serde_json::from_reader(io::stdin().lock())
+        .and_then(answer)
+        .and_then(|value| serde_json::to_writer(out, &value));
     match answer {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

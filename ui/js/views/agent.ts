@@ -6,8 +6,9 @@ import { act, draw, go, page, run } from "../app.js";
 import { chatOf, draftOf, mount, newChat, openChat, send } from "../chats.js";
 import { emptyState } from "../convo.js";
 import { ago, capital } from "../format.js";
-import { hint, kbd } from "../keys.js";
-import { confirm, menu, sheet, toast } from "../overlay.js";
+import { findMessages, heads } from "../thread.js";
+import { hint, kbd, symbols } from "../keys.js";
+import { attempt, confirm, menu, sheet, toast } from "../overlay.js";
 import { PROVIDERS, agent, call, current, desk, remember, ui } from "../store.js";
 import { canContinue, composer, continueItem, showDraft } from "./compose.js";
 import { mountTerminal } from "./terminal.js";
@@ -174,11 +175,77 @@ function mountChat(host: ConvoHost, id: string) {
   };
 }
 
-async function history(t: HTMLElement, scroll?: number | Event) {
+function findInThread() {
+  const view = (shown?.host as ConvoHost | undefined)?.convo;
+  const thread = view?.thread;
+  if (!view || !thread || !view.t) return;
+  let version = 0;
+  let timer: ReturnType<typeof setTimeout>;
+  const panel = sheet(`<div class="sp-field">${icon("search")}<input type="search" aria-label="Find in conversation" placeholder="Find in conversation…" maxlength="200"></div><div class="sp-results scroll"></div>`, {
+    cls: "=spotlight glass", label: "Find in conversation", clear: true,
+    onClose() { clearTimeout(timer); version++; },
+  });
+  const input = $<HTMLInputElement>("input", panel)!;
+  const results = $(".sp-results", panel)!;
+  const search = async (n: number) => {
+    const query = input.value.trim();
+    results.replaceChildren();
+    if (!query) return;
+    const status = document.createElement("div");
+    status.className = "sp-sec";
+    status.setAttribute("role", "status");
+    status.textContent = "Searching…";
+    results.append(status);
+    let total = 0;
+    const append = (items: typeof thread.older) => {
+      for (const hit of findMessages(items, query)) {
+        if (total === 100) break;
+        const button = document.createElement("button");
+        button.className = "mi";
+        button.innerHTML = `<span class="t">${esc(hit.snippet)}</span><span class="sub">${hit.at ? ago(hit.at) : ""}</span>`;
+        button.onclick = () => {
+          panel.close();
+          if (view.thread === thread) view.reveal(hit.key);
+        };
+        results.append(button);
+        total++;
+      }
+    };
+    append(view.t!.items);
+    append(thread.older);
+    while (thread.previous && total < 100 && n === version && view.thread === thread) {
+      const before = thread.older.length;
+      await thread.earlier();
+      if (n !== version) return;
+      append(thread.older.slice(0, thread.older.length - before));
+    }
+    if (thread !== view.thread) return panel.close();
+    status.textContent = total === 100 ? "Latest 100 matches · refine your search" : total ? total + (total === 1 ? " match" : " matches") : "No matches";
+  };
+  input.oninput = () => {
+    clearTimeout(timer);
+    results.replaceChildren();
+    const n = ++version;
+    timer = setTimeout(() => attempt(() => search(n)), 150);
+  };
+  input.onkeydown = e => {
+    if (!e.isComposing && (e.key === "Enter" || e.key === "ArrowDown")) {
+      const first = $<HTMLButtonElement>("button", results);
+      if (e.key === "Enter") first?.click();
+      else first?.focus();
+      e.preventDefault();
+    }
+  };
+  input.focus();
+}
+
+async function history(t: HTMLElement, scroll?: number | Event, parts = false) {
   const a = current();
   if (!a) return;
   const list = await call<ChatRecord[]>("chats", { id: a.id }),
     open = chatOf(a.id)?.chat;
+  const grouped = heads(list);
+  const visible = parts ? list.map(chat => ({ chat, ids: new Set([chat.id]) })) : grouped;
   const removeHere = (chat: ChatRecord, instant?: boolean) => {
     const top = $("#layer .menu-scroll")?.scrollTop || 0;
     return removeChat(a.id, chat, instant, () => current()?.id === a.id && history(t.isConnected === false ? $(".conv-title")! : t, top));
@@ -187,12 +254,18 @@ async function history(t: HTMLElement, scroll?: number | Event) {
     { icon: "square-pen", label: "New conversation", kbd: kbd("newChat"), run: () => run("newChat", { dataset: { id: a.id } } as unknown as EventTarget) },
     { icon: "notebook", label: "New conversation from " + a.name + "’s Brief", run: () => fromBrief(a.id) },
     "-",
+    open && { icon: "search", label: "Find in conversation", kbd: symbols("Cmd+F"), run: findInThread },
+    grouped.length < list.length && { icon: "history", label: parts ? "Group handoffs" : "Show individual parts", run: () => history(t, undefined, !parts) },
     { header: "Conversations" },
-    ...list.map((c) => ({ label: c.title, sub: ago(c.at) + (c.readOnly ? " · read only" : ""), check: c.id === open?.id, run: () => openChat(a.id, c.id), action: { icon: "trash-2", label: `Remove “${c.title}”`, danger: true, instant: true, run: (e: MouseEvent) => removeHere(c, e?.shiftKey) } })),
+    ...visible.map(({ chat: c, ids }) => ({
+      label: c.title, sub: ago(c.at) + (ids.size > 1 ? " · " + ids.size + " parts" : "") + (c.readOnly ? " · read only" : ""),
+      check: !!open && ids.has(open.id), run: () => openChat(a.id, c.id),
+      action: ids.size > 1 ? undefined : { icon: "trash-2", label: `Remove “${c.title}”`, danger: true, instant: true, run: (e: MouseEvent) => removeHere(c, e?.shiftKey) },
+    })),
     open && "-",
     open && !open.readOnly && canContinue(a) && continueItem(a),
     open && { icon: "pencil", label: "Rename conversation", run: () => renameChat(a.id, open) },
-    open && { icon: "trash-2", label: "Remove conversation", danger: true, run: () => removeHere(open) },
+    open && { icon: "trash-2", label: open.previous ? "Remove current part" : "Remove conversation", danger: true, run: () => removeHere(open) },
   ]);
   if (typeof scroll === "number" && shown?.style) {
     shown.style.animation = "none";
@@ -237,6 +310,7 @@ function removeChat(id: string, chat: ChatRecord, instant?: unknown, after?: () 
 act({
   history,
   removeConversation: (t) => removeChat(t.dataset.id!, chatOf(t.dataset.id!)!.chat),
+  "key:findThread": findInThread,
   "key:chats": () => $(".conv-title")?.click(),
   openChildAgent: (t) => {
     ui.agent = t.dataset.id!;

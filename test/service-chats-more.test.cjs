@@ -346,6 +346,51 @@ test("history lists only workspace sessions and reads visible text, speakers and
   await assert.rejects(lookup({ action: "read", id: "../etc" }));
 });
 
+test("handoff search follows only linked sessions and preserves the active chat and local message numbers", TIMEOUT, async t => {
+  const first = "aaaaaaaa-1111-2222-3333-444444444444";
+  const next = "bbbbbbbb-1111-2222-3333-444444444444";
+  const other = "cccccccc-1111-2222-3333-444444444444";
+  const state = {};
+  const s = service(t, { state, prepare(home) {
+    fakeClaude(home);
+    const { d, state: { cwd } } = historyFixture(home);
+    const dir = path.join(d.claude, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+    for (const session of [next, other]) {
+      const item = { type: "user", timestamp: new Date().toISOString(), message: { content: "Roster continuation" } };
+      fs.writeFileSync(path.join(dir, session + ".jsonl"), JSON.stringify(item) + "\n");
+    }
+    const record = (session, id) => ({ session, id, cwd, at: Date.now(), title: "Roster", provider: "claude" });
+    Object.assign(state, { cwd, organization: cwd, projects: [], chatsMigrated: true,
+      panes: [{ id: "vesper", name: "Vesper", provider: "claude", model: "opus", roles: [], enabled: [], cwd }],
+      chats: { vesper: [record(first, "a"), { ...record(next, "b"), handoffFrom: "a" }, record(other, "c")] },
+      currentChat: { vesper: "b" },
+    });
+  } });
+  const c = await s.connect(), { id } = await add(c);
+  await c.must("send", { id, text: "history scope" });
+  await idle(c, id);
+  const lookup = args => tool(ticket(s.home, "history scope"), "conversations", args);
+  const part = await c.must("earlierChat", { id: "vesper", chat: "b" });
+  assert.equal(part.id, "a");
+  assert.ok(part.items.some(i => i.text?.includes("Share the roster")));
+  assert.equal((await opened(c, "vesper")).chat.id, "b");
+  assert.equal((await opened(c, "vesper")).chat.previous, "a");
+  await assert.rejects(c.must("earlierChat", { id: "vesper", chat: "c" }));
+  await assert.rejects(c.must("earlierChat", { id, chat: "b" }));
+  const list = await lookup({ action: "list" });
+  assert.ok(!list.some(chat => chat.id === first));
+  assert.equal(list.find(chat => chat.id === next).thread.previous, first);
+  const hits = await lookup({ action: "search", id: next, query: "roster" });
+  assert.deepEqual(new Set(hits.matches.map(m => m.id)), new Set([first, next]));
+  assert.ok(hits.matches.every(m => m.thread.root === first && m.n === 1));
+  const original = await lookup({ action: "read", id: first, from: 1, to: 1 });
+  assert.deepEqual(original.thread.next, [next]);
+  assert.equal(original.messages[0].text, "Share the roster");
+  await assert.rejects(lookup({ action: "search", id: "../", query: "roster" }));
+  const scoped = await lookup({ action: "search", id: other, query: "continuation" });
+  assert.deepEqual(scoped.matches.map(m => m.id), [other]);
+});
+
 test("history search returns brief case-insensitive visible matches and refreshes same-length edits", TIMEOUT, async t => {
   const { s, d, state, lookup } = await historySetup(t);
   const found = await lookup({ action: "search", query: "LINE 7" });
@@ -442,6 +487,7 @@ test("user-requested handoffs emit the continuation and carry results still owed
   const moved = await until(() => c.events.find(e => e.event === "continued"));
   assert.equal(moved.value.from, first);
   assert.equal((await opened(c, id)).chat.id, moved.value.to);
+  assert.equal((await opened(c, id)).chat.previous, first);
   await until(() => got(s.home).some(l => l.got.includes("Ship search")));
   const brief = got(s.home).find(l => l.got.includes("Ship search")).got;
   assert.match(brief, /reply_to task-1/);
@@ -577,7 +623,7 @@ test("handoff warnings scale to provider context capacity and honor custom perce
   const cases = [
     ["claude", null, 150000], ["claude", 128000, 96000], ["claude", 1000000, 400000],
     ["claude", 200000, 150000], ["codex", 258400, 193800], ["codex", 475000, 356250],
-    ["antigravity", null, 150000],
+    ["antigravity", null, 384000],
   ].flatMap(([provider, window, limit]) => [-1, 0].map(delta => ({ provider, window, limit, context: limit + delta })));
   cases.push(...[-1, 0].map(delta => ({ provider: "claude", window: 1000000, limit: 600000, context: 600000 + delta, percent: 60 })));
   const state = { panes: [], chats: {}, currentChat: {} };
@@ -712,7 +758,7 @@ test("Gemini rollover preserves both conversations and the earlier transcript af
   await idle(c, id);
   await s.kill("SIGTERM");
   const state = saved(s), session = state.chats[id][0].session;
-  state.agyContext = { [session]: { tokens: 200000, at: Date.now() } };
+  state.agyContext = { [session]: { tokens: 384000, at: Date.now() } };
   state.mail = [{ id: "next-job", kind: "message", toId: id, body: "Next job", title: "Next job", from: "Blackseal", at: Date.now(), wake: true, agentRead: false }];
   fs.writeFileSync(path.join(s.data, "workspace.json"), JSON.stringify(state));
   c = await s.connect();
@@ -723,6 +769,11 @@ test("Gemini rollover preserves both conversations and the earlier transcript af
   assert.match(fakeLog(s.home, "agy").filter(l => l.got).at(-1).got, /^\[Blackseal · new conversation/);
   await s.kill("SIGTERM");
   c = await s.connect();
+  assert.equal((await opened(c, id)).chat.id, second);
+  assert.equal((await opened(c, id)).chat.previous, first);
+  const previous = await c.must("earlierChat", { id, chat: second });
+  assert.equal(previous.id, first);
+  assert.ok(previous.items.some(i => i.text === "start working"));
   assert.equal((await opened(c, id)).chat.id, second);
   const old = await opened(c, id, first);
   assert.equal(old.chat.title, "start working");
