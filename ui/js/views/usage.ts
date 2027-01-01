@@ -83,7 +83,7 @@ function compare(range: string, only: string | null) {
   const change = Math.round((current / before - 1) * 100);
   const against = range === "today" ? "by this time yesterday" : "the week before";
   if (!change) return "Same as " + against;
-  return icon(change > 0 ? "arrow-up-right" : "arrow-down-right") + Math.abs(change) + "% " + (change > 0 ? "more" : "less") + " than " + against;
+  return `${icon(change > 0 ? "arrow-up-right" : "arrow-down-right")}<span>${Math.abs(change)}% ${change > 0 ? "more" : "less"} than ${against}</span>`;
 }
 function claudeBreakdown(range: string, only: string | null) {
   if (!trend!.claudeUsage || (only && only !== "claude")) return "";

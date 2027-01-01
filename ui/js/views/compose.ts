@@ -517,7 +517,7 @@ document.addEventListener("mouseup", (e) => {
       view = node && convoAt(node);
     if (!view) return;
     const r = selection!.getRangeAt(0).getBoundingClientRect();
-    picked = element(`<div class="pick"><button data-do="quote">${icon("text-quote")}Quote</button><button data-do="copy">${icon("copy")}Copy</button></div>`);
+    picked = element(`<div class="pick"><button data-do="quote">${icon("text-quote")}<span>Quote</span></button><button data-do="copy">${icon("copy")}<span>Copy</span></button></div>`);
     document.body.append(picked);
     picked.style.left = Math.max(8, Math.min(innerWidth - picked.offsetWidth - 8, r.left + r.width / 2 - picked.offsetWidth / 2)) + "px";
     picked.style.top = Math.max(8, r.top - picked.offsetHeight - 8) + "px";

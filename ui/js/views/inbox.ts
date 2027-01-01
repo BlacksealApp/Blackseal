@@ -55,7 +55,7 @@ function list(items: Mail[], chosen: Mail | null) {
   }
   if (filter !== "all") return section(FILTERS.find(([id]) => id === filter)![1], items, chosen);
   const files = items.filter((m) => m.kind === "delivery"),
-    asked = items.filter((m) => m.kind === "question");
+    asked = items.filter((m) => m.kind === "question" || m.kind === "access");
   return section("Finished work", files, chosen) + section("Questions", asked, chosen, files.length);
 }
 const openThread = (m: Mail) => (agent(m.fromId) ? `<button class="btn btn--pill" data-agent="${m.fromId}">Open conversation</button>` : "");
@@ -64,7 +64,7 @@ const foot = (m: Mail) =>
 function question(m: Mail) {
   const a = agent(m.fromId);
   return `<article class="inb-reader" data-key="${esc(m.id)}"><header class="art-head">${a ? avatar(a, "avatar--lg", { still: true }) : ""}<div class="art-head-meta"><h2>${esc(a?.name || m.from)} asked</h2><p>${dots(agoPhrase(m.at), m.blocking && !m.answer ? "waiting for you" : "")}</p></div>${openThread(m)}</header>
-    ${waiting(m) ? questionCard(m, { full: true, bare: true }) : `<div class="rd-text md selectable">${markdown(m.body)}</div><div class="answered">${icon("check")} ${m.answer ? "You answered “" + esc(m.answer) + "”" : "No longer waiting"}</div>`}${foot(m)}</article>`;
+    ${waiting(m) ? questionCard(m, { full: true, bare: true }) : `<div class="rd-text md selectable">${markdown(m.body)}</div><div class="answered">${icon("check")}<span>${m.answer ? "You answered “" + esc(m.answer) + "”" : "No longer waiting"}</span></div>`}${foot(m)}</article>`;
 }
 function fileRow(m: Mail, file: string, n: number) {
   const kind = extension(file),

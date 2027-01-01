@@ -20,7 +20,7 @@ function facts(a: Agent, id: string) {
   const copy = a.worktree;
   return `<div class="list">
       ${li(a.roles.length > 1 ? "Roles" : "Role", popup(a.role || "None", "roleMenu", id))}
-      <div class="li"><span class="label"><b>Folder</b></span><button class="popup popup--plain" data-act="agentFolder" data-id="${id}" title="${esc(short(a.folder.path))}" aria-haspopup="menu">${icon("folder")}<span>${esc(folderName(a.ownFolder))}</span></button></div></div>
+      <div class="li"><span class="label"><b>Folder</b></span><button class="popup popup--plain" data-act="agentFolder" data-id="${id}" title="${esc(short(a.folder.path))}" aria-haspopup="menu">${icon("folder")}<span>${esc(folderName(a.ownFolder))}</span>${icon("chevrons-up-down")}</button></div></div>
     ${copy ? `<div class="list">${li("Separate copy", `<span class="insp-pair"><button class="btn btn--pill" data-act="changes" data-id="${id}">Changes</button><button class="btn btn--pill btn--primary" data-act="mergeCopy" data-id="${id}">Merge</button></span>`, esc(copy.branch || ""), " li--col")}</div>` : ""}
     <div class="list">${a.chatty ? link("notebook", "Brief", "openBrief", id) : ""}${link("image", "Recent files", "recentFiles", id)}
       ${a.handoffs ? li("Handoffs", `<span class="value">${a.handoffs}</span>`, a.lastHandoffAt ? "Latest " + ago(a.lastHandoffAt) : "") : ""}

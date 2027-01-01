@@ -52,7 +52,7 @@ function openTerminal(host: Element, id: string) {
   const a = agent(id)!;
   const root = element(`<div class="term-wrap term-native"><div class="term-head term-native-bar"><span class="tn-left"><span class="tn-dot" style="background:${PROVIDERS[a.kind]?.color || "var(--prov-shell)"}"></span><b>${esc(a.command || PROVIDERS[a.kind]?.via || "Terminal")}</b><span class="tn-cwd">${esc(baseName(a.folder.path))}</span><span class="tn-osc"></span></span><span class="tn-right"></span></div><div class="term term-pty"></div></div>`);
   host.replaceChildren(root);
-  const term = new window.Terminal({ fontFamily: css("--mono") || "ui-monospace, Menlo, monospace", fontSize: 12.5, lineHeight: 1.3, scrollback: 8000, cursorBlink: true, cursorStyle: "bar", allowTransparency: true, theme: palette });
+  const term = new window.Terminal({ fontFamily: css("--font-mono") || "ui-monospace, Menlo, monospace", fontSize: 12.5, lineHeight: 1.3, scrollback: 8000, cursorBlink: true, cursorStyle: "bar", allowTransparency: true, theme: palette });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new window.WebLinksAddon!.WebLinksAddon((_, url) => attempt(() => call("openLink", { url }))));

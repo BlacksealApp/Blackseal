@@ -32,7 +32,7 @@ function row(d: DocketItem) {
   const note = detail(d),
     who = d.state === "doing" && agent(d.who);
   return `<li class="dk-item dk-item--${d.state}" data-key="docket-${d.id}" draggable="true" data-docket-id="${d.id}">
-    <button type="button" class="dk-check" role="checkbox" data-act="docketCheck" data-id="${d.id}" aria-checked="${d.state === "done"}" aria-label="${esc(d.text)}">${d.state === "done" ? icon("check") : ""}</button>
+    <button type="button" class="dk-check" role="checkbox" data-act="docketCheck" data-id="${d.id}" aria-checked="${d.state === "done" ? "true" : d.state === "doing" ? "mixed" : "false"}" aria-label="${esc(d.text)}">${d.state === "done" ? icon("check") : ""}</button>
     <div class="dk-body"><span class="dk-text">${esc(d.text)}</span>${note ? `<small>${esc(note)}</small>` : ""}${taskUsage(d.id)}</div>
     ${who ? avatar(who, "avatar--xs", { still: true }) : ""}
     <div class="dk-acts">

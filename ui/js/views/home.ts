@@ -131,7 +131,7 @@ page("home", {
       : "";
     const feed = hasFeed
       ? section("Needs you", asked.map(waitingRow).join("")) +
-        section(asked.length ? "Working now" : "", working.map(workingRow).join("")) +
+        section("Working now", working.map(workingRow).join("")) +
         section("Ready to review", unreadDone.map(doneRow).join(""))
       : !team.length && !ready
         ? setupGuideRows()

@@ -27,17 +27,16 @@
 .stopped-bar span { flex: 1; min-width: 0; }
 .stopped-bar .lucide { width: 15px; height: 15px; }
 
-.q-blocking {
+.q-wait {
   display: inline-flex; align-items: center; gap: 4px;
-  font-size: calc(11px * var(--ts)); font-weight: 600; padding: 2px 7px; border-radius: 999px;
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  font: var(--t-caption); font-weight: 600;
   color: var(--warn);
 }
 .q-custom {
   display: flex; gap: 6px; margin-top: 8px; align-items: center;
 }
 .q-custom input {
-  flex: 1; height: 30px; padding: 0 11px; border-radius: 999px;
+  flex: 1; height: 30px; line-height: 28px; padding: 0 11px; border-radius: 999px;
   border: .5px solid var(--separator); background: var(--fill-4);
   color: var(--label); font: inherit; font-size: calc(12.5px * var(--ts));
 }

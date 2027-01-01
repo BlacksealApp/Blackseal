@@ -56,7 +56,7 @@ async function cloneSheet() {
   const s = sheet(
     `<form class="sheet-body"><h2>Clone from GitHub</h2><p class="lead">Uses the GitHub account signed in on this ${DEVICE}.</p>
       <div class="field"><input name="repo" list="repos" placeholder="owner/repository" autocomplete="off" spellcheck="false" aria-label="Repository"><datalist id="repos"></datalist></div>
-      <div class="list"><div class="li"><span class="label"><b>Save in</b></span><button type="button" class="popup popup--plain" data-where>${icon("folder")}<span></span></button></div></div></form>
+      <div class="list"><div class="li"><span class="label"><b>Save in</b></span><button type="button" class="popup popup--plain" data-where>${icon("folder")}<span></span>${icon("chevrons-up-down")}</button></div></div></form>
       <div class="sheet-foot"><button class="btn btn--wide" data-close>Cancel</button><button class="btn btn--primary btn--wide" data-clone>Clone</button></div>`,
   );
   let parent = desk.workspace.folder.split(SEPARATOR).slice(0, -1).join(WINDOWS ? "\\" : "/");

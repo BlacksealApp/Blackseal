@@ -22,7 +22,7 @@ const JUMP_PX = 240;
 let shown: { key: string; host: HTMLElement; close: () => unknown } | null = null;
 
 const starters = (a: Agent) =>
-  `<div class="starters">${STARTERS.map(([art, text]) => `<button class="btn btn--pill" data-act="starter" data-id="${a.id}" data-text="${esc(text)}">${icon(art!)}${esc(text)}</button>`).join("")}</div>`;
+  `<div class="starters">${STARTERS.map(([art, text]) => `<button class="btn btn--pill" data-act="starter" data-id="${a.id}" data-text="${esc(text)}">${icon(art!)}<span>${esc(text)}</span></button>`).join("")}</div>`;
 
 const SOURCE_LABEL: Record<string, string> = {
   claude: "Claude",

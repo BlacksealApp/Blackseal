@@ -5,6 +5,7 @@ import { avatar, stateWord } from "../avatar.js";
 import { chatOf } from "../chats.js";
 import { dots } from "../format.js";
 import { hint } from "../keys.js";
+import { DEVICE, WINDOWS } from "../system.js";
 import { agent, call, current, desk, remember, ui } from "../store.js";
 import { modelSummary } from "../models.js";
 
@@ -20,7 +21,8 @@ function controlPill() {
   const c = desk.control;
   if (!c) return "";
   const who = c.scope === "organization" ? "Your team" : agent(c.agent)?.name;
-  return `<button class="control-pill glass" data-act="stopControl" data-tip="Stop Mac control" data-kbd="⇧⌘Esc">${icon("mouse-pointer-2")}<span>${esc(who || "An agent")} can use your Mac</span><time data-until="${c.until}">${timeLeft(c.until)}</time></button>`;
+  const stopKey = WINDOWS ? "Ctrl+Shift+Esc" : "⇧⌘Esc";
+  return `<button class="control-pill glass" data-act="stopControl" data-tip="Stop ${esc(DEVICE)} control" data-kbd="${stopKey}">${icon("mouse-pointer-2")}<span>${esc(who || "An agent")} can use your ${esc(DEVICE)}</span><time data-until="${c.until}">${timeLeft(c.until)}</time></button>`;
 }
 setInterval(() => {
   const time = $(".control-pill time");

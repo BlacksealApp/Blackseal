@@ -929,7 +929,6 @@
   font: var(--t-sub);
   font-weight: 500;
   line-height: 1;
-  text-box: trim-both cap alphabetic;
   cursor: pointer;
 }
 .ntf-chip .lucide {
@@ -982,7 +981,6 @@
   font: var(--t-callout);
   font-weight: 500;
   line-height: 1;
-  text-box: trim-both cap alphabetic;
   background: var(--accent-soft);
   color: var(--accent-text);
   box-shadow: inset 0 0 0 0.5px var(--accent-border);
@@ -1003,7 +1001,6 @@
   font: var(--t-callout);
   font-weight: 500;
   line-height: 1;
-  text-box: trim-both cap alphabetic;
   gap: 5px;
 }
 .note-source-toggle.on {
@@ -1046,11 +1043,10 @@
   font: var(--t-sub);
   font-weight: 500;
   line-height: 1;
-  text-box: trim-both cap alphabetic;
   background: var(--fill-4);
   color: var(--label-2);
 }
-.yaml-chip:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; }
+.yaml-chip:not(:has(> *)) { display: inline-block; align-content: center; text-align: center; line-height: 1; text-box: trim-both cap alphabetic; }
 .yaml-chip > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; }
 .yaml-chip--tag {
   cursor: pointer;

@@ -126,27 +126,33 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(pagesCssForRoster, /\.hm-roster\[data-fade="both"\]/, "Home agent roster must fade both edges while scrolling");
 
   const mobileRs = fs.readFileSync(path.join(ROOT, "crates/blackseal/src/service/mobile.rs"), "utf8");
+  assert.match(mobileRs, /const CACHE="bsm-shell-v8";/, "mobile service worker cache must bump to bsm-shell-v8");
   for (const sel of [".btn", ".back", ".chip", ".msg-copy", ".md-copy", ".tool-toggle", ".closed-toggle"]) {
     const line = mobileRs.split("\n").find((l) => l.startsWith(sel + "{"));
     assert.ok(line, `missing mobile CSS rule for ${sel}`);
     assert.match(line, /line-height:1/, `mobile ${sel} must set line-height:1`);
-    assert.match(line, /text-box:trim-both cap alphabetic/, `mobile ${sel} must set text-box trim`);
+    assert.doesNotMatch(line, /text-box:/, `mobile flex rule ${sel} must not put text-box on a flex container`);
   }
+  assert.match(mobileRs, /\.btn:not\(:has\(> \*\)\)|\.btn>span,\.back>span/, "mobile CSS must apply text-box trim on block spans and text-only buttons");
 
+  const setNumInput = cssBlock(settings, /^\.set-number input\s*\{/m);
+  assert.match(setNumInput, /line-height:\s*1;/, ".set-number input must set line-height: 1");
+  assert.match(setNumInput, /text-box:\s*trim-both cap alphabetic;/, ".set-number input must set text-box: trim-both cap alphabetic");
+
+  const componentsCss = fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8");
   for (const [label, src, pat] of [
-    [".btn", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.btn\s*\{/m],
-    [".chip", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.chip\s*\{/m],
-    [".popup", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.popup\s*\{/m],
-    [".seg button", fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8"), /^\.seg button\s*\{/m],
-    [".sw-body .chip", settings, /^\.sw-body \.chip\s*\{/m],
-    [".set-number input", settings, /^\.set-number input\s*\{/m],
+    [".btn:not(:has(> *))", componentsCss, /^\.btn:not\(:has\(> \*\)\)\s*\{/m],
+    [".seg button:not(:has(> *))", componentsCss, /^\.seg button:not\(:has\(> \*\)\)\s*\{/m],
+    [".chip:not(:has(> *))", componentsCss, /^\.chip:not\(:has\(> \*\)\)\s*\{/m],
+    [".btn > span", componentsCss, /^\.btn > span\s*\{/m],
+    [".seg button > span", componentsCss, /^\.seg button > span\s*\{/m],
+    [".chip > span", componentsCss, /^\.chip > span\s*\{/m],
+    [".popup > span", componentsCss, /^\.popup > span\s*\{/m],
   ]) {
     const b = cssBlock(src, pat);
     assert.match(b, /line-height:\s*1;/, `${label} must set line-height: 1`);
     assert.match(b, /text-box:\s*trim-both cap alphabetic;/, `${label} must set text-box: trim-both cap alphabetic`);
   }
-
-  const componentsCss = fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8");
   const popupSpan = cssBlock(componentsCss, /^\.popup > span\s*\{/m);
   assert.match(popupSpan, /display:\s*block;/, ".popup > span must use display: block so overflow ellipsis works cleanly");
   assert.match(popupSpan, /padding-block:\s*4px;/, ".popup > span must reserve symmetric vertical padding so text-box trim never clips descenders");
@@ -158,12 +164,16 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(hmTo, /border-radius:\s*10px;/, ".hm-to dropdown must match concentric 10px radius inside 16px bar");
   const hmTaPh = cssBlock(pagesCss, /^\.hm-dispatch textarea:placeholder-shown\s*\{/m);
   assert.match(hmTaPh, /line-height:\s*30px;/, ".hm-dispatch placeholder must vertically center inside 30px bar row");
+  const compTaPh = cssBlock(pagesCss, /^\.composer textarea:placeholder-shown\s*\{/m);
+  assert.match(compTaPh, /line-height:\s*30px;/, ".composer placeholder must vertically center inside 30px bar row");
   const rvDrop = cssBlock(chatCss, /^\.rv-repo-btn, \.rv-branch-btn\s*\{/m);
   assert.doesNotMatch(rvDrop, /var\(--r-pill\)/, "Review repo/branch dropdowns must not use button pill radius");
   assert.match(rvDrop, /border-radius:\s*var\(--r-control\);/, "Review repo/branch dropdowns must use --r-control");
-  const xsSvg = cssBlock(agents, /^\.avatar\.unit-badge\.avatar--xs \.unit-svg\s*\{/m);
-  assert.match(xsSvg, /width:\s*12px;/, "avatar--xs icon must use integer 12px width for sharp centering");
-  assert.match(xsSvg, /height:\s*12px;/, "avatar--xs icon must use integer 12px height for sharp centering");
+  for (const [size, px] of [["xs", 12], ["sm", 14], ["md", 18], ["lg", 24], ["xl", 44], ["xxl", 58]]) {
+    const b = cssBlock(agents, new RegExp(`^\\.avatar\\.unit-badge\\.avatar--${size} \\.unit-svg\\s*\\{`, "m"));
+    assert.match(b, new RegExp(`width:\\s*${px}px;`), `avatar--${size} icon must use integer ${px}px width`);
+    assert.match(b, new RegExp(`height:\\s*${px}px;`), `avatar--${size} icon must use integer ${px}px height`);
+  }
   for (const [label, src, pat] of [
     [".hm-to > span", pagesCss, /^\.hm-to > span\s*\{/m],
     [".hm-chip > span", pagesCss, /^\.hm-chip > span\s*\{/m],
@@ -198,6 +208,17 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(orbitArc, /conic-gradient\(transparent 70%, currentColor 80% 99%, transparent\)/);
   assert.match(orbitArc, /animation:\s*turn 2\.4s linear infinite;/);
 
+  const inboxTs = fs.readFileSync(path.join(ROOT, "ui/js/views/inbox.ts"), "utf8");
+  assert.match(inboxTs, /m\.kind === "question" \|\| m\.kind === "access"/, "Inbox All tab must include access requests");
+  const toolbarTs = fs.readFileSync(path.join(ROOT, "ui/js/views/toolbar.ts"), "utf8");
+  assert.doesNotMatch(toolbarTs, /Stop Mac control|can use your Mac/, "Toolbar control pill must use DEVICE instead of hardcoded Mac");
+  const terminalTs = fs.readFileSync(path.join(ROOT, "ui/js/views/terminal.ts"), "utf8");
+  assert.doesNotMatch(terminalTs, /css\("--mono"\)/, "Terminal must use --font-mono, not undefined --mono");
+  const suggestCss = cssBlock(componentsCss, /^\.mi\[aria-selected="true"\], \.suggest \.mi\[aria-selected="true"\]\s*\{/m);
+  assert.match(suggestCss, /background:/, "Autocomplete suggest menu must highlight aria-selected item");
+  const docketTs = fs.readFileSync(path.join(ROOT, "ui/js/views/docket.ts"), "utf8");
+  assert.match(docketTs, /d\.state === "doing" \? "mixed"/, "Docket doing item checkbox must expose aria-checked=mixed");
+
   const allowedGridCenter = new Set([".drop-zone", ".ws-gutter, .ws-corner", ".ws-drop"]);
   for (const file of fs.readdirSync(path.join(UI, "css")).filter((f) => f.endsWith(".css"))) {
     const css = read(`ui/css/${file}`);
@@ -207,6 +228,20 @@ test("icon containers and settings controls avoid grid-centering and width regre
       if (/place-items:\s*center/.test(body) && /display:\s*(inline-)?grid/.test(body) && !allowedGridCenter.has(sel)) {
         assert.fail(`${file} uses grid place-items centering on "${sel}"`);
       }
+      if (/display:\s*(inline-)?flex/.test(body) && /text-box\s*:/.test(body)) {
+        assert.fail(`${file} applies text-box on flex container "${sel}" (ignored in Chromium)`);
+      }
+      if (/text-box\s*:/.test(body) && /overflow\s*:\s*hidden/.test(body) && !/padding-block\s*:\s*[1-9]|padding\s*:\s*[1-9]/.test(body)) {
+        assert.fail(`${file} combines text-box with overflow:hidden without vertical padding on "${sel}"`);
+      }
+    }
+  }
+  const walkTs = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkTs(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []));
+  for (const file of walkTs(path.join(UI, "js"))) {
+    const src = fs.readFileSync(file, "utf8");
+    for (const m of src.matchAll(/<(button|span)[^>]*class="[^"]*\b(btn|chip|popup|hm-to|hm-chip|mode-chip|control-pill|ntf-chip|sa-child-branch|rv-repo-btn|rv-branch-btn|rv-mini|note-send-btn|note-source-toggle|yaml-chip)\b[^"]*"[^>]*>([^<]*\$\{icon\([^)]+\)\}[^<]*[A-Za-z][^<]*)<\/\1>/g)) {
+      const inner = m[3].replace(/\$\{icon\([^)]*\)\}/g, "").trim();
+      if (inner) assert.fail(`${path.relative(ROOT, file)} has bare text "${inner}" next to icon() inside .${m[2]}`);
     }
   }
 });

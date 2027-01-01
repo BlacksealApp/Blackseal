@@ -83,14 +83,14 @@ function detail(n: Note) {
     back = notes.filter((x) => x !== n && linksOf(x.text).some((l) => l === n.name.toLowerCase() || l.split("/").pop() === base));
   const text = body.replace(/^\s*#\s+(.+)\n?/, (all, title: string) => (title.trim().toLowerCase() === base ? "" : all));
   return `<header class="note-vault-head"><div class="note-vault-top"><span class="note-vault-meta">${esc(folderOf(n))} · ${editing?.dirty ? "Saving…" : "Updated " + agoPhrase(n.at)}</span>
-      <div class="note-vault-acts"><button type="button" class="btn btn--pill note-send-btn" data-act="sendNote" aria-haspopup="menu">${icon("send")}<span>Send to agent</span></button>
+      <div class="note-vault-acts"><button type="button" class="btn btn--pill note-send-btn" data-act="sendNote" aria-haspopup="menu">${icon("send")}<span>Send to agent</span>${icon("chevron-down")}</button>
         <button type="button" class="btn btn--pill note-source-toggle${source ? " on" : ""}" data-act="editNote" aria-pressed="${source}">${icon(source ? "check" : "pencil")}<span>${source ? "Done" : "Edit"}</span></button>
         <button type="button" class="ib" data-act="copyNote" data-tip="Copy Markdown" aria-label="Copy Markdown">${icon("copy")}</button>
         <button type="button" class="ib" data-act="noteMore" data-tip="More" aria-label="More" aria-haspopup="menu">${icon("ellipsis")}</button></div></div>${tagBar(n)}</header>
     <div class="note-body-host" data-key="${esc(n.name)}-${source ? "edit" : "read"}"><div class="note-editor-shell">
       <h1 class="note-title-inp">${esc(titleOf(n))}</h1>
       ${source ? `<textarea class="note-source-edit" data-live spellcheck="true" aria-label="Note text"></textarea>` : `<article class="note-page md selectable">${text.trim() ? markdown(text, { wiki: true }) : `<p class="note-blank">Empty. Choose Edit to start writing.</p>`}</article>`}
-      ${back.length && !source ? `<div class="note-backlinks"><h4>Linked from</h4><div class="bl-row">${back.slice(0, 20).map((b) => `<button type="button" class="btn btn--pill" data-act="openNote" data-name="${esc(b.name)}">${icon("file-text")}${esc(titleOf(b))}</button>`).join("")}</div></div>` : ""}
+      ${back.length && !source ? `<div class="note-backlinks"><h4>Linked from</h4><div class="bl-row">${back.slice(0, 20).map((b) => `<button type="button" class="btn btn--pill" data-act="openNote" data-name="${esc(b.name)}">${icon("file-text")}<span>${esc(titleOf(b))}</span></button>`).join("")}</div></div>` : ""}
     </div></div>`;
 }
 page("notes", {
@@ -137,7 +137,7 @@ page("notes", {
     if (!edit?.dirty) return;
     flush(edit).catch((error: Error) => {
       sheet(`<div class="sheet-body"><h2>Unsaved changes to ${esc(edit.name)}</h2><p>${esc(error.message)}</p>
-        <textarea readonly rows="10" aria-label="Unsaved note">${esc(edit.text)}</textarea></div>
+        <textarea class="field" readonly rows="10" aria-label="Unsaved note">${esc(edit.text)}</textarea></div>
         <div class="sheet-foot"><button class="btn" data-close>Close</button><button class="btn btn--primary" data-act="copyUnsaved">Copy edits</button></div>`);
     });
   },

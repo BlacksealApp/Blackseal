@@ -266,7 +266,7 @@ const PAGES = {
       ) +
       group(server, "Local models") +
       group(
-        (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}Add external bot</button></div>`) +
+        (form.bot ? `<div class="li set-form"><form data-save="bot">${field("botName", "", "Bot name, e.g. Grok-Notion", 'maxlength="40"')}<button class="btn btn--primary">Create</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addBot">${icon("plus")}<span>Add external bot</span></button></div>`) +
           more("bots", "Advanced", botApiRows),
         "External bots",
       ) +
@@ -313,7 +313,7 @@ const PAGES = {
       ) +
       group(
         desk.roles!.map((r) => li(esc(roleName(r)), `<span class="value">${count(agents().filter((a) => a.roles.includes(r)).length, "agent")}</span><button class="btn" data-set="editRole" data-v="${esc(r)}">Edit</button>`)).join("") +
-          (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}Add role</button></div>`),
+          (form.role ? `<div class="li set-form"><form data-save="role">${field("role", "", "Role name, such as designer", 'maxlength="32"')}<button class="btn btn--primary">Add</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>` : `<div class="li"><button class="btn btn--plain" data-set="addRole">${icon("plus")}<span>Add role</span></button></div>`),
         "Roles",
       );
   },
@@ -335,7 +335,7 @@ const PAGES = {
         ${json ? `<textarea class="mcp-json" rows="6" aria-label="Server JSON" spellcheck="false" placeholder='{ "mcpServers": { "linear": { "command": "npx", "args": ["-y", "@linear/mcp"] } } }'></textarea>` : `<div class="mcp-add-fields">${field("serverName", "", "Name, e.g. linear")}${field("serverWhere", "", "Command or address, e.g. npx @linear/mcp")}</div>`}
         <div class="mcp-add-foot"><button type="button" class="btn" data-set="closeForm">Cancel</button><button class="btn btn--primary">Add server</button></div></form></div>`
       : "";
-    const actions = form.server ? "" : `<div class="set-actions"><button class="btn btn--primary" data-set="addServer">Add server</button>${free.length ? `<button class="btn" data-set="importMenu" aria-haspopup="menu">Import</button>` : ""}</div>`;
+    const actions = form.server ? "" : `<div class="set-actions"><button class="btn btn--primary" data-set="addServer">Add server</button>${free.length ? `<button class="btn set-disc" data-set="importMenu" aria-haspopup="menu"><span>Import</span>${icon("chevron-down", "chev")}</button>` : ""}</div>`;
     const empty = servers.length || form.server ? "" : li("No servers yet", "");
     const nodeOpen = form.setup === "node";
     const node = `<div class="li with-icon"><span class="sq-icon" style="--c:var(--green)">${icon("square-terminal")}</span><span class="label"><b>Node.js</b><small>Needed for npx servers</small></span>${installed.node ? `<span class="chip chip--ok">${icon("check")}<span>Installed</span></span>` : `<button class="btn set-disc" data-set="setup" data-v="node" aria-expanded="${nodeOpen}"><span>Set up</span>${icon("chevron-down", "chev")}</button>`}</div>${nodeOpen && !installed.node ? guide("node") : ""}`;
