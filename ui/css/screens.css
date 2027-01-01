@@ -677,17 +677,13 @@
   .toolbar [data-seg="usage"] button { padding-inline: 7px; }
 }
 .u-estimate {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
   color: var(--label-2);
   font: var(--t-caption);
-}
-.u-estimate b {
-  color: var(--label);
   font-variant-numeric: tabular-nums;
 }
+.u-estimate summary { cursor: pointer; }
+.u-estimate td:first-child { overflow-wrap: anywhere; }
+.u-estimate p { margin: 6px 0 0; }
 .u-claude-usage {
   color: var(--label-3);
   font: var(--t-caption);

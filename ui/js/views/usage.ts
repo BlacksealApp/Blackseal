@@ -1,4 +1,4 @@
-import { estimate, estimatedPrice, type Costs } from "../estimates.js";
+import { estimate, estimatedPrice, modelCosts, type Costs } from "../estimates.js";
 import type { ResetWindow } from "../format.js";
 import { taskUsage } from "../task-usage.js";
 import { DEVICE } from "../system.js";
@@ -107,10 +107,16 @@ function costSummary(range: string, only: string | null) {
   const selected = providers().filter(k => !only || only === k);
   const amounts = estimate(days, RANGES[range]![1], ...selected.map(k => costs.providers[k]));
   if (!amounts.tokens) return "";
-  const notes = ["Standard API rates in USD · Jan 1, 2027. Your bill may differ."];
+  const models = modelCosts(costs, days, RANGES[range]![1], selected);
+  const rows = models.map(row => `<tr><td>${esc(row.model)} · ${PROVIDERS[row.provider as Kind].name}</td><td>${compact(row.tokens)}</td><td>${esc(estimatedPrice(row))}</td></tr>`).join("");
+  const parts = [["Input", amounts.input], ["Cache reads", amounts.reads], ["Cache writes", amounts.writes], ["Output", amounts.output]] as const;
+  const drivers = parts.filter(([, usd]) => usd).map(([label, usd]) => label + " " + money(usd));
+  const notes = ["Standard API rates in USD · Jan 1, 2027. Your bill may differ. Agent costs cover linked logs only."];
   if (amounts.missing) notes.push(count(amounts.missing, "unpriced request") + " excluded.");
-  if (amounts.inferred) notes.push("Includes chat model or OpenRouter average estimates.");
-  return `<div class="u-estimate"><b>Est. API ${only ? "cost" : "total"} ${esc(estimatedPrice(amounts))}</b><span>${esc(notes.join(" "))}</span></div>`;
+  if (amounts.inferred) notes.push("Includes saved chat models or OpenRouter average prices.");
+  return `<details class="u-estimate"><summary>Est. API ${only ? "cost" : "total"} ${esc(estimatedPrice(amounts))}</summary>
+    ${rows ? `<table class="u-bg-table"><thead><tr><th>Model · source</th><th>Tokens</th><th>Est. cost</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    <p>${esc(drivers.join(" · "))}</p><p>${esc(notes.join(" "))}</p></details>`;
 }
 function chart() {
   const { range, provider: only } = ui.usage,
@@ -125,8 +131,7 @@ function chart() {
   const whole = Math.max(1, bars.reduce((n, b) => n + sumOf(b.values), 0));
   const legend = providers().map((k) => {
     const v = bars.reduce((n, b) => n + b.values[k]!, 0);
-    const price = trend!.costs && v ? " · " + esc(estimatedPrice(estimate(trend!.days, RANGES[range]![1], trend!.costs.providers[k]))) : "";
-    return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}${price}</small></button>`;
+    return `<button type="button" class="u-leg-btn${only === k ? " active" : only ? " dim" : ""}" data-act="usageOnly" data-v="${k}" style="--pc:${PROVIDERS[k].color}" aria-pressed="${only === k}"><i style="background:${PROVIDERS[k].color}"></i><span>${PROVIDERS[k].name}</span><b>${Math.round((v / whole) * 100)}%</b><small>${compact(v)}</small></button>`;
   }).join("");
   const pairs = range === "week" ? Array.from({ length: 7 }, (_, d) => `<div class="hb-pair">${bar(bars[d * 2]!)}${bar(bars[d * 2 + 1]!)}</div>`).join("") : bars.map(bar).join("");
   return `<div class="u-hero-v2 card"><div class="u-hero-top"><div class="u-big"><span class="u-label">${RANGES[range]![0]}</span><b>${compact(total)}</b><span class="u-unit">Recorded tokens processed</span><span class="u-delta">${compare(range, only)}</span></div>${split(range, only, total)}</div>
@@ -212,7 +217,7 @@ function team() {
   }).sort((x, y) => y.s.total - x.s.total);
   if (!rows.length) return "";
   const row = ({ a, s, price }: (typeof rows)[number]) => `<button class="li link with-icon u-agent-row${ui.usage.provider && ui.usage.provider !== a.kind ? " u-agent-dim" : ""}" data-key="${a.id}" data-agent="${a.id}">${avatar(a, "avatar--sm", { still: true })}<span class="label"><b>${esc(a.name)}</b><small class="u-agent-sub">${esc(dots(a.role, modelSummary(a)))}</small></span><span class="value u-agent-val"><b class="u-agent-tok">${compact(s.total)} tokens</b><small class="u-agent-turns">${s.calls ? count(s.calls, "request") : "Not used"}${esc(price)}</small></span></button>`;
-  return `<h2 class="list-h">Agents${trend?.costs ? " · estimates cover linked logs only" : ""}</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
+  return `<h2 class="list-h">Agents</h2><div class="list u-agents">${rows.map(row).join("")}${elsewhere(rows.reduce((n, { s }) => n + s.total, 0))}</div>`;
 }
 function elsewhere(counted: number) {
   if (!trend) return "";

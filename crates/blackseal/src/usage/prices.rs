@@ -31,6 +31,10 @@ impl Sessions {
 #[derive(Default, Debug, PartialEq, Serialize)]
 pub struct Estimate {
     usd: f64,
+    input: f64,
+    reads: f64,
+    writes: f64,
+    output: f64,
     priced: u64,
     missing: u64,
     inferred: u64,
@@ -41,6 +45,7 @@ pub struct Estimate {
 pub struct Costs {
     providers: BTreeMap<String, Vec<Estimate>>,
     agents: BTreeMap<String, Vec<Estimate>>,
+    models: BTreeMap<String, BTreeMap<String, Vec<Estimate>>>,
 }
 
 impl Costs {
@@ -73,23 +78,32 @@ impl Costs {
         } else {
             &row.model
         };
-        let amount = price(name, model, row);
+        let proxy = linked.is_none()
+            && provider == Provider::Claude
+            && model == "deepseek/deepseek-v4.1-flash";
+        let amount = price(if proxy { "openrouter" } else { name }, model, row);
         let add = |days: &mut Vec<Estimate>| {
             if days.len() <= day {
                 days.resize_with(day + 1, Estimate::default);
             }
             if let Some(entry) = days.get_mut(day) {
                 entry.tokens = entry.tokens.saturating_add(tokens);
-                if let Some(usd) = amount {
-                    entry.usd += usd;
+                if let Some([input, reads, writes, output]) = amount {
+                    entry.input += input;
+                    entry.reads += reads;
+                    entry.writes += writes;
+                    entry.output += output;
+                    entry.usd += input + reads + writes + output;
                     entry.priced += 1;
-                    entry.inferred += u64::from(inferred || router);
+                    entry.inferred += u64::from(inferred || router || proxy);
                 } else {
                     entry.missing += 1;
                 }
             }
         };
         add(self.providers.entry(name.into()).or_default());
+        let models = self.models.entry(name.into()).or_default();
+        add(models.entry(model.into()).or_default());
         if let Some(s) = linked {
             add(self.agents.entry(s.agent.clone()).or_default());
         }
@@ -97,7 +111,7 @@ impl Costs {
     }
 }
 
-fn price(provider: &str, model: &str, row: &Row) -> Option<f64> {
+fn price(provider: &str, model: &str, row: &Row) -> Option<[f64; 4]> {
     let count = |n| u32::try_from(n).ok().map(f64::from);
     let input = count(row.input)?;
     let reads = count(row.reads)?;
@@ -114,7 +128,12 @@ fn price(provider: &str, model: &str, row: &Row) -> Option<f64> {
                 "claude-opus-4-8" => (5., 0.5),
                 _ => return None,
             };
-            base * (input + (writes - hour) * 1.25 + hour * 2. + output * 5.) + read * reads
+            [
+                base * input,
+                read * reads,
+                base * ((writes - hour) * 1.25 + hour * 2.),
+                base * output * 5.,
+            ]
         }
         "codex" if reads + writes <= input => {
             let base = match model {
@@ -124,12 +143,14 @@ fn price(provider: &str, model: &str, row: &Row) -> Option<f64> {
                 "gpt-6-luna" => 0.1,
                 _ => return None,
             };
-            let prompt = input - reads - writes + reads * 0.05 + writes * 1.25;
-            if input > 272_000. {
-                base * (prompt * 2. + output * 7.5)
-            } else {
-                base * (prompt + output * 5.)
-            }
+            let long = input > 272_000.;
+            let prompt = if long { 2. * base } else { base };
+            [
+                (input - reads - writes) * prompt,
+                reads * 0.05 * prompt,
+                writes * 1.25 * prompt,
+                output * base * if long { 7.5 } else { 5. },
+            ]
         }
         "gemini" if reads <= input => {
             let base = match model
@@ -141,14 +162,22 @@ fn price(provider: &str, model: &str, row: &Row) -> Option<f64> {
                 "gemini-4-neon" => 3.,
                 _ => return None,
             };
-            base * (input - reads + reads * 0.05 + output * 5.)
+            [
+                (input - reads) * base,
+                reads * base * 0.05,
+                0.,
+                output * base * 5.,
+            ]
         }
-        "openrouter" if model == "deepseek/deepseek-v4.1-flash" => {
-            (input + reads + writes) * 0.02147 + output * 0.5991
-        }
+        "openrouter" if model == "deepseek/deepseek-v4.1-flash" => [
+            input * 0.02147,
+            reads * 0.02147,
+            writes * 0.02147,
+            output * 0.5991,
+        ],
         _ => return None,
     };
-    Some(cost / 1_000_000.)
+    Some(cost.map(|usd| usd / 1_000_000.))
 }
 
 #[cfg(test)]
@@ -169,8 +198,8 @@ mod tests {
             output: 100,
             ..Row::default()
         };
-        let check = |amount: Option<f64>, expected: f64| {
-            assert!(amount.is_some_and(|n| (n - expected).abs() < 1e-10));
+        let check = |amount: Option<[f64; 4]>, expected: f64| {
+            assert!(amount.is_some_and(|n| (n.iter().sum::<f64>() - expected).abs() < 1e-10));
         };
         check(price("codex", "gpt-6.3-astra", &row), 0.13);
         row.input += 1;
@@ -248,6 +277,18 @@ mod tests {
             assert_eq!(value.priced, 1);
             assert_eq!(value.missing, u64::from(name == "gemini"));
         }
+        let models = costs.models.get("claude").ok_or("missing models")?;
+        assert_eq!(models.get("claude-opus-5-6"), costs.providers.get("claude"));
+        let gemini = costs.models.get("gemini").ok_or("missing Gemini")?;
+        assert_eq!(gemini.len(), 2);
+        assert_eq!(
+            gemini
+                .get("")
+                .and_then(|v| v.last())
+                .ok_or("missing unpriced")?
+                .missing,
+            1
+        );
         assert_eq!(costs.agents.get("one"), costs.providers.get("claude"));
         assert_eq!(
             costs
