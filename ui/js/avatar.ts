@@ -52,8 +52,7 @@ export function avatar(a: Face | null | undefined, size = "", { still = false } 
   const color = colorOf(a),
     own = isHex(color),
     status = still ? "idle" : a.status;
-  const orbit = status === "working" && size !== "avatar--xs" ? `<span class="unit-orbit" data-key="orbit-${esc(color)}"><i></i></span>` : "";
-  return `<span class="avatar unit-badge prov--${own ? "own" : esc(color)} ${size}${STATUS_CLASS[status!] || ""}"${own ? ` style="${badgeVars(color)}"` : ""} aria-hidden="true">${orbit}<svg class="unit-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${artwork[sigilOf(a)]}</svg></span>`;
+  return `<span class="avatar unit-badge prov--${own ? "own" : esc(color)} ${size}${STATUS_CLASS[status!] || ""}"${own ? ` style="${badgeVars(color)}"` : ""} aria-hidden="true"><svg class="unit-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${artwork[sigilOf(a)]}</svg></span>`;
 }
 export const STATE_WORDS: Record<Status, string> = { working: "Working", "needs-you": "Needs you", stopped: "Stopped", idle: "Idle" };
 export const stateWord = (a: Face) => STATE_WORDS[a.status!] || "Idle";

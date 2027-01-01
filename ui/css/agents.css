@@ -60,36 +60,17 @@
 .prov--own { --unit-bg: color-mix(in srgb, var(--own) 12%, #fff); --unit-ink: var(--own-light); }
 :root[data-theme="dark"] .prov--own { --unit-bg: color-mix(in srgb, var(--own) 18%, #15171c); --unit-ink: var(--own-dark); }
 
-.avatar.unit-badge .unit-orbit {
-  display: none;
+:where(.sidebar, .side, .toolbar .title-btn, .convo) .avatar.unit-badge.working:not(.avatar--xs)::before {
+  content: "";
   position: absolute;
-  inset: -3px;
-  padding: 1.75px;
-  border-radius: 28%;
-  overflow: hidden;
-  color: var(--unit-ink, var(--accent));
+  inset: 0;
+  border-radius: inherit;
   pointer-events: none;
-  opacity: 0.88;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, currentColor 62%, transparent),
+    0 0 7px 1px color-mix(in srgb, currentColor 60%, transparent),
+    0 0 16px 2px color-mix(in srgb, currentColor 32%, transparent);
 }
-.sidebar .avatar.unit-badge .unit-orbit,
-.side .avatar.unit-badge .unit-orbit,
-.toolbar .title-btn .avatar.unit-badge .unit-orbit,
-.convo .avatar.unit-badge .unit-orbit {
-  display: block;
-}
-.avatar.unit-badge .unit-orbit i {
-  position: absolute;
-  inset: -21%;
-  background: conic-gradient(transparent 70%, currentColor 80% 99%, transparent);
-  animation: turn 2.4s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .avatar.unit-badge .unit-orbit i { animation: none; background: currentColor; opacity: 0.5; }
-}
-:root[data-motion="reduce"] .avatar.unit-badge .unit-orbit i { animation: none; background: currentColor; opacity: 0.5; }
 
 .avatar.unit-badge.is-needs::after {
   display: none !important;

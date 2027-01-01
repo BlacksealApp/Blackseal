@@ -526,7 +526,6 @@
 .narrow.usage {
   max-width: 820px;
 }
-.usage .unit-orbit,
 .usage [data-spin] {
   display: none !important;
 }

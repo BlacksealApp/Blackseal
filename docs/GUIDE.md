@@ -36,7 +36,7 @@ Search in the sidebar or press **⌘K** to find agents, views, settings and acti
 
 ## Conversations and Workspace
 
-Click an agent in the sidebar to open its conversation. Replies stream into the chat; tool rows expand to show details. Use the composer to add files, paste context, quote replies or dictate. Model, effort, working folder and context information are shown with the conversation.
+A soft glow around an agent’s icon in the sidebar means it’s working. Click the agent to open its conversation. Replies stream into the chat; tool rows expand to show details. Use the composer to add files, paste context, quote replies or dictate. Model, effort, working folder and context information are shown with the conversation.
 
 Start a fresh conversation with **⌘N** and browse previous conversations with **⌘J**. Stop a reply with **⌘.**. **⌘T** switches between the conversation and its interactive terminal. Provider permissions still apply; respond to the permission prompts that appear during work.
 

@@ -200,14 +200,6 @@ test("icon containers and settings controls avoid grid-centering and width regre
     assert.match(b, /align-content:\s*center;/, `${label} must center trimmed text with align-content`);
   }
 
-  const orbit = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit\s*\{/m);
-  const orbitArc = cssBlock(agents, /^\.avatar\.unit-badge \.unit-orbit i\s*\{/m);
-  assert.match(orbit, /inset:\s*-3px;/);
-  assert.match(orbit, /padding:\s*1\.75px;/);
-  assert.match(orbit, /border-radius:\s*28%;/);
-  assert.match(orbitArc, /conic-gradient\(transparent 70%, currentColor 80% 99%, transparent\)/);
-  assert.match(orbitArc, /animation:\s*turn 2\.4s linear infinite;/);
-
   const inboxTs = fs.readFileSync(path.join(ROOT, "ui/js/views/inbox.ts"), "utf8");
   assert.match(inboxTs, /m\.kind === "question" \|\| m\.kind === "access"/, "Inbox All tab must include access requests");
   const toolbarTs = fs.readFileSync(path.join(ROOT, "ui/js/views/toolbar.ts"), "utf8");
@@ -345,7 +337,7 @@ test("rendered geometry stays centered and aligned across themes and platforms",
   const glyphsMod = await import(`file://${path.join(UI, "js/glyphs.js")}`);
   const gEntries = Object.entries(glyphsMod.GLYPHS);
   const av = (i, color, size = "avatar--xs", working = false) =>
-    `<span class="avatar unit-badge prov--${color} ${size}${working ? " working" : ""}">${working ? `<span class="unit-orbit"><i></i></span>` : ""}<svg class="unit-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${gEntries[i % gEntries.length][1]}</svg></span>`;
+    `<span class="avatar unit-badge prov--${color} ${size}${working ? " working" : ""}"><svg class="unit-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${gEntries[i % gEntries.length][1]}</svg></span>`;
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blackseal-layout-"));
   try {
@@ -394,6 +386,8 @@ test("rendered geometry stays centered and aligned across themes and platforms",
         <button id="ct-c" class="ct-head">${av(2, "codex", "avatar--xs")}<b>Oberon</b><span class="ct-plus">${ic("plus")}</span></button>
       </div>
       <div class="sidebar" style="position:relative;inset:auto;">
+        <div id="av-idle">${av(0, "claude", "avatar--md")}</div>
+        <div id="av-xs">${av(1, "gemini", "avatar--xs", true)}</div>
         <div id="av-sm">${av(0, "claude", "avatar--sm", true)}</div>
         <div id="av-md">${av(1, "gemini", "avatar--md", true)}</div>
         <div id="av-lg">${av(2, "codex", "avatar--lg", true)}</div>
@@ -573,10 +567,10 @@ r.tray = ["ct-a", "ct-b", "ct-c"].map((id) => {
   };
 });
 
-r.avatars = ["av-sm", "av-md", "av-lg"].map((id) => {
+r.avatars = ["av-idle", "av-xs", "av-sm", "av-md", "av-lg"].map((id) => {
   const avEl = document.querySelector("#" + id + " .avatar");
-  const orbit = avEl.querySelector(".unit-orbit");
-  return { id, svg: delta(avEl, avEl.querySelector("svg")), orbitShown: getComputedStyle(orbit).display !== "none" };
+  const halo = getComputedStyle(avEl, "::before");
+  return { id, svg: delta(avEl, avEl.querySelector("svg")), glowing: halo.content !== "none" && halo.boxShadow !== "none", motion: halo.animationName };
 });
 
 r.offCenterGlyphs = [];
@@ -633,7 +627,8 @@ document.getElementById("out").textContent = JSON.stringify(r);
       }
       for (const avItem of r.avatars) {
         assert.ok(Math.abs(avItem.svg.dx) <= 0.5 && Math.abs(avItem.svg.dy) <= 0.5, `${ctx} ${avItem.id} SVG off-center: ${JSON.stringify(avItem.svg)}`);
-        assert.equal(avItem.orbitShown, true, `${ctx} ${avItem.id} spinning orbit ring hidden`);
+        assert.equal(avItem.glowing, !["av-idle", "av-xs"].includes(avItem.id), `${ctx} ${avItem.id} unexpected working halo state`);
+        assert.equal(avItem.motion, "none", `${ctx} ${avItem.id} halo should be steady`);
       }
       assert.deepEqual(r.offCenterGlyphs, [], `${ctx} off-center glyphs`);
     }

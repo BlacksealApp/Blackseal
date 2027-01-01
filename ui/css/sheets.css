@@ -380,9 +380,6 @@ body.is-dragging-tile * {
   margin-left: 0 !important;
   box-shadow: none;
 }
-.act-row .avatar-stack .unit-orbit {
-  display: none;
-}
 
 .u-accounts,
 .u-accounts-v2 {
