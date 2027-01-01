@@ -149,3 +149,74 @@ test("report shows losses as well as savings and suppresses misleading deltas", 
   rows.find((r) => r.arm === "native").result = "Interrupted";
   assert.match(output(), /Comparison withheld/);
 });
+
+test("swarm evidence requires distinct workers, positive overlap and matched sizes", async () => {
+  const { schedule, overlap, workerTimes, report } = await import("../scripts/bench/score.mjs");
+  assert.equal(schedule(4, "all", true).length, 48);
+  const windows = workerTimes("a:0-500 b:200-700 c:300-900", 1);
+  assert.equal(overlap(windows), 500);
+  assert.equal(overlap(workerTimes("a:0-300 b:300-500", 1)), 0);
+  assert.equal(workerTimes("?", 1), null);
+  for (const line of ["a:0-500 a:100-300", "a:1-900 b:20-1001", "a:0-100 b:8-8", "a:0-100", "0:1-100 b"])
+    assert.throws(() => workerTimes(line, 1));
+  const plan = schedule(1, "trace", true);
+  const rows = plan.map((r) => ({
+    ...r,
+    agents: r.arm === "solo" ? 1 : 4,
+    result: "pass",
+    workers: windows,
+    seconds: 1,
+    usd: null,
+  }));
+  const output = () => report({ swarm: true }, plan, rows);
+  assert.match(output(), /swarm vs native · USD\/pass —/);
+  assert.match(output(), /1-trace-swarm \| pass \| 1.00 \| 4 \| — \| 500/);
+  const swarm = rows.find((r) => r.arm === "swarm");
+  swarm.workers = windows.slice(0, 2);
+  assert.match(output(), /inconsistent concurrent/);
+  swarm.agents = 3;
+  assert.match(output(), /unequal swarm sizes/);
+  swarm.workers = null;
+  assert.match(output(), /Comparison withheld/);
+});
+
+test("optional swarm runs resume with both teams' intervals and preserve unknown usage", async (t) => {
+  const { run } = await import("../scripts/bench/run.mjs");
+  const { tasks } = await import("../scripts/bench/tasks.mjs");
+  const dir = join(scratch(t), "swarm");
+  const answers = ["official", "blackseal", "model", "unknown", "300", "q"];
+  const ask = async (q) => {
+    if (q.startsWith("Enter when finished")) {
+      const trial = answers.shift();
+      for (const [file, expected] of Object.entries(tasks.rollout.expected))
+        writeFileSync(join(dir, "1-rollout-" + trial, file), JSON.stringify(expected));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return "";
+    }
+    assert.ok(answers.length, q);
+    return answers.shift();
+  };
+  await run(dir, 1, "rollout", ask, () => {}, true);
+  answers.push(
+    "",
+    "solo",
+    "1 0 0 ? ? ? ?",
+    "",
+    "native",
+    "3 0 0 ? ? ? ?",
+    "a:0-4 b:2-6",
+    "",
+    "blackseal",
+    "1 0 0 ? ? ? ?",
+    "",
+    "swarm",
+    "3 0 0 ? ? ? ?",
+    "a:0-4 b:2-6",
+  );
+  await run(dir, 1, "rollout", ask, () => {});
+  assert.equal(answers.length, 0);
+  const report = readFileSync(join(dir, "report.md"), "utf8");
+  assert.match(report, /Recorded 4 of 4/);
+  assert.match(report, /swarm vs native · USD\/pass —/);
+  assert.doesNotMatch(report, /Comparison withheld/);
+});

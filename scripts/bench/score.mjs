@@ -2,15 +2,16 @@ import { tasks } from "./tasks.mjs";
 
 export const arms = ["solo", "native", "blackseal"];
 
-export function schedule(rounds, selected = "all") {
+export function schedule(rounds, selected = "all", swarm = false) {
+  const modes = swarm ? [...arms, "swarm"] : arms;
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > 100) throw Error("Use 1–100 rounds.");
   const names = selected === "all" ? Object.keys(tasks) : [selected];
   if (names.some((key) => !Object.hasOwn(tasks, key))) throw Error("Choose all, trace, rollout or audit.");
   const plan = [];
   for (let round = 1; round <= rounds; round++) {
     for (const [i, task] of names.entries()) {
-      const offset = (round - 1 + i) % arms.length;
-      for (const arm of [...arms.slice(offset), ...arms.slice(0, offset)]) {
+      const offset = (round - 1 + i) % modes.length;
+      for (const arm of [...modes.slice(offset), ...modes.slice(0, offset)]) {
         plan.push({ id: [round, task, arm].join("-"), round, task, arm });
       }
     }
@@ -37,6 +38,52 @@ export function metrics(line) {
       return [key, value];
     }),
   );
+}
+
+export function overlap(workers, limit = Number.MAX_SAFE_INTEGER) {
+  if (!Array.isArray(workers) || workers.length < 2) return null;
+  const seen = new Set();
+  const events = [];
+  for (const worker of workers) {
+    const { id, start, end } = worker ?? {};
+    if (
+      typeof id !== "string" ||
+      !/^[a-zA-Z0-9_-]+$/.test(id) ||
+      seen.has(id) ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      start >= end ||
+      end > limit
+    )
+      return null;
+    seen.add(id);
+    events.push([start, 1], [end, -1]);
+  }
+  let active = 0,
+    previous = 0,
+    concurrent = 0;
+  for (const [at, delta] of events.sort((a, b) => a[0] - b[0])) {
+    if (active >= 2) concurrent += at - previous;
+    active += delta;
+    previous = at;
+  }
+  return concurrent;
+}
+
+export function workerTimes(line, seconds) {
+  if (line.trim() === "?") return null;
+  const workers = line
+    .trim()
+    .split(/\s+/)
+    .map((part) => {
+      const match = /^([a-zA-Z0-9_-]+):(\d+)-(\d+)$/.exec(part);
+      if (!match) throw Error("Use worker:start-end in milliseconds or ? for unknown.");
+      return { id: match[1], start: Number(match[2]), end: Number(match[3]) };
+    });
+  if (overlap(workers, Math.ceil(seconds * 1000)) == null)
+    throw Error("Use distinct workers and valid intervals within this attempt, or ?.");
+  return workers;
 }
 
 export function summary(rows) {
@@ -70,18 +117,19 @@ function change(value, baseline) {
   return (delta > 0 ? "+" : "") + delta.toFixed(1) + "%";
 }
 
-function comparison(rows, arm) {
-  const actual = rows.filter((r) => r.arm === "blackseal");
+function comparison(rows, arm, mode = "blackseal") {
+  const actual = rows.filter((r) => r.arm === mode);
+  const label = mode === "blackseal" ? "vs " + arm : mode + " vs " + arm;
   const control = rows.filter((r) => r.arm === arm);
   if (
     !actual.some((r) => r.result === "pass") ||
     actual.some((r, i) => (r.result === "pass") !== (control[i].result === "pass"))
   ) {
-    return `- vs ${arm} · No shared pass or different tasks passed. Compare the raw results below.`;
+    return `- ${label} · No shared pass or different tasks passed. Compare the raw results below.`;
   }
   const a = summary(actual),
     b = summary(control);
-  return `- vs ${arm} · USD/pass ${change(a.costPerPass, b.costPerPass)} · Seconds/pass ${change(a.secondsPerPass, b.secondsPerPass)}`;
+  return `- ${label} · USD/pass ${change(a.costPerPass, b.costPerPass)} · Seconds/pass ${change(a.secondsPerPass, b.secondsPerPass)}`;
 }
 
 export function report(setup, plan, rows) {
@@ -94,6 +142,15 @@ export function report(setup, plan, rows) {
     "",
   ];
   const reasons = [];
+  const swarm = plan.some((t) => t.arm === "swarm");
+  const timed = (r) => swarm && (r.arm === "native" || r.arm === "swarm");
+  const concurrent = (r) => (timed(r) ? overlap(r.workers, Math.ceil(r.seconds * 1000)) : null);
+  if (swarm) {
+    const teams = rows.filter(timed);
+    if (teams.some((r) => !(concurrent(r) > 0) || r.agents !== r.workers.length + 1))
+      reasons.push("missing or inconsistent concurrent worker evidence");
+    if (new Set(teams.map((r) => r.agents)).size > 1) reasons.push("unequal swarm sizes");
+  }
   if (plan.some((t, i) => t.id !== rows[i]?.id) || rows.length !== plan.length) reasons.push("incomplete schedule");
   if (
     rows.some((r) => r.agents == null || (r.arm === "solo" && r.agents !== 1) || (r.arm === "native" && r.agents < 2))
@@ -110,13 +167,14 @@ export function report(setup, plan, rows) {
       "",
       comparison(rows, "solo"),
       comparison(rows, "native"),
+      ...(swarm ? [comparison(rows, "native", "swarm"), comparison(rows, "solo", "swarm")] : []),
       "",
       "| Task | Setup | Passed | Total USD | USD/pass | Seconds/pass | Passes/h | Fresh | Cached | Output | Retries | Interventions |",
       "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     );
     const names = [...new Set(rows.map((r) => r.task))];
     for (const task of names.length > 1 ? ["all", ...names] : names) {
-      for (const arm of arms) {
+      for (const arm of new Set(plan.map((t) => t.arm))) {
         const s = summary(rows.filter((r) => (task === "all" || r.task === task) && r.arm === arm));
         lines.push(
           `| ${task} | ${arm} | ${s.passed}/${s.attempts} | ${show(s.usd, 6)} | ${show(s.costPerPass, 6)} | ${show(s.secondsPerPass, 2)} | ${show(s.throughput, 2)} | ${show(s.fresh)} | ${show(s.cached)} | ${show(s.output)} | ${show(s.retries)} | ${show(s.interventions)} |`,
@@ -129,8 +187,21 @@ export function report(setup, plan, rows) {
       "",
     );
   }
-  lines.push("## Attempts", "", "| Trial | Result | Seconds | Agents | USD |", "|---|---|---:|---:|---:|");
+  if (swarm)
+    lines.push(
+      "Worker overlap is time with at least two workers active, from operator-reported intervals. The lead is excluded.",
+      "",
+    );
+  lines.push(
+    "## Attempts",
+    "",
+    "| Trial | Result | Seconds | Agents | USD |" + (swarm ? " Worker overlap (ms) |" : ""),
+    "|---|---|---:|---:|---:|" + (swarm ? "---:|" : ""),
+  );
   for (const r of rows)
-    lines.push(`| ${r.id} | ${r.result} | ${show(r.seconds, 2)} | ${show(r.agents)} | ${show(r.usd, 6)} |`);
+    lines.push(
+      `| ${r.id} | ${r.result} | ${show(r.seconds, 2)} | ${show(r.agents)} | ${show(r.usd, 6)} |` +
+        (swarm ? ` ${show(concurrent(r))} |` : ""),
+    );
   return lines.join("\n") + "\n";
 }

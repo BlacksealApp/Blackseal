@@ -24,6 +24,18 @@ npm run bench -- ../blackseal-pilot 1 trace
 
 If needed, set the mode using a standing instruction before dispatch. Keep that instruction limited to the mode and count its cost. A product without native workers cannot supply the native control. Do not relabel parallel independent clients. Keep the raw attempts if a control fails.
 
+## Test concurrent swarms
+
+```sh
+npm run bench -- ../blackseal-swarm 4 all --swarm
+```
+
+This opt-in study rotates four setups across 48 attempts. It keeps solo and normal Blackseal routing, adds a forced Blackseal swarm and requires the native control to run a swarm too. Use the same fixed team size for both swarms, with one lead and at least two concurrent workers. Count every agent, retry and review in the seven usage fields. A trial without complete team costs gets `?` for USD.
+
+For native and swarm trials, record each worker’s start and finish in milliseconds from dispatch using local logs. Leave out the lead. Use distinct anonymous labels such as `w1:100-900 w2:400-1200` for 500 ms of overlap. Use `?` if the timing is unavailable. The runner saves these operator-reported intervals with the trial and measures how long at least two workers were active. Missing evidence, zero overlap, inconsistent counts or unequal team sizes suppress comparisons. Keep the original logs private for verification.
+
+Resume with the same results folder. Existing three-setup studies keep their original schedules. Use a new folder to enable swarm testing.
+
 ## Run the suite
 
 ```sh

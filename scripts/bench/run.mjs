@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { grade, promptFor, tasks } from "./tasks.mjs";
-import { metrics, report, schedule } from "./score.mjs";
+import { metrics, report, schedule, workerTimes } from "./score.mjs";
 
 const digest = createHash("sha256")
   .update(readFileSync(new URL("./tasks.mjs", import.meta.url), "utf8").replaceAll("\r\n", "\n"))
@@ -37,12 +37,13 @@ export function prepare(root, task) {
   );
 }
 
-export async function run(dir, rounds, task, ask, log = console.log) {
+export async function run(dir, rounds, task, ask, log = console.log, swarm = false) {
   const config = join(dir, "setup.json");
   if (!existsSync(config)) {
     if (existsSync(dir)) throw Error("Choose a new results directory.");
-    const plan = schedule(rounds, task);
+    const plan = schedule(rounds, task, swarm);
     const setup = { suite: digest, date: new Date().toISOString(), rounds, task };
+    if (swarm) setup.swarm = true;
     for (const field of [
       "Official CLI or IDE and version",
       "Blackseal version and routing",
@@ -60,7 +61,10 @@ export async function run(dir, rounds, task, ask, log = console.log) {
     save(config, { setup, plan });
   }
   const { setup, plan } = read(config);
-  if (setup.suite !== digest || JSON.stringify(plan) !== JSON.stringify(schedule(setup.rounds, setup.task)))
+  if (
+    setup.suite !== digest ||
+    JSON.stringify(plan) !== JSON.stringify(schedule(setup.rounds, setup.task, setup.swarm))
+  )
     throw Error("Suite changed. Start a new directory.");
   const rows = [];
   const update = () => writeFileSync(join(dir, "report.md"), report(setup, plan, rows));
@@ -69,6 +73,7 @@ export async function run(dir, rounds, task, ask, log = console.log) {
     const done = base + ".json";
     const started = base + ".started.json";
     const checked = base + ".checked.json";
+    const timed = setup.swarm && ["native", "swarm"].includes(trial.arm);
     if (existsSync(done)) {
       rows.push(read(done));
       continue;
@@ -80,6 +85,8 @@ export async function run(dir, rounds, task, ask, log = console.log) {
       } else {
         if (!existsSync(base)) prepare(base, trial.task);
         log(`\n${trial.id} · Open a clean ${trial.arm} session in ${base}`);
+        if (timed)
+          log("Use a lead plus at least two concurrent workers. Record worker time intervals relative to dispatch.");
         if ((await ask("Enter to start or q to pause > ")).trim() === "q") break;
         if (grade(base, trial.task, true) !== "pass") throw Error("Fixture changed before dispatch. Use a fresh run.");
         save(started, { at: Date.now() });
@@ -102,6 +109,18 @@ export async function run(dir, rounds, task, ask, log = console.log) {
         log(e.message);
       }
     }
+    if (timed) {
+      while (usage.workers === undefined) {
+        try {
+          usage.workers = workerTimes(
+            await ask("Worker intervals in ms from dispatch (w1:0-800 w2:200-900 or ?) > "),
+            outcome.seconds,
+          );
+        } catch (e) {
+          log(e.message);
+        }
+      }
+    }
     const row = { ...trial, ...outcome, ...usage };
     save(done, row);
     rows.push(row);
@@ -112,15 +131,16 @@ export async function run(dir, rounds, task, ask, log = console.log) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [folder, rounds = "1", task = "all"] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const [folder, rounds = "1", task = "all"] = args.filter((arg) => arg !== "--swarm");
   if (!folder || folder === "--help") {
     console.log(
-      "npm run bench -- <new-folder> [rounds] [all|trace|rollout|audit]\nResume with the same folder. See docs/BENCHMARK.md.",
+      "npm run bench -- <new-folder> [rounds] [all|trace|rollout|audit] [--swarm]\nResume with the same folder. See docs/BENCHMARK.md.",
     );
   } else {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     try {
-      await run(resolve(folder), Number(rounds), task, (q) => rl.question(q));
+      await run(resolve(folder), Number(rounds), task, (q) => rl.question(q), console.log, args.includes("--swarm"));
     } finally {
       rl.close();
     }

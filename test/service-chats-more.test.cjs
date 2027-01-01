@@ -499,8 +499,14 @@ test("manual worker replies and user steering never create duplicate automatic r
   assert.ok(!(await c.must("snapshot")).mail.some(m => m.replyTo === steered.id));
 });
 
-test("two workers produce one combined review and three linked usage rows", TIMEOUT, async t => {
-  const { s, c, id } = await setup(t);
+test("two workers overlap and produce one combined review and three linked usage rows", TIMEOUT, async t => {
+  const { s, c, id } = await setup(t, { prepare(home) {
+    const file = fakeClaude(home);
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(
+      "const failing =",
+      'log({ finished: text, pid: process.pid, at: Date.now() }); const failing =',
+    ));
+  } });
   for (const name of ["Lyra", "Cato"]) await add(c, name, "haiku");
   await c.must("send", { id, text: "slow parent" });
   await until(() => got(s.home).length);
@@ -512,6 +518,16 @@ test("two workers produce one combined review and three linked usage rows", TIME
   });
   const results = now.mail.filter(m => m.kind === "result");
   assert.ok(results.every(m => m.landedAt && m.agentRead && m.group));
+  const log = fakeLog(s.home);
+  const workers = ["Lyra", "Cato"].map(name => {
+    const start = log.find(l => l.got?.includes("slow verify " + name));
+    const end = log.find(l => l.pid === start.pid && l.finished === start.got);
+    return { id: name, start: start.at, end: end.at };
+  });
+  const { overlap } = await import("../scripts/bench/score.mjs");
+  const concurrent = overlap(workers);
+  assert.ok(concurrent > 0, "expected concurrent workers");
+  t.diagnostic("Two workers overlapped for " + concurrent + " ms");
   const linked = now.taskUsage.filter(row => row.rootId === results[0].group);
   assert.equal(linked.length, 3);
   assert.equal(new Set(linked.map(row => row.agent)).size, 3);
