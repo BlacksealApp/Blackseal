@@ -148,9 +148,9 @@ fn files_give_the_same_results_as_the_recording() -> Outcome {
         .into_iter()
         .map(|file| {
             let bytes = fs::read(&file.path)?;
-            let path = match file.path.split_once("uploads-") {
+            let path = match file.path.split_once("/.blackseal-uploads/uploads-") {
                 Some((before, after)) => {
-                    format!("{before}uploads{}", after.get(6..).unwrap_or_default())
+                    format!("{before}/uploads{}", after.get(6..).unwrap_or_default())
                 }
                 None => file.path,
             };

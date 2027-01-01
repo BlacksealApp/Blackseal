@@ -168,6 +168,18 @@ fn uploads(cwd: &Path) -> io::Result<PathBuf> {
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     #[cfg(not(unix))]
     let builder = DirBuilder::new();
+    let storage = cwd.join(".blackseal-uploads");
+    match builder.create(&storage) {
+        Ok(()) => create_new(&storage.join(".gitignore"))?.write_all(b"*\n")?,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if !fs::symlink_metadata(&storage)?.is_dir() || fs::canonicalize(&storage)? != storage {
+                return Err(io::Error::other(
+                    "The upload directory must be a local folder.",
+                ));
+            }
+        }
+        Err(error) => return Err(error),
+    }
     loop {
         let tag: String = random()
             .to_le_bytes()
@@ -176,7 +188,7 @@ fn uploads(cwd: &Path) -> io::Result<PathBuf> {
             .filter_map(|byte| LETTERS.get(usize::from(*byte) % LETTERS.len()))
             .map(|letter| char::from(*letter))
             .collect();
-        let folder = cwd.join(format!("uploads-{tag}"));
+        let folder = storage.join(format!("uploads-{tag}"));
         match builder.create(&folder) {
             Ok(()) => return Ok(folder),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -483,7 +495,8 @@ mod tests {
         };
         for file in &got {
             assert!(
-                file.path.starts_with(&format!("{root}/uploads-")),
+                file.path
+                    .starts_with(&format!("{root}/.blackseal-uploads/uploads-")),
                 "{}",
                 file.path
             );
@@ -497,6 +510,40 @@ mod tests {
         assert_eq!(second.name, "evil name_.txt");
         assert_eq!(fs::read_to_string(&second.path)?, "secret text");
         assert_eq!(fs::read_to_string(&outside)?, "PNG");
+        Ok(())
+    }
+
+    #[test]
+    fn upload_batches_share_one_private_root_and_keep_old_links_readable() -> Outcome {
+        let temp = Folder::new()?;
+        let root = folder(&temp, "work")?;
+        let blobs = [json!({"name": "clip.txt", "data": "YQ=="})];
+        let first = adopt(&root, &[], &blobs)?;
+        let next = adopt(&root, &[], &blobs)?;
+        let dir = temp.file("work/.blackseal-uploads");
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        assert_eq!(mode(&dir)?, 0o700);
+        assert_eq!(fs::read_to_string(dir.join(".gitignore"))?, "*\n");
+        assert_ne!(
+            first.first().ok_or("missing")?.path,
+            next.first().ok_or("missing")?.path
+        );
+        assert_eq!(
+            attached_name(Path::new("uploads-a1B2c3/0-clip.txt")),
+            "clip.txt"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn uploads_refuse_a_redirected_storage_folder() -> Outcome {
+        let temp = Folder::new()?;
+        let root = folder(&temp, "work")?;
+        let outside = folder(&temp, "other")?;
+        symlink(&outside, temp.file("work/.blackseal-uploads"))?;
+        let blob = json!({"name": "clip.txt", "data": "YQ=="});
+        assert!(adopt(&root, &[], &[blob]).is_err());
+        assert_eq!(fs::read_dir(outside)?.count(), 0);
         Ok(())
     }
 

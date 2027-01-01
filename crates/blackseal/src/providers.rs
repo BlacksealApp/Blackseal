@@ -13,7 +13,7 @@ use crate::{
     store::{private, truthy},
 };
 
-const SYSTEM_PROMPT: &str = "Use team send to @user for finished files and blackseal.desktop when the user requests Mac control.";
+const SYSTEM_PROMPT: &str = "Use team send to @user for finished files.";
 const EFFORTS: [&str; 5] = ["-low", "-medium", "-high", "-xhigh", "-max"];
 const DEFAULT_ANTIGRAVITY: &str = "gemini-4-neon-high";
 

@@ -69,7 +69,7 @@ const SEED: [(&str, &str); 8] = [
     ),
 ];
 const MAX_ROLE_CHARS: usize = 1500;
-const HERE: &str = "Blackseal's background service runs on this computer, and so do you: your files, commands and apps are the ones here, not those on the user's other devices.";
+const HERE: &str = "Blackseal and your tools run on this computer. Keep project work and outputs in the session’s working directory unless the user specifies another location. Reuse existing folders. Do not create sibling projects for drafts or revisions.";
 
 static NAME: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,23}$").ok());
