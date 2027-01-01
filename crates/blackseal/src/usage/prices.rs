@@ -170,20 +170,20 @@ mod tests {
             ..Row::default()
         };
         let check = |amount: Option<f64>, expected: f64| {
-            assert!(amount.is_some_and(|n| (n - expected).abs() < 1e-10))
+            assert!(amount.is_some_and(|n| (n - expected).abs() < 1e-10));
         };
         check(price("codex", "gpt-6.3-astra", &row), 0.13);
         row.input += 1;
-        check(price("codex", "gpt-6.3-astra", &row), 0.258016);
-        check(price("gemini", "gemini-4-neon-high", &row), 0.048003);
+        check(price("codex", "gpt-6.3-astra", &row), 0.258_016);
+        check(price("gemini", "gemini-4-neon-high", &row), 0.048_003);
         row = Row {
             input: 1,
             reads: 99_999,
             ..Row::default()
         };
-        check(price("claude", "claude-haiku-5-5", &row), 0.00100009);
+        check(price("claude", "claude-haiku-5-5", &row), 0.001_000_09);
         row.writes = 1;
-        check(price("claude", "claude-haiku-5-5", &row), 0.005001075);
+        check(price("claude", "claude-haiku-5-5", &row), 0.005_001_075);
         assert!(price("codex", "codex-auto-review", &row).is_none());
     }
 
@@ -235,9 +235,9 @@ mod tests {
         assert_eq!(costs, read().costs);
         for (name, usd) in [
             ("claude", 0.0005),
-            ("openrouter", 0.0002147),
-            ("codex", 0.000144),
-            ("gemini", 0.0001965),
+            ("openrouter", 0.000_214_7),
+            ("codex", 0.000_144),
+            ("gemini", 0.000_196_5),
         ] {
             let value = costs
                 .providers
