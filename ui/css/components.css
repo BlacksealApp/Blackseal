@@ -8,11 +8,14 @@
   border-radius: var(--r-pill);
   font: var(--t-headline);
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   background: var(--fill-3);
   color: var(--label);
   transition: background var(--spring-quick-ms) var(--spring-quick), transform var(--dur-press) var(--ease-out), opacity var(--dur-fade);
 }
+.btn .lucide { width: 14px; height: 14px; display: block; flex: none; }
+.btn > span { display: inline-flex; align-items: center; line-height: 1; }
 .btn:hover { background: var(--fill-2); }
 .btn:active { transform: scale(0.97); background: var(--fill-1); }
 .btn[disabled] { opacity: 0.4; pointer-events: none; }
@@ -69,7 +72,8 @@
   border-radius: var(--r-pill);
   background: var(--fill-3);
 }
-.seg button { position: relative; z-index: 1; padding: 0 12px; border-radius: var(--r-pill); font: var(--t-callout); font-weight: 500; color: var(--label); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.seg button { position: relative; z-index: 1; padding: 0 12px; border-radius: var(--r-pill); font: var(--t-callout); font-weight: 500; line-height: 1; color: var(--label); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.seg button .lucide { display: block; flex: none; }
 .seg .thumb {
   position: absolute;
   top: 2px;
@@ -161,17 +165,19 @@
 .chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   height: 22px;
   padding: 0 8px;
   border-radius: var(--r-pill);
   font: var(--t-sub);
   font-weight: 500;
+  line-height: 1;
   background: var(--fill-3);
   color: var(--label-2);
   white-space: nowrap;
 }
-.chip .lucide { width: 12px; height: 12px; }
+.chip .lucide { width: 12px; height: 12px; display: block; flex: none; }
 .chip--accent { background: var(--accent-soft); color: var(--accent-text); }
 .chip--ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .chip--warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
@@ -208,16 +214,19 @@ textarea.field { height: auto; padding: 8px 10px; resize: none; font: var(--t-bo
 .popup {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: var(--control-h);
   padding: 0 9px 0 11px;
   border-radius: var(--r-pill);
   font: var(--t-body);
+  line-height: 1;
   background: var(--bg-3);
   box-shadow: 0 0 0 0.5px var(--separator-strong), var(--lift-1);
 }
+.popup:has(> .lucide:first-child:not(:last-child)) { padding: 0 10px; }
 :root[data-theme="dark"] .popup { background: var(--fill-2); box-shadow: 0 0.5px 0 rgb(255 255 255 / 0.08) inset; }
-.popup .lucide { width: 12px; height: 12px; color: var(--label-2); }
+.popup .lucide { width: 12px; height: 12px; color: var(--label-2); display: block; flex: none; }
 .popup:hover { background: var(--bg); }
 :root[data-theme="dark"] .popup:hover { background: var(--fill-1); }
 .popup--plain { height: 24px; border-radius: var(--r-small); background: transparent; box-shadow: none; color: var(--label-2); padding: 0 4px 0 6px; }

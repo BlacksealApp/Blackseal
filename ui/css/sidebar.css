@@ -43,11 +43,13 @@
   width: 14px;
   height: 14px;
   color: var(--label-3);
+  display: block;
   flex: none;
 }
 .side-search span {
   flex: 1;
   text-align: left;
+  line-height: 1;
 }
 .side-search kbd {
   font-family: var(--font);
@@ -304,6 +306,7 @@
   color: var(--label-3);
   font: var(--t-sub);
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   transition: background var(--spring-quick-ms) var(--spring-quick), color var(--spring-quick-ms) var(--spring-quick);
 }
@@ -316,6 +319,7 @@
 .side-closed-toggle .lucide {
   width: 12px;
   height: 12px;
+  display: block;
   flex: none;
 }
 

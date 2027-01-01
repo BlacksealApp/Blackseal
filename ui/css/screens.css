@@ -909,19 +909,23 @@
 .ntf-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   height: 22px;
-  padding: 0 8px 0 9px;
+  padding: 0 8px;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
   font: var(--t-sub);
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
 }
 .ntf-chip .lucide {
   width: 11px;
   height: 11px;
+  display: block;
+  flex: none;
 }
 .note-vault-head {
   max-width: var(--read-measure);
@@ -961,6 +965,7 @@
   padding: 0 11px;
   font: var(--t-callout);
   font-weight: 500;
+  line-height: 1;
   background: var(--accent-soft);
   color: var(--accent-text);
   box-shadow: inset 0 0 0 0.5px var(--accent-border);
@@ -972,12 +977,15 @@
 .note-source-toggle .lucide {
   width: 13px;
   height: 13px;
+  display: block;
+  flex: none;
 }
 .note-source-toggle {
   height: 28px;
   padding: 0 11px;
   font: var(--t-callout);
   font-weight: 500;
+  line-height: 1;
   gap: 5px;
 }
 .note-source-toggle.on {
@@ -1013,10 +1021,13 @@
 .yaml-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   font: var(--t-sub);
   font-weight: 500;
+  line-height: 1;
   background: var(--fill-4);
   color: var(--label-2);
 }
@@ -1024,7 +1035,7 @@
   cursor: pointer;
   background: transparent;
   color: inherit;
-  padding: 2px 4px 2px 8px;
+  padding: 0 8px;
 }
 .yaml-chip--tag.active {
   background: transparent;
@@ -1037,6 +1048,8 @@
   justify-content: center;
   width: 16px;
   height: 16px;
+  padding: 0;
+  line-height: 0;
   margin-right: 3px;
   border-radius: 50%;
   color: inherit;
@@ -1051,6 +1064,8 @@
 .yaml-tag-x .lucide {
   width: 10px;
   height: 10px;
+  display: block;
+  flex: none;
 }
 .yaml-chip--add {
   gap: 4px;
@@ -1058,7 +1073,7 @@
   color: var(--label-2);
   border: 0.5px dashed var(--separator-strong);
   cursor: pointer;
-  padding: 2px 8px 2px 6px;
+  padding: 0 8px;
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .yaml-chip--add:hover {
@@ -1069,6 +1084,8 @@
 .yaml-chip--add .lucide {
   width: 11px;
   height: 11px;
+  display: block;
+  flex: none;
 }
 .yaml-add-wrap {
   display: inline-flex;
