@@ -1,14 +1,18 @@
 # Blackseal guide
 
-Blackseal is a Mac workspace for AI agents. The [README](../README.md) gives the overview; this guide follows the current sidebar and settings.
+Blackseal is a Mac and Windows workspace for AI agents. The [README](../README.md) gives the overview; this guide follows the current sidebar and settings.
 
 ## Get started
 
-1. Install a supported provider CLI and sign in with that provider. Blackseal supports Claude Code, Codex CLI and Antigravity for Gemini. OpenRouter and local models need a supported Claude Code or Codex harness.
-2. Build and launch from source using the commands below. On first launch, **Settings → Connections** shows the available providers and setup options.
-3. Click **+** beside Team to add an agent. Choose its provider and model. Give it a name and, optionally, role tags. You can have up to 24 agents.
-4. Choose a working folder from the bottom of the sidebar. An agent can inherit that shared folder or use its own folder. Existing sessions retain the folder they launched in.
-5. Describe a task on **Home**, choose an agent or automatic assignment, and send it. Click an agent’s name to continue the conversation.
+1. [Download Blackseal](https://github.com/BlacksealApp/Blackseal/releases/latest). Choose the arm64 DMG for Apple silicon or the x64 setup EXE for Windows. You can also [build from source](../README.md#run-from-source).
+2. Start with one provider. Install Claude Code, Codex CLI or Antigravity for Gemini and sign in with that provider. Check **Settings → Connections** in Blackseal. OpenRouter and local models need a supported Claude Code or Codex harness.
+3. Choose a project folder at the bottom of the sidebar. Start with a small project you know well.
+4. Click **+** beside **Team**, choose a provider and model, and name your agent.
+5. On **Home**, select that agent and try the prompt below. Open the conversation to review the response.
+
+> Find the entry point for this project. Show me the first function it calls and link both files with line numbers. Leave the files unchanged.
+
+Check one of the references against your code. When you add a second agent, open **Workspace** to follow both conversations. Each agent can inherit the shared folder or use its own. Existing sessions keep the folder they launched in.
 
 Provider model lists and access depend on the installed CLI and your account. Blackseal uses the provider’s own authentication; existing configuration and billing choices still apply.
 
@@ -38,7 +42,22 @@ Start a fresh conversation with **⌘N** and browse previous conversations with 
 
 Use **Workspace** in the sidebar, **⌘G**, or an agent’s **Open in Workspace** control to work with several agents on screen. Resize panels with the gutters. Auto and Split provide starting layouts; saved layouts preserve arrangements you want to reuse. The Docket button shows a shared checklist where you and agents can add items, mark work in progress and check off finished work.
 
-Closing the window or choosing **Quit Blackseal** leaves the daemon and agents running. Choose **Blackseal → Quit and Stop All Agents** to stop them all. Keep This Mac Awake, in the sidebar or General settings, prevents sleep while agents work; the display can still sleep.
+On Mac, closing the window or choosing **Quit Blackseal** leaves the daemon and agents running while the Mac stays awake. Choose **Blackseal → Quit and Stop All Agents** to stop them all. On Windows, closing the window quits the app. Keep the host awake and connected throughout long jobs.
+
+## Work from another device
+
+**Choose where the work will run.** If you want to close your laptop while a desktop renders, start with the desktop as host. Set up the provider, project files and render tools there. Keep Blackseal open on the desktop.
+
+1. On the desktop, go to **Settings → General → Other computers**. Turn on **Share this computer**. If access is limited to this computer, choose **Allow other computers**. Select **Show 6-digit code**. Only share with trusted devices on a private network.
+2. On the laptop, use **Join another computer → Connect** in the same section. Enter the desktop’s address and pairing code and follow the restart prompt. Verify the host name and project folder before starting a job.
+3. On the host, use **Settings → General → Phone** to turn on **Phone access** and pair the phone. For access away from home, configure **Away from home** with Tailscale. Test the phone on cellular data before leaving.
+4. Ask the agent to deliver a small preview to **Inbox**. Open it on your phone. You need a working connection to see new results. If you go offline, the host can keep working and you can reconnect later.
+
+**Use a paired worker** when you only need its GPU or another tool. The original computer still hosts the workspace. Keep it awake to collect results.
+
+**Make host** moves workspace state to a paired computer and replaces its workspace. Save anything you need on both computers first. Finish active work before switching. Isolated workers cannot become hosts. The transfer includes conversations and Inbox records. Project folders, external files, provider sign-ins and phone connections need separate setup. Follow the restart prompts and verify the new host before sending work.
+
+**Disconnect** returns the window to its local workspace after a restart. It does not copy remote changes back. To see the desktop’s latest Inbox on your laptop, stay connected to that desktop.
 
 ## Teamwork and finished work
 

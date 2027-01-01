@@ -1,6 +1,10 @@
 # Blackseal
 
-A local-first **Rust + Tauri v2** app giving you **one unified workspace across Mac, Windows PC, and mobile** over **Tailscale**. Run **Claude Code**, **Codex CLI**, **Gemini (Antigravity)**, **OpenRouter**, **local model servers**, **shell agents**, and **external bots** together — backed by a persistent Rust daemon, cross-computer GPU workers, native subagent viewing, auto-isolated Git worktrees, inline diff & PR review, shared notes, and direct streaming of Inbox results straight onto your phone.
+Run Claude Code, Codex CLI and Gemini side by side on Mac or Windows. Give agents separate Git worktrees, review their changes in one place and check finished work from your phone.
+
+**[Download Blackseal](https://github.com/BlacksealApp/Blackseal/releases/latest)** · [First task](docs/GUIDE.md#get-started) · [Work from another device](docs/GUIDE.md#work-from-another-device) · [Build from source](#run-from-source)
+
+Choose the **arm64 DMG** for Apple silicon or the **x64 setup EXE** for Windows. Bring one supported provider account to get started. A second computer and phone are optional.
 
 ![Blackseal Workspace with three agent conversations open together](docs/screenshots/workspace.png)
 

@@ -717,8 +717,8 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
     form.remoteConnected = false;
     form.remoteAddr = "";
     confirm({
-      title: "Switch back to local daemon?",
-      text: "Restart Blackseal to reconnect to this computer's local workspace.",
+      title: "Return to this computer’s workspace?",
+      text: "Restart Blackseal to open the local workspace. Remote changes stay on the host.",
       actions: [{ label: "Restart now", style: "btn--primary", run: () => call("restartApp") }, { label: "Later" }],
     });
   },
@@ -749,6 +749,7 @@ const SET: Record<string, (t: HTMLElement) => unknown> = {
         !form.remoteConnected && !isIsolated && {
           icon: "arrow-left-right",
           label: form.switchingHost ? "Switching…" : "Make host",
+          sub: "Replaces its workspace",
           disabled: !!form.switchingHost,
           run: () => switchPeerHost(id, name),
         },
