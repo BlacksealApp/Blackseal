@@ -153,7 +153,7 @@
 .rv-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .rv-head-acts { display: flex; align-items: center; gap: 6px; flex: none; }
 .rv-repo-btn, .rv-branch-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: var(--control-h); padding: 0 10px; border-radius: var(--r-pill); font: var(--t-callout); font-weight: 600; line-height: 1; text-box: trim-both cap alphabetic; max-width: 240px; }
-.rv-repo-btn span, .rv-branch-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-repo-btn span, .rv-branch-btn span { display: block; line-height: 1; text-box: trim-both cap alphabetic; padding-block: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-repo-btn .lucide, .rv-branch-btn .lucide { width: 13px; height: 13px; display: block; flex: none; }
 .rv-path-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: -4px; }
 .rv-path { font-family: var(--font-mono); font-size: calc(11px * var(--ts)); color: var(--label-3); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }

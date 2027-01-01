@@ -191,7 +191,34 @@ function cancelAllGlides(): void {
   activeGlides.clear();
 }
 
+export function syncRosterFade(el: HTMLElement | null): void {
+  if (!el) return;
+  const max = el.scrollWidth - el.clientWidth;
+  if (max <= 1) {
+    delete el.dataset.fade;
+    return;
+  }
+  const left = el.scrollLeft > 1;
+  const right = el.scrollLeft < max - 1;
+  el.dataset.fade = left && right ? "both" : left ? "left" : right ? "right" : "";
+}
+
 export function attachSmoothWheel(): void {
+  document.addEventListener(
+    "scroll",
+    (e) => {
+      const target = e.target as Element | null;
+      if (target?.classList?.contains("hm-roster")) syncRosterFade(target as HTMLElement);
+    },
+    { passive: true, capture: true },
+  );
+  window.addEventListener(
+    "resize",
+    () => {
+      for (const el of document.querySelectorAll<HTMLElement>(".hm-roster")) syncRosterFade(el);
+    },
+    { passive: true },
+  );
   document.addEventListener(
     "wheel",
     (e) => {

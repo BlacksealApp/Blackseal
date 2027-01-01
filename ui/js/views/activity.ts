@@ -56,7 +56,7 @@ function item(entry: Entry) {
   return `<div class="act-item${open ? " open" : ""}" data-key="${esc(m.id)}"><button class="li link act-row" data-act="openActivity" data-id="${esc(m.id)}" aria-expanded="${open}">
     <span class="avatar-stack">${from && !m.user && from !== to ? avatar(from, "avatar--sm", { still: true }) : ""}${avatar(to, "avatar--sm", { still: true })}</span>
     <span class="label"><b>${esc(plain(heading(m), 110))}</b><small>${esc(dots(line(m, to), m.reason))}</small></span>
-    <span class="value"><span class="chip${state === "working" ? " chip--accent" : ""}">${state === "done" ? icon("check") : ""}${CHIPS[state]}</span><time>${ago(entry.at)}</time>${icon("chevron-right", "act-chev")}</span></button>${open ? detail(entry) : ""}</div>`;
+    <span class="value"><span class="act-status act-status--${state}">${state === "done" ? icon("check") : state === "working" ? `<i class="spin" aria-hidden="true"></i>` : ""}<span>${CHIPS[state]}</span></span><time>${ago(entry.at)}</time>${icon("chevron-right", "act-chev")}</span></button>${open ? detail(entry) : ""}</div>`;
 }
 page("activity", {
   html() {

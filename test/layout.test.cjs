@@ -105,15 +105,25 @@ test("icon containers and settings controls avoid grid-centering and width regre
   assert.match(sw, /width:\s*34px;/);
   assert.match(sw, /height:\s*20px;/);
 
+  const setNum = cssBlock(settings, /^\.set-number\s*\{/m);
+  assert.match(setNum, /border-radius:\s*var\(--r-control\);/);
+  assert.match(setNum, /justify-content:\s*flex-end;/);
   const setNumSpan = cssBlock(settings, /^\.set-number > span\s*\{/m);
-  assert.match(setNumSpan, /min-width:\s*44px;/);
   assert.match(setNumSpan, /text-align:\s*left;/);
   assert.match(setNumSpan, /text-box:\s*trim-both cap alphabetic;/);
 
   const settingsTs = fs.readFileSync(path.join(ROOT, "ui/js/views/settings.ts"), "utf8");
-  assert.match(settingsTs, /<span class="set-number"><input type="number"[\s\S]*?><span>\$\{unit\}<\/span><\/span>/, "Autonomy number inputs must render before their unit label");
-  assert.match(settingsTs, /connected\("local"\) \? `<span class="chip chip--ok">\$\{icon\("check"\)\}<span>Ready<\/span><\/span>`/, "Local model Ready state must match Connected status chip");
+  assert.match(settingsTs, /<span class="set-number\$\{unit === "%" \? " set-number--pct" : ""\}"><input type="number"[\s\S]*?><span>\$\{unit\}<\/span><\/span>/, "Autonomy number inputs must render before their unit label inside unified control");
+  assert.match(settingsTs, /connected\("local"\) \? "No server set" : "Requires Claude Code or Codex CLI"/, "Local model must not claim Ready when no server is connected");
   assert.match(settingsTs, /group\(server,\s*"Local models"\)/, "Local model must live in its own Local models group");
+
+  const activityTs = fs.readFileSync(path.join(ROOT, "ui/js/views/activity.ts"), "utf8");
+  assert.match(activityTs, /class="act-status act-status--\$\{state\}"/, "Activity status must use quiet inline label instead of button-like chip pill");
+  assert.match(activityTs, /<span>\$\{CHIPS\[state\]\}<\/span>/, "Activity status label must wrap text in span for ink centering");
+
+  const pagesCssForRoster = fs.readFileSync(path.join(ROOT, "ui/css/pages.css"), "utf8");
+  assert.match(pagesCssForRoster, /\.hm-roster\[data-fade="right"\]/, "Home agent roster must fade overflowing right edge");
+  assert.match(pagesCssForRoster, /\.hm-roster\[data-fade="both"\]/, "Home agent roster must fade both edges while scrolling");
 
   const mobileRs = fs.readFileSync(path.join(ROOT, "crates/blackseal/src/service/mobile.rs"), "utf8");
   for (const sel of [".btn", ".back", ".chip", ".msg-copy", ".md-copy", ".tool-toggle", ".closed-toggle"]) {
@@ -137,6 +147,9 @@ test("icon containers and settings controls avoid grid-centering and width regre
   }
 
   const componentsCss = fs.readFileSync(path.join(ROOT, "ui/css/components.css"), "utf8");
+  const popupSpan = cssBlock(componentsCss, /^\.popup > span\s*\{/m);
+  assert.match(popupSpan, /display:\s*block;/, ".popup > span must use display: block so overflow ellipsis works cleanly");
+  assert.match(popupSpan, /padding-block:\s*4px;/, ".popup > span must reserve symmetric vertical padding so text-box trim never clips descenders");
   const pagesCss = fs.readFileSync(path.join(ROOT, "ui/css/pages.css"), "utf8");
   const btnSpan = cssBlock(componentsCss, /^\.btn > span\s*\{/m);
   assert.match(btnSpan, /display:\s*block;/, ".btn > span must use display: block so text-box trim applies");
@@ -346,8 +359,9 @@ r.switches = {
   dy2: +((s2r.top + s2r.height / 2) - (l2r.top + l2r.height / 2)).toFixed(2),
 };
 
-const rights = ["num-1", "num-2", "num-3"].map((id) => document.querySelector("#" + id + " input").getBoundingClientRect().right);
+const rights = ["num-1", "num-2", "num-3"].map((id) => document.querySelector("#" + id + " .set-number").getBoundingClientRect().right);
 r.numSpread = +(Math.max(...rights) - Math.min(...rights)).toFixed(2);
+r.numSwitchDelta = +(rights[0] - s1r.right).toFixed(2);
 
 const tsBefore = getComputedStyle(document.getElementById("tailscale-row"), "::before");
 r.tailscaleDivider = { content: tsBefore.content, left: parseFloat(tsBefore.left), right: parseFloat(tsBefore.right), height: parseFloat(tsBefore.height) };
@@ -411,7 +425,8 @@ document.getElementById("out").textContent = JSON.stringify(r);
       assert.equal(r.switches.h2, 20, `${ctx} switch2 height`);
       assert.ok(Math.abs(r.switches.rightDelta) <= 0.5, `${ctx} switch rightDelta: ${r.switches.rightDelta}`);
       assert.ok(Math.abs(r.switches.dy1) <= 0.5 && Math.abs(r.switches.dy2) <= 0.5, `${ctx} switch vertical center: ${JSON.stringify(r.switches)}`);
-      assert.ok(r.numSpread <= 0.5, `${ctx} team number inputs not right-aligned: ${r.numSpread}`);
+      assert.ok(r.numSpread <= 0.5, `${ctx} team number controls not right-aligned: ${r.numSpread}`);
+      assert.ok(Math.abs(r.numSwitchDelta) <= 0.5, `${ctx} team number controls not flush with switches: ${r.numSwitchDelta}`);
       assert.ok(r.tailscaleDivider.height > 0 && r.tailscaleDivider.left > 0 && r.tailscaleDivider.right > 0, `${ctx} tailscale divider missing: ${JSON.stringify(r.tailscaleDivider)}`);
       for (const item of r.tray) {
         assert.ok(Math.abs(item.avSvg.dx) <= 0.5 && Math.abs(item.avSvg.dy) <= 0.5, `${ctx} ${item.id} avatar SVG off-center`);
@@ -451,9 +466,10 @@ test("button and selector ink stays vertically centered in rendered pixels", asy
     ["Connected", `<span class="chip chip--ok" id="c8" style="background:#142922;color:#34d399;box-shadow:none"><span>Connected</span></span>`],
     ["Dark", `<div class="seg" style="background:transparent;padding:0"><button role="tab" aria-selected="true" id="c9" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Dark</button></div>`],
     ["Cmd+K", `<button class="kbd-rec" id="c10" style="background:#2b303c;color:#f5f7fb;box-shadow:none">Cmd+K</button>`],
-    ["Number 85", `<span class="set-number"><input type="number" id="c11" value="85" style="background:#2b303c;color:#f5f7fb;box-shadow:none"/></span>`],
+    ["Number 85", `<span class="set-number" id="c11" style="background:#2b303c;box-shadow:none"><input type="number" value="85" style="color:#f5f7fb;background:transparent"/><span>%</span></span>`],
+    ["Done", `<span class="act-status act-status--done" id="c12" style="background:#142922;color:#34d399;height:24px;padding:0 8px"><span>Done</span></span>`],
   ];
-  const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
+  const html = `<!doctype html><html data-theme="dark" data-platform="${process.platform === "win32" ? "windows" : "macos"}" data-accent="cobalt" data-text-size="default"><head><meta charset="utf-8"/>${cssLinks.join("\n")}<style>html,body{height:auto!important;margin:0;background:#0e1015}html{padding:0}body{padding:16px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}body button,body .chip,body input,body .set-number,body .act-status{border-radius:0!important;border:0!important;box-shadow:none!important}</style></head><body>${controls.map(([, h]) => h).join("\n")}<script>
     window.addEventListener("load", () => {
       document.title = JSON.stringify(${JSON.stringify(controls.map(([n]) => n))}.map((n, i) => {
         const r = document.getElementById("c" + i).getBoundingClientRect();

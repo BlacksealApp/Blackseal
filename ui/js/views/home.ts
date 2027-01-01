@@ -9,6 +9,7 @@ import { menu } from "../overlay.js";
 import { PROVIDERS, agent, agents, call, deliveries, questions, rememberDrafts, ui, type Kind } from "../store.js";
 import { modelSummary } from "../models.js";
 import { connected } from "./agents.js";
+import { syncRosterFade } from "../scroll.js";
 import { SETUP } from "./settings.js";
 
 const LONG_OPTION = 34;
@@ -151,6 +152,9 @@ page("home", {
         ${feed}
       </div>
     </div>`;
+  },
+  update(host) {
+    syncRosterFade(host.querySelector<HTMLElement>(".hm-roster"));
   },
 });
 

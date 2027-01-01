@@ -184,10 +184,8 @@
 }
 .chip > span { line-height: 1; text-box: trim-both cap alphabetic; }
 .chip .lucide { width: 12px; height: 12px; display: block; flex: none; }
-.chip--accent { background: var(--accent-soft); color: var(--accent-text); }
 .chip--ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .chip--warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
-.chip--privacy { background: color-mix(in srgb, var(--privacy) 16%, transparent); color: var(--warn); }
 button.chip:hover { background: var(--fill-2); color: var(--label); }
 
 kbd {
@@ -231,7 +229,7 @@ textarea.field { height: auto; padding: 8px 10px; resize: none; font: var(--t-bo
   background: var(--bg-3);
   box-shadow: 0 0 0 0.5px var(--separator-strong), var(--lift-1);
 }
-.popup > span { line-height: 1; text-box: trim-both cap alphabetic; }
+.popup > span { display: block; line-height: 1; text-box: trim-both cap alphabetic; padding-block: 4px; }
 .popup:has(> .lucide:first-child:not(:last-child)) { padding: 0 10px; }
 :root[data-theme="dark"] .popup { background: var(--fill-2); box-shadow: 0 0.5px 0 rgb(255 255 255 / 0.08) inset; }
 .popup .lucide { width: 12px; height: 12px; color: var(--label-2); display: block; flex: none; }

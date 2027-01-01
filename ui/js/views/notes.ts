@@ -242,47 +242,50 @@ function map() {
     { points, pairs } = spread(shown.map((n) => n.name), edges),
     all = [...points.values()];
   if (!all.length) return toast("No notes to show yet", { icon: "network" });
-  const xs = all.map((p) => p.x),
-    ys = all.map((p) => p.y);
-  const full = { x: Math.min(...(xs as number[])) - 100, y: Math.min(...(ys as number[])) - 50,
-    w: Math.max(...(xs as number[])) - Math.min(...(xs as number[])) + 200, h: Math.max(...(ys as number[])) - Math.min(...(ys as number[])) + 100 };
-  for (const [axis, size, min] of [["x", "w", 720], ["y", "h", 350]] as ["x" | "y", "w" | "h", number][]) {
+  const xs = all.map((p) => p.x!),
+    ys = all.map((p) => p.y!);
+  const full = { x: Math.min(...xs) - 96, y: Math.min(...ys) - 64,
+    w: Math.max(...xs) - Math.min(...xs) + 192, h: Math.max(...ys) - Math.min(...ys) + 128 };
+  for (const [axis, size, min] of [["x", "w", 720], ["y", "h", 400]] as ["x" | "y", "w" | "h", number][]) {
     if (full[size] >= min) continue;
     full[axis] -= (min - full[size]) / 2;
     full[size] = min;
   }
   let view = { ...full };
-  const s = sheet(`<div class="sheet-body"><div class="graph-bar"><h2>Vault map</h2><span class="graph-count">${count(all.length, "note")} · ${count(pairs.length, "link")}</span></div>
-    <div class="field">${icon("search")}<input type="search" placeholder="Filter notes…" aria-label="Filter vault map"></div>
-    <div class="vg-wrap"><div class="vg-bar"><div class="vg-tools"><div class="vg-zoom-grp" role="group" aria-label="Zoom">
-      <button class="ib vg-zbtn" data-zoom="out" aria-label="Zoom out">${icon("minus")}</button><span class="vg-zpct"></span>
-      <button class="ib vg-zbtn" data-zoom="in" aria-label="Zoom in">${icon("plus")}</button></div>
-      <button class="btn btn--pill" data-fit>Fit view</button></div></div>
-      <div class="vg-canvas"><div class="vg-hover-card" aria-hidden="true"></div></div></div></div>
-    <div class="sheet-foot"><button class="btn btn--pill btn--primary btn--wide" data-close>Done</button></div>`, { cls: "graph-sheet glass", autoFocus: false });
+  let activeFolder: string | null = null;
   const colors: Record<string, string> = { Notes: "var(--accent)", Briefs: "var(--indigo)", Deliveries: "var(--teal)", Roles: "var(--purple)" };
   const color = (p: Point) => colors[folderOf(p)] || "var(--mint)";
+  const folderList = [...new Set(all.map(folderOf))].sort();
+  const legendHtml = folderList.map(f => `<button type="button" class="vg-leg-btn" data-folder="${esc(f)}" aria-pressed="false"><i style="background:${colors[f] || "var(--mint)"}"></i><span>${esc(f)}</span></button>`).join("");
+  const s = sheet(`<div class="sheet-body"><div class="graph-bar"><h2>Vault map</h2><span class="graph-count">${count(all.length, "note")} · ${count(pairs.length, "link")}</span></div>
+    <div class="vg-controls"><div class="field vg-search">${icon("search")}<input type="search" placeholder="Filter notes…" aria-label="Filter vault map"></div>
+      <div class="vg-tools"><div class="vg-zoom-grp" role="group" aria-label="Zoom">
+      <button class="ib vg-zbtn" data-zoom="out" aria-label="Zoom out">${icon("minus")}</button><span class="vg-zpct"></span>
+      <button class="ib vg-zbtn" data-zoom="in" aria-label="Zoom in">${icon("plus")}</button></div>
+      <button class="btn btn--pill" data-fit>Fit</button></div></div>
+    <div class="vg-wrap"><div class="vg-legend">${legendHtml}</div>
+      <div class="vg-canvas"><div class="vg-hover-card" aria-hidden="true"></div></div></div></div>
+    <div class="sheet-foot"><button class="btn btn--pill btn--primary btn--wide" data-close>Done</button></div>`, { cls: "graph-sheet glass", autoFocus: false });
   const edge = ([a, b]: [Point, Point]) => {
-    const x = (a.x! + b.x!) / 2 - (b.y! - a.y!) * 0.14, y = (a.y! + b.y!) / 2 + (b.x! - a.x!) * 0.14;
-    return `<path class="vg-edge" data-a="${esc(a.name)}" data-b="${esc(b.name)}" d="M${a.x},${a.y} Q${x},${y} ${b.x},${b.y}"/>`;
+    const dx = b.x! - a.x!, dy = b.y! - a.y!, len = Math.max(1, Math.hypot(dx, dy));
+    const curve = Math.min(28, len * 0.12);
+    const x = (a.x! + b.x!) / 2 - (dy / len) * curve;
+    const y = (a.y! + b.y!) / 2 + (dx / len) * curve;
+    return `<path class="vg-edge" data-a="${esc(a.name)}" data-b="${esc(b.name)}" d="M${a.x},${a.y} Q${x.toFixed(1)},${y.toFixed(1)} ${b.x},${b.y}"/>`;
   };
-  const node = (p: Point) => `<g class="vg-node${ui.notes.selected === p.name ? " active" : ""}" data-name="${esc(p.name)}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button" aria-label="${esc(p.name)}">
-    <rect class="vg-pill" height="30" rx="10" y="-15"/><circle r="4" fill="${color(p)}"/><text class="vg-label" y="4">${esc(titleOf(p))}</text></g>`;
+  const radiusOf = (p: Point) => Math.round((4.8 + Math.min(p.degree, 8) * 1.15) * 10) / 10;
+  const trimTitle = (t: string) => {
+    const chars = Array.from(t);
+    return chars.length > 22 ? chars.slice(0, 21).join("") + "…" : t;
+  };
+  const node = (p: Point) => {
+    const r = radiusOf(p);
+    const hub = p.degree >= 2;
+    return `<g class="vg-node${hub ? " hub" : ""}${ui.notes.selected === p.name ? " active" : ""}" data-name="${esc(p.name)}" data-folder="${esc(folderOf(p))}" transform="translate(${p.x} ${p.y})" tabindex="0" role="button" aria-label="${esc(p.name)}">
+      <circle class="vg-halo" r="${(r + 5).toFixed(1)}" fill="${color(p)}"/><circle class="vg-dot" r="${r}" fill="${color(p)}"/><text class="vg-label" y="${(r + 13).toFixed(1)}" text-anchor="middle">${esc(trimTitle(titleOf(p)))}</text></g>`;
+  };
   const svg = element(`<svg class="vault-map vg-svg" role="group" aria-label="Map of linked notes">${pairs.map(edge).join("")}${all.map(node).join("")}</svg>`) as Element as SVGSVGElement;
   $(".vg-canvas", s)!.prepend(svg);
-  for (const g of $$(".vg-node", svg)) {
-    const label = $<SVGTextElement>("text", g)!, title = Array.from(label.textContent);
-    let n = Math.min(title.length, 20);
-    do {
-      label.textContent = title.slice(0, n).join("") + (n < title.length ? "…" : "");
-      n--;
-    } while (n > 0 && label.getComputedTextLength() > 126);
-    const width = Math.max(88, label.getComputedTextLength() + 34);
-    $("rect", g)!.setAttribute("width", width as unknown as string);
-    $("rect", g)!.setAttribute("x", (-width / 2) as unknown as string);
-    $("circle", g)!.setAttribute("cx", (12 - width / 2) as unknown as string);
-    label.setAttribute("x", (22 - width / 2) as unknown as string);
-  }
   const look = () => {
     svg.setAttribute("viewBox", [view.x, view.y, view.w, view.h].join(" "));
     $(".vg-zpct", s)!.textContent = Math.round(full.w / view.w * 100) + "%";
@@ -311,8 +314,11 @@ function map() {
   function highlight(g: SVGElement | null | undefined) {
     const name = g?.dataset.name, q = input.value.trim().toLowerCase();
     const matches = name ? new Set(edges.filter(e => e.includes(name)).flat().concat(name))
-      : new Set(shown.filter(n => !q || (n.name + " " + n.text).toLowerCase().includes(q)).map(n => n.name));
-    for (const el of $$(".vg-node", svg)) el.classList.toggle("dim", !matches.has(el.dataset.name!));
+      : new Set(shown.filter(n => (!activeFolder || folderOf(points.get(n.name)!) === activeFolder) && (!q || (n.name + " " + n.text).toLowerCase().includes(q))).map(n => n.name));
+    for (const el of $$(".vg-node", svg)) {
+      el.classList.toggle("dim", !matches.has(el.dataset.name!));
+      el.classList.toggle("hot", name === el.dataset.name);
+    }
     for (const el of $$(".vg-edge", svg)) {
       const { a, b } = el.dataset;
       el.classList.toggle("dim", !matches.has(a!) || !matches.has(b!));
@@ -322,7 +328,19 @@ function map() {
     if (!name) return;
     const p = points.get(name)!, { tags, body } = frontmatter(noteNamed(name)?.text);
     card.innerHTML = `<div class="vg-hc-head"><span class="vg-hc-folder"><i style="background:${color(p)}"></i>${esc(folderOf(p))}</span><span class="vg-hc-links">${count(p.degree, "link")}</span></div>
-      <div class="vg-hc-title">${esc(titleOf(p))}</div><p class="vg-hc-excerpt">${esc(plain(body, 130))}</p><div class="vg-hc-tags">${tags.slice(0, 4).map(t => `<span>#${esc(t)}</span>`).join("")}</div>`;
+      <div class="vg-hc-title">${esc(titleOf(p))}</div><p class="vg-hc-excerpt">${esc(plain(body, 130))}</p><div class="vg-hc-foot"><div class="vg-hc-tags">${tags.slice(0, 3).map(t => `<span>#${esc(t)}</span>`).join("")}</div><span class="vg-hc-open">Click to open</span></div>`;
+  }
+  for (const btn of $$(".vg-leg-btn", s)) {
+    btn.onclick = () => {
+      const f = btn.dataset.folder!;
+      activeFolder = activeFolder === f ? null : f;
+      for (const b of $$(".vg-leg-btn", s)) {
+        const on = b.dataset.folder === activeFolder;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
+      }
+      highlight(null);
+    };
   }
   input.oninput = () => highlight(null);
   svg.onpointerover = e => { if ((e.target as Element).closest("g") !== (e.relatedTarget as Element | null)?.closest?.("g")) highlight((e.target as Element).closest<SVGElement>("g")); };

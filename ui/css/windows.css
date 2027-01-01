@@ -5,7 +5,7 @@
   --toolbar-h: 48px;
 }
 :root[data-platform="windows"] .set-number input {
-  padding: 0 6px 2px;
+  padding: 0 0 2px;
 }
 :root[data-platform="windows"] :is(html, body, .window) {
   background: var(--bg-under);

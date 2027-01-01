@@ -228,26 +228,41 @@
 .mcp-agent-row { display: flex; align-items: center; gap: 8px; }
 .mcp-agent-row > span:nth-child(2) { flex: 1; min-width: 0; }
 
-.set-number { display: inline-flex; align-items: center; justify-content: flex-start; gap: 8px; flex: none; color: var(--label-2); white-space: nowrap; }
-.set-number > span { min-width: 44px; font: var(--t-callout); line-height: 1; text-box: trim-both cap alphabetic; text-align: left; }
-.set-number input {
-  width: 54px;
+.set-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  flex: none;
   height: var(--control-h);
-  padding: 0 6px 1px;
-  border: 0;
+  padding: 0 9px 0 8px;
   border-radius: var(--r-control);
   background: var(--fill-4);
   box-shadow: inset 0 0 0 0.5px var(--separator-strong);
+  color: var(--label-2);
+  white-space: nowrap;
+  transition: box-shadow var(--dur-fade);
+}
+.set-number--pct { gap: 1px; padding: 0 9px 0 8px; }
+.set-number:focus-within { box-shadow: inset 0 0 0 0.5px var(--accent), 0 0 0 3px var(--focus-ring); }
+.set-number > span { font: var(--t-callout); color: var(--label-3); line-height: 1; text-box: trim-both cap alphabetic; text-align: left; }
+.set-number input {
+  width: 34px;
+  height: 100%;
+  padding: 0 0 1px;
+  border: 0;
+  background: transparent;
   color: var(--label);
   font: var(--t-body);
+  font-weight: 500;
   line-height: 1;
   text-box: trim-both cap alphabetic;
-  text-align: center;
+  text-align: right;
   font-variant-numeric: tabular-nums;
   appearance: textfield;
 }
 .set-number input::-webkit-inner-spin-button { appearance: none; margin: 0; }
-.set-number input:focus { box-shadow: 0 0 0 2.5px var(--focus-ring); }
+.set-number input:focus { outline: none; box-shadow: none; }
 .set-guide { flex-wrap: wrap; gap: 10px; }
 .set-guide ol { flex: 1 0 100%; margin: 0; padding-left: 18px; display: grid; gap: 12px; }
 .set-guide li > span { display: block; }

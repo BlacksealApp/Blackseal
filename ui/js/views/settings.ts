@@ -248,7 +248,7 @@ const PAGES = {
     const keyRow = form.key
       ? `<div class="li set-form"><form data-save="key">${field("openrouter", "", "Paste your key, sk-or-…", 'type="password"')}<button class="btn btn--primary">Save</button><button type="button" class="btn" data-set="closeForm">Cancel</button></form></div>`
       : "";
-    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local model</b><small>Ollama or OpenAI-compatible server</small></span>${connected("local") ? `<span class="chip chip--ok">${icon("check")}<span>Ready</span></span>` : `<span class="value">Requires Claude Code or Codex CLI</span>`}</div>`;
+    const server = `<div class="li with-icon">${square("local")}<span class="label"><b>Local model</b><small>Point an agent at Ollama or an OpenAI-compatible server</small></span><span class="value">${connected("local") ? "No server set" : "Requires Claude Code or Codex CLI"}</span></div>`;
     const s = desk.settings;
     const botApiRows =
       toggle("HTTP API", !!s.botApiEnabled, "botApiEnabled") +
@@ -284,7 +284,7 @@ const PAGES = {
       { concurrent, plan } = s.wakeLimits;
     const chatty = agents().filter((a) => a.chatty);
     const resuming = chatty.filter((a) => a.resumes).length;
-    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
+    const number = (name: string, value: number | undefined, min: number, max: number, unit: string) => `<span class="set-number${unit === "%" ? " set-number--pct" : ""}"><input type="number" data-limit="${name}" value="${value}" min="${min}" max="${max}" aria-label="${unit}"><span>${unit}</span></span>`;
     const advancedTeamRows =
       toggle("Task modes pilot", s.usagePilot, "usagePilot") +
       toggle("Claude coding tools", s.claudeCodingTools, "claudeCodingTools") +

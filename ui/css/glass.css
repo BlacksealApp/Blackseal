@@ -124,7 +124,7 @@
 }
 .note-backlinks h4 { margin: 0 0 8px; font: var(--t-sub); font-weight: 600; color: var(--label-3); }
 .note-backlinks .bl-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.graph-sheet { width: min(680px, 92vw); }
+.graph-sheet { width: min(820px, 94vw); }
 
 .u-chart { position: relative; }
 .u-tip {

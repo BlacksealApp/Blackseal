@@ -82,8 +82,11 @@
 .hm-dispatch textarea:placeholder-shown { height: 30px; overflow: hidden; }
 .hm-dispatch textarea::placeholder { color: var(--label-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hm-dispatch .send { flex: none; }
-.hm-roster { display: flex; flex-wrap: nowrap; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; padding: 2px 12px; scrollbar-width: none; }
+.hm-roster { display: flex; flex-wrap: nowrap; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; padding: 2px 16px; scrollbar-width: none; }
 .hm-roster::-webkit-scrollbar { display: none; }
+.hm-roster[data-fade="right"] { -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 44px), transparent 100%); mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 44px), transparent 100%); }
+.hm-roster[data-fade="left"] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 44px, #000 100%); mask-image: linear-gradient(to right, transparent 0, #000 44px, #000 100%); }
+.hm-roster[data-fade="both"] { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%); }
 .hm-chip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px 0 7px; border-radius: var(--r-pill); background: var(--fill-4); color: var(--label-2); font: var(--t-callout); line-height: 1; text-box: trim-both cap alphabetic; white-space: nowrap; cursor: pointer; transition: background var(--dur-fade), color var(--dur-fade); }
 .hm-chip:hover { background: var(--fill-3); color: var(--label); }
 .file-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; min-width: 0; width: 100%; }
