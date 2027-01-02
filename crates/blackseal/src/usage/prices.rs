@@ -155,10 +155,11 @@ fn price(provider: &str, model: &str, row: &Row) -> Option<[f64; 4]> {
         "gemini" if reads <= input => {
             let base = match model
                 .rsplit_once('-')
-                .filter(|(_, level)| matches!(*level, "high" | "low" | "medium"))
+                .filter(|(_, level)| matches!(*level, "low" | "medium" | "high" | "xhigh" | "max"))
                 .map_or(model, |(name, _)| name)
             {
-                "gemini-helium" | "gemini-4-helium" => 1.5,
+                "gemini-helium" | "gemini-4-helium" | "gemini-4-hydrogen" => 1.5,
+                "gemini-4-carbon" => 4.,
                 "gemini-4-neon" => 3.,
                 _ => return None,
             };
@@ -214,6 +215,31 @@ mod tests {
         row.writes = 1;
         check(price("claude", "claude-haiku-5-5", &row), 0.005_001_075);
         assert!(price("codex", "codex-auto-review", &row).is_none());
+    }
+
+    #[test]
+    fn gemini_rates_cover_known_efforts_and_reject_unknown_variants() {
+        let row = Row {
+            input: 2_000_000,
+            reads: 1_000_000,
+            output: 1_000_000,
+            ..Row::default()
+        };
+        for (model, rate) in [
+            ("gemini-4-carbon-medium", 4.),
+            ("gemini-4-hydrogen", 1.5),
+            ("gemini-4-hydrogen-xhigh", 1.5),
+            ("gemini-helium-xhigh", 1.5),
+            ("gemini-4-neon-max", 3.),
+        ] {
+            assert_eq!(
+                price("gemini", model, &row),
+                Some([rate, rate / 20., 0., rate * 5.])
+            );
+        }
+        for model in ["gemini-4-neon-b", "gemini-4-hydrogen-trial", ""] {
+            assert!(price("gemini", model, &row).is_none());
+        }
     }
 
     #[test]
