@@ -447,6 +447,7 @@ pub struct RepoSummary {
     pub name: String,
     pub folder: String,
     pub path: String,
+    pub common_dir: Option<String>,
     pub branch: String,
     pub ahead: Option<i64>,
     pub behind: Option<i64>,
@@ -470,6 +471,7 @@ pub struct Review {
     pub agent_folder: String,
     pub repo_root: String,
     pub repo_name: Option<String>,
+    pub common_dir: Option<String>,
     pub branch: String,
     pub branches: Vec<String>,
     pub ahead: Option<i64>,
@@ -530,9 +532,16 @@ pub fn worktree_paths(dir: &str) -> Vec<String> {
         .collect()
 }
 
+fn common_dir(dir: &str) -> Option<String> {
+    let raw = git(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).ok()?;
+    let resolved = fs::canonicalize(&raw).unwrap_or_else(|_| PathBuf::from(&raw));
+    Some(display(&normalize(&resolved)))
+}
+
 #[must_use]
 pub fn repo_summary(dir: &str) -> Option<RepoSummary> {
     let top = root(dir)?;
+    let common_dir = common_dir(&top);
     let branch = git(&top, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
     let folder = folder_basename(&top);
     let name = origin_name(&top).unwrap_or_else(|| folder.clone());
@@ -542,6 +551,7 @@ pub fn repo_summary(dir: &str) -> Option<RepoSummary> {
         name,
         folder,
         path: top,
+        common_dir,
         branch,
         ahead,
         behind,
@@ -627,6 +637,7 @@ fn recent_commits(target: &str, ahead: Option<i64>) -> Vec<CommitInfo> {
 pub fn folder_review(dir: &str, worktree: Option<&Worktree>) -> io::Result<Review> {
     let target = worktree.map_or(dir, |copy| copy.path.as_str());
     let repo_root = root(target).ok_or_else(|| io::Error::other("No Git repository found in this folder."))?;
+    let common_dir = common_dir(target);
     let branch = git(target, &["rev-parse", "--abbrev-ref", "HEAD"])
         .map_err(|_| io::Error::other("No Git repository found in this folder."))?;
     let branches = local_branches(target);
@@ -644,6 +655,7 @@ pub fn folder_review(dir: &str, worktree: Option<&Worktree>) -> io::Result<Revie
         agent_folder: dir.to_owned(),
         repo_root,
         repo_name,
+        common_dir,
         branch,
         branches,
         ahead,
@@ -1261,6 +1273,16 @@ mod tests {
         let copy_root = root(&copy.path).ok_or("missing copy root")?;
         assert!(paths.contains(&main_root));
         assert!(paths.contains(&copy_root));
+        let main_summary = repo_summary(&repo).ok_or("missing main summary")?;
+        let copy_summary = repo_summary(&copy.path).ok_or("missing copy summary")?;
+        assert!(main_summary.common_dir.is_some());
+        assert_eq!(main_summary.common_dir, copy_summary.common_dir);
+        let main_review = folder_review(&repo, None)?;
+        assert_eq!(main_review.common_dir, main_summary.common_dir);
+        let (_other_temp, other_repo, _other_data) = fixture()?;
+        let other_summary = repo_summary(&other_repo).ok_or("missing other summary")?;
+        assert!(other_summary.common_dir.is_some());
+        assert_ne!(main_summary.common_dir, other_summary.common_dir);
         let long = "é".repeat(50_000);
         let clipped = clip_bytes(long, COMMIT_DIFF_BYTES);
         assert!(clipped.contains("truncated"));

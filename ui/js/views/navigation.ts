@@ -7,6 +7,7 @@ import { attempt, closeLayers, confirm, menu, popover, sheet, toast, type Sheet 
 import { agents, agent, call, desk, on, openAgents } from "../store.js";
 import { renderDiff } from "../convo.js";
 import { modelSummary } from "../models.js";
+import { worktreeHoldingBranch } from "../review.js";
 import { attach } from "./compose.js";
 import { assignTask, newAgent } from "./agents.js";
 import { short } from "./folders.js";
@@ -162,6 +163,7 @@ interface RepoSummary {
   name: string;
   folder?: string;
   path: string;
+  commonDir?: string | null;
   branch: string;
   ahead?: number | null;
   behind?: number | null;
@@ -172,6 +174,7 @@ interface Review {
   agentFolder?: string;
   repoRoot?: string;
   repoName?: string | null;
+  commonDir?: string | null;
   knownRepos?: RepoSummary[];
   branch: string;
   branches?: string[];
@@ -754,12 +757,9 @@ function rvBranchMenu(t: HTMLElement) {
   const id = state.id;
   const review = state.review;
   const branches = review.branches || (review.branch ? [review.branch] : []);
-  const currentRoot = review.repoRoot || review.folder || "";
-  const openIn = (branch: string) =>
-    (review.knownRepos || []).find((r) => r.branch === branch && r.path !== currentRoot) || null;
   menu(t, [
     ...branches.map((branch) => {
-      const other = branch === review.branch ? null : openIn(branch);
+      const other = branch === review.branch ? null : worktreeHoldingBranch(review, branch);
       return {
         label: branch,
         sub: other ? `Open in ${other.folder || baseName(other.path)}` : "",

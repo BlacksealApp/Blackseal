@@ -198,3 +198,22 @@ test("grow keeps an empty textarea at single-line height even when placeholder w
   grow(area);
   assert.equal(area.style.height, "");
 });
+
+test("worktreeHoldingBranch only matches sibling worktrees from the same repository", async () => {
+  const { worktreeHoldingBranch } = await import("../ui/js/review.js");
+  const review = {
+    repoRoot: "/projects/app",
+    commonDir: "/projects/app/.git",
+    branch: "feature",
+    knownRepos: [
+      { name: "other", folder: "game", path: "/projects/game", commonDir: "/projects/game/.git", branch: "main" },
+      { name: "legacy", folder: "legacy", path: "/projects/legacy", branch: "main" },
+      { name: "app", folder: "app-wt", path: "/worktrees/app-wt", commonDir: "/projects/app/.git", branch: "wt-branch" },
+      { name: "app", folder: "app", path: "/projects/app", commonDir: "/projects/app/.git", branch: "feature" },
+    ],
+  };
+  assert.equal(worktreeHoldingBranch(review, "main"), null);
+  assert.equal(worktreeHoldingBranch(review, "feature"), null);
+  assert.equal(worktreeHoldingBranch(review, "wt-branch")?.path, "/worktrees/app-wt");
+  assert.equal(worktreeHoldingBranch({ ...review, commonDir: null }, "wt-branch"), null);
+});
