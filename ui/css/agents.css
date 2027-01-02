@@ -67,9 +67,9 @@
   border-radius: inherit;
   pointer-events: none;
   box-shadow:
-    0 0 0 1px color-mix(in srgb, currentColor 62%, transparent),
-    0 0 7px 1px color-mix(in srgb, currentColor 60%, transparent),
-    0 0 16px 2px color-mix(in srgb, currentColor 32%, transparent);
+    0 0 0 1px color-mix(in srgb, currentColor 47%, transparent),
+    0 0 8px 1px color-mix(in srgb, currentColor 48%, transparent),
+    0 0 16px 2px color-mix(in srgb, currentColor 25%, transparent);
 }
 
 .avatar.unit-badge.is-needs::after {
