@@ -4,7 +4,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{
-        Mutex, PoisonError,
+        Arc, LazyLock, Mutex, PoisonError, Weak,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
@@ -237,11 +237,12 @@ fn save<K: Kind>(file: &Path, logs: &[(Found<K>, Reading<K::Digest>)]) -> io::Re
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
-    let temporary = file.with_extension(format!("{}.tmp", std::process::id()));
-    let written = store::private(OpenOptions::new().write(true).create_new(true))
-        .open(&temporary)
-        .and_then(|mut open| open.write_all(&draft.0))
-        .and_then(|()| fs::rename(&temporary, file));
+    let temporary = file.with_extension(format!("{:016x}.tmp", store::random()));
+    let mut open =
+        store::private(OpenOptions::new().write(true).create_new(true)).open(&temporary)?;
+    let written = open.write_all(&draft.0);
+    drop(open);
+    let written = written.and_then(|()| fs::rename(&temporary, file));
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
     }
@@ -331,6 +332,19 @@ pub fn parallel<T: Send, R: Send>(jobs: Vec<T>, work: impl Fn(T) -> R + Sync) ->
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn builder(file: &Path) -> Arc<Mutex<()>> {
+    type Builders = HashMap<PathBuf, Weak<Mutex<()>>>;
+    static BUILDERS: LazyLock<Mutex<Builders>> = LazyLock::new(Mutex::default);
+    let mut builders = BUILDERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(active) = builders.get(file).and_then(Weak::upgrade) {
+        return active;
+    }
+    builders.retain(|_, active| active.strong_count() > 0);
+    let active = Arc::new(Mutex::new(()));
+    builders.insert(file.to_owned(), Arc::downgrade(&active));
+    active
+}
+
 pub fn refresh<K: Kind>(
     find: impl FnOnce() -> Vec<Found<K>>,
     file: &Path,
@@ -339,7 +353,13 @@ pub fn refresh<K: Kind>(
         let cache = scope.spawn(|| load::<K>(file));
         (find(), cache.join().unwrap_or_default())
     });
+    let building = cache.is_none().then(|| builder(file));
+    let guard = building
+        .as_ref()
+        .map(|lock| lock.lock().unwrap_or_else(PoisonError::into_inner));
+    let cache = cache.or_else(|| load::<K>(file));
     let mut stale = cache.is_none();
+    let _building = guard.filter(|_| stale);
     let mut cache = cache.unwrap_or_default();
     let (mut done, mut changed) = (Vec::new(), Vec::new());
     for (order, found) in found.into_iter().enumerate() {
@@ -376,4 +396,51 @@ pub fn refresh<K: Kind>(
         eprintln!("The log index was not saved: {error}");
     }
     logs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Found, parallel, refresh};
+    use crate::{
+        testing::{Folder, Outcome},
+        usage::Provider,
+    };
+    use std::{fs, sync::Barrier};
+
+    #[test]
+    fn concurrent_cold_reads_build_one_index_and_pick_up_new_logs() -> Outcome {
+        let folder = Folder::new()?;
+        let file = folder.file("sample.jsonl");
+        let cache = folder.file("index");
+        let line = b"{}\n";
+        fs::write(&file, line)?;
+        let ready = Barrier::new(3);
+        let mut reads = parallel(vec![(); 3], |()| {
+            let found = Found::at(Provider::Claude, file.clone());
+            let logs = refresh(
+                || {
+                    ready.wait();
+                    found.into_iter().collect()
+                },
+                &cache,
+            );
+            logs.first().map(|(_, reading)| reading.read)
+        });
+        reads.sort_unstable();
+        assert_eq!(reads, [Some(0), Some(0), Some(3)]);
+        let next = folder.file("second.jsonl");
+        fs::write(&next, line)?;
+        let logs = refresh(
+            || {
+                [file, next]
+                    .into_iter()
+                    .filter_map(|p| Found::at(Provider::Claude, p))
+                    .collect()
+            },
+            &cache,
+        );
+        assert_eq!(logs.len(), 2);
+        assert_eq!(logs.iter().map(|(_, reading)| reading.read).sum::<u64>(), 3);
+        Ok(())
+    }
 }
